@@ -99,7 +99,8 @@ window.addEventListener('ff-open', (e) => openEdit(e.detail.names, e.detail.newT
 // =============== Ansicht-Knöpfe ===============
 function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
-  $('#viewBtns').innerHTML = isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
+  $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
+  { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
   $('#sidebar').hidden = !app.settings.sidebar; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
 const keyOf = (id) => { const c = cmdById.get(id); return c ? c.keys.split(',')[0] : ''; };
@@ -204,7 +205,7 @@ function renderInfo() {
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
-  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"></div>';
+  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + (g.keys.lsb ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
@@ -249,6 +250,19 @@ function renderInfo() {
 }
 // Bezugspunkt im Info-Feld (3×3 wie Glyphs): 0 = oben links … 8 = unten rechts, Standard unten links
 function refPoint(si) { const o = app.settings.ibOrigin ?? 6; const c = o % 3, r = Math.floor(o / 3); return [si.x0 + (si.x1 - si.x0) * c / 2, si.y1 - (si.y1 - si.y0) * r / 2]; }
+// Glyph-Info wie Glyphs (ⓘ im Info-Feld): was die Glyphe laut Glyphendaten ist
+function glyphInfoPop(anchor) {
+  document.getElementById('giPop')?.remove(); const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
+  const info = GW.glyphInfo(name) || {}; const u = g.unicode != null ? g.unicode : info.unicode;
+  const prod = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : u != null ? 'uni' + u.toString(16).toUpperCase().padStart(4, '0') : name;
+  const row = (k, v) => '<div class="giRow"><span>' + k + '</span><b>' + esc(v == null || v === '' ? '–' : String(v)) + '</b></div>';
+  const d = document.createElement('div'); d.id = 'giPop'; d.className = 'giPop';
+  d.innerHTML = '<div class="giHead">' + esc(name) + (u != null ? ' <em>' + esc(String.fromCodePoint(u)) + '</em>' : '') + '</div>' +
+    row('Unicode', u != null ? u.toString(16).toUpperCase().padStart(4, '0') : '') + row('Category', info.category) + row('Subcategory', info.subCategory) + row('Case', info.case) + row('Script', info.script) +
+    row('Production name', prod) + row('Components', (info.recipe || []).join(' + ')) + row('Export', g.export === false ? 'no' : 'yes');
+  document.body.appendChild(d); const r = anchor.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.right - d.offsetWidth)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 8) + 'px';
+  const close = (e) => { if (!d.contains(e.target)) { d.remove(); document.removeEventListener('mousedown', close, true); } }; setTimeout(() => document.addEventListener('mousedown', close, true), 0);
+}
 function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'Handle', a: 'Anchor ' + (activeLayer().anchors[+k.split(':')[1]] || {}).name, k: 'Component ' + (activeLayer().components[+k.split(':')[1]] || {}).ref }[k[0]] || ''; }
 function infoChange(e) {
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
@@ -324,7 +338,7 @@ function renderSidebar() {
   // like Glyphs: large light letters “HO / no t”, the values sit right on the stems they describe
   const POS = { HV: [13, 47], HH: [38, 33], OV: [92, 33], OH: [118, 9], nV: [14, 108], nd: [44, 91], oV: [76, 103], oH: [96, 79], tH: [170, 86] };
   const df = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–" title="' + DIM_TIP[k] + '" style="left:' + (POS[k][0] - 17) + 'px;top:' + (POS[k][1] - 9) + 'px">';
-  const art = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#ebe8e0">' +
+  const art = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#d9e3f6">' +
     '<rect x="4" y="6" width="16" height="56"/><rect x="54" y="6" width="16" height="56"/><rect x="20" y="28" width="34" height="10"/>' +
     '<path fill-rule="evenodd" d="M118 4a30 30 0 1 0 0.01 0zM118 15a17 19 0 1 1 -0.01 0z"/>' +
     '<rect x="6" y="80" width="14" height="44"/><path d="M20 92c4-9 12-13 22-13c14 0 20 8 20 22v23h-14v-21c0-8-3-12-10-12c-8 0-12 5-18 12z"/>' +
@@ -870,7 +884,7 @@ function registerCommands() {
   toggle('showMetricNames', 'View', 'Show Metrics Names', '', 'showMetricNames');
   todo('showHints', 'View', 'Show Hints');
   toggle('showAnchors', 'View', 'Show Anchors', '', 'showAnchors');
-  toggle('toggleInfo', 'View', 'Show Info', 'Ctrl+Shift+I', 'infoBox', () => { renderViewBtns(); renderInfo(); });
+  cmd('toggleInfo', 'View', 'Show Info', 'Ctrl+Shift+I', () => { if (isFont()) app.settings.fontInfoPanel = app.settings.fontInfoPanel === false; else app.settings.infoBox = !app.settings.infoBox; saveSettings(); renderViewBtns(); renderInfo(); changed('view'); }, { checked: () => (isFont() ? app.settings.fontInfoPanel !== false : !!app.settings.infoBox) });
   toggle('showBackground', 'View', 'Show Background', 'Ctrl+Alt+B', 'showBackground');
   todo('showImage', 'View', 'Show Image');
   toggle('showGuides', 'View', 'Show Guides', 'Ctrl+Shift+L', 'showGuides');
@@ -1167,7 +1181,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { app.settings[e.target.id] = Math.max(0, Math.min(150, v)); saveSettings(); } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
   $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
   let ibFresh = null; // like Glyphs: clicking into a field selects its whole value

@@ -38,7 +38,7 @@ export function catOf(g) {
   return c;
 }
 // Farbmarkierungen wie Glyphs (12 Farben); gespeichert als Glyphs-Farbindex
-export const COLORS = [['rot', 'Red', '#e5484d'], ['orange', 'Orange', '#f08c2e'], ['braun', 'Brown', '#9a6b3f'], ['gelb', 'Yellow', '#e8c547'], ['hellgrün', 'Light Green', '#8fd16a'], ['grün', 'Dark Green', '#2f9e44'], ['hellblau', 'Light Blue', '#6cc4f0'], ['blau', 'Dark Blue', '#2f6fdf'], ['lila', 'Purple', '#8e5cd9'], ['pink', 'Magenta', '#e05fb5'], ['grau', 'Light Gray', '#b5b5b5'], ['dunkelgrau', 'Charcoal', '#555555']];
+export const COLORS = [['rot', 'Red', '#e5484d'], ['orange', 'Orange', '#f08c2e'], ['braun', 'Brown', '#9a6b3f'], ['gelb', 'Yellow', '#e8c547'], ['hellgrün', 'Light Green', '#8fd16a'], ['grün', 'Dark Green', '#2f9e44'], ['hellblau', 'Light Blue', '#6cc4f0'], ['blau', 'Dark Blue', '#2f6fdf'], ['lila', 'Purple', '#8e5cd9'], ['pink', 'Magenta', '#e05fb5'], ['grau', 'Light Gray', '#96aed7'], ['dunkelgrau', 'Charcoal', '#555555']];
 const colorOf = (g) => (g && g.extra && g.extra.color ? COLORS.find((c) => c[0] === g.extra.color) : null);
 // Zeichensätze: Zeichen aus der Codepage (ohne Steuerzeichen und Privatbereich)
 const csCache = {};
@@ -132,29 +132,29 @@ export function draw() {
     ctx.fillStyle = sel ? '#e3ecfb' : '#fff'; ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     if (col) { ctx.globalAlpha = sel ? 0.18 : 0.26; ctx.fillStyle = col[2]; ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); ctx.globalAlpha = 1; }
     if (g.missing) ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = sel ? '#2f6fdf' : g.missing ? '#cfcac0' : '#e7e4dd'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(r.x) + 0.5, Math.round(r.y) + 0.5, Math.round(r.w) - 1, r.h - 1); ctx.setLineDash([]);
+    ctx.strokeStyle = sel ? '#2f6fdf' : g.missing ? '#c0c6d1' : '#d7e0f0'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(r.x) + 0.5, Math.round(r.y) + 0.5, Math.round(r.w) - 1, r.h - 1); ctx.setLineDash([]);
     // Glyphe
     const L = g.layers[m]; const paths = app.font.flatPaths(g.name, m);
     const s = (cell - 14) / upm; const w = (L ? L.width : 600) * s; const ox = r.x + (r.w - w) / 2, oy = r.y + 7 + asc * s;
     if (paths.length) {
-      ctx.beginPath(); for (const Pp of paths) tracePath(ctx, Pp, (q) => [ox + q[0] * s, oy - q[1] * s]); ctx.fillStyle = g.export === false ? '#9a978f' : '#17171a'; ctx.fill('nonzero');
+      ctx.beginPath(); for (const Pp of paths) tracePath(ctx, Pp, (q) => [ox + q[0] * s, oy - q[1] * s]); ctx.fillStyle = g.export === false ? '#8d939e' : '#17171a'; ctx.fill('nonzero');
     } else if (g.unicode != null) { // Platzhalter wie ein Schatten
-      ctx.fillStyle = g.missing ? '#e6e2da' : '#d7d3ca'; ctx.font = Math.round(cell * 0.55) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = g.missing ? '#d9dfe9' : '#c9cfda'; ctx.font = Math.round(cell * 0.55) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       try { ctx.fillText(String.fromCodePoint(g.unicode), r.x + r.w / 2, oy); } catch (e) { /* */ }
     }
     // Name
-    ctx.fillStyle = sel ? '#1f4fa8' : g.missing ? '#a9a59c' : '#5f5c55'; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = sel ? '#1f4fa8' : g.missing ? '#9ba1ac' : '#545962'; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     let nm = g.name; const maxW = r.w - 8; while (ctx.measureText(nm).width > maxW && nm.length > 2) nm = nm.slice(0, -2) + '…';
     ctx.fillText(nm, r.x + r.w / 2, r.y + cell + labelH / 2 - 2);
-    ctx.strokeStyle = sel ? '#bcd0f3' : '#efede8'; ctx.beginPath(); ctx.moveTo(r.x + 1, Math.round(r.y + cell) + 0.5); ctx.lineTo(r.x + r.w - 1, Math.round(r.y + cell) + 0.5); ctx.stroke();
+    ctx.strokeStyle = sel ? '#bcd0f3' : '#e2eaf8'; ctx.beginPath(); ctx.moveTo(r.x + 1, Math.round(r.y + cell) + 0.5); ctx.lineTo(r.x + r.w - 1, Math.round(r.y + cell) + 0.5); ctx.stroke();
   }
   // Überschriften (die aktuelle bleibt oben stehen)
   for (const S of secs) { if (S.y1 < top || S.y > bot) continue; let hy = S.y - top; const sticky = hy < 0; if (sticky) hy = Math.min(0, S.y1 - top - headH);
-    if (sticky || hy < H) { ctx.fillStyle = 'rgba(247,246,243,0.96)'; ctx.fillRect(0, hy, W, headH);
-      ctx.fillStyle = '#2b2a27'; ctx.font = '600 13px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(S.label, pad + 4, hy + headH / 2 + 1);
-      const lw = ctx.measureText(S.label).width; ctx.fillStyle = '#8a867c'; ctx.font = '12px system-ui, "Segoe UI", sans-serif'; ctx.fillText(String(S.end - S.start), pad + 12 + lw, hy + headH / 2 + 1);
-      ctx.strokeStyle = '#e2dfd8'; ctx.beginPath(); ctx.moveTo(pad, Math.round(hy + headH - 6) + 0.5); ctx.lineTo(W - pad, Math.round(hy + headH - 6) + 0.5); ctx.stroke(); } }
-  if (!list.length) { ctx.fillStyle = '#8a867c'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('No glyphs found.', W / 2, 60); }
+    if (sticky || hy < H) { ctx.fillStyle = 'rgba(241,245,252,0.96)'; ctx.fillRect(0, hy, W, headH);
+      ctx.fillStyle = '#222831'; ctx.font = '600 13px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(S.label, pad + 4, hy + headH / 2 + 1);
+      const lw = ctx.measureText(S.label).width; ctx.fillStyle = '#7c828d'; ctx.font = '12px system-ui, "Segoe UI", sans-serif'; ctx.fillText(String(S.end - S.start), pad + 12 + lw, hy + headH / 2 + 1);
+      ctx.strokeStyle = '#d6dce6'; ctx.beginPath(); ctx.moveTo(pad, Math.round(hy + headH - 6) + 0.5); ctx.lineTo(W - pad, Math.round(hy + headH - 6) + 0.5); ctx.stroke(); } }
+  if (!list.length) { ctx.fillStyle = '#7c828d'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('No glyphs found.', W / 2, 60); }
 }
 function at(e) { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top + scroller.scrollTop; const S = secs.find((S) => y >= S.yi && y < S.y1); if (!S) return null; const cw = (W - pad * 2) / cols; const c = Math.floor((x - pad) / cw), row = Math.floor((y - S.yi) / (cell + labelH)); if (c < 0 || c >= cols || row < 0) return null; const i = S.start + row * cols + c; return i < S.end ? list[i] : null; }
 function onDown(e) {

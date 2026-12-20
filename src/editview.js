@@ -13,11 +13,11 @@ const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: nul
 
 export const MASTER_COLORS = ['#2f6fdf', '#e0573b', '#1a9e75', '#9b51e0', '#c98a00', '#0aa1c4', '#d14f9a', '#5b6b7f'];
 const SHAPE_TINTS = ['rgba(120,190,90,0.16)', 'rgba(80,160,210,0.16)', 'rgba(230,170,60,0.16)', 'rgba(180,110,210,0.16)', 'rgba(220,100,120,0.16)', 'rgba(60,180,170,0.16)'];
-export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', gelb: '#e8c547', 'hellgrün': '#8fd16a', 'grün': '#2f9e44', hellblau: '#6cc4f0', blau: '#2f6fdf', lila: '#8e5cd9', pink: '#e05fb5', grau: '#b5b5b5', dunkelgrau: '#555555' };
+export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', gelb: '#e8c547', 'hellgrün': '#8fd16a', 'grün': '#2f9e44', hellblau: '#6cc4f0', blau: '#2f6fdf', lila: '#8e5cd9', pink: '#e05fb5', grau: '#96aed7', dunkelgrau: '#555555' };
 export function masterColor(i) { return MASTER_COLORS[i % MASTER_COLORS.length]; }
 const C = {
-  bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(23,23,26,0.07)',
-  metric: '#d9d6cf', metricText: '#8a867c', zone: 'rgba(255,196,0,0.10)', glyphBox: 'rgba(47,111,223,0.035)',
+  bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(40,80,150,0.07)',
+  metric: '#cdd3dd', metricText: '#7c828d', zone: 'rgba(255,196,0,0.10)', glyphBox: 'rgba(47,111,223,0.035)',
   node: '#2f6fdf', nodeSmooth: '#1a9e75', handle: '#8f96a3', handleLine: '#b8bec8', sel: '#2f6fdf', anchor: '#e0573b',
   comp: 'rgba(110,112,125,0.38)', compSel: 'rgba(47,111,223,0.30)', band: 'rgba(47,111,223,0.10)', bandLine: 'rgba(47,111,223,0.6)', caret: '#2f6fdf',
 };
@@ -124,7 +124,7 @@ export function draw() {
       const fp = app.font.flatPaths(it.name, app.master);
       if (!fp.length) { drawGhost(it, T); continue; }
       ctx.beginPath(); for (const Pp of fp) tracePath(ctx, Pp, T);
-      if (app.settings.fillPreview === false) { ctx.strokeStyle = '#3c3b38'; ctx.lineWidth = 1; ctx.stroke(); } else { ctx.fillStyle = C.inactive; ctx.fill('nonzero'); }
+      if (app.settings.fillPreview === false) { ctx.strokeStyle = '#333942'; ctx.lineWidth = 1; ctx.stroke(); } else { ctx.fillStyle = C.inactive; ctx.fill('nonzero'); }
     }
     if (!preview) overBar(it, T);
   }
@@ -139,7 +139,7 @@ export function draw() {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
     const x = v.ox + c.x * v.s; ctx.beginPath(); ctx.moveTo(x, v.oy - (c.y + p.ascender) * v.s); ctx.lineTo(x, v.oy - (c.y + p.descender) * v.s); ctx.stroke();
     const nx = items.find((x2) => x2.i === t.cursor && !x2.nl); const pv = items.find((x2) => x2.i === t.cursor - 1 && !x2.nl);
-    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#f1f0ec'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
+    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
   }
   // Auswahlrahmen
   if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur && ui.drag.lassoS) {
@@ -168,7 +168,7 @@ function drawStem(act) {
   const M = (P().masters || []).find((x) => x.name === app.master) || {}; const dims = Object.values(M.dims || {}); const w = Math.round(r.n.w);
   const hitDim = dims.some((d) => Math.abs(d - w) <= 1); // matches a Dimensions value → highlighted (Flyfont addition)
   const tx = String(w) + (hitDim ? ' ✓' : ''); ctx.font = '600 12px ' + UI_FONT; const tw = ctx.measureText(tx).width + 10; const mx = (a[0] + b[0]) / 2 + 8, my = (a[1] + b[1]) / 2 - 22;
-  ctx.fillStyle = hitDim ? '#1a9e75' : 'rgba(23,23,26,0.82)'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
+  ctx.fillStyle = hitDim ? '#d9f2e8' : '#dde8fa'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = hitDim ? '#1a6a45' : '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
 }
 
 function metricLines() {
@@ -188,8 +188,8 @@ function overBar(it, T) {
 }
 function drawMissing(it, T) {
   const p = P(); const a = T([0, p.ascender]), b = T([it.w, p.descender]);
-  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#c9c5bb'; ctx.lineWidth = 1; ctx.strokeRect(a[0] + 0.5, a[1] + 0.5, b[0] - a[0], b[1] - a[1]); ctx.setLineDash([]);
-  ctx.fillStyle = '#b3afa5'; ctx.font = Math.max(9, Math.min(13, (b[0] - a[0]) / 6)) + 'px ' + UI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.strokeRect(a[0] + 0.5, a[1] + 0.5, b[0] - a[0], b[1] - a[1]); ctx.setLineDash([]);
+  ctx.fillStyle = '#a5abb6'; ctx.font = Math.max(9, Math.min(13, (b[0] - a[0]) / 6)) + 'px ' + UI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(it.name, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
 }
 
@@ -197,7 +197,7 @@ function drawMissing(it, T) {
 function drawGhost(it, T) {
   const g = app.font.glyph(it.name); if (!g || g.unicode == null || g.unicode <= 32) return;
   const p = P(); const a = T([it.w / 2, 0]); const hpx = (T([0, 0])[1] - T([0, p.capHeight])[1]);
-  ctx.fillStyle = '#e4e1da'; ctx.font = Math.round(hpx * 1.38) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#d8dee8'; ctx.font = Math.round(hpx * 1.38) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   try { ctx.fillText(String.fromCodePoint(g.unicode), a[0], a[1]); } catch (e) { /* */ }
 }
 function drawActive(it, T) {
@@ -205,11 +205,11 @@ function drawActive(it, T) {
   // Glyphenkasten
   const a = T([0, p.ascender]), b = T([LF.width, p.descender]);
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
-  ctx.strokeStyle = '#c9c5bb'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
   for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke();
   if (!L.paths.length && !L.components.length) drawGhost(it, T);
   // Hintergrund bzw. Vordergrund als Hilfe dahinter
-  if (app.bgEdit) { ctx.beginPath(); for (const Pp of app.font.flatPaths(it.name, app.master)) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(23,23,26,0.13)'; ctx.fill('nonzero'); }
+  if (app.bgEdit) { ctx.beginPath(); for (const Pp of app.font.flatPaths(it.name, app.master)) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(40,80,150,0.13)'; ctx.fill('nonzero'); }
   else if (LF.background && LF.background.paths.length && app.settings.showBackground !== false) { ctx.beginPath(); for (const Pp of LF.background.paths) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(224,87,59,0.06)'; ctx.fill('nonzero'); ctx.strokeStyle = 'rgba(224,87,59,0.45)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
   // andere Master als farbige Umrisse (Ansicht › Master übereinander)
   if (app.settings.showMasters && !app.bgEdit) {
@@ -265,6 +265,15 @@ function drawActive(it, T) {
       ctx.beginPath(); ctx.arc(B[0], B[1], on ? 3.6 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
     }
   }));
+  // Wie Glyphs: Punkt genau auf einer Metriklinie / im Overshoot-Bereich markieren (zwei eigene Zeichen)
+  const ML = metricLines(); const lineMark = (q) => { if (!app.settings.metricMarks && app.settings.metricMarks !== undefined) return null; const y = q.a[1];
+    for (const m of ML) if (Math.abs(y - m.y) < 0.01) return { k: 'line', m };
+    for (const m of ML) if (m.over) { const lo = Math.min(m.y, m.y + m.over), hi = Math.max(m.y, m.y + m.over); if (y >= lo - 0.01 && y <= hi + 0.01) return { k: 'zone', m }; }
+    return null; };
+  L.paths.forEach((Pp) => Pp.pts.forEach((q) => { const mk = lineMark(q); if (!mk) return; const A = T(q.a);
+    if (mk.k === 'line') { const d = 9; ctx.beginPath(); ctx.moveTo(A[0], A[1] - d); ctx.lineTo(A[0] + d, A[1]); ctx.lineTo(A[0], A[1] + d); ctx.lineTo(A[0] - d, A[1]); ctx.closePath(); ctx.fillStyle = 'rgba(26,150,140,0.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(26,150,140,0.9)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(A[0], A[1], 9, 0, Math.PI * 2); ctx.fillStyle = 'rgba(224,140,40,0.14)'; ctx.fill(); ctx.strokeStyle = 'rgba(224,140,40,0.9)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+  }));
   // Knoten
   L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
@@ -272,7 +281,7 @@ function drawActive(it, T) {
     if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2);
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
-    if (app.settings.nodeLabels) { ctx.fillStyle = '#6b675e'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
+    if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
     if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) { ctx.beginPath(); ctx.arc(A[0], A[1], r + 3, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); }
   }));
   // Anker

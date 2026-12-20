@@ -181,6 +181,6 @@ export function drawToolOverlay(ctx, T, scale) {
     }
   }
 }
-function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText(txt).width + 10; ctx.fillStyle = 'rgba(23,23,26,0.82)'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9); }
+function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText(txt).width + 10; ctx.fillStyle = '#dde8fa'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9); }
 export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };
