@@ -360,10 +360,10 @@ function renderSidebar() {
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
-  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
 // =============== Vorschau unten ===============
@@ -850,6 +850,14 @@ function registerCommands() {
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
   cmd('connectNodes', 'Path', 'Connect Nodes', '', connectNodes, { enabled: () => S() && openEnds().length === 2 });
   cmd('closePaths', 'Path', 'Close Open Paths', '', closePaths, { enabled: () => E() && activeLayer().paths.some((P) => !P.closed) });
+  // Flyfont-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
+  const openTargets = (L) => { const sel = new Set(selNodes().map(([ci]) => ci)); const all = L.paths.map((P, ci) => ci).filter((ci) => !L.paths[ci].closed && L.paths[ci].pts.length > 1); const s2 = all.filter((ci) => sel.has(ci)); return s2.length ? s2 : all; };
+  cmd('closePathSmooth', 'Path', 'Close Path Smoothly', '', () => editLayer('Close Path', (L) => { for (const ci of openTargets(L)) { const P = L.paths[ci]; const F = P.pts[0], Ln = P.pts[P.pts.length - 1];
+      if (len(sub(F.a, Ln.a)) < 0.5) { F.l = Ln.l.slice(); P.pts.pop(); P.closed = true; F.smooth = !same(F.l, F.a) && !same(F.r, F.a); continue; }
+      if (!same(F.r, F.a)) { F.l = sub(F.a, sub(F.r, F.a)).map((v) => Math.round(v * 10) / 10); F.smooth = true; }
+      if (!same(Ln.l, Ln.a)) { Ln.r = sub(Ln.a, sub(Ln.l, Ln.a)).map((v) => Math.round(v * 10) / 10); Ln.smooth = true; }
+      P.closed = true; } }), { enabled: () => E() && activeLayer().paths.some((P) => !P.closed), syn: 'close path smooth mirror handles illustrator join' });
+  hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && activeLayer() && activeLayer().paths.some((P) => !P.closed) ? ids.concat(['-', 'closePathSmooth']) : ids));
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
@@ -967,7 +975,7 @@ export const MENU_SPEC = {
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
-  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview'],
+  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes'],
   Help: ['shortcuts', 'palette2'],
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => toast('Open “' + n + '” again with File › Open… (the browser version cannot reopen files by itself).', 'info', 4000) })) : [{ label: 'No recent files', disabled: true }]; }

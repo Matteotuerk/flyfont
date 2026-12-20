@@ -2,7 +2,9 @@
 // und eigene Pfad-Befehle am Ende des Menüs „Path“ (Harmonize, Cursivy).
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
-import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings } from './app.js';
+import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
+import { hasStroke, strokeOutline } from './monoline.js';
+import { registerColor } from './colorui.js';
 import { clone } from './model.js';
 import { draw as drawEdit } from './editview.js';
 import { download } from './io.js';
@@ -176,4 +178,49 @@ export function registerFilters() {
   cmd('fRoundedFont', 'Filter', 'Rounded Font…', '', roundedFontDlg, { enabled: E, syn: 'round all corners soft' });
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
+  registerStrokes();
+  registerColor();
+}
+
+// ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
+const CAPS = [[0, 'Butt'], [1, 'Round'], [3, 'Square']];
+function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
+function strokePalette(pal) {
+  if (!isEdit() || !activeLayer()) return '';
+  const { L, idx } = strokeTargets(); if (!idx.length) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px">Draw a path first. Open paths get a stroke here (monoline).</div>');
+  const P = idx.map((i) => L.paths[i]).find(hasStroke); const at = (P && P.attr) || {};
+  const scope = selPaths() ? idx.length + ' selected path(s)' : 'all ' + idx.length + ' path(s)';
+  if (!P) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px;margin-bottom:6px">No stroke on ' + scope + '.</div><div class="prow"><button class="pbtn" data-stk="add">Add Stroke</button></div>');
+  const pos = at.strokePos === undefined || at.strokePos === '' ? 0.5 : +at.strokePos;
+  const seg = (v, l, tip) => '<button class="stkSeg' + (Math.abs(pos - v) < 0.01 ? ' on' : '') + '" data-stk="pos" data-v="' + v + '" title="' + tip + '">' + l + '</button>';
+  const sel = (id, v) => '<select data-stk="' + id + '">' + CAPS.map(([k, l]) => '<option value="' + k + '"' + ((+v || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  const body = '<div class="stkGrid"><label>Width</label><input data-stk="strokeWidth" value="' + (at.strokeWidth ?? '') + '"><label>Height</label><input data-stk="strokeHeight" value="' + (at.strokeHeight ?? '') + '" placeholder="same">' +
+    '<label>Position</label><div class="stkSegs">' + seg(1, 'Left', 'Stroke on the left side of the path direction') + seg(0.5, 'Center', 'Centered on the path') + seg(0, 'Right', 'Stroke on the right side of the path direction') + '</div>' +
+    '<label>Start</label>' + sel('lineCapStart', at.lineCapStart) + '<label>End</label>' + sel('lineCapEnd', at.lineCapEnd) +
+    (P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill inside</label>' : '') + '</div>' +
+    '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points)">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
+  return pal('stroke', 'Stroke', body);
+}
+function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
+function strokeEvent(e) {
+  const el = e.target.closest('[data-stk]'); if (!el || !el.closest('[data-pal="stroke"]')) return; const k = el.dataset.stk;
+  if (e.type === 'click' && el.tagName === 'BUTTON') {
+    if (k === 'add') { const w = (app.settings.lastStroke || 40); setStroke('Add Stroke', (P) => { P.attr = { ...(P.attr || {}), strokeWidth: w }; }); }
+    else if (k === 'remove') setStroke('Remove Stroke', (P) => { if (P.attr) { for (const x of ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill']) delete P.attr[x]; if (!Object.keys(P.attr).length) delete P.attr; } });
+    else if (k === 'pos') setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = +el.dataset.v; });
+    else if (k === 'expand') { const { idx } = strokeTargets(); editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); app.sel.clear(); }
+    return;
+  }
+  if (e.type !== 'change') return;
+  if (k === 'fill') return setStroke('Stroke Fill', (P) => { if (hasStroke(P)) { if (el.checked) P.attr.fill = 1; else delete P.attr.fill; } });
+  if (k === 'lineCapStart' || k === 'lineCapEnd') return setStroke('Line Cap', (P) => { if (hasStroke(P)) { if (+el.value) P.attr[k] = +el.value; else delete P.attr[k]; } });
+  const v = el.value.trim();
+  if (k === 'strokeWidth') { const w = +v; if (!(w > 0)) return toast('Width must be above 0. Use Remove to take the stroke away.', 'warn'); app.settings.lastStroke = w; saveSettings(); setStroke('Stroke Width', (P) => { if (hasStroke(P)) P.attr.strokeWidth = w; }); }
+  if (k === 'strokeHeight') setStroke('Stroke Height', (P) => { if (!hasStroke(P)) return; if (v === '' || !(+v > 0)) delete P.attr.strokeHeight; else P.attr.strokeHeight = +v; });
+}
+const r1 = (x) => Math.round(x * 10) / 10;
+let strokeInit = false;
+export function registerStrokes() {
+  hooks.palettes.push(strokePalette);
+  if (!strokeInit) { strokeInit = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', strokeEvent); sb.addEventListener('change', strokeEvent); } }
 }

@@ -1,4 +1,6 @@
 // Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
+import { withStrokes, hasStroke } from './monoline.js';
+import { colorStack } from './colorfont.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
@@ -233,8 +235,11 @@ function drawActive(it, T) {
   });
   if (!app.bgEdit) drawPartsOverlay(ctx, it.name, L, T);
   // Pfade
-  ctx.beginPath(); for (const Pp of L.paths) tracePath(ctx, Pp, T);
-  ctx.fillStyle = C.fillActive; ctx.fill('nonzero');
+  const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
+  if (cstack) for (const s of cstack) { ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
+  ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T);
+  ctx.fillStyle = cstack ? 'rgba(0,0,0,0)' : C.fillActive; ctx.fill('nonzero');
+  if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke(); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
     L.paths.forEach((Pp, ci) => { if (!Pp.closed || !Pp.pts.length) return; ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero');

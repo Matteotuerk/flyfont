@@ -30,3 +30,16 @@
 .ckGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .ckPrev { font: 12px Consolas, monospace; background: var(--panel); border-radius: 6px; padding: 6px 8px; min-height: 28px; margin: 8px 0 0; color: var(--accInk); }
 .feaSS { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; } .feaSS .fiGrpT, .feaSS .hint { grid-column: 1 / -1; padding-left: 0; }
+/* Glyph Info, Batch Rename, Add Glyphs */
+.gwTop { display: flex; gap: 10px; align-items: center; } .gwTop input { flex: 1; }
+.gwHead, .gwRow { display: grid; grid-template-columns: 22px 40px 1.6fr 90px 100px 120px 70px 90px 60px; gap: 6px; align-items: center; padding: 3px 6px; font-size: 12px; }
+.gwHead { color: var(--mut); font-size: 11px; margin-top: 8px; border-bottom: 1px solid var(--line); }
+.gwList { height: 46vh; overflow: auto; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; }
+.gwRow { cursor: pointer; border-bottom: 1px solid #f0f3f8; } .gwRow:hover { background: var(--accSoft); } .gwRow.in { color: var(--mut); cursor: default; }
+.gwC { font-size: 17px; text-align: center; } .gwName { font-family: ui-monospace, Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gwIn { color: var(--ok); font-size: 11px; }
+.gwFoot { display: flex; align-items: center; gap: 8px; margin-top: 8px; } .gwFoot .pbtn { padding: 0 10px; }
+.brSeg { margin-bottom: 8px; } .brSeg .segB { flex: 1; }
+.brRow { display: flex; gap: 8px; align-items: center; } .brRow input { flex: 1; } .brRow .pbtn { padding: 0 10px; }
+.agHelp b { font-family: ui-monospace, Consolas, monospace; font-weight: 500; color: var(--accInk); }
+.dlgBox input:not([type]) { width: 100%; border: 1px solid var(--line2); border-radius: 7px; padding: 8px; font: 13px var(--font); outline: 0; }
+.dlgBox input:not([type]):focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }

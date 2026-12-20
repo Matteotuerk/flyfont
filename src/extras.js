@@ -4,6 +4,8 @@ import { cmd, commands, cmdById } from './app.js';
 import { MENU_SPEC } from './main.js';
 import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
 import { readTables } from '../engine/fontbuilder.js';
+import * as GT from './glyphtools.js';
+import * as IM from './importer.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
 export function replaceCmd(id, menu, label, keys, run, opts = {}) {
@@ -27,6 +29,21 @@ export function onRegister(f) { hooks.push(f); }
 export function registerExtras() {
   replaceCmd('export', 'File', 'Export…', 'Ctrl+E', () => exportDlg(), { syn: 'otf ttf woff generate destination autohint overlap' });
   replaceCmd('validate', 'Edit', 'Validate Font…', '', () => showPreflight(), { syn: 'check problems errors before export' });
+  // Glyphen
+  GT.applyCustomGlyphData();
+  replaceCmd('addGlyphs', 'Glyph', 'Add Glyphs…', 'Ctrl+Shift+G', () => GT.addGlyphsDlg(), { syn: 'new create characters recipe range components' });
+  replaceCmd('glyphInfoWin', 'Window', 'Glyph Info', '', () => GT.glyphInfoWin(), { syn: 'glyph data unicode name category search' });
+  cmd('batchRename', 'Glyph', 'Batch Rename…', '', () => GT.batchRenameDlg(), { syn: 'suffix rename many glyphs list' });
+  cmd('customGlyphData', 'Glyph', 'Custom GlyphData…', '', () => GT.customGlyphDataDlg(), { syn: 'glyphdata xml names unicode own' });
+  addToMenu('Glyph', ['batchRename', 'customGlyphData']);
+  // Import
+  replaceCmd('open', 'File', 'Open…', 'Ctrl+O', () => IM.openAnyDialog(), { syn: 'open glyphs otf ttf woff ufo import font' });
+  cmd('importFont', 'File', 'Font File (OTF, TTF, WOFF, UFOZ)…', '', () => IM.openAnyDialog(), { syn: 'import otf ttf woff opentype truetype' });
+  cmd('importUFO', 'File', 'UFO or Designspace Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder' });
+  cmd('importOutlines', 'File', 'Outlines from SVG or PDF…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai paths vector' });
+  addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
+  { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
+  IM.initDrop();
   for (const f of hooks) f();
-  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables });
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM });
 }
