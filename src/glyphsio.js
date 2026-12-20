@@ -2,6 +2,7 @@
 // Die Engine liefert die Schrift-Ebene (Master, Achsen, Exporte, Features, Kerning …). Die Glyphen-Ebenen
 // (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Flyfont direkt aus seinem Modell – so geht nichts verloren.
 import { onlyStrokeAttr } from './monoline.js';
+import { readAssocLayers, writeAssocLayers } from './colorfont.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T } from '../engine/glyphsfile.js';
 
@@ -47,7 +48,7 @@ export function pathToShape(P) {
 }
 // Strich-Attribute (Kontur) wie Glyphs 3 vor closed/nodes
 const withAttr = (P, sh) => (P.attr && Object.keys(P.attr).length ? { attr: { ...P.attr }, ...sh } : sh);
-function compToShape(c) {
+export function compToShape(c) {
   const sh = { ref: c.ref };
   if (c.angle) sh.angle = +c.angle;
   if ((+c.x || 0) || (+c.y || 0)) sh.pos = T(r3(+c.x || 0), r3(+c.y || 0));
@@ -57,8 +58,8 @@ function compToShape(c) {
   if (c.alignment != null) sh.alignment = c.alignment;
   return sh;
 }
-function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
-function anchorsOf(L) { return L.anchors.map((a) => ({ name: a.name, pos: T(r3(a.x), r3(a.y)) })); }
+export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
+export function anchorsOf(L) { return L.anchors.map((a) => ({ name: a.name, pos: T(r3(a.x), r3(a.y)) })); }
 
 // Umrisse, Anker und Breite der Master-Ebenen genau so übernehmen, wie sie in der Datei stehen
 // (die Engine überspringt offene Pfade und rechnet Breiten nach; Konturen mit Strich-Attributen bleiben von der Engine)
@@ -96,6 +97,7 @@ export function readLayers(d, font) {
       if (gl && gl.length) FL.guides = gl.map((g) => { const pos = g.pos || (typeof g.position === 'string' ? g.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { x: +pos[0] || 0, y: +pos[1] || 0, angle: +g.angle || 0 }; if (g.name) o.name = g.name; if (g.locked) o.locked = true; return o; });
     }
   }
+  readAssocLayers(d, font);
 }
 // Zugeordnete Ebene der Datei (Brace/Bracket/Smart-Pol/Sicherung) → Ebene im Modell (gleicher Schlüssel wie die Engine)
 function associatedLayer(g, L, master, font) {
@@ -125,7 +127,7 @@ export function hintOut(FL, r) {
   const P = FL.paths[r[0]]; if (!P || !P.pts[r[1]]) return null; const n = P.pts.length; const k = P.closed ? (r[1] - 1 + n) % n : r[1];
   const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [r[0], j]; } return null;
 }
-function shapeToComp(sh) {
+export function shapeToComp(sh) {
   const c = { ref: sh.ref || sh.name, x: 0, y: 0 };
   if (sh.pos) { c.x = +sh.pos[0] || 0; c.y = +sh.pos[1] || 0; }
   if (sh.scale) { c.sx = +sh.scale[0]; c.sy = +sh.scale[1]; }
@@ -186,7 +188,7 @@ function writeZones(d, font) {
   });
 }
 export function buildGlyphsText(font) {
-  const { project, raws } = font.toEngine();
+  const { project, raws } = font.toEngine({ save: true });
   const d = GW.parsePlist(GW.buildGlyphsFile(project, raws).text);
   const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
   const byName = new Map((d.glyphs || []).map((gd) => [gd.glyphname, gd]));
@@ -226,6 +228,7 @@ export function buildGlyphsText(font) {
     // Metrik-Schlüssel wie in Glyphs auf Glyphen-Ebene
     for (const [k, gk] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = g.keys[k]; if (v) gd[gk] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; else delete gd[gk]; }
   }
+  writeAssocLayers(d, font, out);
   d.glyphs = out;
   writeZones(d, font); writeDims(d, font);
   return GW.stringifyPlist(d);

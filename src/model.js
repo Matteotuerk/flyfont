@@ -4,6 +4,7 @@
 // Pfad: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] }  (l/r = Griffe; ohne Griff gleich a)
 import * as GW from '../engine/fontbuilder.js';
 import { withStrokes } from './monoline.js';
+import { colorContours, cpalPalettes } from './colorfont.js';
 
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -43,7 +44,7 @@ export class Font {
   // Liefert alle Pfade einer Ebene, Komponenten aufgelöst (für Zeichnen, Maße, Export)
   flatPaths(name, master, depth = 0) {
     const L = this.layer(name, master); if (!L) return [];
-    const out = partsHook.apply ? partsHook.apply(this, name, master, { ...L, paths: withStrokes(L.paths) }) : withStrokes(L.paths).slice();
+    const out = withStrokes(partsHook.apply ? partsHook.apply(this, name, master, L) : L.paths).slice();
     const mk = this.masterOfKey(name, master);
     if (depth < 8) for (const c of L.components) {
       const sub = this.smartPaths(c, mk) || this.flatPaths(c.ref, mk, depth + 1); const t = compMatrix(c);
@@ -120,10 +121,10 @@ export class Font {
     return f;
   }
 
-  toEngine() {
+  toEngine(opts = {}) {
     const project = clone(this.project);
     project.glyphSettings = {}; project.glyphOrder = this.glyphs.map((g) => g.name);
-    const raws = [];
+    const raws = []; let anyColor = false;
     for (const g of this.glyphs) {
       const s = { ...(g.extra || {}) };
       if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
@@ -134,9 +135,10 @@ export class Font {
       const raw = { name: g.name, layers: {} };
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        const PP = L.parts && L.parts.length && partsHook.apply ? partsHook.apply(this, g.name, m, { ...L, paths: withStrokes(L.paths) }) : withStrokes(L.paths); // Bauteile angewendet (Export)
-        raw.layers[m] = { contours: PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
-        if (L.components.length) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
+        const PP = L.parts && L.parts.length && partsHook.apply ? withStrokes(partsHook.apply(this, g.name, m, L)) : withStrokes(L.paths); // Bauteile angewendet (Export)
+        const cc = opts.save ? null : colorContours(this, g, m); if (cc) anyColor = true;
+        raw.layers[m] = { contours: cc || PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        if (L.components.length && !cc) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
         const b = this.bounds(g.name, m);
         const compOnly = L.components.length && !L.paths.length;
         s.masterMetrics[m] = b && !compOnly ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
@@ -160,6 +162,7 @@ export class Font {
       project.glyphSettings[g.name] = s;
       raws.push(raw);
     }
+    if (anyColor) { project.colorFont = true; const cp = cpalPalettes(this.project); if (cp) project.cpalPalettes = cp; }
     return { project, raws };
   }
 
