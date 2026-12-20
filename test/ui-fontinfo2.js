@@ -1,0 +1,32 @@
+// Schriftinfo wie im Video: Achsen-Liste, Parameter-Auswahl (Liste + Erklärung, Doppelklick), großer Werte-Editor, Variable Font Settings, Klassen-Anzeige
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
+  const F = (fn, ...a) => p.evaluate(fn, ...a); const P = () => F(() => window.__ff.app.font.project);
+  await F(() => window.__ff.runCmd('fontInfo')); await sleep(150);
+  await p.click('[data-add-ax-menu]'); await sleep(60);
+  ok(await F(() => document.querySelectorAll('[data-add-ax]').length >= 17 && !!document.querySelector('[data-add-ax="YTUC"]')), 'Achsen-Menü mit allen Achsen (Uppercase Height YTUC …)');
+  await p.click('[data-add-ax-menu]'); await sleep(40);
+  await p.click('[data-cp-add]'); await sleep(60); await p.type('#cpSearch', 'codepage'); await sleep(60);
+  ok(await F(() => !!document.querySelector('.cpNames [data-cp-sel].on') && document.querySelector('.cpDesc em').textContent.length > 10), 'Liste links, Erklärung rechts');
+  const nm = await F(() => document.querySelector('.cpNames [data-cp-sel].on').dataset.cpSel);
+  await p.click('.cpNames [data-cp-sel].on', { count: 2 }); await sleep(120);
+  ok(await F((n) => !!document.querySelector('[data-cp="' + n + '"]'), nm), 'Doppelklick fügt „' + nm + '“ hinzu');
+  await F((n) => document.querySelector('[data-cp="' + n + '"]').closest('.fiTr').querySelector('[data-cp-edit]').click(), nm); await sleep(150);
+  ok(await F(() => !!document.querySelector('#cpLong')), 'Großer Editor öffnet');
+  await F(() => { document.querySelector('#cpLong').value = '0\n1\n2'; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(150);
+  ok(JSON.stringify(((await P()).customParams || []).find((c) => c.name === nm) || (await P())[nm]).includes('0,1,2') || JSON.stringify(await P()).includes('[0,1,2]'), 'Wert aus dem Editor als Liste gespeichert');
+  await p.click('[data-page="instances"]'); await sleep(80); await p.click('[data-add-i-menu]'); await sleep(50); await p.click('[data-add-i]'); await sleep(80);
+  ok(await F(() => [...document.querySelectorAll('select[data-f="weightClass"] option')].some((o) => o.selected && o.textContent === '400: Regular') && [...document.querySelectorAll('select[data-f="widthClass"] option')].some((o) => o.textContent === '5: Medium (normal)')), 'Klassen als „400: Regular“ / „5: Medium (normal)“');
+  await F(() => document.querySelector('[data-add-i-menu]').click()); await sleep(80); await p.click('[data-add-vf]'); await sleep(80);
+  ok(await F(() => !!document.querySelector('.vfCard')), 'Variable Font Setting als Karte');
+  await F(() => { const t = document.querySelector('.vfCard textarea'); t.value = 'Variable Font File Name = Testa-VF'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('.vfCard input[data-f="name"]'); n.value = 'Upright'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(60);
+  ok(JSON.stringify((await P()).vfSettings) === '[{"name":"Upright","active":true,"customParams":[{"name":"Variable Font File Name","value":"Testa-VF"}]}]', 'VF-Einstellung gespeichert');
+  const txt = await F(() => window.__ff.glyphsText()); ok(/type = variable;/.test(txt) && /Testa-VF/.test(txt), 'VF-Einstellung in .glyphs (type = variable)');
+  ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
+  await b.close(); process.exit(fails ? 1 : 0);
+})();

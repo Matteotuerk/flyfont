@@ -86,7 +86,12 @@ export function exportFonts(opts) {
     if (opts.ttf) files.push({ name: base + '.ttf', data: ttf });
     if (opts.woff) files.push({ name: base + '.woff', data: GW.makeWOFF(ttf) });
   }
-  if (opts.variable && project.masters.length > 1) { const vf = GW.buildVariableFont(project, raws, {}); const fn = cpValue(project, 'Variable Font File Name'); files.push({ name: (fn ? String(fn).replace(/\.ttf$/i, '') : fam + '-VF') + '.ttf', data: post(vf.ttf, { variable: true }) }); warnings.push(...(vf.warnings || [])); }
+  if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
+    const vfs = (project.vfSettings || []).filter((v) => v.active !== false);
+    for (const v of vfs.length ? vfs : [null]) { const pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project;
+      const vf = GW.buildVariableFont(pj, raws, {}); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
+      let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
+      files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };
 }
 

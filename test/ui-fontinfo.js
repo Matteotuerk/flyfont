@@ -16,8 +16,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('[data-cp-add]'); await sleep(60); await p.type('#cpSearch', 'vendor'); await sleep(60);
   ok(await p.evaluate(() => document.querySelectorAll('#cpList [data-cp-pick]').length >= 1 && document.querySelector('#cpList em').textContent.length > 10), 'Parameter-Suche zeigt Treffer mit Erklärung');
   await p.screenshot({ path: '/tmp/ffshots/fi-cp.png' });
-  await p.click('#cpList [data-cp-pick="vendorID"]'); await sleep(60); await typeIn('[data-cp="vendorID"]', 'FLYF'); ok((await P()).vendorID === 'FLYF' && await p.evaluate(() => !document.querySelector('.fiPick')), 'vendorID über Suche hinzugefügt (wirkt beim Export)');
-  await sleep(100); await p.click('[data-cp-add]'); await sleep(100); await p.type('#cpSearch', 'panose'); await sleep(40); await p.click('#cpList [data-cp-pick="panose"]'); await sleep(60);
+  await p.click('#cpList [data-cp-sel="vendorID"]'); await sleep(40); await p.click('#cpList [data-cp-pick="vendorID"]'); await sleep(60); await typeIn('[data-cp="vendorID"]', 'FLYF'); ok((await P()).vendorID === 'FLYF' && await p.evaluate(() => !document.querySelector('.fiPick')), 'vendorID über Suche hinzugefügt (wirkt beim Export)');
+  await sleep(100); await p.click('[data-cp-add]'); await sleep(100); await p.type('#cpSearch', 'panose'); await sleep(40); await p.click('#cpList [data-cp-sel="panose"]'); await sleep(40); await p.click('#cpList [data-cp-pick="panose"]'); await sleep(60);
   await typeIn('[data-cp="panose"]', '2, 0, 5, 3, 0, 0, 0, 2, 0, 4'); ok(JSON.stringify((await P()).customParams[0]) === '{"name":"panose","value":[2,0,5,3,0,0,0,2,0,4]}', 'panose als Liste gespeichert');
   await p.click('#fiNow'); await sleep(40); ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000$/.test((await P()).date), 'Creation Date „Now“');
   // Masters: Liste links, Metrik-Zeilen

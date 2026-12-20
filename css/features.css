@@ -123,3 +123,17 @@
 .dlgBox:has(.nfs) { width: min(820px, 94vw); }
 .nfs { min-width: 0; grid-template-columns: 1fr 290px; }
 .nfsLeft input[type=search] { width: 100%; border: 1px solid var(--line2); border-radius: 7px; padding: 7px 8px; font: 13px var(--font); }
+.fiTable.cp .fiTr { grid-template-columns: 220px 1fr 30px 30px 30px; }
+.cpCols { display: grid; grid-template-columns: 240px 1fr; gap: 10px; min-height: 200px; }
+.cpNames { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; border-right: 1px solid var(--line2); padding-right: 6px; }
+.cpNames button { text-align: left; border: 0; background: none; padding: 4px 8px; border-radius: 6px; cursor: pointer; font: 13px var(--font); }
+.cpNames button.on { background: var(--accSoft); color: var(--accInk); }
+.cpNames button:disabled { opacity: .45; }
+.cpDesc { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.cpDesc em { font-style: normal; color: #333942; line-height: 1.5; }
+.cpDesc .pbtn { align-self: flex-start; }
+#cpLong { width: 100%; font: 12px ui-monospace, monospace; }
+.vfCard { display: grid; grid-template-columns: 34px 80px 1fr 30px; gap: 6px; align-items: center; border: 1px solid var(--line2); border-radius: 8px; padding: 8px; margin: 6px 0; background: #f7faff; }
+.vfCard textarea { grid-column: 1 / -1; width: 100%; font: 12px ui-monospace, monospace; border: 1px solid var(--line2); border-radius: 6px; padding: 6px; }
+.vfCard .vfTag { font-weight: 700; color: var(--accInk); background: var(--accSoft); border-radius: 5px; text-align: center; padding: 2px 0; font-size: 11px; }
+.vfCard input:not([type]) { height: 28px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; }

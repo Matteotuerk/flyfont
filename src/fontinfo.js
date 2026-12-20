@@ -8,7 +8,7 @@ import { EXPORT_PARAMS } from '../engine/exportparams.js';
 import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null;
+let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null, cpSel = null;
 const PAGES = [['font', 'Font'], ['masters', 'Masters'], ['instances', 'Exports'], ['features', 'Features'], ['other', 'Other'], ['notes', 'Notes']];
 
 export function openFontInfo(p) {
@@ -32,7 +32,7 @@ const chk = (key, on, label, hint) => '<label class="chk"' + (hint ? ' title="' 
 const sect = (t, extra) => '<div class="fiSec"><h3>' + t + '</h3>' + (extra || '') + '</div>';
 
 // ---- Achsen: Standardachsen wie in der OpenType-Spezifikation ----
-const STD_AXES = [['Weight', 'wght'], ['Width', 'wdth'], ['Optical Size', 'opsz'], ['Italic', 'ital'], ['Slant', 'slnt']];
+const STD_AXES = [['Weight', 'wght'], ['Width', 'wdth'], ['Optical Size', 'opsz'], ['Italic', 'ital'], ['Slant', 'slnt'], ['Grade', 'GRAD'], ['Thick Stroke', 'XOPQ'], ['Thin Stroke', 'YOPQ'], ['Counter Width', 'XTRA'], ['Uppercase Height', 'YTUC'], ['Lowercase Height', 'YTLC'], ['Ascender Height', 'YTAS'], ['Descender Depth', 'YTDE'], ['Figure Height', 'YTFI'], ['Spacing', 'SPAC'], ['Contrast', 'CNTR'], ['Serif', 'SERF']];
 // ---- Custom Parameters: eigene Kurzbeschreibungen; fx = wirkt beim Flyfont-Export ----
 const CP = [
   { n: 'glyphOrder', d: 'Order of the glyphs in the exported font. One glyph name per entry.', t: 'list', fx: 1, get: (p) => (p.glyphOrder && p.glyphOrder.length ? p.glyphOrder : undefined), set: (p, v) => { p.glyphOrder = v; }, del: (p) => { delete p.glyphOrder; } },
@@ -96,7 +96,7 @@ function fontPage(p) {
     '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
   const rows = cpRows(p);
   h += sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
-    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Flyfont does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + '<button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters. Click + to add one; the list explains each.</div>');
+    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Flyfont does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters. Click + to add one; the list explains each.</div>');
   if (cpPick === 'cp') h += '<div class="fiPick"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
   return h;
 }
@@ -141,17 +141,24 @@ function mastersPage(p) {
 function instancesPage(p) {
   const ax = p.axes || []; const L = p.instances || []; selI = Math.min(selI, Math.max(0, L.length - 1));
   const side = sideList(L.map((x) => ({ name: x.name, sub: (x.weightClass ?? 400) + (x.exports === false ? ' · off' : ''), off: x.exports === false })), selI, 'sel-i',
-    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button></div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
-  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div></div></div>';
+    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button></div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
+  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div>' + vfSection(p) + '</div></div>';
   const i = selI, x = L[i];
-  const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + l + ' (' + n + ')</option>').join('') + '</select>';
+  const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
   const main = '<div class="fiMain">' + sect('Instance') + '<label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="exports"' + (x.exports !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid">' + inf(i, 'Style Name', 'name', x.name, true) +
     '<label class="fi"><span>Weight Class</span>' + sel('weightClass', WEIGHTS, x.weightClass ?? 400) + '</label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + '</div></div>';
-  return '<div class="fiSplit">' + side + main + '</div>';
+  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + vfSection(p) + '</div></div>';
+}
+// Variable Font Settings (Exports +): one variable font file per setting, with its own name and custom parameters
+function vfSection(p) {
+  const vs = p.vfSettings || []; if (!vs.length) return '';
+  return sect('Variable Font Settings') + vs.map((v, k) => '<div class="vfCard"><span class="vfTag">VF</span><label class="chk"><input type="checkbox" data-vf="' + k + '" data-f="active"' + (v.active !== false ? ' checked' : '') + '> Active</label><input data-vf="' + k + '" data-f="name" value="' + esc(v.name || '') + '" placeholder="Name" spellcheck="false"><button class="pbtn" data-del-vf="' + k + '" title="Remove">−</button>' +
+    '<textarea data-vf="' + k + '" data-f="params" rows="2" spellcheck="false" placeholder="Custom parameters, one per line: Variable Font File Name = MyFont-VF">' + esc((v.customParams || []).map((c) => c.name + ' = ' + (Array.isArray(c.value) ? c.value.join(', ') : c.value)).join('\n')) + '</textarea></div>').join('') +
+    '<div class="hint">Each active setting exports its own variable font (File › Export › Variable).</div>';
 }
 // Features: Liste links aus dem Code (Prefix/Klassen/Features), Klick springt zur Zeile
 function feaIndex(code) {
@@ -188,10 +195,16 @@ function render() {
   if (page === 'features') { syncNums(); }
   if (cpPick === 'cp') cpListRender('');
 }
-function cpListRender(q) {
+function cpListRender(q, descOnly) {
   const el = root.querySelector('#cpList'); if (!el) return; const p = P(); const has = new Set(cpRows(p).map((r) => r.n)); const qq = q.toLowerCase();
   const list = CP.filter((c) => !qq || c.n.toLowerCase().includes(qq) || c.d.toLowerCase().includes(qq));
-  el.innerHTML = list.map((c) => '<button data-cp-pick="' + esc(c.n) + '"' + (has.has(c.n) ? ' disabled' : '') + '><b>' + esc(c.n) + '</b>' + (c.fx ? '' : ' <i>saved only</i>') + '<em>' + esc(c.d) + '</em></button>').join('') + (q && !CP.some((c) => c.n.toLowerCase() === qq) ? '<button data-cp-pick="' + esc(q) + '" data-own="1"><b>Add “' + esc(q) + '”</b><em>Own parameter, saved in the file.</em></button>' : '');
+  // like Glyphs: names on the left, the description of the selected one on the right, Add below (double-click adds too)
+  if (!list.some((c) => c.n === cpSel)) cpSel = (list.find((c) => !has.has(c.n)) || list[0] || {}).n || null;
+  const own = q && !CP.some((c) => c.n.toLowerCase() === qq); const sc = cpOf(cpSel);
+  const descHTML = (sc ? '<b>' + esc(sc.n) + '</b><em>' + esc(sc.d) + '</em>' + (sc.fx ? '<div class="hint">Takes effect on export.</div>' : '<div class="hint">Saved in the file; Flyfont does not apply it on export yet.</div>') + '<button class="pbtn primary" data-cp-pick="' + esc(sc.n) + '"' + (has.has(sc.n) ? ' disabled' : '') + '>Add</button>' : '<em>' + (own ? 'Own parameter, saved in the file.' : 'No parameter found.') + '</em>');
+  if (descOnly) { const d = el.querySelector('.cpDesc'); if (d) { d.innerHTML = descHTML; return; } }
+  el.innerHTML = '<div class="cpCols"><div class="cpNames">' + list.map((c) => '<button data-cp-sel="' + esc(c.n) + '" class="' + (c.n === cpSel ? 'on' : '') + '"' + (has.has(c.n) ? ' disabled' : '') + '>' + esc(c.n) + (c.fx ? '' : ' <i>saved only</i>') + '</button>').join('') + (own ? '<button data-cp-pick="' + esc(q) + '" data-own="1">Add own “' + esc(q) + '”</button>' : '') + '</div>' +
+    '<div class="cpDesc">' + (sc ? '<b>' + esc(sc.n) + '</b><em>' + esc(sc.d) + '</em>' + (sc.fx ? '<div class="hint">Takes effect on export.</div>' : '<div class="hint">Saved in the file; Flyfont does not apply it on export yet.</div>') + '<button class="pbtn primary" data-cp-pick="' + esc(sc.n) + '"' + (has.has(sc.n) ? ' disabled' : '') + '>Add</button>' : '<em>' + (own ? 'Own parameter, saved in the file.' : 'No parameter found.') + '</em>') + '</div></div>';
   const s = root.querySelector('#cpSearch'); if (s && document.activeElement !== s) s.focus();
 }
 function scaleTo(newUpm) {
@@ -211,12 +224,17 @@ function addMasterCopy(p, i) { const m = clone(p.masters[i]); let n = m.name + '
 function bind() {
   root.querySelector('.shClose').onclick = close;
   root.querySelector('.shTabs').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) { page = b.dataset.page; cpPick = null; render(); } };
+  root.ondblclick = (e) => { if (e.target.closest('[data-cp-sel]')) { const add = root.querySelector('.cpDesc [data-cp-pick]'); if (add && !add.disabled) add.click(); } };
+  if (!root._cpEdit) root._cpEdit = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-edit]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); if (!inp) return;
+    const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+    if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
   root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
     if (D.selM != null) { selM = +D.selM; render(); return; }
     if (D.selI != null) { selI = +D.selI; cpPick = null; render(); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }
     if (D.addAx != null) { const tag = D.addAx === 'XXXX' ? 'XXXX' : D.addAx; const def = { wght: 400, wdth: 100, opsz: 12, ital: 0, slnt: 0 }[tag] ?? 0; p.axes.push({ name: D.name === 'Custom' ? 'Custom' : D.name, tag }); for (const m of p.masters) m.locs = (m.locs || [m.loc]).concat([def]); for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([def]); cpPick = null; render(); return; }
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
+    if (D.cpSel != null) { cpSel = D.cpSel; root.querySelectorAll('.cpNames [data-cp-sel]').forEach((x) => x.classList.toggle('on', x.dataset.cpSel === cpSel)); const q0 = root.querySelector('#cpSearch'); cpListRender(q0 ? q0.value : '', true); return; }
     if (D.cpAdd != null) { cpPick = cpPick === 'cp' ? null : 'cp'; render(); return; }
     if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; if (c && c.set) c.set(p, def); else (p.customParams = p.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
     if (D.cpDel != null) { const c = cpOf(D.cpDel); if (D.cpi != null) { p.customParams.splice(+D.cpi, 1); if (!p.customParams.length) delete p.customParams; } else if (c && c.del) c.del(p); render(); return; }
@@ -226,6 +244,8 @@ function bind() {
     if (D.delM != null) { const i = +D.delM; const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; selM = Math.max(0, i - 1); render(); return; }
     if (D.addIMenu != null) { cpPick = cpPick === 'inst' ? null : 'inst'; render(); return; }
     if (D.addI != null) { (p.instances = p.instances || []).push({ name: 'Regular', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); selI = p.instances.length - 1; cpPick = null; render(); return; }
+    if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); cpPick = null; render(); return; }
+    if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; render(); return; }
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
     if (D.delI != null) { p.instances.splice(+D.delI, 1); selI = Math.max(0, selI - 1); render(); return; }
@@ -252,6 +272,7 @@ function bind() {
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = m.locs || [m.loc]; l[k] = +t.value; m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; }
       else if (f.startsWith('z_')) { m.zones = Object.assign(zonesOf(p, m.name), m.zones || {}); m.zones[f.slice(2)] = +t.value || 0; if (m.zones.xHeight) m.overshoot = Math.abs(m.zones.xHeight); }
       else { if (t.value === '') delete m[f]; else if (!isNaN(+t.value)) m[f] = +t.value; } }
+    if (t.dataset.vf != null) { const v = p.vfSettings[+t.dataset.vf], f = t.dataset.f; if (f === 'active') v.active = t.checked; else if (f === 'name') v.name = t.value; else if (f === 'params') v.customParams = t.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i2 = l.indexOf('='); const n = (i2 < 0 ? l : l.slice(0, i2)).trim(); const val = i2 < 0 ? '' : l.slice(i2 + 1).trim(); return { name: n, value: /^-?\d+(\.\d+)?$/.test(val) ? +val : val }; }); return; }
     if (t.dataset.inst != null) { const x = p.instances[+t.dataset.inst], f = t.dataset.f;
       if (f === 'exports') { if (t.checked) delete x.exports; else x.exports = false; }
       else if (f === 'isBold' || f === 'isItalic') { if (t.checked) x[f] = true; else delete x[f]; }
