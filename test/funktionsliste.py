@@ -92,7 +92,7 @@ rows = [
 ("Hinting","Manuelles TrueType-Hinting","Manual TT hinting",0,""),
 ("Farbe/Spezial","Farbschrift COLR/CPAL, Layered color","Color fonts",1,"Palette Color Layers (anlegen, Farbe wählen, Reihenfolge, löschen, bearbeiten mit Vorschau aller Farben), Window › Color Palettes…, Export COLR/CPAL mit mehreren Paletten"),
 ("Farbe/Spezial","sbix, SVG-Farbschrift","Color fonts",0,""),
-("Farbe/Spezial","Pixel-Schrift (Pixel-Komponente, Raster)","Pixel font",0,"Engine pixel vorhanden"),
+("Farbe/Spezial","Pixel-Schrift (Pixel-Komponente, Raster)","Pixel font",1,"Pixel-Werkzeug (Rechtsklick auf Pencil): Klick setzt/löscht Komponente „pixel“ im Raster, Ziehen malt; Glyphe pixel automatisch (nicht exportiert); Filter › Pixelate… wandelt Umrisse um"),
 ("Farbe/Spezial","Icon-Fonts / SF Symbol","Icons / SF Symbol",0,""),
 ("Farbe/Spezial","Arabisch / Devanagari / Hangeul (Schreibrichtung, Positionsformen)","Arabic / Devanagari / Hangeul",0,""),
 ("Import","Import aus Illustrator (Einfügen von SVG/PDF-Pfaden)","Importing from Illustrator",1,"SVG aus Zwischenablage, SVG/PDF/AI-Datei"),

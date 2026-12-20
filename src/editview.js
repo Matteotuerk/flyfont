@@ -243,8 +243,10 @@ function drawActive(it, T) {
   if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke(); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
-    L.paths.forEach((Pp, ci) => { if (!Pp.closed || !Pp.pts.length) return; ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero');
-      if (L.paths.length > 1) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+    // Tönung nur auf der tatsächlich gefüllten Fläche (Punzen bleiben weiß, wie Glyphs)
+    const clip = new Path2D(); for (const Pp of L.paths) if (Pp.closed) tracePath(clip, Pp, T);
+    L.paths.forEach((Pp, ci) => { if (!Pp.pts.length) return; if (Pp.closed) { ctx.save(); ctx.clip(clip, 'nonzero'); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); ctx.restore(); }
+      if (L.paths.length > 1 || !Pp.closed) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
   // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)

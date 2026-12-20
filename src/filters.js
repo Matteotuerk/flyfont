@@ -5,6 +5,7 @@
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
 import { hasStroke, strokeOutline } from './monoline.js';
 import { registerColor } from './colorui.js';
+import { registerPixel } from './pixeltool.js';
 import { registerHinting } from './hinting.js';
 import { clone } from './model.js';
 import { draw as drawEdit } from './editview.js';
@@ -181,7 +182,7 @@ export function registerFilters() {
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
   registerColor();
-  registerHinting();
+  registerHinting(); registerPixel();
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
