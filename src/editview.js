@@ -768,7 +768,7 @@ function scaleDrag(d, p, e) {
   const px = hx + p[0] - d.start[0], py = hy + p[1] - d.start[1];
   let sx = fx == null || Math.abs(hx - ox) < 1e-6 ? 1 : (px - ox) / (hx - ox), sy = fy == null || Math.abs(hy - oy) < 1e-6 ? 1 : (py - oy) / (hy - oy);
   if (e.shiftKey) { if (fx == null) sx = sy; else if (fy == null) sy = sx; else { const m = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = sy = m; } }
-  const g = +P().gridSpacing || 0; const S = (q) => [round(ox + (q[0] - ox) * sx, g), round(oy + (q[1] - oy) * sy, g)]; const Sf = (q) => [ox + (q[0] - ox) * sx, oy + (q[1] - oy) * sy];
+  const g = gridStep(); const S = (q) => [round(ox + (q[0] - ox) * sx, g), round(oy + (q[1] - oy) * sy, g)]; const Sf = (q) => [ox + (q[0] - ox) * sx, oy + (q[1] - oy) * sy];
   const L = activeLayer(); L.paths = clone(d.orig.paths); L.anchors = clone(d.orig.anchors); L.components = clone(d.orig.components);
   for (const k of app.sel) { const s2 = k.split(':');
     if (s2[0] === 'n') { const q = L.paths[+s2[1]] && L.paths[+s2[1]].pts[+s2[2]]; if (!q) continue; q.a = S(q.a); q.l = S(q.l); q.r = S(q.r); }
