@@ -11,6 +11,7 @@ import { evalMetric } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
 import { drawPartsOverlay } from './parts.js';
+import { drawMarkPreview } from './anchors.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -234,7 +235,7 @@ function drawActive(it, T) {
     if (c.attr && +c.attr.mask) { ctx.fillStyle = app.sel.has('k:' + k) ? 'rgba(214,80,80,0.18)' : 'rgba(214,80,80,0.08)'; ctx.fill('nonzero'); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(200,70,70,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); return; } // Maske: schneidet aus
     ctx.fillStyle = app.sel.has('k:' + k) ? C.compSel : C.comp; ctx.fill('nonzero');
   });
-  if (!app.bgEdit) drawPartsOverlay(ctx, it.name, L, T);
+  if (!app.bgEdit) { drawPartsOverlay(ctx, it.name, L, T); drawMarkPreview(ctx, L, T); }
   // Pfade
   const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
   if (cstack) for (const s of cstack) { ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
@@ -384,7 +385,7 @@ function hit(p, opts = {}) {
   if (best) return best;
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
-  for (let k = L.components.length - 1; k >= 0; k--) { const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
+  for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
   for (let ci = L.paths.length - 1; ci >= 0; ci--) { const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
   return null;
 }
@@ -617,7 +618,7 @@ function bandSelect(d, shift, nodesOnly) {
   app.sel = new Set(shift ? d.base : []);
   L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
-  L.components.forEach((c, k) => { const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
+  L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben
 function fixSel(ci, at, delta) {

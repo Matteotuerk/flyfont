@@ -63,8 +63,42 @@ function onSidebar(e) {
   editLayer(key === 'mask' ? 'Mask Component' : 'Reverse Component', (L) => { for (const k of ks) { const c = L.components[k]; if (on) c.attr = { ...(c.attr || {}), [key]: 1 }; else if (c.attr) { delete c.attr[key]; if (!Object.keys(c.attr).length) delete c.attr; } } });
   toast(key === 'mask' ? (on ? 'Mask on: the component cuts out of the other shapes.' : 'Mask off.') : (on ? 'Reverse on: path direction of the component is reversed.' : 'Reverse off.'), 'ok');
 }
+// Komponentenname im Info-Feld: Suchliste mit Vorschau und Unicode (Auswahl tauscht die Komponente)
+let pop = null, hits = [], hi = -1;
+function glyphSVG(name) {
+  const f = app.font; const P = f.flatPaths(name, app.master); const b = pathsBounds(P); if (!b) return '<svg width="28" height="28"></svg>';
+  const s = 24 / Math.max(b.xMax - b.xMin, b.yMax - b.yMin, 1); const ox = 14 - (b.xMin + b.xMax) / 2 * s, oy = 14 + (b.yMin + b.yMax) / 2 * s; const m = (p) => (p[0] * s + ox).toFixed(1) + ' ' + (oy - p[1] * s).toFixed(1);
+  let d = ''; for (const Q of P) { const q = Q.pts; if (!q.length) continue; d += 'M' + m(q[0].a); for (let i = 1; i <= q.length; i++) { if (i === q.length && !Q.closed) break; const a = q[i - 1], c = q[i % q.length]; d += 'C' + m(a.r) + ' ' + m(c.l) + ' ' + m(c.a); } if (Q.closed) d += 'Z'; }
+  return '<svg width="28" height="28" viewBox="0 0 28 28"><path d="' + d + '" fill="#2b3a5c"/></svg>';
+}
+function closePop() { if (pop) pop.hidden = true; hits = []; hi = -1; }
+function openPop(inp) {
+  if (!pop) { pop = document.createElement('div'); pop.id = 'compPick'; pop.className = 'compPick'; document.body.appendChild(pop);
+    pop.addEventListener('mousedown', (e) => { const it = e.target.closest('[data-cp]'); if (!it) return; e.preventDefault(); pick(+it.dataset.cp); }); }
+  const q = inp.value.trim().toLowerCase(); const cur = app.tabs[app.tab]; const self = cur && cur.text ? cur.text[cur.active] : null;
+  const all = app.font.glyphs.filter((g) => g.name !== self);
+  const score = (g) => { const n = g.name.toLowerCase(); return !q ? 1 : n === q ? 4 : n.startsWith(q) ? 3 : n.includes(q) ? 2 : 0; };
+  hits = all.map((g) => [g, score(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 30).map((x) => x[0]);
+  hi = hits.length ? 0 : -1;
+  pop.innerHTML = hits.length ? hits.map((g, i) => '<div class="cpRow' + (i === hi ? ' on' : '') + '" data-cp="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>';
+  const r = inp.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.width = Math.max(220, r.width) + 'px';
+  pop.hidden = false; const h = pop.offsetHeight; pop.style.top = (r.top - h - 4 > 8 ? r.top - h - 4 : r.bottom + 4) + 'px';
+}
+function mark() { if (!pop) return; pop.querySelectorAll('.cpRow').forEach((el, i) => el.classList.toggle('on', i === hi)); const el = pop.querySelector('.cpRow.on'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+function pick(i) { const g = hits[i]; const inp = document.getElementById('ib_cref'); closePop(); if (!g || !inp) return; inp.value = g.name; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+
 let init = false;
 export function initCompAttr() {
   hooks.palettes.push(compPalette);
-  if (!init) { init = true; const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar); }
+  if (init) return; init = true;
+  const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
+  document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });
+  document.addEventListener('input', (e) => { if (e.target.id === 'ib_cref') openPop(e.target); });
+  document.addEventListener('focusout', (e) => { if (e.target.id === 'ib_cref') setTimeout(closePop, 120); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'ib_cref' || !pop || pop.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (hits.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; mark(); } }
+    else if (e.key === 'Enter' && hi >= 0 && hits[hi] && e.target.value.trim() !== hits[hi].name && !app.font.glyph(e.target.value.trim())) { e.target.value = hits[hi].name; closePop(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closePop(); }
+  }, true);
 }

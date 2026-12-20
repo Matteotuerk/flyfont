@@ -58,6 +58,7 @@ export function compToShape(c) {
   if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
   if (c.alignment != null) sh.alignment = c.alignment;
   if (c.anchor) sh.anchor = c.anchor;
+  if (c.locked) sh.locked = 1;
   if (c.attr && Object.keys(c.attr).length) sh.attr = { ...c.attr };
   return sh;
 }
@@ -140,6 +141,7 @@ export function shapeToComp(sh) {
   if (sh.piece) c.piece = { ...sh.piece };
   if (sh.alignment != null) c.alignment = sh.alignment;
   if (sh.anchor) c.anchor = String(sh.anchor);
+  if (+sh.locked) c.locked = true;
   if (sh.attr && typeof sh.attr === 'object' && Object.keys(sh.attr).length) c.attr = { ...sh.attr };
   return c;
 }
