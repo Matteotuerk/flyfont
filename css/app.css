@@ -512,3 +512,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .tFlip { gap: 8px; align-items: center; }
 .tFlip button { width: 44px !important; height: 44px !important; }
 .tFlip button svg { width: 32px; height: 32px; }
+.fitDots .fitPm { font-size: 13px; color: var(--mut); width: 10px; text-align: center; user-select: none; }
