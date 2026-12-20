@@ -7,6 +7,7 @@ import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tool
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
 import { evalMetric } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
+import { drawCompatLines } from './compat.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -216,13 +217,10 @@ function drawActive(it, T) {
   if (app.settings.showMasters && !app.bgEdit) {
     const g = app.font.glyph(it.name);
     app.font.masters.forEach((M, mi) => {
-      if (M === app.master || !g || !g.layers[M]) return;
+      if (!g || !g.layers[M] || g.layers[M] === L) return;
       ctx.beginPath(); for (const Pp of app.font.flatPaths(it.name, M)) tracePath(ctx, Pp, T);
       ctx.strokeStyle = masterColor(mi); ctx.globalAlpha = 0.75; ctx.lineWidth = 1.2; ctx.stroke();
-      // gewählte Punkte: Linie zum selben Punkt im anderen Master
-      const LM = g.layers[M]; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.beginPath();
-      for (const k of app.sel) { const s2 = k.split(':'); if (s2[0] !== 'n') continue; const q = L.paths[+s2[1]] && L.paths[+s2[1]].pts[+s2[2]]; const m = LM.paths[+s2[1]] && LM.paths[+s2[1]].pts[+s2[2]]; if (!q || !m) continue; const a1 = T(q.a), b1 = T(m.a); ctx.moveTo(a1[0], a1[1]); ctx.lineTo(b1[0], b1[1]); ctx.rect(b1[0] - 2, b1[1] - 2, 4, 4); }
-      ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 1; drawCompatLines(ctx, L, g.layers[M], T, masterColor(mi));
     });
   }
   // Komponenten (grau gefüllt)

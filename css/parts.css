@@ -29,3 +29,11 @@
 .partAlign { display: inline-flex; gap: 2px; }
 .partAlign button { border: 1px solid var(--line2); background: #fff; border-radius: 5px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
 .partAlign button.on { background: var(--accSoft); color: var(--accInk); border-color: var(--acc); }
+/* Show Master Compatibility: Liste oben links in der Zeichenfläche */
+.compatBox { position: absolute; left: 12px; top: 12px; z-index: 4; width: 300px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(40,80,150,.10); padding: 10px 12px; font-size: 12px; color: #333942; }
+.compatBox .cbH { font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.compatBox .cbBad { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #fde7e7; color: var(--err); font-size: 11px; }
+.compatBox .cbOk { color: var(--ok); }
+.compatBox ul { margin: 4px 0 8px; padding-left: 16px; } .compatBox li { margin: 2px 0; } .compatBox li.fixable { color: var(--accInk); }
+.compatBox p { margin: 2px 0 0; color: #5a6475; }
+.vfBar.vfFloat { position: absolute; right: 10px; top: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(247,249,253,.95); z-index: 2; }
