@@ -499,6 +499,7 @@ function selectDown(e, p, sp) {
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
+  if (h.type === 'handle' && keys.length === 1) ui.drag.handleKey = keys[0]; // Umschalt: Griff rastet waagrecht/senkrecht ein
   if (h.type === 'node' && !ca && (mode === null || mode === 'slide' || mode === 'noHandles')) ui.drag.altNode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles'; // Alt auch während des Ziehens
   if (mode === 'dup') ui.drag.label = 'Duplicate';
   changed('sel');
@@ -541,11 +542,15 @@ function startMove(p, mode, extra, before) {
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
   d.moved = true;
-  if (shift) { dv = Math.abs(dv[0]) >= Math.abs(dv[1]) ? [dv[0], 0] : [0, dv[1]]; } // Umschalt: nur waagrecht oder senkrecht (90°), wie Glyphs
+  if (shift && !d.handleKey) { dv = Math.abs(dv[0]) >= Math.abs(dv[1]) ? [dv[0], 0] : [0, dv[1]]; } // Umschalt: nur waagrecht oder senkrecht (90°), wie Glyphs
   const L = activeLayer();
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
-  moveSelection(L, d.orig, dv, true); changed('layer');
+  moveSelection(L, d.orig, dv, true);
+  if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
+    if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];
+      if (q.smooth) { const o = sd === 'l' ? 'r' : 'l'; const ol = len(sub(q[o], q.a)), nv = sub(q[sd], q.a), nl = len(nv); if (ol > 1e-6 && nl > 1e-6) q[o] = [Math.round((q.a[0] - nv[0] / nl * ol) * 100) / 100, Math.round((q.a[1] - nv[1] / nl * ol) * 100) / 100]; } } }
+  changed('layer');
 }
 // Ziehen mit Sondertasten; L ist frisch aus d.orig kopiert
 function dragSpecial(L, d, dv) {

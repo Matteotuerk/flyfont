@@ -56,6 +56,7 @@ export function compToShape(c) {
   if (sx !== 1 || sy !== 1) sh.scale = T(sx, sy);
   if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
   if (c.alignment != null) sh.alignment = c.alignment;
+  if (c.anchor) sh.anchor = c.anchor;
   return sh;
 }
 export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
@@ -136,6 +137,7 @@ export function shapeToComp(sh) {
   if (sh.transform) { const t = String(sh.transform).replace(/[{}]/g, '').split(',').map(Number); if (t.length === 6) { c.x = t[4]; c.y = t[5]; const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]); if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) { c.sx = sx * (t[0] * t[3] - t[1] * t[2] < 0 ? -1 : 1); c.sy = sy; } const ang = Math.atan2(t[1], t[0]) * 180 / Math.PI; if (Math.abs(ang) > 1e-6) c.angle = Math.round(ang * 1000) / 1000; } }
   if (sh.piece) c.piece = { ...sh.piece };
   if (sh.alignment != null) c.alignment = sh.alignment;
+  if (sh.anchor) c.anchor = String(sh.anchor);
   return c;
 }
 // Hintergründe aus der Datei holen (die Engine liest sie nicht)

@@ -48,3 +48,8 @@
 .partCtl .tNum.sm { width: 64px; }
 .pbtn.sm { padding: 2px 7px; font-size: 11px; }
 [data-pal="parts"] .prow { flex-wrap: wrap; } [data-pal="parts"] .prow .pbtn { flex: 1 1 40%; }
+.smartHead { font-weight: 600; font-size: 12px; margin: 0 0 4px; }
+.smartRow > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgRow { grid-template-columns: 110px 1fr 120px; }
+.sgRow span input.num { width: 52px; }
+.pal.flash { box-shadow: 0 0 0 2px var(--acc) inset; transition: box-shadow .3s; }
