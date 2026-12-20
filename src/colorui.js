@@ -60,7 +60,8 @@ async function paletteDialog() {
       (pi ? '<button class="btn" data-cp="delp" data-p="' + pi + '" title="Remove palette">×</button>' : '') + '</div>').join('');
   };
   const body = '<p class="ocHint" style="margin-top:0">Every palette has the same number of colors. Color layers use the color number; other palettes are alternatives (for example dark mode).</p><div id="cpBox" class="cpBox"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cpAddC">+ Color</button><button class="btn" id="cpDelC">− Last Color</button><button class="btn" id="cpAddP">+ Palette</button></div>';
+    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cpAddC">+ Color</button><button class="btn" id="cpDelC">− Last Color</button><button class="btn" id="cpAddP">+ Palette</button></div>' +
+    '<label class="ocChk" style="margin-top:12px"><input type="checkbox" id="cpSvg"' + (app.font.project.svgTable ? ' checked' : '') + '> Also export an SVG table (same color layers, for apps without COLR)</label>';
   setTimeout(() => {
     render();
     $('#cpBox').oninput = (e) => { const t = e.target; const pi = +t.dataset.p, k = +t.dataset.k; const P = pals[pi]; while (P.length <= k) P.push({ ...(P[P.length - 1] || { hex: '#000000', a: 1 }) }); if (t.dataset.cp === 'c') P[k].hex = t.value; if (t.dataset.cp === 'a') P[k].a = Math.max(0, Math.min(100, +t.value || 0)) / 100; };
@@ -69,9 +70,9 @@ async function paletteDialog() {
     $('#cpDelC').onclick = () => { for (const P of pals) if (P.length > 1) P.pop(); render(); };
     $('#cpAddP').onclick = () => { pals.push(clone(pals[0])); render(); };
   }, 20);
-  const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; const svgT = !!($('#cpSvg') && $('#cpSvg').checked);
   const n = Math.max(...pals.map((P) => P.length)); pals = pals.map((P) => Array.from({ length: n }, (_, k) => P[k] || P[P.length - 1]));
-  editFont('Color Palettes', (f) => setPalettes(f.project, pals)); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
+  editFont('Color Palettes', (f) => { setPalettes(f.project, pals); if (svgT) f.project.svgTable = true; else delete f.project.svgTable; }); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
 }
 
 let init = false;
