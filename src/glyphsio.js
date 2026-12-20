@@ -1,6 +1,7 @@
 // Flyfont – .glyphs genau lesen und schreiben
 // Die Engine liefert die Schrift-Ebene (Master, Achsen, Exporte, Features, Kerning …). Die Glyphen-Ebenen
 // (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Flyfont direkt aus seinem Modell – so geht nichts verloren.
+import { onlyStrokeAttr } from './monoline.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T } from '../engine/glyphsfile.js';
 
@@ -29,7 +30,7 @@ export function shapeToPath(sh) {
     if (off.length >= 2) { pts[pts.length - 1].r = off[0]; pts[0].l = off[off.length - 1]; }
     pts.unshift(pts.pop()); // Glyphs: letzter Knoten = Startpunkt
   }
-  return { closed, pts };
+  const P = { closed, pts }; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; return P;
 }
 // ---- Pfad → Knoten ----
 export function pathToShape(P) {
@@ -37,13 +38,15 @@ export function pathToShape(P) {
   const kind = (p, curve) => (curve ? 'c' : 'l') + (p.smooth ? 's' : '');
   if (P.closed) {
     for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
-    return { closed: 1, nodes };
+    return withAttr(P, { closed: 1, nodes });
   }
-  if (!n) return { closed: 0, nodes };
+  if (!n) return withAttr(P, { closed: 0, nodes });
   nodes.push(T(r3(pts[0].a[0]), r3(pts[0].a[1]), 'l'));
   for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
-  return { closed: 0, nodes };
+  return withAttr(P, { closed: 0, nodes });
 }
+// Strich-Attribute (Kontur) wie Glyphs 3 vor closed/nodes
+const withAttr = (P, sh) => (P.attr && Object.keys(P.attr).length ? { attr: { ...P.attr }, ...sh } : sh);
 function compToShape(c) {
   const sh = { ref: c.ref };
   if (c.angle) sh.angle = +c.angle;
@@ -67,7 +70,7 @@ export function readLayers(d, font) {
     for (const L of gd.layers || []) {
       if (L.associatedMasterId) continue; const m = names[ids.indexOf(L.layerId)]; const FL = m && g.layers[m]; if (!FL) continue;
       const shapes = L.shapes || (L.paths || []);
-      if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length)) continue;
+      if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length && !onlyStrokeAttr(sh.attr))) continue;
       FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath);
       const comps = (L.shapes ? L.shapes.filter((sh) => sh.ref) : (L.components || [])).map(shapeToComp);
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];

@@ -50,7 +50,7 @@ export function snapshotLayer(name, master) { const L = app.font.layer(name, mas
 // Aufbau einer Ebene: Pfade (offen/zu + Punktzahl), Komponenten, Anker – gleich = kompatibel
 export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
 export let propagating = false;
-export const hooks = { afterLayer: null };
+export const hooks = { afterLayer: null, palettes: [] };
 function otherMasters() { return app.settings.allMasters && !app.bgEdit ? app.font.masters.filter((m) => m !== app.master) : []; }
 const dxy = (o, b, a) => { o[0] += a[0] - b[0]; o[1] += a[1] - b[1]; };
 // Änderung als Verschiebung übertragen: jeder Punkt bekommt dieselbe Bewegung wie im aktiven Master

@@ -3,6 +3,7 @@
 // Koordinaten sind absolut wie in Glyphs: x = 0 ist der linke Rand der Dickte, LSB = linke Kante der Umrisse.
 // Pfad: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] }  (l/r = Griffe; ohne Griff gleich a)
 import * as GW from '../engine/fontbuilder.js';
+import { withStrokes } from './monoline.js';
 
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -40,7 +41,7 @@ export class Font {
   // Liefert alle Pfade einer Ebene, Komponenten aufgelöst (für Zeichnen, Maße, Export)
   flatPaths(name, master, depth = 0) {
     const L = this.layer(name, master); if (!L) return [];
-    const out = L.paths.slice();
+    const out = withStrokes(L.paths).slice();
     if (depth < 8) for (const c of L.components) {
       const sub = this.smartPaths(c, master) || this.flatPaths(c.ref, master, depth + 1); const t = compMatrix(c);
       for (const P of sub) out.push(transformPath(P, t));
@@ -126,7 +127,7 @@ export class Font {
       const raw = { name: g.name, layers: {} };
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        raw.layers[m] = { contours: L.paths.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        raw.layers[m] = { contours: withStrokes(L.paths).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
         if (L.components.length) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
         const b = this.bounds(g.name, m);
         const compOnly = L.components.length && !L.paths.length;
