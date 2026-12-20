@@ -176,6 +176,8 @@ export function drawToolOverlay(ctx, T, scale) {
   if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
   if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
     const lbl = app.tool === 'rotate' ? (Math.round((D.angle || 0) * 1800 / Math.PI) / 10) + '°' : Math.round((D.sx ?? 1) * 100) + ' % × ' + Math.round((D.sy ?? 1) * 100) + ' %'; pill(ctx, lbl, c[0] + 10, c[1] - 24, font); }
+  if (app.tool === 'shape' && D.ci != null) { const L = activeLayer(); const P = L && L.paths[D.ci]; if (P && P.pts.length) { // Größenschild B×H am Zeiger wie Glyphs
+    const xs = P.pts.map((q) => q.a[0]), ys = P.pts.map((q) => q.a[1]); const w = Math.round(Math.max(...xs) - Math.min(...xs)), h = Math.round(Math.max(...ys) - Math.min(...ys)); const b = T(D.b); pill(ctx, w + ' × ' + h, b[0] + 12, b[1] + 8, font); } }
   if (D.kind === 'knife' || D.kind === 'measure') {
     const a = T(D.a), b = T(D.b); ctx.strokeStyle = D.kind === 'knife' ? '#e0573b' : '#1a9e75'; ctx.lineWidth = 1.2; ctx.setLineDash(D.kind === 'knife' ? [5, 3] : []); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
     if (D.kind === 'measure') {
