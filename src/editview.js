@@ -12,6 +12,8 @@ let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
 
 export const MASTER_COLORS = ['#2f6fdf', '#e0573b', '#1a9e75', '#9b51e0', '#c98a00', '#0aa1c4', '#d14f9a', '#5b6b7f'];
+const SHAPE_TINTS = ['rgba(120,190,90,0.16)', 'rgba(80,160,210,0.16)', 'rgba(230,170,60,0.16)', 'rgba(180,110,210,0.16)', 'rgba(220,100,120,0.16)', 'rgba(60,180,170,0.16)'];
+export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', gelb: '#e8c547', 'hellgrün': '#8fd16a', 'grün': '#2f9e44', hellblau: '#6cc4f0', blau: '#2f6fdf', lila: '#8e5cd9', pink: '#e05fb5', grau: '#b5b5b5', dunkelgrau: '#555555' };
 export function masterColor(i) { return MASTER_COLORS[i % MASTER_COLORS.length]; }
 const C = {
   bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(23,23,26,0.07)',
@@ -178,11 +180,11 @@ function metricLines() {
   return out.filter((x) => !isNaN(x.y));
 }
 
-// Rote Leiste wie Glyphs: Glyphe ragt über die Ober- bzw. unter die Unterlänge hinaus (wird beim Export ggf. abgeschnitten)
+// Farbmarkierung wie Glyphs: farbige Leiste über der Glyphe (Breite der Glyphe, oberhalb der Oberlänge)
 function overBar(it, T) {
-  const b = app.font.bounds(it.name, app.master); if (!b) return; const p = P(); const L = app.font.layer(it.name, app.master); ctx.fillStyle = 'rgba(229,72,77,0.85)';
-  if (b.yMax > p.ascender + 0.5) { const a = T([0, p.ascender]), c = T([L.width, p.ascender]); ctx.fillRect(a[0], a[1] - 4, c[0] - a[0], 3); }
-  if (b.yMin < p.descender - 0.5) { const a = T([0, p.descender]), c = T([L.width, p.descender]); ctx.fillRect(a[0], a[1] + 1, c[0] - a[0], 3); }
+  const g = app.font.glyph(it.name); const col = g && g.extra && g.extra.color; if (!col) return; const hex = (COLOR_HEX[col] || ''); if (!hex) return;
+  const p = P(); const L = app.font.layer(it.name, app.master); const a = T([0, p.ascender]), c = T([L.width, p.ascender]);
+  ctx.fillStyle = hex; ctx.globalAlpha = 0.75; ctx.fillRect(a[0], a[1] - 9, c[0] - a[0], 6); ctx.globalAlpha = 1;
 }
 function drawMissing(it, T) {
   const p = P(); const a = T([0, p.ascender]), b = T([it.w, p.descender]);
@@ -232,7 +234,17 @@ function drawActive(it, T) {
   // Pfade
   ctx.beginPath(); for (const Pp of L.paths) tracePath(ctx, Pp, T);
   ctx.fillStyle = C.fillActive; ctx.fill('nonzero');
+  // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
+  if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
+    L.paths.forEach((Pp, ci) => { if (!Pp.closed || !Pp.pts.length) return; ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero');
+      if (L.paths.length > 1) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+  }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
+  // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)
+  for (const h of (L.hints || []).filter((x) => !x.raw)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
+    ctx.fillStyle = 'rgba(214,137,16,0.13)'; ctx.strokeStyle = 'rgba(214,137,16,0.8)'; ctx.lineWidth = 1;
+    if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
+    else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
   if (app.settings.showBBox) { const bb = pathsBounds(app.font.flatPaths(it.name, app.master)); if (bb) { const a1 = T([bb.xMin, bb.yMax]), b1 = T([bb.xMax, bb.yMin]); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#9b51e0'; ctx.strokeRect(a1[0] + 0.5, a1[1] + 0.5, b1[0] - a1[0], b1[1] - a1[1]); ctx.setLineDash([]); } }
   // Griffe
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
@@ -615,8 +627,10 @@ function penDrag(d, p0, e) {
   // Ziehen = Griffe: in Zeichenrichtung r (am Ende) bzw. l (am Anfang)
   const forward = !(ui.pen && ui.pen.end === 0) || d.closing;
   const out = forward ? 'r' : 'l', inn = forward ? 'l' : 'r';
-  q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = !e.altKey;
-  if (e.altKey) q[inn] = q[inn] && d.closing ? q[inn] : d.start.slice();
+  // wie Glyphs: mit Alt nur den ausgehenden Griff ziehen – der eingehende bleibt, wo er beim Drücken war (Ecke)
+  if (e.altKey) { if (!d.frozen) d.frozen = d.dragged && !d.closing ? q[inn].slice() : d.closing ? q[inn].slice() : d.start.slice(); q[out] = add(d.start, dv); q[inn] = d.frozen; q.smooth = false; }
+  else { d.frozen = null; q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = true; }
+  d.dragged = true;
   changed('layer');
 }
 function constrain45(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [round(a[0] + Math.cos(ang) * l, 1), round(a[1] + Math.sin(ang) * l, 1)]; }

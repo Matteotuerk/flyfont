@@ -35,5 +35,10 @@
 20. **Glyph › Component from Selection:** Teil eines Buchstabens wählen, Befehl aufrufen, Namen eingeben. Der Teil wird eigene Glyphe und als Komponente eingesetzt (in allen passenden Mastern).
 21. **Komponente anklicken:** im Info-Feld unten erscheint rechts der Komponenten-Teil. Name eintippen tauscht die Komponente, dazu X/Y, Breite/Höhe in % und Drehung. Der Pfeil öffnet die Komponente. Links oben im Info-Feld stehen Pfade ◇ Punkte · Komponenten.
 22. **Rechtsklick** in der Edit-Ansicht oder Übersicht: unten Farbpunkte für die Markierung und „Export“ ein/aus.
+23. **Farbmarkierung** (Rechtsklick › Farbpunkt): In der Edit-Ansicht erscheint eine farbige Leiste über der Glyphe, der Kopf im Info-Feld wird eingefärbt.
+24. **Mehrere Master:** Jede Form bekommt eine eigene helle Farbe und eine Nummer am Startpunkt (Reihenfolge für die Kompatibilität). Ausschalten unter View › Show Shape Order.
+25. **Mehrere Punkte wählen:** Im Info-Feld rechts gibt es neun kleine Kästchen. Damit wählst du, auf welchen Punkt sich X/Y und das Skalieren mit W/H beziehen (z. B. oben links).
+26. **Zwei Punkte eines Stamms wählen › Rechtsklick › Add Vertical Hint** (bzw. Horizontal). Ein oranges Band zeigt den Hint. Path › Other › Remove Hints entfernt ihn.
+27. **Zeichnen-Werkzeug:** Kurvenpunkt ziehen, dabei Alt drücken: nur der ausgehende Griff bewegt sich weiter, der andere bleibt (Ecke).
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.

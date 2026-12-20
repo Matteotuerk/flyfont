@@ -418,3 +418,7 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 #ctxMenu .ctxColors button.none { background: #fff; position: relative; }
 #ctxMenu .ctxColors button.none::after { content: ''; position: absolute; left: 6px; top: -1px; width: 1px; height: 15px; background: #e5484d; transform: rotate(45deg); }
 #ctxMenu .ctxColors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--acc); }
+#infoBox .ib-ref { display: inline-grid; grid-template-columns: repeat(3, 7px); gap: 2px; margin-left: 6px; }
+#infoBox .ib-ref button { width: 7px; height: 7px; padding: 0; border: 1px solid var(--mut2); background: #fff; border-radius: 1px; cursor: pointer; }
+#infoBox .ib-ref button.on { background: var(--acc); border-color: var(--acc); }
+#infoBox .ib-sc { margin-left: auto; font-size: 10.5px; color: var(--mut2); }

@@ -127,7 +127,11 @@ rows = [
 ("Grundlagen","Marks-Untergruppen Combining/Modifier/Legacy","Video Building Diacritics",1,""),
 ("Grundlagen","Rechtsklick Edit/Übersicht: Farbmarkierung und Export","Video Building Diacritics",1,""),
 ("Grundlagen","Punkt-/Pfad-/Komponentenzähler im Info-Feld","Video Drawing Paths",1,""),
-("Ansicht","Rote Leiste, wenn eine Glyphe über Ober-/Unterlänge ragt","Video",1,""),
+("Ansicht","Farbmarkierung als Leiste über der Glyphe + farbiger Kopf im Info-Feld","Video How to draw letters",1,""),
+("Ansicht","Formen-Reihenfolge: jede Form eigene Farbe + Nummer (mehrere Master), View › Show Shape Order","Video How to draw letters",1,""),
+("Grundlagen","Info-Feld: Bezugspunkt 3×3 für X/Y und W/H, gewählte/alle Punkte","Video How to draw letters",1,""),
+("Pfade","Add Horizontal/Vertical Hint (Rechtsklick), Remove Hints; .glyphs + CFF-Export","Video Working with paths",1,""),
+("Zeichnen","Zeichnen: Alt löst nur den ausgehenden Griff, eingehender bleibt","Video Working with paths",1,""),
 ]
 w = sum(r[3] for r in rows); n = len(rows)
 areas = []
