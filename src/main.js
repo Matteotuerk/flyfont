@@ -20,6 +20,7 @@ import { measureDimensions } from '../engine/stems.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
+import { registerFilters } from './filters.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -376,7 +377,7 @@ function drawPreview() {
 }
 
 // =============== Bearbeiten-Befehle ===============
-function selNodes() { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') out.push([+s[1], +s[2]]); } return out; }
+export function selNodes() { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') out.push([+s[1], +s[2]]); } return out; }
 function selPathIdx() { const set = new Set(); for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n' || s[0] === 'h') set.add(+s[1]); } return [...set]; }
 function nudge(dx, dy) { editLayer('Move', (L) => { moveSelection(L, clone(L), [dx, dy], false); }); }
 function deleteSel() {
@@ -859,7 +860,7 @@ function registerCommands() {
   // Filter
   cmd('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
   cmd('fOffset', 'Filter', 'Offset Curve…', '', () => offsetCurveDlg(), { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
-  for (const [id, l] of [['fShapeOrder', 'Shape Order'], ['fExtrude', 'Extrude'], ['fGlyphImage', 'Glyph as Image'], ['fRoughen', 'Roughen'], ['fRoundCorners', 'Round Corners'], ['fHatch', 'Hatch Outline'], ['fRoundedFont', 'Rounded Font']]) todo(id, 'Filter', l);
+  registerFilters();
   // View
   cmd('zoomIn', 'View', 'Zoom In', 'Ctrl+Plus,Ctrl+=', () => zoomBy(1.5), { enabled: isEdit });
   cmd('zoomOut', 'View', 'Zoom Out', 'Ctrl+Minus', () => zoomBy(1 / 1.5), { enabled: isEdit });
@@ -936,7 +937,7 @@ const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
-  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }],
+  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
@@ -1031,6 +1032,7 @@ function createComposite() {
 // Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
 // ---- Filter › Offset Curve (wie Glyphs: Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible) ----
 let lastFilter = null;
+export function setLastFilter(f) { lastFilter = f; }
 function smoothFlags(P) { P.pts.forEach((q) => { const a = sub(q.l, q.a), b = sub(q.r, q.a); const la = len(a), lb = len(b); q.smooth = la > 0.01 && lb > 0.01 && Math.abs(a[0] * b[1] - a[1] * b[0]) / (la * lb) < 0.02 && (a[0] * b[0] + a[1] * b[1]) < 0; }); return P; }
 export function offsetLayerPaths(L, o, only) {
   const h = +o.h || 0, v = o.v === '' || o.v == null ? h : +o.v || 0; const out = []; let skipped = 0;

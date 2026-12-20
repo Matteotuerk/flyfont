@@ -1,0 +1,179 @@
+// Flyfont – Menü „Filter“ (Round Corners, Roughen, Hatch Outline, Extrude, Rounded Font, Shape Order, Glyph as Image)
+// und eigene Pfad-Befehle am Ende des Menüs „Path“ (Harmonize, Cursivy).
+// Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
+// in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
+import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings } from './app.js';
+import { clone } from './model.js';
+import { draw as drawEdit } from './editview.js';
+import { download } from './io.js';
+import { dialog, selNodes, setLastFilter } from './main.js';
+import * as F from '../engine/glyphfilters.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const isEdit = () => curTab().type === 'edit';
+const isFont = () => curTab().type === 'font';
+const canRun = () => (isEdit() && !!activeLayer()) || (isFont() && app.fontSel.size > 0);
+
+// ---- Auswahl ----
+// Pfad-Indizes mit gewählten Punkten (null = keine Auswahl → alle Pfade)
+function selPaths() { if (!isEdit()) return null; const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; }
+// gewählte Punkte je Pfad: Map ci → Set(i)
+function selPoints() { if (!isEdit()) return null; const m = new Map(); for (const [ci, i] of selNodes()) { if (!m.has(ci)) m.set(ci, new Set()); m.get(ci).add(i); } return m.size ? m : null; }
+
+// ---- Ziel: aktive Ebene oder gewählte Glyphen in der Übersicht ----
+function applyTo(label, fn) {
+  if (isEdit()) { const only = { paths: selPaths(), points: selPoints() }; let res; editLayer(label, (L) => { res = fn(L, L === activeLayer() ? only : { paths: null, points: null }); }); app.sel.clear(); return res; }
+  const names = [...app.fontSel]; let n = 0;
+  editFont(label, (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; fn(L, { paths: null, points: null }); n++; } });
+  return n;
+}
+// Pfade ersetzen: nur die gewählten (only) werden durch fn(liste) ersetzt, die übrigen bleiben an ihrem Platz
+function replacePaths(L, only, fn) {
+  const pick = L.paths.filter((_, ci) => !only || only.has(ci)); if (!pick.length) return;
+  const keep = L.paths.filter((_, ci) => only && !only.has(ci)); L.paths = keep.concat(fn(pick));
+}
+
+// ---- Dialog mit Feldern ----
+// fields: [{ id, label, type: 'num'|'chk'|'pct', def }]
+function formHTML(fields, st) {
+  return '<div class="ocGrid">' + fields.map((f) => {
+    const v = st[f.id] ?? f.def;
+    if (f.type === 'chk') return '<span></span><label class="ocChk"><input type="checkbox" id="ff_' + f.id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
+    if (f.type === 'pct') return '<label>' + esc(f.label) + '</label><div class="ocPos"><input type="range" id="ff_' + f.id + '" min="0" max="100" value="' + v + '"><output>' + v + ' %</output></div>';
+    return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '"' + (f.step ? ' step="' + f.step + '"' : '') + '>';
+  }).join('') + '</div>';
+}
+function readForm(fields) { const o = {}; for (const f of fields) { const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
+
+// Allgemeiner Filter-Ablauf: Dialog, Vorschau, Anwenden, Rerun merken
+async function filterDialog(id, title, fields, apply, hint) {
+  if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
+  const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
+  const L0 = isEdit() ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
+  const scope = isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
+  const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
+  const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
+  setTimeout(preview, 30);
+  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview });
+  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; drawEdit(); }
+  if (r !== 'ok') return;
+  all[id] = o; saveSettings();
+  const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
+  run(); setLastFilter(run);
+}
+
+// ---------------- die Filter ----------------
+function roundCornersDlg() {
+  filterDialog('roundCorners', 'Round Corners', [{ id: 'radius', label: 'Radius', type: 'num', def: 30 }, { id: 'visual', label: 'Visual Corrections', type: 'chk', def: true }],
+    (L, o, on) => { L.paths = L.paths.map((P, ci) => { if (on.paths && !on.paths.has(ci)) return P; const pts = on.points && on.points.get(ci); const r = F.roundCornersPath(P, o.radius, { visual: o.visual, only: pts || null }); return r.path; }); },
+    'Positive radius rounds outer corners, negative radius rounds inner corners. Selected points: only those corners.');
+}
+function roughenDlg() {
+  filterDialog('roughen', 'Roughen', [{ id: 'seg', label: 'Segment Length', type: 'num', def: 20 }, { id: 'h', label: 'Horizontal', type: 'num', def: 5 }, { id: 'v', label: 'Vertical', type: 'num', def: 5 }, { id: 'angle', label: 'Angle', type: 'num', def: 0 }],
+    (L, o, on) => { let seed = 7; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
+}
+function hatchDlg() {
+  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', label: 'Origin X', type: 'num', def: 0 }, { id: 'oy', label: 'Origin Y', type: 'num', def: 0 }, { id: 'width', label: 'Stroke Width', type: 'num', def: 20 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width.');
+}
+function extrudeDlg() {
+  filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'removeOverlap', label: 'Remove Overlap', type: 'chk', def: true }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, o)));
+}
+function roundedFontDlg() {
+  filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius)), 'Every corner becomes round. Good for rounded terminals of a whole font.');
+}
+
+// ---------------- Shape Order ----------------
+// Alle Master nebeneinander, Pfade nummeriert. Zwei Formen anklicken tauscht sie. „Match First Master“ ordnet automatisch.
+function thumb(P, all, key, k, sel) {
+  const b = (() => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const Q of all) for (const q of Q.pts) { x0 = Math.min(x0, q.a[0]); y0 = Math.min(y0, q.a[1]); x1 = Math.max(x1, q.a[0]); y1 = Math.max(y1, q.a[1]); } return [x0, y0, x1, y1]; })();
+  const w = Math.max(1, b[2] - b[0], b[3] - b[1]) * 1.1; const T = (v) => (v[0] - b[0] + w * 0.05).toFixed(1) + ' ' + (b[3] - v[1] + w * 0.05).toFixed(1);
+  const d = (Q) => { let s = 'M' + T(Q.pts[0].a); const n = Q.closed ? Q.pts.length : Q.pts.length - 1; for (let i = 0; i < n; i++) { const p = Q.pts[i], q = Q.pts[(i + 1) % Q.pts.length]; s += ' C' + T(p.r || p.a) + ' ' + T(q.l || q.a) + ' ' + T(q.a); } return s + (Q.closed ? 'Z' : ''); };
+  return '<button class="soCell' + (sel ? ' on' : '') + '" data-so="' + key + '" title="Path ' + (k + 1) + ': ' + P.pts.length + ' points"><svg viewBox="0 0 ' + w.toFixed(1) + ' ' + w.toFixed(1) + '" width="44" height="44">' + all.map((Q) => '<path d="' + d(Q) + '" fill="none" stroke="#c9d6ea" stroke-width="' + (w / 60).toFixed(2) + '"/>').join('') + '<path d="' + d(P) + '" fill="#2f6fdf" fill-opacity=".35" stroke="#2f6fdf" stroke-width="' + (w / 40).toFixed(2) + '"/></svg><span>' + (k + 1) + ' · ' + P.pts.length + '</span></button>';
+}
+async function shapeOrderDlg() {
+  const name = activeGlyphName(); if (!name) return toast('Open a glyph first.', 'warn');
+  const g = app.font.glyph(name); const ms = app.font.masters; const work = {}; for (const m of ms) work[m] = clone((g.layers[m] || { paths: [] }).paths);
+  let pick = null;
+  const render = () => {
+    const ref = work[ms[0]]; const rows = ms.map((m) => { const ok = work[m].length === ref.length && work[m].every((P, i) => P.pts.length === ref[i].pts.length && P.closed === ref[i].closed);
+      return '<div class="soRow"><div class="soName">' + esc(m) + (ok ? '' : ' <b class="soBad" title="Point counts differ from the first master">!</b>') + '</div><div class="soCells">' + work[m].map((P, k) => thumb(P, work[m], esc(m) + '|' + k, k, pick === m + '|' + k)).join('') + '</div></div>'; }).join('');
+    $('#soBox').innerHTML = rows;
+  };
+  const body = '<p class="ocHint" style="margin-top:0">Shapes must be in the same order in every master. Click two shapes of one master to swap them.</p><div id="soBox" class="soBox"></div>' +
+    '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn" id="soAuto">Match First Master</button><label class="chk"><input type="checkbox" id="soStart" checked> Also fix start points and direction</label></div>';
+  setTimeout(() => {
+    render();
+    $('#soBox').onclick = (e) => { const b = e.target.closest('[data-so]'); if (!b) return; const k = b.dataset.so; if (!pick) { pick = k; render(); return; }
+      const [m1, i1] = pick.split('|'), [m2, i2] = k.split('|'); if (m1 === m2 && i1 !== i2) { const a = work[m1]; [a[+i1], a[+i2]] = [a[+i2], a[+i1]]; } pick = null; render(); };
+    $('#soAuto').onclick = () => { const ref = work[ms[0]]; for (const m of ms.slice(1)) { const ord = F.matchOrder(ref, work[m]); work[m] = ord.map((i) => work[m][i]); if ($('#soStart').checked) work[m] = work[m].map((P, i) => (ref[i] ? F.matchStart(ref[i], P) : P)); } render(); };
+  }, 20);
+  const r = await dialog('Shape Order', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return;
+  editFont('Shape Order', (f) => { const G = f.glyph(name); for (const m of ms) if (G.layers[m]) G.layers[m].paths = work[m]; });
+  app.sel.clear(); toast('Shape order applied to ' + ms.length + ' master(s).', 'ok', 1800);
+}
+
+// ---------------- Glyph as Image ----------------
+function glyphSVG(name, o) {
+  const paths = app.font.flatPaths(name, app.master).filter((P) => P.closed !== false); const L = app.font.layer(name, app.master); const p = app.font.project;
+  const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
+  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad; const T = (v) => (v[0] + pad).toFixed(1) + ' ' + (asc + pad - v[1]).toFixed(1);
+  let d = ''; for (const P of paths) { if (!P.pts.length) continue; d += 'M' + T(P.pts[0].a); for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; d += ' C' + T(a.r || a.a) + ' ' + T(b.l || b.a) + ' ' + T(b.a); } d += 'Z'; }
+  const bg = o.bg ? '<rect width="100%" height="100%" fill="#ffffff"/>' : '';
+  return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.round(W * o.size / H) + '" height="' + Math.round(o.size) + '">' + bg + '<path d="' + d + '" fill="' + (o.color || '#000') + '" fill-rule="nonzero"/></svg>', W, H };
+}
+async function glyphImageDlg() {
+  const names = isFont() ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; if (!names.length) return toast('Select or open a glyph first.', 'warn');
+  const st = Object.assign({ fmt: 'png', size: 512, pad: 0, bg: false, color: '#000000' }, (app.settings.filters || {}).glyphImage || {});
+  const body = '<div class="ocGrid"><label>Format</label><select id="giF"><option value="png"' + (st.fmt === 'png' ? ' selected' : '') + '>PNG</option><option value="svg"' + (st.fmt === 'svg' ? ' selected' : '') + '>SVG</option></select>' +
+    '<label>Height (px)</label><input type="number" id="giS" value="' + st.size + '"><label>Padding (units)</label><input type="number" id="giP" value="' + st.pad + '">' +
+    '<label>Color</label><input type="color" id="giC" value="' + st.color + '"><span></span><label class="ocChk"><input type="checkbox" id="giB"' + (st.bg ? ' checked' : '') + '> White background</label></div>' +
+    '<p class="ocHint">Saves ' + names.length + ' image file(s) of master “' + esc(app.master) + '”, from descender to ascender, with the glyph width.</p>';
+  const r = await dialog('Glyph as Image', body, [{ label: 'Cancel' }, { label: 'Save', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const o = { fmt: $('#giF').value, size: Math.max(16, Math.min(4096, +$('#giS').value || 512)), pad: +$('#giP').value || 0, bg: $('#giB').checked, color: $('#giC').value };
+  (app.settings.filters = app.settings.filters || {}).glyphImage = o; saveSettings();
+  for (const n of names) {
+    const { svg } = glyphSVG(n, o);
+    if (o.fmt === 'svg') { download(n + '.svg', svg, 'image/svg+xml'); continue; }
+    const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    await new Promise((res) => { img.onload = res; img.onerror = res; img.src = url; });
+    const c = document.createElement('canvas'); c.width = img.naturalWidth || o.size; c.height = img.naturalHeight || o.size; c.getContext('2d').drawImage(img, 0, 0); URL.revokeObjectURL(url);
+    await new Promise((res) => c.toBlob((b) => { if (b) download(n + '.png', b, 'image/png'); res(); }, 'image/png'));
+  }
+  toast(names.length + ' image(s) saved.', 'ok', 1800);
+}
+
+// ---------------- Path › Harmonize / Cursivy (eigene Ergänzung am Ende des Path-Menüs) ----------------
+function harmonize() {
+  if (!canRun()) return toast('Open a glyph first.', 'warn'); let n = 0;
+  const run = () => { n = 0; applyTo('Harmonize', (L, on) => { L.paths = L.paths.map((P, ci) => { if (on.paths && !on.paths.has(ci)) return P; const r = F.harmonizePath(P, on.points && on.points.get(ci)); n += r.done; return r.path; }); }); };
+  run(); toast(n ? n + ' smooth point(s) harmonized (equal curvature on both sides, handles kept).' : 'Nothing to harmonize: needs smooth points between two curves.', n ? 'ok' : 'info', 3000);
+}
+function xHeight() { const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +(m.xHeight ?? p.xHeight ?? 500); }
+function cursivyLayer(L, o, on) {
+  const t = Math.tan((o.angle * Math.PI) / 180), oy = o.oy;
+  L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.cursivyPaths([P], o.angle, oy, o.strength / 100)[0]));
+  if (!on.paths) { for (const c of L.components || []) c.x = Math.round((c.x + (c.y - oy) * t) * 10) / 10; for (const a of L.anchors || []) a.x = Math.round((a.x + (a.y - oy) * t) * 10) / 10; }
+}
+function cursivyDlg() {
+  filterDialog('cursivy', 'Cursivy', [{ id: 'angle', label: 'Angle', type: 'num', def: 12 }, { id: 'strength', label: 'Curve Correction', type: 'pct', def: 50 }, { id: 'oy', label: 'Origin Y', type: 'num', def: Math.round(xHeight() / 2) }],
+    cursivyLayer, 'Slants like Slant Right, but round parts turn a little extra so they look written, not just leaned. Origin: half x-height.');
+}
+
+// ---------------- Befehle anmelden ----------------
+export function registerFilters() {
+  const E = () => canRun();
+  cmd('fShapeOrder', 'Filter', 'Shape Order…', '', shapeOrderDlg, { enabled: () => isEdit() && !!activeGlyphName(), syn: 'compatible masters order contours' });
+  cmd('fExtrude', 'Filter', 'Extrude…', '', extrudeDlg, { enabled: E, syn: '3d depth shadow' });
+  cmd('fGlyphImage', 'Filter', 'Glyph as Image…', '', glyphImageDlg, { enabled: () => !!activeGlyphName() || (isFont() && app.fontSel.size > 0), syn: 'png svg export picture' });
+  cmd('fRoughen', 'Filter', 'Roughen…', '', roughenDlg, { enabled: E, syn: 'distress grunge rough' });
+  cmd('fRoundCorners', 'Filter', 'Round Corners…', '', roundCornersDlg, { enabled: E, syn: 'radius rounded fillet' });
+  cmd('fHatch', 'Filter', 'Hatch Outline…', '', hatchDlg, { enabled: E, syn: 'lines stripes engraved' });
+  cmd('fRoundedFont', 'Filter', 'Rounded Font…', '', roundedFontDlg, { enabled: E, syn: 'round all corners soft' });
+  cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
+  cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
+}

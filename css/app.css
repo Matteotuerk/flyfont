@@ -488,3 +488,11 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ocGrid .ocChk { text-align: left; color: var(--ink); display: flex; gap: 6px; align-items: center; }
 .ocPos { display: flex; gap: 8px; align-items: center; } .ocPos input { flex: 1; accent-color: var(--acc); } .ocPos output { font-size: 12px; width: 42px; text-align: right; color: var(--mut); }
 .ocHint { font-size: 12px; color: var(--mut); margin-top: 10px; }
+/* Filter › Shape Order */
+.soBox { display: flex; flex-direction: column; gap: 8px; max-height: 55vh; overflow: auto; min-width: 420px; }
+.soRow { display: flex; gap: 10px; align-items: center; }
+.soName { width: 90px; font-size: 12px; color: var(--mut); text-align: right; flex: none; }
+.soBad { color: #e5484d; }
+.soCells { display: flex; gap: 6px; flex-wrap: wrap; }
+.soCell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line2); border-radius: 6px; background: #fff; cursor: pointer; font-size: 11px; color: var(--mut); }
+.soCell.on { border-color: var(--acc); box-shadow: 0 0 0 2px #cfe0fb; }
