@@ -398,6 +398,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     const cp = [];
     if (it.removeGlyphs) cp.push({ name: 'Remove Glyphs', value: String(it.removeGlyphs).split(/[ ,]+/).filter(Boolean) });
     if (it.renameGlyphs) cp.push({ name: 'Rename Glyphs', value: String(it.renameGlyphs).split(/[ ,]+/).filter((x) => x.includes('=')) });
+    for (const x of it.filters || []) { const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
     if (cp.length) o.customParameters = cp;
     if (it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
     if (it.isBold) o.isBold = true;
@@ -934,6 +935,7 @@ export function parseGlyphsFile(text, opts = {}) {
     }
     const rg = cp(it.customParameters, 'Remove Glyphs'); if (rg) o.removeGlyphs = rg.join(' ');
     const rn = cp(it.customParameters, 'Rename Glyphs'); if (rn) o.renameGlyphs = rn.join(' ');
+    { const fl = (it.customParameters || []).filter((x) => x && (x.name === 'Filter' || x.name === 'PreFilter')).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (fl.length) o.filters = fl; }
     if (it.exports === 0) o.exports = false;
     if (+it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
     else if (it.widthClass && typeof it.widthClass === 'string') { const W = { 'Ultra Condensed': 1, 'Extra Condensed': 2, Condensed: 3, 'Semi Condensed': 4, 'Semi Expanded': 6, Expanded: 7, 'Extra Expanded': 8, 'Ultra Expanded': 9 }; if (W[it.widthClass]) o.widthClass = W[it.widthClass]; }

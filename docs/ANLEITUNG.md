@@ -60,6 +60,7 @@ F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org instal
 F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, alef-ar, alef-ar.fina anlegen (Glyph › Add Glyphs). In einer Glyphe das Text-Werkzeug nehmen und mit arabischer Tastatur ببا tippen: Die Zeile läuft von rechts nach links, und Flyfont setzt die passenden Formen (Anfang, Mitte, Ende). View › Right to Left und View › Contextual Forms while Typing schalten das von Hand.
 F16. **Mark Cloud und CJK-Raster:** View › Show Mark Cloud einschalten und „a“ öffnen: alle Akzente mit passendem Anker erscheinen blass darüber; bei einem Akzent erscheinen alle Buchstaben, auf die er passt. File › Font Info › Font › Custom Parameters › „CJK Grid“ = 8 und „CJK Guide“ = 80: die Edit-Ansicht zeigt die Geviert-Box mit Raster und Mittelquadrat.
 F17. **TrueType-Pixel:** View › Show TrueType Pixels: über der Glyphe erscheint das Pixelraster, rechts ein Wasserfall 8–40 px, unten rechts eine Leiste (px ▲▼, Black & White / Grayscale / ClearType, × schließt). Ein Klick im Wasserfall wählt die Größe. In der Windows-App mit ttfautohint zeigen die Pixel die gehintete Schrift.
+F18. **Filter beim Export:** File › Font Info › Font › Custom Parameters › „Filter“ mit dem Wert RoundCorner;40;0 (optional ;exclude:h) anlegen, dann exportieren: alle Ecken sind gerundet, h bleibt eckig. „PreFilter“ läuft vor dem Entfernen der Überlappungen. Filter aus Glyphs-Dateien (auch in Instanzen) bleiben beim Speichern erhalten.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
