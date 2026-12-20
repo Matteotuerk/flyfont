@@ -25,6 +25,8 @@ import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
 import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
+import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
+import { initAnchors } from './anchors.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
 
@@ -314,7 +316,7 @@ function infoChange(e) {
 
 // =============== Seitenleiste ===============
 function renderSidebar() {
-  const sb = $('#sidebar'); if (sb.hidden || !isEdit()) return;
+  const sb = $('#sidebar'); if (sb.hidden || !isEdit()) return; if (hooks.sidebarBusy && hooks.sidebarBusy()) return; // Regler wird gerade gezogen
   const open = app.settings.palOpen || { layers: true, transform: true, anchors: true };
   const pal = (id, title, body) => '<section class="pal' + (open[id] === false ? ' closed' : '') + '" data-pal="' + id + '"><button class="palH">' + title + '</button><div class="palB">' + body + '</div></section>';
   const name = activeGlyphName(); const g = name && app.font.glyph(name);
@@ -363,7 +365,7 @@ function renderSidebar() {
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
 // =============== Vorschau unten ===============
@@ -448,11 +450,26 @@ function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Mat
 function align(mode) {
   const L = activeLayer(); if (!L) return; const si = selectionInfo();
   if (!si) return toast('Please select something first.', 'warn');
-  // Mehrere Pfade: Pfade untereinander ausrichten; sonst Punkte aneinander
+  // Wie Glyphs: ganze Pfade, Komponenten und Anker werden als Ganzes an die gemeinsame Kante/Mitte geschoben; nur einzelne Punkte (Teilauswahl eines Pfads) richten sich Punkt für Punkt aus
+  const V = mode === 'cy' || mode === 'top' || mode === 'bottom';
+  const target = mode === 'left' ? si.x0 : mode === 'right' ? si.x1 : mode === 'cx' ? (si.x0 + si.x1) / 2 : mode === 'top' ? si.y1 : mode === 'bottom' ? si.y0 : (si.y0 + si.y1) / 2;
+  const ref = (b) => (mode === 'left' ? b.x0 : mode === 'right' ? b.x1 : mode === 'cx' ? (b.x0 + b.x1) / 2 : mode === 'top' ? b.y1 : mode === 'bottom' ? b.y0 : (b.y0 + b.y1) / 2);
+  const bOf = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  const byPath = new Map(); const comps = [], anchors = [];
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') { if (!byPath.has(+s[1])) byPath.set(+s[1], []); byPath.get(+s[1]).push(+s[2]); } else if (s[0] === 'k') comps.push(+s[1]); else if (s[0] === 'a') anchors.push(+s[1]); }
+  const whole = [...byPath].filter(([ci, is]) => L.paths[ci] && is.length === L.paths[ci].pts.length).map(([ci]) => ci);
+  const loose = [...byPath].filter(([ci]) => !whole.includes(ci));
+  const objects = whole.length + comps.length + anchors.length;
   editLayer('Align', (L2) => {
-    const orig = clone(L2); const target = mode === 'left' ? si.x0 : mode === 'right' ? si.x1 : mode === 'cx' ? (si.x0 + si.x1) / 2 : mode === 'top' ? si.y1 : mode === 'bottom' ? si.y0 : (si.y0 + si.y1) / 2;
-    const keep = new Set(app.sel);
-    for (const k of keep) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = L2.paths[+s[1]].pts[+s[2]], o = orig.paths[+s[1]].pts[+s[2]]; const d = mode === 'cy' || mode === 'top' || mode === 'bottom' ? [0, target - o.a[1]] : [target - o.a[0], 0]; q.a = add(o.a, d); q.l = add(o.l, d); q.r = add(o.r, d); }
+    const mv = (q, d) => { q.a = add(q.a, d); q.l = add(q.l, d); q.r = add(q.r, d); };
+    const delta = (b) => { const r = ref(b); return V ? [0, Math.round(target - r)] : [Math.round(target - r), 0]; };
+    if (objects >= 1 && (objects > 1 || loose.length)) {
+      for (const ci of whole) { const P = L2.paths[ci]; const d = delta(pathsBounds([P]) ? (() => { const b = pathsBounds([P]); return { x0: b.xMin, x1: b.xMax, y0: b.yMin, y1: b.yMax }; })() : bOf(P.pts.map((q) => q.a))); P.pts.forEach((q) => mv(q, d)); }
+      for (const ki of comps) { const c = L2.components[ki]; const b = pathsBounds(compPaths(c)); if (!b) continue; const d = delta({ x0: b.xMin, x1: b.xMax, y0: b.yMin, y1: b.yMax }); c.x = (c.x || 0) + d[0]; c.y = (c.y || 0) + d[1]; }
+      for (const ai of anchors) { const a = L2.anchors[ai]; const d = delta({ x0: a.x, x1: a.x, y0: a.y, y1: a.y }); a.x += d[0]; a.y += d[1]; }
+    }
+    for (const [ci, is] of loose) for (const i of is) { const q = L2.paths[ci].pts[i]; const d = V ? [0, target - q.a[1]] : [target - q.a[0], 0]; mv(q, d); }
+    if (objects === 1 && !loose.length) toast('Select at least two objects (paths, components or anchors) to align them.', 'info', 2500);
   });
 }
 function toggleSmooth() { editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const P = L.paths[ci]; const q = P.pts[i]; q.smooth = !q.smooth; if (!q.smooth) continue;
@@ -722,9 +739,9 @@ function realignComponents(onlyUsersOf) {
     for (const g of f.glyphs) for (const m of f.masters) { const L = g.layers[m]; if (!L || L.components.length < 2) continue;
       if (onlyUsersOf && !L.components.some((c) => c.ref === onlyUsersOf)) continue;
       for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; const C = f.glyph(c.ref)?.layers[m]; if (!C) continue;
-        for (const a of C.anchors) { if (a.name[0] !== '_') continue; let host = null;
-          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
-          if (!host) { const ha = L.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = ha; }
+        for (const a of C.anchors) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
+          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === want); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
+          if (!host) { const ha = L.anchors.find((x) => x.name === want); if (ha) host = ha; }
           if (host) { const nx = Math.round(host.x - a.x), ny = Math.round(host.y - a.y); if (nx !== +c.x || ny !== +c.y) { c.x = nx; c.y = ny; moved++; } break; } } } }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
@@ -967,7 +984,7 @@ function registerCommands() {
 }
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
-  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
+  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
   Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint'],
@@ -1277,8 +1294,8 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); onChange(() => updateCompatPanel());
+  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

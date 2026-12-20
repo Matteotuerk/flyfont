@@ -30,7 +30,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   chk(await p.$$eval('#cpBox .cpCell', (x) => x.length) === 2, 'Paletten-Fenster mit 2 Farben');
   await p.click('#cpAddC'); await sleep(100); await p.click('#cpAddP'); await sleep(100);
   await p.$eval('#cpBox input[type=color][data-p="0"][data-k="2"]', (e) => { e.value = '#00aa55'; e.dispatchEvent(new Event('input', { bubbles: true })); });
-  await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
+  await p.click('#cpSvg'); await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   const pal = await p.evaluate(() => { const c = window.__ff.app.font.project.customParams.find((x) => x.name === 'Color Palettes'); return c && c.value; });
   chk(pal && pal.length === 2 && pal[0].length === 3 && pal[0][2][1] === 170, 'Paletten gespeichert ' + JSON.stringify(pal));
   await p.click('[data-pal="colors"] [data-cl="add"]'); await sleep(200); await p.click('[data-pal="colors"] [data-cl="add"]'); await sleep(200);
@@ -47,6 +47,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   chk(st.x != null && Math.abs(st.x - x0 - 10) < 0.01, 'Umschalt+Pfeil verschiebt die Farbebene um 10, Strg+Z zurück ' + st.x + ' / ' + x0);
   await p.screenshot({ path: '/tmp/ffshots/color-layers.png' });
   const tg = await p.evaluate(() => { const r = window.__ff.exportFonts({ otf: true }); const d = r.files[0].data; const s = String.fromCharCode(...d.slice(12, 12 + 16 * 14)); return s.includes('COLR'); }); chk(tg, 'Export: neue Farbschrift hat COLR');
+  { const sv = await p.evaluate(() => { const r = window.__ff.exportFonts({ otf: true }); const d = r.files[0].data; const nt = (d[4] << 8) | d[5]; let s = ''; for (let i = 0; i < nt; i++) s += String.fromCharCode(...d.slice(12 + 16 * i, 16 + 16 * i)) + ','; return [window.__ff.app.font.project.svgTable === true && s.includes('SVG '), s, r.warnings.join('|')]; }); chk(sv[0], 'Häkchen SVG-Tabelle: Export enthält SVG ' + (sv[0] ? '' : JSON.stringify(sv))); }
   const t2 = await p.evaluate(() => window.__ff.glyphsText()); await p.evaluate((t) => window.__ff.openText(t, 'R2.glyphs'), t2); await sleep(300);
   const again = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.font.masters[0]); return (L.assoc || []).map((e) => e.attr.colorPalette + ':' + e.paths.length); }); chk(again.length === 2, 'Wieder geladen: Farbebenen da ' + JSON.stringify(again));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));

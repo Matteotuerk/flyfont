@@ -54,6 +54,8 @@ F8. **Monoline (Palette „Stroke“ rechts):** mit dem Zeichenstift einen offen
 F9. **Farbschrift (Palette „Color Layers“ rechts):** „Palettes…“ öffnen, Farben wählen (mit Deckkraft), OK. Dann „+ Color Layer“: die Ebene kopiert die Umrisse des Masters und bekommt die nächste Palettenfarbe. Ebene anklicken und bearbeiten, alle Farbebenen sind dabei farbig zu sehen. Mit dem Auswahlfeld wechselst du die Farbe, ↓ ändert die Reihenfolge. Export als OTF ergibt eine COLR/CPAL-Farbschrift. Auch Window › Color Palettes….
 F10. **Hinting:** einen Punkt an der Oberkante einer Form wählen › Rechtsklick › Add Ghost Hint (gestrichelte Linie mit Pfeil). View › Show Hints blendet Hints ein und aus. Window › Hinting Preview zeigt die Schrift klein in vielen Größen und vergrößert als Pixel, links mit, rechts ohne Hints.
 F11. **Pixel-Schrift:** File › Font Info › Other: Grid Spacing z. B. 50. In einer Glyphe Rechtsklick (oder Halten) auf den Bleistift › Pixel. Klicken setzt ein Pixel, Klick auf ein Pixel löscht es, Ziehen malt bzw. löscht weiter. Die Glyphe „pixel“ entsteht von selbst; ändert man ihre Form, ändern sich alle Pixel. Filter › Pixelate… wandelt vorhandene Umrisse in Pixel um.
+F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien wählen (z. B. heart.svg). Jede wird eine Glyphe mit eigenem Code ab U+E000, auf Wunsch als Ligatur (h_e_a_r_t): Tippt man in der fertigen Schrift „heart“, erscheint das Icon. File › Export Icon Webfont… lädt WOFF, CSS und eine HTML-Übersicht aller Icons herunter.
+F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
@@ -92,3 +94,16 @@ E17. **Kerning:** In der Textzeile siehst du gekernte Stellen farbig (rot negati
 E18. **Messwerkzeug (L):** Maus über die Textzeile bewegen. Eine waagrechte Linie zeigt an dieser Höhe die Abstände zum Rand, Stammdicken, Punzen und das Kerning. View › Show Measurement Line (Strg+Alt+L) lässt die Linie auch mit den anderen Werkzeugen stehen.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
+
+### Bauteile, Ebenen und Master
+
+B1. **Ebenen-Palette** (rechte Seitenleiste, „Layers“): mit + eine Ebene hinzufügen, Doppelklick benennt um, ⋯ öffnet Kopieren, Umwandeln (Brace/Bracket/Backup), „Use as Master“ und Re-Interpolate. „Add Intermediate Layer…“ (über + oder Strg+K) legt eine Brace-Ebene zwischen zwei Mastern an.
+B2. **View › Show all Masters**: alle Master einer Glyphe nebeneinander bearbeiten. **View › Fix Master Compatibility**: gepunktete Linien zeigen, welche Punkte zusammengehören; „Fix automatically“ repariert Startpunkt, Richtung und Reihenfolge.
+B3. **Vorschau unten** (Window › Preview Panel): oben in der Vorschau Master, Instanz oder eigene Werte per Regler je Achse wählen.
+B4. **Corner Component**: Rechtsklick auf einen Eckpunkt › Add Corner Component, Teil aus der Liste wählen oder „Create New Part“. In der Palette „Parts“ Ausrichtung (links/rechts/mittig) und Skalierung je Master; „Decompose“ macht normale Kontur daraus. Genauso Add Cap (Pfadende), Add Segment und Add Brush (offener Pfad).
+B5. **Smart Components**: Glyph › Smart Glyph Settings in der Bauteil-Glyphe, Eigenschaften (z. B. Höhe) anlegen; die Pol-Ebenen entstehen von selbst. Die Komponente in einer anderen Glyphe anklicken: in der Seitenleiste Regler ziehen, die Form ändert sich live.
+B6. **Set Anchors für mehrere Glyphen**: in der Übersicht mehrere Glyphen wählen, Strg+U (aktueller Master) oder Strg+Alt+U (alle Master). Strg+Umschalt+U setzt verschobene Standard-Anker zurück, eigene Anker bleiben.
+B7. **Ligatur-Anker**: Glyphe f_f_i anlegen (Glyph › Add Glyphs), Strg+U: top_1, top_2, top_3, bottom_… und caret_1, caret_2 entstehen über den Teilen.
+B8. **Akzent an Ligatur hängen**: in einer Glyphe aus Ligatur + acutecomb den Akzent wählen, Rechtsklick › Attach to Anchor › top_2. Glyph › Realign Components lässt ihn dort.
+B9. **Automatische Ausrichtung**: Komponente wählen, Rechtsklick › Disable Automatic Alignment; danach bleibt sie beim Realign stehen.
+B10. **Wo wird eine Glyphe benutzt?** Rechtsklick auf acutecomb (Übersicht oder Komponente in der Edit-Ansicht) › Show all glyphs using this glyph as component: ein neuer Reiter zeigt alle Glyphen mit diesem Teil.

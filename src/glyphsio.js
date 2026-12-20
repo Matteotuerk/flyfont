@@ -57,6 +57,7 @@ export function compToShape(c) {
   if (sx !== 1 || sy !== 1) sh.scale = T(sx, sy);
   if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
   if (c.alignment != null) sh.alignment = c.alignment;
+  if (c.anchor) sh.anchor = c.anchor;
   return sh;
 }
 export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
@@ -84,12 +85,12 @@ export function readLayers(d, font) {
       FL.hints = [];
       delete FL.parts;
       for (const h of L.hints || []) {
-        if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         // Bauteile (Corner/Cap/Segment/Brush): Bezug auf Flyfont-Punkte umrechnen, damit sie beim Bearbeiten richtig bleiben
         const pk = String(h.type || '').toLowerCase();
         if (['corner', 'cap', 'segment', 'brush'].includes(pk) && h.name) { const o = h.origin != null ? pairOf(h.origin) : null; const t = h.target != null && h.target !== '' && /^\s*[({]?\s*-?\d/.test(String(Array.isArray(h.target) ? h.target.join(',') : h.target)) ? pairOf(h.target) : null;
           const at = o && o.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, to = at && t && t.length === 2 ? hintRef(shapes, !!L.shapes, t) : null;
           if (at || (pk === 'brush' && !o)) { const x = { type: pk, name: String(h.name) }; if (at) x.at = at; if (to) x.to = to; const rest = { ...h }; for (const k of ['type', 'name', 'origin', 'target']) delete rest[k]; if (h.target != null && !to) rest.target = h.target; if (Object.keys(rest).length) x.raw = rest; (FL.parts = FL.parts || []).push(x); continue; } }
+        if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         const plain = Object.keys(h).every((k) => ['horizontal', 'origin', 'target', 'type'].includes(k)) && (!h.type || h.type === 'Stem');
         const o = plain && h.origin && pairOf(h.origin), t = plain && h.target && pairOf(h.target);
         const r1 = o && t && o.length === 2 && t.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, r2 = r1 ? hintRef(shapes, !!L.shapes, t) : null;
@@ -138,6 +139,7 @@ export function shapeToComp(sh) {
   if (sh.transform) { const t = String(sh.transform).replace(/[{}]/g, '').split(',').map(Number); if (t.length === 6) { c.x = t[4]; c.y = t[5]; const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]); if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) { c.sx = sx * (t[0] * t[3] - t[1] * t[2] < 0 ? -1 : 1); c.sy = sy; } const ang = Math.atan2(t[1], t[0]) * 180 / Math.PI; if (Math.abs(ang) > 1e-6) c.angle = Math.round(ang * 1000) / 1000; } }
   if (sh.piece) c.piece = { ...sh.piece };
   if (sh.alignment != null) c.alignment = sh.alignment;
+  if (sh.anchor) c.anchor = String(sh.anchor);
   return c;
 }
 // Hintergründe aus der Datei holen (die Engine liest sie nicht)
