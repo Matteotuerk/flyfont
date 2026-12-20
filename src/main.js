@@ -140,7 +140,7 @@ function showMenu(name, btn) {
   document.querySelectorAll('.menuBtn').forEach((b) => b.classList.toggle('open', b === btn)); openMenu = name;
 }
 function closePops() { $('#menuPop').hidden = true; $('#ctxMenu').hidden = true; openMenu = null; document.querySelectorAll('.menuBtn').forEach((b) => b.classList.remove('open')); }
-const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace/g, '⌫').replace(/PageDown/g, 'PgDn').replace(/PageUp/g, 'PgUp').replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/Escape/g, 'Esc').replace(/Enter/g, 'Enter').replace(/Plus/g, '+').replace(/Minus/g, '−');
+const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace/g, '⌫').replace(/PageDown/g, 'PgDn').replace(/PageUp/g, 'PgUp').replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/Escape/g, 'Esc').replace(/Enter/g, 'Enter').replace(/Plus/g, '+').replace(/Minus/g, '−').replace(/Comma/g, ',');
 
 // =============== Kontextmenü (Rechtsklick überall) ===============
 window.addEventListener('ff-context', (e) => {
@@ -1143,7 +1143,7 @@ async function showShortcuts() {
 
 // =============== Tastatur ===============
 function comboOf(e) {
-  let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k.length === 1) k = k.toUpperCase();
+  let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k === ',') k = 'Comma'; else if (k.length === 1) k = k.toUpperCase();
   if (e.code && /^Digit\d$/.test(e.code) && e.ctrlKey) k = e.code.slice(5);
   return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
 }
