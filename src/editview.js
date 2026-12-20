@@ -274,6 +274,14 @@ function drawActive(it, T) {
     if (mk.k === 'line') { const d = 10; ctx.beginPath(); ctx.moveTo(A[0], A[1] - d); ctx.lineTo(A[0] + d, A[1]); ctx.lineTo(A[0], A[1] + d); ctx.lineTo(A[0] - d, A[1]); ctx.closePath(); ctx.fillStyle = 'rgba(47,111,223,0.36)'; ctx.fill(); }
     else { ctx.beginPath(); ctx.arc(A[0], A[1], 9, 0, Math.PI * 2); ctx.fillStyle = 'rgba(47,111,223,0.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.75)'; ctx.lineWidth = 1.2; ctx.stroke(); }
   }));
+  // Wie Glyphs: genau zwei Punkte gewählt → Verbindungslinie mit Abstand und Winkel
+  { const ns = [...app.sel].filter((k) => k[0] === 'n').map((k) => k.split(':')).map((x) => L.paths[+x[1]] && L.paths[+x[1]].pts[+x[2]]).filter(Boolean);
+    if (ns.length === 2 && app.settings.showDistance !== false) { const A = T(ns[0].a), B = T(ns[1].a); const dx = ns[1].a[0] - ns[0].a[0], dy = ns[1].a[1] - ns[0].a[1]; const d = Math.hypot(dx, dy);
+      if (d > 0.01) { let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (ang < 0) ang += 180; if (ang >= 180) ang -= 180;
+        ctx.strokeStyle = 'rgba(47,111,223,0.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+        const t1 = fmt(Math.round(d * 10) / 10), t2 = fmt(Math.round(ang * 10) / 10) + '°'; ctx.font = '600 11px ' + UI_FONT; const tw = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + 10;
+        const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
+        ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   // Knoten
   L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;

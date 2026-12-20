@@ -352,7 +352,8 @@ function renderSidebar() {
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
-  sb.innerHTML = pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+  const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
 }
 
 // =============== Vorschau unten ===============
@@ -858,6 +859,18 @@ function registerCommands() {
   cmd('alignCenterY', 'Path', 'Align Vertical Centers', '', () => align('cy'), { enabled: S });
   // Filter
   cmd('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
+  // Change Case (Seitenleiste wie Glyphs): ganze Textzeile in Groß-/Kleinbuchstaben/Titel
+  const caseOf = (n, up) => { const g = app.font.glyph(n); const u = g && g.unicode != null ? g.unicode : (GW.glyphInfo(n.split('.')[0]) || {}).unicode;
+    const suf = n.includes('.') ? n.slice(n.indexOf('.')) : '';
+    if (u == null) return n; const ch = String.fromCodePoint(u); const c2 = up ? ch.toUpperCase() : ch.toLowerCase(); if (c2 === ch || [...c2].length !== 1) return n;
+    const base = app.font.glyphForChar(c2); if (!suf) return base; const withSuf = base + suf; return app.font.glyph(withSuf) ? withSuf : n; };
+  const changeCase = (mode) => { const t = curTab(); if (!t || !t.text) return; let start = true;
+    t.text = t.text.map((n) => { if (n === '\n') { start = true; return n; } const g = app.font.glyph(n); const u = g && g.unicode != null ? g.unicode : null; const letter = u != null && /\p{L}/u.test(String.fromCodePoint(u));
+      const up = mode === 'u' ? true : mode === 'l' ? false : start; const r = letter || u == null ? caseOf(n, up) : n; start = !(letter || (u == null && /^[A-Za-z]/.test(n))); return r; });
+    changed('text'); };
+  cmd('caseUpper', 'Edit', 'Change Case: Uppercase', '', () => changeCase('u'), { enabled: isEdit, syn: 'capitals upper case' });
+  cmd('caseLower', 'Edit', 'Change Case: Lowercase', '', () => changeCase('l'), { enabled: isEdit, syn: 'small lower case' });
+  cmd('caseTitle', 'Edit', 'Change Case: Title', '', () => changeCase('t'), { enabled: isEdit, syn: 'title case capitalize' });
   cmd('fOffset', 'Filter', 'Offset Curve…', '', () => offsetCurveDlg(), { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
   for (const [id, l] of [['fShapeOrder', 'Shape Order'], ['fExtrude', 'Extrude'], ['fGlyphImage', 'Glyph as Image'], ['fRoughen', 'Roughen'], ['fRoundCorners', 'Round Corners'], ['fHatch', 'Hatch Outline'], ['fRoundedFont', 'Rounded Font']]) todo(id, 'Filter', l);
   // View
