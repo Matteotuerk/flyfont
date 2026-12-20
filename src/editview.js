@@ -405,8 +405,9 @@ function onDbl(e) {
   if (!isVisible()) return;
   const it = itemAt(e); const t = curTab();
   if (it && it.missing) { editFont('Create Glyph', (f) => f.addGlyph(it.name)); toast('Glyph “' + it.name + '” created.', 'ok'); return; }
-  if (app.tool !== 'select') return;
+  if (app.tool !== 'select' && app.tool !== 'draw') return;
   const p = local(e); const h = hit(p);
+  if (app.tool === 'draw' && !(h && h.type === 'node')) return;
   if (h && h.type === 'node') { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); runCmd('toggleSmooth'); return; } // Doppelklick auf Punkt: Ecke ↔ Rundung
   if (h && (h.type === 'seg' || h.type === 'path')) { // ganzen Pfad wählen
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
@@ -606,6 +607,7 @@ function penDown(e, p0) {
       ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), closing: true, label: 'Close Path' }; ui.pen = null; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('layer'); return;
     }
     if (!Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1) && !cur) { ui.pen = { ci: h.ci, end: h.i === 0 && Pp.pts.length > 1 ? 0 : 1 }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
+    if (!cur) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; } // vorhandener Punkt: nur wählen (Doppelklick schaltet Ecke ↔ rund)
   }
   // Auf einer Kurve: Punkt einfügen
   if (!cur && h && h.type === 'seg' && e.shiftKey) { const ts = specialTs(segOf(L.paths[h.ci], h.i)); if (ts.length) h.t = ts.reduce((b, t) => (Math.abs(t - h.t) < Math.abs(b - h.t) ? t : b)); } // Umschalt: an Extrem-/Wendepunkt

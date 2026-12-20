@@ -148,7 +148,7 @@ export class Font {
 
   static create(familyName = 'Untitled') {
     const project = clone(GW.DEFAULT_PROJECT);
-    Object.assign(project, { familyName, masters: [{ name: 'Regular', loc: 400 }], instances: [{ name: 'Regular', loc: 400, weightClass: 400 }], autoComposites: false });
+    Object.assign(project, { familyName, masters: [{ name: 'Regular', loc: 400 }], instances: [{ name: 'Regular', loc: 400, weightClass: 400 }], autoComposites: false, overshoot: 20 }); // Overshoots wie gewünscht mit 20 voreingestellt (Font Info › Masters änderbar)
     const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
       'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
       'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
