@@ -26,6 +26,7 @@ import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } 
 import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
 import { initAnchors } from './anchors.js';
+import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
 
@@ -237,7 +238,7 @@ function renderInfo() {
         '<label class="ib-f wide" title="Name of the glyph used as component. Type another name to swap it."><span>⊡</span><input id="ib_cref" value="' + esc(cc.ref) + '" spellcheck="false"></label>' +
         f('ib_cx', 'X', fmt(+cc.x || 0), { title: 'Horizontal offset of the component' }) + f('ib_cy', 'Y', fmt(+cc.y || 0), { title: 'Vertical offset of the component' }) +
         f('ib_csx', '↔', fmt(Math.round(csx * 1000) / 10) + '%', { title: 'Horizontal scale in percent (negative mirrors)' }) + f('ib_csy', '↕', fmt(Math.round(csy * 1000) / 10) + '%', { title: 'Vertical scale in percent (negative mirrors)' }) +
-        f('ib_cang', '⟲', fmt(+cc.angle || 0) + '°', { title: 'Rotation in degrees (counter-clockwise)' }) + '</div>';
+        f('ib_cang', '⟲', fmt(+cc.angle || 0) + '°', { title: 'Rotation in degrees (counter-clockwise)' }) + compInfoExtra(cc, f) + '</div>';
     }
     if (!cc) {
     const ro9 = refPoint(si); const nN = selNodes().length, nAll = (activeLayer() ? activeLayer().paths.reduce((t, P) => t + P.pts.length, 0) : 0);
@@ -279,6 +280,7 @@ function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'H
 function infoChange(e) {
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
+  if (compInfoChange(id, v)) return; // Schrägstellung, Bezugspunkt-Position/-Größe (compattr.js)
   if (/^ib_c(ref|x|y|sx|sy|ang)$/.test(id)) { // component part
     const k = +[...app.sel][0].split(':')[1]; const key = id.slice(4);
     if (key === 'ref') { if (!v) return renderInfo(); if (!app.font.glyph(v)) { toast('There is no glyph “' + v + '”.', 'warn'); return renderInfo(); } if (v === name) { toast('A glyph cannot contain itself.', 'warn'); return renderInfo(); } editLayer('Replace Component', (L) => { L.components[k].ref = v; }); return; }
@@ -1279,7 +1281,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

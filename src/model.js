@@ -46,11 +46,12 @@ export class Font {
     const L = this.layer(name, master); if (!L) return [];
     const out = withStrokes(partsHook.apply ? partsHook.apply(this, name, master, L) : L.paths).slice();
     const mk = this.masterOfKey(name, master);
+    let masked = false;
     if (depth < 8) for (const c of L.components) {
-      const sub = this.smartPaths(c, mk) || this.flatPaths(c.ref, mk, depth + 1); const t = compMatrix(c);
-      for (const P of sub) out.push(transformPath(P, t));
+      const sub = this.smartPaths(c, mk) || this.flatPaths(c.ref, mk, depth + 1); const t = compMatrix(c); const at = c.attr || {};
+      for (const P of sub) { const q = transformPath(+at.reverse ? reversePath(P) : P, t); if (+at.mask) { q.attr = { mask: 1 }; masked = true; } out.push(q); }
     }
-    return out;
+    return masked ? withStrokes(out) : out;
   }
   // Smart-Komponente: Teil-Glyphe mit Pol-Ebenen, Werte je Komponente (c.piece)
   smartPaths(c, master) {
@@ -135,10 +136,11 @@ export class Font {
       const raw = { name: g.name, layers: {} };
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        const PP = L.parts && L.parts.length && partsHook.apply ? withStrokes(partsHook.apply(this, g.name, m, L)) : withStrokes(L.paths); // Bauteile angewendet (Export)
+        const flat = !opts.save && L.components.some((c) => c.attr && (+c.attr.mask || +c.attr.reverse)); // Mask/Reverse-Komponenten: aufgelöst exportieren
+        const PP = flat ? this.flatPaths(g.name, m) : L.parts && L.parts.length && partsHook.apply ? withStrokes(partsHook.apply(this, g.name, m, L)) : withStrokes(L.paths); // Bauteile angewendet (Export)
         const cc = opts.save ? null : colorContours(this, g, m); if (cc) anyColor = true;
         raw.layers[m] = { contours: cc || PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
-        if (L.components.length && !cc) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
+        if (L.components.length && !cc && !flat) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
         const b = this.bounds(g.name, m);
         const compOnly = L.components.length && !L.paths.length;
         s.masterMetrics[m] = b && !compOnly ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
@@ -208,8 +210,11 @@ export function compMatrix(c) {
   // Glyphs: Skalierung, Drehung (Grad), Verschiebung
   const sx = c.sx != null ? +c.sx : (c.scale ? +c.scale[0] : 1), sy = c.sy != null ? +c.sy : (c.scale ? +c.scale[1] : 1);
   const ang = (+c.angle || 0) * Math.PI / 180, co = Math.cos(ang), si = Math.sin(ang);
-  return [sx * co, sx * si, -sy * si, sy * co, +c.x || 0, +c.y || 0];
+  const kx = c.slant ? Math.tan((+c.slant[0] || 0) * Math.PI / 180) : 0, ky = c.slant ? Math.tan((+c.slant[1] || 0) * Math.PI / 180) : 0; // danach schrägstellen (Glyphs 3 slant)
+  return [sx * co + kx * sx * si, ky * sx * co + sx * si, -sy * si + kx * sy * co, -ky * sy * si + sy * co, +c.x || 0, +c.y || 0];
 }
+// Richtung umkehren (Komponente mit „Reverse“)
+export function reversePath(P) { return { ...P, pts: P.pts.slice().reverse().map((p) => ({ ...p, l: p.r, r: p.l })) }; }
 export function applyM(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
 export function transformPath(P, m) { return { closed: P.closed, pts: P.pts.map((p) => ({ a: applyM(m, p.a), l: applyM(m, p.l), r: applyM(m, p.r), smooth: p.smooth })) }; }
 

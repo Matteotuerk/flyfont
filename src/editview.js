@@ -231,6 +231,7 @@ function drawActive(it, T) {
     const g = app.font.glyph(c.ref); if (!g) return;
     ctx.beginPath(); const flat = app.font.flatPaths(it.name, app.master); // nur diese Komponente:
     const one = compPaths(c); for (const Pp of one) tracePath(ctx, Pp, T);
+    if (c.attr && +c.attr.mask) { ctx.fillStyle = app.sel.has('k:' + k) ? 'rgba(214,80,80,0.18)' : 'rgba(214,80,80,0.08)'; ctx.fill('nonzero'); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(200,70,70,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); return; } // Maske: schneidet aus
     ctx.fillStyle = app.sel.has('k:' + k) ? C.compSel : C.comp; ctx.fill('nonzero');
   });
   if (!app.bgEdit) drawPartsOverlay(ctx, it.name, L, T);
@@ -244,6 +245,9 @@ function drawActive(it, T) {
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
     L.paths.forEach((Pp, ci) => { if (!Pp.closed || !Pp.pts.length) return; ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero');
       if (L.paths.length > 1) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+    L.components.forEach((c, k) => { const ci = L.paths.length + k; const one = compPaths(c); if (!one.length) return; ctx.beginPath(); for (const Pp of one) tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); // Komponenten bekommen wie Formen eine eigene Tönung
+      if (L.paths.length + L.components.length > 1) { const q = T([+c.x || 0, +c.y || 0]); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+    ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); // Umriss aller Pfade wieder aufbauen
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
   // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)

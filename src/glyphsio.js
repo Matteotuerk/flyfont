@@ -54,9 +54,11 @@ export function compToShape(c) {
   if ((+c.x || 0) || (+c.y || 0)) sh.pos = T(r3(+c.x || 0), r3(+c.y || 0));
   const sx = c.sx != null ? +c.sx : c.scale ? +c.scale[0] : 1, sy = c.sy != null ? +c.sy : c.scale ? +c.scale[1] : 1;
   if (sx !== 1 || sy !== 1) sh.scale = T(sx, sy);
+  if (c.slant && (+c.slant[0] || +c.slant[1])) sh.slant = T(+c.slant[0] || 0, +c.slant[1] || 0);
   if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
   if (c.alignment != null) sh.alignment = c.alignment;
   if (c.anchor) sh.anchor = c.anchor;
+  if (c.attr && Object.keys(c.attr).length) sh.attr = { ...c.attr };
   return sh;
 }
 export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
@@ -133,10 +135,12 @@ export function shapeToComp(sh) {
   if (sh.pos) { c.x = +sh.pos[0] || 0; c.y = +sh.pos[1] || 0; }
   if (sh.scale) { c.sx = +sh.scale[0]; c.sy = +sh.scale[1]; }
   if (sh.angle) c.angle = +sh.angle;
+  if (sh.slant && (+sh.slant[0] || +sh.slant[1])) c.slant = [+sh.slant[0] || 0, +sh.slant[1] || 0];
   if (sh.transform) { const t = String(sh.transform).replace(/[{}]/g, '').split(',').map(Number); if (t.length === 6) { c.x = t[4]; c.y = t[5]; const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]); if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) { c.sx = sx * (t[0] * t[3] - t[1] * t[2] < 0 ? -1 : 1); c.sy = sy; } const ang = Math.atan2(t[1], t[0]) * 180 / Math.PI; if (Math.abs(ang) > 1e-6) c.angle = Math.round(ang * 1000) / 1000; } }
   if (sh.piece) c.piece = { ...sh.piece };
   if (sh.alignment != null) c.alignment = sh.alignment;
   if (sh.anchor) c.anchor = String(sh.anchor);
+  if (sh.attr && typeof sh.attr === 'object' && Object.keys(sh.attr).length) c.attr = { ...sh.attr };
   return c;
 }
 // Hintergründe aus der Datei holen (die Engine liest sie nicht)

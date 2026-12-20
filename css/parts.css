@@ -53,3 +53,6 @@
 .sgRow { grid-template-columns: 110px 1fr 120px; }
 .sgRow span input.num { width: 52px; }
 .pal.flash { box-shadow: 0 0 0 2px var(--acc) inset; transition: box-shadow .3s; }
+/* Komponenten-Teil im Info-Feld: Bezugspunkt über ganze Breite */
+#infoBox .ib-refrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--mut, #6b7a99); padding: 2px 0; }
+#infoBox .ib-refrow .ib-ref { margin-left: 2px; }
