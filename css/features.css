@@ -103,3 +103,8 @@
 .kwTable td.kwLock { width: 16px; color: #d9731a; }
 .kwAdd { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
 .kwAdd input { width: 110px; }
+.feaPop { position: fixed; z-index: 40; background: #fff; border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 8px 24px rgba(40,80,150,.14); padding: 8px 10px; min-width: 240px; max-height: 60vh; overflow: auto; font-size: 12px; }
+.feaPop .feaHead { font-weight: 600; margin-bottom: 6px; color: var(--accInk); }
+.feaPop label.chk { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+.feaPop .muted { margin-left: auto; font-family: ui-monospace, monospace; font-size: 11px; }
+#btnFeatures.on { background: var(--accSoft); color: var(--accInk); }

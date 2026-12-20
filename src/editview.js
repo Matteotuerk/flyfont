@@ -65,7 +65,7 @@ export function lineHeight() { const p = P(); return Math.max(1200, (p.ascender 
 export function layout(t) {
   const items = []; let x = 0, y = 0, prev = null;
   for (let i = 0; i < t.text.length; i++) {
-    const n = nameAt(t, i);
+    const n = nameAt(t, i); if (n === null) continue; // part of a ligature (Features button)
     if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; continue; }
     const g = app.font.glyph(n);
     const w = g ? (app.font.layer(n, tabKey(t, i) || app.master) || app.font.layer(n, app.master)).width : 500;

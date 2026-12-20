@@ -10,8 +10,9 @@ import { readTables } from '../engine/fontbuilder.js';
 import * as GT from './glyphtools.js';
 import * as IM from './importer.js';
 import * as EX from './editextras.js';
+import * as FP from './feapreview.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
-import { changed } from './app.js';
+import { changed, onChange } from './app.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
 export function replaceCmd(id, menu, label, keys, run, opts = {}) {
@@ -74,10 +75,10 @@ export function registerExtras() {
   cmd('guideGlobal', 'Path', 'Make Guide Global / Local', '', () => EX.toggleGlobal(), { syn: 'guide global master local' });
   replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => openKerningWindow(), { syn: 'pairs spacing exceptions clean up compress' });
   addToMenu('Glyph', ['imageSettings']); addToMenu('View', ['showKerning', 'showRulers']); addToMenu('Path', ['guideGlobal']);
-  setTimeout(() => EX.initEditExtras(), 0);
+  setTimeout(() => { EX.initEditExtras(); FP.initFeatureButton(); onChange(() => FP.updateFeatureButton()); }, 0);
   window.addEventListener('ff-sample', (e) => openEdit(e.detail.names, curTab().type !== 'edit'));
   setTimeout(() => { FL.initFontList(); PR.applyAppearance(); }, 0);
   for (const f of hooks) f();
   PR.applyShortcuts();
-  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM, PR, FL, EX, cleanUpKerning, compressKerning });
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM, PR, FL, EX, FP, cleanUpKerning, compressKerning });
 }
