@@ -54,7 +54,7 @@ export class Font {
   }
   // Smart-Komponente: Teil-Glyphe mit Pol-Ebenen, Werte je Komponente (c.piece)
   smartPaths(c, master) {
-    const g = this.byName.get(c.ref); const axes = g && g.extra && g.extra.smartAxes; if (!axes || !axes.length || !g.extraLayers) return null;
+    const g = this.byName.get(c.ref); const axes = g && g.extra && g.extra.smartAxes; if (!axes || !axes.length) return null;
     const L = g.layers[master]; if (!L) return null;
     const toRaw = (paths) => ({ contours: paths.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })), anchors: [] });
     const raw = { name: g.name, layers: { [master]: toRaw(L.paths) } };

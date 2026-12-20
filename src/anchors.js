@@ -1,0 +1,104 @@
+// Flyfont – Anker und Komponenten-Helfer:
+// Set Anchors / Reset Anchors für mehrere Glyphen (Alt = alle Master), Ligatur-Anker top_1 … und caret_1 …,
+// Komponente an einen bestimmten Anker hängen (top_2), automatische Ausrichtung ein/aus,
+// „Show all glyphs using this glyph as component“.
+import { app, changed, activeGlyphName, activeLayer, editLayer, editFont, toast, cmd, cmdById, hooks, curTab } from './app.js';
+import * as GW from '../engine/fontbuilder.js';
+
+const isFontTab = () => { const t = curTab(); return t && t.type === 'font'; };
+const targets = () => (isFontTab() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean));
+const P = () => app.font.project;
+const mVal = (master, k) => { const m = P().masters.find((x) => x.name === master) || {}; return m[k] != null ? +m[k] : +P()[k]; };
+const ASC = new Set('bdfhklt'.split('').concat(['germandbls', 'thorn', 'eth', 'lslash', 'dcaron', 'lcaron']));
+const OGONEK = new Set(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']);
+// Anzahl der Teile einer Ligatur aus dem Namen (f_f_i → 3, fi → Rezept, lam_alef-ar → 2)
+const allMarks = (name) => { const ps = name.split('.')[0].split('_').filter(Boolean); return ps.length > 1 && ps.every((x) => (GW.glyphInfo(x) || {}).category === 'Mark'); };
+export function ligatureParts(name) {
+  const base = name.split('.')[0].replace(/-[a-z]+$/i, ''); if (base.includes('_')) return allMarks(base) ? 1 : base.split('_').filter(Boolean).length;
+  const info = GW.glyphInfo(name) || {}; if (info.recipe && info.recipe.length > 1) return info.recipe.length;
+  if (info.subCategory === 'Ligature') { const known = { fi: 2, fl: 2, ff: 2, ffi: 3, ffl: 3, ij: 2, IJ: 2, oe: 2, OE: 2, ae: 2, AE: 2 }; return known[base] || 2; }
+  return 1;
+}
+// Übliche Anker einer Glyphe an ihrer üblichen Stelle (wie Glyphs‘ Set Anchors: aus Kategorie, Groß-/Kleinschreibung, Ligatur)
+export function defaultAnchors(name, master) {
+  const font = app.font; const b = font.bounds(name, master); const L = font.layer(name, master); if (!L) return [];
+  let info = GW.glyphInfo(name.split('.')[0]) || GW.glyphInfo(name) || {};
+  if (!info.category && allMarks(name)) info = { ...info, category: 'Mark' };
+  const xh = mVal(master, 'xHeight'), ch = mVal(master, 'capHeight'), asc = mVal(master, 'ascender');
+  const R = Math.round; const cx = b ? R((b.xMin + b.xMax) / 2) : R(L.width / 2);
+  const isCase = /\.case\b/.test(name) || info.case === 'upper';
+  if (info.category === 'Mark') {
+    if (!b) return [];
+    const above = (b.yMin + b.yMax) / 2 > xh / 2;
+    if (above) { const base = /\.case\b/.test(name) ? ch : xh; return [{ name: '_top', x: cx, y: base }, { name: 'top', x: cx, y: R(b.yMax + Math.max(20, (b.yMax - base) * 0.25)) }]; }
+    if (/cedilla|ogonek/.test(name)) return [{ name: name.includes('ogonek') ? '_ogonek' : '_bottom', x: cx, y: 0 }];
+    return [{ name: '_bottom', x: cx, y: 0 }, { name: 'bottom', x: cx, y: R(b.yMin - Math.max(20, -b.yMin * 0.25)) }];
+  }
+  const n = ligatureParts(name);
+  if (n > 1) { // Ligatur: top_1 … top_n über den Teilen, caret_1 … zwischen den Teilen
+    const w = L.width; const out = [];
+    const topY = (k) => { const ch1 = (name.split('.')[0].split('_')[k] || ''); return ch1 && /^[A-Z]/.test(ch1) ? ch : ASC.has(ch1) ? asc : xh; };
+    for (let k = 0; k < n; k++) out.push({ name: 'top_' + (k + 1), x: R(w * (k + 0.5) / n), y: topY(k) });
+    for (let k = 0; k < n; k++) out.push({ name: 'bottom_' + (k + 1), x: R(w * (k + 0.5) / n), y: 0 });
+    for (let k = 1; k < n; k++) out.push({ name: 'caret_' + k, x: R(w * k / n), y: 0 });
+    return out;
+  }
+  if (info.category !== 'Letter' && info.category !== 'Number') return [];
+  const top = isCase ? ch : ASC.has(name.split('.')[0]) ? asc : xh;
+  const out = [{ name: 'top', x: cx, y: top }, { name: 'bottom', x: cx, y: 0 }];
+  if (OGONEK.has(name.split('.')[0]) && b) out.push({ name: 'ogonek', x: R(b.xMax - (b.xMax - b.xMin) * 0.12), y: 0 });
+  return out;
+}
+// Set Anchors: fehlende Anker ergänzen; reset = übliche Anker an die übliche Stelle zurück (eigene Anker bleiben)
+export function setAnchors(reset, allMasters) {
+  const names = targets(); if (!names.length) { toast('Select glyphs first.', 'info'); return; }
+  const ms = allMasters ? app.font.masters : [app.master]; let added = 0, moved = 0, glyphs = 0;
+  const fn = (L, name, m) => { let did = false; for (const a of defaultAnchors(name, m)) { const ex = L.anchors.find((x) => x.name === a.name); if (!ex) { L.anchors.push(a); added++; did = true; } else if (reset && (ex.x !== a.x || ex.y !== a.y)) { ex.x = a.x; ex.y = a.y; moved++; did = true; } } if (did) glyphs++; };
+  if (names.length === 1 && !isFontTab() && !allMasters) editLayer(reset ? 'Reset Anchors' : 'Set Anchors', (L) => fn(L, names[0], app.master));
+  else editFont(reset ? 'Reset Anchors' : 'Set Anchors', (f) => { for (const n of names) for (const m of ms) { const g = f.glyph(n); if (g && g.layers[m]) fn(g.layers[m], n, m); } });
+  toast(added || moved ? (added ? added + ' anchor(s) added' : '') + (added && moved ? ', ' : '') + (moved ? moved + ' moved back' : '') + ' in ' + glyphs + ' glyph(s)' + (allMasters ? ' (all masters)' : '') + '.' : 'All anchors are already there.', added || moved ? 'ok' : 'info');
+}
+
+// ---- Komponenten ----
+const selComps = () => { const L = activeLayer(); if (!L) return []; return [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).filter((i) => L.components[i]); };
+// Komponente an einen bestimmten Anker des Grundbuchstabens hängen (z. B. Akzent auf top_2 einer Ligatur)
+function hostAnchors(L, k) { const out = []; for (let j = 0; j < L.components.length; j++) { if (j === k) continue; const H = app.font.layer(L.components[j].ref, app.font.masterOfKey(activeGlyphName(), app.master)); if (!H) continue; for (const a of H.anchors) if (a.name[0] !== '_') out.push({ name: a.name, x: a.x + (+L.components[j].x || 0), y: a.y + (+L.components[j].y || 0) }); } for (const a of L.anchors) if (a.name[0] !== '_') out.push(a); return out; }
+export function attachTo(anchor) {
+  const ks = selComps(); if (!ks.length) return; let ok = 0;
+  editLayer('Attach to Anchor', (L) => { for (const k of ks) { const c = L.components[k]; const C = app.font.layer(c.ref, app.master); const mine = C && C.anchors.find((a) => a.name[0] === '_' && (anchor.startsWith(a.name.slice(1)) || a.name === '_' + anchor.replace(/_\d+$/, '')));
+    const host = hostAnchors(L, k).find((a) => a.name === anchor); if (!host) continue; c.anchor = anchor; if (mine) { c.x = Math.round(host.x - mine.x); c.y = Math.round(host.y - mine.y); } ok++; } });
+  if (ok) toast('Attached to “' + anchor + '”.', 'ok');
+}
+export function toggleAutoAlign() {
+  const ks = selComps(); const L = activeLayer(); if (!ks.length) return; const off = L.components[ks[0]].alignment !== -1;
+  editLayer('Automatic Alignment', (LL) => { for (const k of ks) { const c = LL.components[k]; if (off) c.alignment = -1; else delete c.alignment; } });
+  toast(off ? 'Automatic alignment off: the component stays where you put it.' : 'Automatic alignment on: the component follows its anchors (Glyph › Realign Components).', 'ok', 4000);
+}
+// Alle Glyphen, die diese Glyphe als Komponente benutzen (in irgendeinem Master), in einem neuen Reiter
+export function usersOf(name) { return app.font.glyphs.filter((g) => g.name !== name && Object.values(g.layers).some((L) => L && (L.components || []).some((c) => c.ref === name))).map((g) => g.name); }
+export function showComponentUsers() {
+  const n = isFontTab() ? [...app.fontSel][0] : (() => { const ks = selComps(); const L = activeLayer(); return ks.length ? L.components[ks[0]].ref : activeGlyphName(); })();
+  if (!n) return; const us = usersOf(n);
+  if (!us.length) { toast('No glyph uses “' + n + '” as a component.', 'info'); return; }
+  window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: us, newTab: true } }));
+  toast(us.length + ' glyph(s) use “' + n + '” as a component.', 'ok');
+}
+
+export function initAnchors() {
+  // vorhandene Befehle Set/Reset Anchors erweitern: mehrere Glyphen (Schriftübersicht), Alt = alle Master
+  const sa = cmdById.get('autoAnchors'), ra = cmdById.get('resetAnchors');
+  if (sa) { sa.run = () => setAnchors(false, false); sa.enabled = () => targets().length > 0; }
+  if (ra) { ra.run = () => setAnchors(true, false); ra.enabled = () => targets().length > 0; }
+  cmd('autoAnchorsAll', '', 'Set Anchors in All Masters', 'Ctrl+Alt+U', () => setAnchors(false, true), { enabled: () => targets().length > 0, syn: 'anchors all masters' });
+  cmd('resetAnchorsAll', '', 'Reset Anchors in All Masters', 'Ctrl+Alt+Shift+U', () => setAnchors(true, true), { enabled: () => targets().length > 0 });
+  cmd('showCompUsers', '', 'Show all glyphs using this glyph as component', '', showComponentUsers, { enabled: () => targets().length > 0 || selComps().length > 0, syn: 'component users where used composites' });
+  cmd('toggleAutoAlign', '', () => { const L = activeLayer(); const ks = selComps(); return ks.length && L.components[ks[0]].alignment === -1 ? 'Enable Automatic Alignment' : 'Disable Automatic Alignment'; }, '', toggleAutoAlign, { enabled: () => selComps().length > 0, syn: 'automatic alignment component' });
+  hooks.ctx.push((d, ids) => {
+    if (d.where === 'font') { if (!d.glyph) return ids; return ids.concat(['-', 'autoAnchors', 'resetAnchors', 'showCompUsers']); }
+    const ks = selComps(); const out = ids.slice();
+    if (ks.length) { const L = activeLayer(); const host = hostAnchors(L, ks[0]); const items = host.map((a) => ({ label: a.name, checked: L.components[ks[0]].anchor === a.name, run: () => attachTo(a.name) }));
+      out.push('-', 'toggleAutoAlign'); if (items.length) out.push({ sub: 'Attach to Anchor', items }); out.push('showCompUsers'); }
+    else if (activeGlyphName()) out.push('-', 'showCompUsers');
+    return out;
+  });
+}

@@ -21,7 +21,7 @@ export function glyphAt(name, locs, depth = 0) {
   if (cache.has(ck)) return cache.get(ck);
   const ip = interpolateGlyph(name, locs, { brackets: true, parts: true }); if (!ip) return null; const L = ip.layer;
   const paths = L.paths.slice();
-  if (depth < 6) for (const c of L.components) { const sub = glyphAt(c.ref, locs, depth + 1); if (!sub) continue; const t = compMatrix(c); for (const P of sub.paths) paths.push(transformPath(P, t)); }
+  if (depth < 6) for (const c of L.components) { const sp = c.piece && Object.keys(c.piece).length ? app.font.smartPaths(c, app.master) : null; const sub = sp ? { paths: sp } : glyphAt(c.ref, locs, depth + 1); if (!sub) continue; const t = compMatrix(c); for (const P of sub.paths) paths.push(transformPath(P, t)); }
   const r = { paths, width: L.width, incompatible: !!ip.incompatible }; cache.set(ck, r); return r;
 }
 // Leiste über der Vorschau: Master / Instanz / freie Regler je Achse

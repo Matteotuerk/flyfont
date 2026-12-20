@@ -74,3 +74,16 @@ E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das List
 E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
+
+### Bauteile, Ebenen und Master
+
+B1. **Ebenen-Palette** (rechte Seitenleiste, „Layers“): mit + eine Ebene hinzufügen, Doppelklick benennt um, ⋯ öffnet Kopieren, Umwandeln (Brace/Bracket/Backup), „Use as Master“ und Re-Interpolate. „Add Intermediate Layer…“ (über + oder Strg+K) legt eine Brace-Ebene zwischen zwei Mastern an.
+B2. **View › Show all Masters**: alle Master einer Glyphe nebeneinander bearbeiten. **View › Fix Master Compatibility**: gepunktete Linien zeigen, welche Punkte zusammengehören; „Fix automatically“ repariert Startpunkt, Richtung und Reihenfolge.
+B3. **Vorschau unten** (Window › Preview Panel): oben in der Vorschau Master, Instanz oder eigene Werte per Regler je Achse wählen.
+B4. **Corner Component**: Rechtsklick auf einen Eckpunkt › Add Corner Component, Teil aus der Liste wählen oder „Create New Part“. In der Palette „Parts“ Ausrichtung (links/rechts/mittig) und Skalierung je Master; „Decompose“ macht normale Kontur daraus. Genauso Add Cap (Pfadende), Add Segment und Add Brush (offener Pfad).
+B5. **Smart Components**: Glyph › Smart Glyph Settings in der Bauteil-Glyphe, Eigenschaften (z. B. Höhe) anlegen; die Pol-Ebenen entstehen von selbst. Die Komponente in einer anderen Glyphe anklicken: in der Seitenleiste Regler ziehen, die Form ändert sich live.
+B6. **Set Anchors für mehrere Glyphen**: in der Übersicht mehrere Glyphen wählen, Strg+U (aktueller Master) oder Strg+Alt+U (alle Master). Strg+Umschalt+U setzt verschobene Standard-Anker zurück, eigene Anker bleiben.
+B7. **Ligatur-Anker**: Glyphe f_f_i anlegen (Glyph › Add Glyphs), Strg+U: top_1, top_2, top_3, bottom_… und caret_1, caret_2 entstehen über den Teilen.
+B8. **Akzent an Ligatur hängen**: in einer Glyphe aus Ligatur + acutecomb den Akzent wählen, Rechtsklick › Attach to Anchor › top_2. Glyph › Realign Components lässt ihn dort.
+B9. **Automatische Ausrichtung**: Komponente wählen, Rechtsklick › Disable Automatic Alignment; danach bleibt sie beim Realign stehen.
+B10. **Wo wird eine Glyphe benutzt?** Rechtsklick auf acutecomb (Übersicht oder Komponente in der Edit-Ansicht) › Show all glyphs using this glyph as component: ein neuer Reiter zeigt alle Glyphen mit diesem Teil.
