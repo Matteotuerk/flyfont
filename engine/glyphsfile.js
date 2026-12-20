@@ -237,7 +237,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     versionMinor: parseInt(String(project.version || '1.000').split('.')[1] || '0', 10) || 0,
     date: new Date().toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'),
     metrics: metricTypes.map((m) => ({ type: m.type })),
-    axes: masters.length > 1 || project.masters.length ? (project.axes || []).map((a, i) => ({ name: (i === 0 && project.axisName) || a.name || 'Weight', tag: a.tag || 'wght' })) : undefined,
+    axes: masters.length > 1 || project.masters.length ? (project.axes || []).map((a, i) => Object.assign({ name: (i === 0 && project.axisName) || a.name || 'Weight', tag: a.tag || 'wght' }, a.hidden ? { hidden: 1 } : {})) : undefined,
   };
   const props = [prop('designers', project.designer), prop('designerURL', project.designerURL), prop('manufacturers', project.manufacturer),
     prop('copyrights', project.copyright), prop('licenses', project.license)].filter(Boolean)
@@ -250,10 +250,20 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   if (project.variableOrigin) { const oi = masters.findIndex((m) => m.name === project.variableOrigin); if (oi > 0) cps.push({ name: 'Variable Font Origin', value: masterId(oi) }); }
   if (cps.length) doc.customParameters = cps;
   if (project.vendorID) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
+  if (project.customParams && project.customParams.length) { doc.customParameters = (doc.customParameters || []).concat(project.customParams.filter((x) => x && x.name).map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = 1; return o; })); }
+  if (project.note) doc.note = String(project.note);
+  if (project.date) doc.date = String(project.date);
   doc.settings = {};
   if (project.autoAlign === false) doc.settings.disablesAutomaticAlignment = true;
   if (project.keepAlternatesNext) doc.settings.keepAlternatesTogether = true;
   if (project.gridSpacing !== undefined && +project.gridSpacing !== 1) doc.settings.gridLength = Math.max(0, Math.round(+project.gridSpacing));
+  if (project.gridSubdivision !== undefined && +project.gridSubdivision !== 1) doc.settings.gridSubDivision = Math.max(1, Math.round(+project.gridSubdivision));
+  if (project.nudgeStep !== undefined && +project.nudgeStep !== 1) doc.settings.keyboardIncrement = +project.nudgeStep;
+  if (project.shiftStep !== undefined && +project.shiftStep !== 10) doc.settings.keyboardIncrementBig = +project.shiftStep;
+  if (project.bigStep !== undefined && +project.bigStep !== 100) doc.settings.keyboardIncrementHuge = +project.bigStep;
+  if (project.productionNames) doc.settings.disablesNiceNames = true;
+  if (project.fontType && project.fontType !== 'default') doc.settings.fontType = project.fontType;
+  if (project.previewRemoveOverlap) doc.settings.previewRemoveOverlap = true;
   if (!Object.keys(doc.settings).length) delete doc.settings;
 
   doc.fontMaster = masters.map((m, i) => {
@@ -474,7 +484,7 @@ export function parseGlyphsFile(text, opts = {}) {
   // Achsen (Glyphs 3: axes; Glyphs 2: Parameter „Axes“ bzw. Gewicht/Breite/Eigene)
   const cpF = (name) => ((d.customParameters || []).find((x) => x.name === name && !x.disabled) || {}).value;
   const V2M = ['weightValue', 'widthValue', 'customValue', 'customValue1', 'customValue2', 'customValue3'], V2D = [100, 100, 0, 0, 0, 0];
-  let axes = (d.axes || []).map((a) => ({ name: a.name || 'Weight', tag: a.tag || 'wght' }));
+  let axes = (d.axes || []).map((a) => (a.hidden ? { name: a.name || 'Weight', tag: a.tag || 'wght', hidden: true } : { name: a.name || 'Weight', tag: a.tag || 'wght' }));
   if (!v3 && !axes.length) {
     const ap = cpF('Axes');
     if (ap && ap.length) axes = ap.map((a) => ({ name: a.Name || a.name || 'Weight', tag: a.Tag || a.tag || 'wght' }));
@@ -505,6 +515,11 @@ export function parseGlyphsFile(text, opts = {}) {
   const cp = (list, name) => ((list || []).find((x) => x.name === name && !x.disabled) || {}).value;
   const go = cp(d.customParameters, 'glyphOrder'); if (go) project.glyphOrder = go.slice();
   if (d.settings && d.settings.disablesAutomaticAlignment) project.autoAlign = false;
+  // Flyfont Schriftinfo: Notiz, Datum, weitere Einstellungen, übrige Custom Parameters
+  if (d.note) project.note = String(d.note);
+  if (d.date) project.date = String(d.date);
+  { const st = d.settings || {}; if (st.gridSubDivision !== undefined) project.gridSubdivision = +st.gridSubDivision; if (st.keyboardIncrement !== undefined) project.nudgeStep = +st.keyboardIncrement; if (st.keyboardIncrementBig !== undefined) project.shiftStep = +st.keyboardIncrementBig; if (st.keyboardIncrementHuge !== undefined) project.bigStep = +st.keyboardIncrementHuge; if (st.disablesNiceNames) project.productionNames = true; if (st.fontType) project.fontType = String(st.fontType); if (st.previewRemoveOverlap) project.previewRemoveOverlap = true; }
+  { const known = new Set(['glyphOrder', 'fsType', 'Use Typo Metrics', 'Variable Font Origin', 'Grid Spacing', 'vendorID', 'TTFAutohint options', 'Export SVG Table']); const rest = (d.customParameters || []).filter((x) => x && x.name && !known.has(x.name)); if (rest.length) project.customParams = rest.map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = true; return o; }); }
   if (d.settings && d.settings.keepAlternatesTogether) project.keepAlternatesNext = true;
   if (d.settings && d.settings.gridLength !== undefined) project.gridSpacing = +d.settings.gridLength;
   else if (cp(d.customParameters, 'Grid Spacing') !== undefined) project.gridSpacing = +cp(d.customParameters, 'Grid Spacing');

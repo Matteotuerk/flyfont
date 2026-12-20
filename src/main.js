@@ -988,8 +988,8 @@ function onKey(e) {
   }
   if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
-  if (isEdit() && !e.ctrlKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
-  if (isEdit() && e.ctrlKey && !e.altKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = 100; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
+  if (isEdit() && !e.ctrlKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = e.shiftKey ? (+app.font.project.shiftStep || 10) : (+app.font.project.nudgeStep || 1); nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
+  if (isEdit() && e.ctrlKey && !e.altKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = +app.font.project.bigStep || 100; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
   if (isEdit() && e.key === 'Tab') { e.preventDefault(); tabNode(e.shiftKey ? -1 : 1); return; }
   KEYS = KEYS || keyMap(); const list = KEYS.get(combo); if (!list) return;
   const c = list.find((x) => (!x.tool || isEdit()) && (!x.when || (x.when === 'edit' ? isEdit() : isFont())) && (!x.enabled || x.enabled())) || null;
