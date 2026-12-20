@@ -22,6 +22,8 @@ import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
+import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
+import { initParts } from './parts.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -141,12 +143,14 @@ const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace
 // =============== Kontextmenü (Rechtsklick überall) ===============
 window.addEventListener('ff-context', (e) => {
   const d = e.detail; let ids;
-  if (d.where === 'font') ids = d.glyph ? ['openGlyph', 'openGlyphNewTab', '-', 'renameGlyph', 'duplicateGlyph', 'toggleExport', 'deleteGlyphs', '-', 'updateGlyphInfo', 'createComposite', '-', 'copyNames', 'addGlyphs'] : ['addGlyphs', 'selectAll'];
+  if (d.items) ids = d.items;
+  else if (d.where === 'font') ids = d.glyph ? ['openGlyph', 'openGlyphNewTab', '-', 'renameGlyph', 'duplicateGlyph', 'toggleExport', 'deleteGlyphs', '-', 'updateGlyphInfo', 'createComposite', '-', 'copyNames', 'addGlyphs'] : ['addGlyphs', 'selectAll'];
   else if (app.sel.size && [...app.sel].every((k) => k[0] === 'g')) ids = ['delete', '-', 'addGuide'];
   else if (app.sel.size) ids = ['cut', 'copy', 'paste', 'duplicate', 'delete', '-', 'toggleSmooth', 'setStart', 'reverse', '-', 'connectNodes', 'closePaths', 'reconnectNodes', 'openCorner', 'sharpenCorner', '-', 'flipH', 'flipV', '-', 'addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'compFromSel'];
   else ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
+  if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
-  const gn = d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
+  const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="ctxColors" title="Color label">';
@@ -310,7 +314,7 @@ function renderSidebar() {
   const open = app.settings.palOpen || { layers: true, transform: true, anchors: true };
   const pal = (id, title, body) => '<section class="pal' + (open[id] === false ? ' closed' : '') + '" data-pal="' + id + '"><button class="palH">' + title + '</button><div class="palB">' + body + '</div></section>';
   const name = activeGlyphName(); const g = name && app.font.glyph(name);
-  const layers = app.font.masters.map((m, i) => { const L = g && g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; return '<div class="layerRow' + (m === app.master ? ' on' : '') + '" data-master="' + esc(m) + '"><span class="dot"></span><span>' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>'; }).join('');
+  const layers = layersPaletteHTML(g);
   const T = (cmdId, svg, tip) => '<button data-cmd="' + cmdId + '" data-tip="' + tip + '" data-key="' + keyOf(cmdId) + '">' + svg + '</button>';
   const sv = (d) => '<svg viewBox="0 0 20 20" width="20" height="20">' + d + '</svg>';
   const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
@@ -743,7 +747,7 @@ async function exportDlg() {
     catch (e) { console.error(e); toast('Export fehlgeschlagen: ' + e.message, 'err'); }
   }, 30);
 }
-function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
+function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; for (const t of app.tabs) if (t.keys) { t.keys = null; t.allMasters = false; } if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
 
 // =============== Commands ===============
 // Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
@@ -788,7 +792,7 @@ function registerCommands() {
   cmd('palette', 'Edit', 'Find Command…', 'Ctrl+K', palOpen, { syn: 'search commands' });
   cmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', sampleTextDlg, { syn: 'text proof words' });
   todo('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P');
-  todo('showAllMasters', 'Edit', 'Show all Masters');
+  cmd('showAllMasters', 'Edit', 'Show all Masters', '', showAllMasters, { enabled: () => isEdit(), syn: 'masters side by side compare all layers' });
   cmd('infoSel', 'Edit', 'Info for Selection', 'Ctrl+Alt+I', () => { app.settings.infoBox = true; saveSettings(); renderViewBtns(); renderInfo(); const f = document.querySelector('#infoBox input'); if (f) f.focus(); }, { enabled: isEdit });
   cmd('duplicate', 'Edit', 'Duplicate', '', () => { copySel(false, true); paste(); }, { enabled: S });
   cmd('welcome', 'Edit', 'Start Window', '', showWelcome);
@@ -1258,8 +1262,8 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); registerExtras(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind();
+  registerCommands(); registerExtras(); registerLayerCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts();
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }
