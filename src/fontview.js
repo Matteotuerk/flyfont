@@ -249,3 +249,9 @@ export function generateGlyphs(names) {
   editFont('Generate Glyphs', (f) => { for (const n of n2) f.addGlyph(n); for (let pass = 0; pass < 2; pass++) for (const n of n2) { const L = f.layer(n, f.masters[0]); if (L.components.length || L.paths.length) continue; const r = buildComposite(f, n); if (r && !r.length) comp++; } });
   app.fontSel = new Set(n2); toast(n2.length + ' glyphs generated' + (comp ? ', ' + comp + ' built from components' : '') + '.', 'ok', 3500); refresh();
 }
+// Glyphe in der Übersicht zeigen und wählen (Rechtsklick › Show Glyph in Font View)
+export function reveal(name) {
+  app.fontSel = new Set([name]); anchor = name; computeList(); let i = list.findIndex((g) => g.name === name);
+  if (i < 0) { app.settings.category = 'all'; const s = document.getElementById('fontSearch'); if (s) s.value = ''; refresh(); i = list.findIndex((g) => g.name === name); }
+  requestAnimationFrame(() => { resize(); if (i >= 0) scrollTo(i); draw(); renderInfo(true); });
+}

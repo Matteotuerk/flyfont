@@ -1,0 +1,321 @@
+// Flyfont – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
+// Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById } from './app.js';
+import { evHooks, evApi, insertText, layout } from './editview.js';
+import { dialog } from './main.js';
+import { PH, nameAt, gridStep } from './textline.js';
+import { kernValue } from './model.js';
+import { tracePath } from './geom.js';
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const UI = '11px system-ui, "Segoe UI", sans-serif';
+const fmt = (v) => String(Math.round(v * 10) / 10);
+const rg = (v) => { const g = gridStep(); return g ? Math.round(v / g) * g : Math.round(v * 100) / 100; };
+const isEdit = () => { const t = curTab(); return t && t.type === 'edit'; };
+const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d9731a', annoBg: 'rgba(255,244,228,0.95)', pos: 'rgba(47,111,223,', neg: 'rgba(224,87,59,' };
+export const sel = { kind: null, k: null }; // own selection: 'anno' | 'mg' (global guide) | 'img'
+const clearSel = () => { sel.kind = null; sel.k = null; };
+let mouse = null; // glyph coordinates of the active item, last pointer position over the canvas
+let drag = null;
+
+// ---------- background image ----------
+const imgCache = new Map();
+function imageEl(im) {
+  const src = im.data || ''; if (!src) return null; let e = imgCache.get(src);
+  if (!e) { e = new Image(); e.onload = () => changed('view'); e.src = src; imgCache.set(src, e); }
+  return e.complete && e.naturalWidth ? e : null;
+}
+function imageCorners(im, el) { // glyph coordinates of the 4 corners
+  const w = el ? el.naturalWidth : 100, h = el ? el.naturalHeight : 100; const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const P = (u, v) => [im.x + c * u * im.sx - s * v * im.sy, im.y + s * u * im.sx + c * v * im.sy];
+  return [P(0, 0), P(w, 0), P(w, h), P(0, h)];
+}
+function inPoly(p, poly) { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; }
+evHooks.activeUnder.push((ctx, it, T, L) => {
+  const im = L.image; if (!im || app.settings.showImage === false) return;
+  const el = imageEl(im); const cs = imageCorners(im, el);
+  if (el) { const O = T([im.x, im.y]), X = T([im.x + Math.cos((im.angle || 0) * Math.PI / 180), im.y + Math.sin((im.angle || 0) * Math.PI / 180)]);
+    const s = Math.hypot(X[0] - O[0], X[1] - O[1]); const ang = Math.atan2(X[1] - O[1], X[0] - O[0]);
+    ctx.save(); ctx.globalAlpha = im.alpha ?? 0.5; ctx.translate(O[0], O[1]); ctx.rotate(ang); ctx.scale(s * im.sx, s * im.sy); ctx.translate(0, -el.naturalHeight); ctx.drawImage(el, 0, 0); ctx.restore(); }
+  else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4); ctx.restore(); }
+  if (sel.kind === 'img') { ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); }
+});
+async function pickImage() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+  return new Promise((res) => { inp.onchange = () => res(inp.files[0] || null); inp.click(); });
+}
+const readURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+const imgSize = (url) => new Promise((res) => { const e = new Image(); e.onload = () => res([e.naturalWidth, e.naturalHeight]); e.onerror = () => res([100, 100]); e.src = url; });
+export async function addImageFile(file) {
+  if (!activeLayer()) return toast('Open a glyph first.', 'info');
+  const data = await readURL(file); const [w, h] = await imgSize(data); const p = app.font.project;
+  const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / h * 1000) / 1000;
+  editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
+  app.settings.showImage = true; clearSel(); sel.kind = 'img'; changed('layer');
+  toast('Image placed, scaled to the font height. Drag it with the Select tool, double-click for settings.', 'ok', 3500);
+}
+export async function imageSettings() {
+  const L = activeLayer(); const im = L && L.image; if (!im) return toast('This glyph has no image. Glyph › Add Image… places one.', 'info', 3000);
+  const n = (id, lbl, v, step = 1) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + v + '" step="' + step + '">';
+  const body = '<div class="ocGrid">' + n('imX', 'X', fmt(im.x)) + n('imY', 'Y', fmt(im.y)) + n('imSX', 'Scale X %', fmt(im.sx * 100), 0.5) + n('imSY', 'Scale Y %', fmt(im.sy * 100), 0.5) + n('imA', 'Angle °', fmt(im.angle || 0), 0.5) + n('imO', 'Opacity %', Math.round((im.alpha ?? 0.5) * 100), 5) + '</div>' +
+    '<label class="chk"><input type="checkbox" id="imL"' + (im.locked ? ' checked' : '') + '> Locked (cannot be moved by accident)</label><div class="hint">' + esc(im.path || '') + (im.data ? '' : ' – the picture file is not embedded and cannot be shown') + '</div>';
+  const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  if (r === 'del') { editLayer('Remove Image', (L2) => { delete L2.image; }); clearSel(); return; }
+  if (r === 'fit') { const el = imageEl(im); const p = app.font.project; const h = el ? el.naturalHeight : 100; const s = (p.ascender - p.descender) / h; editLayer('Fit Image', (L2) => Object.assign(L2.image, { x: 0, y: p.descender, sx: s, sy: s, angle: 0 })); return; }
+  if (r !== 'ok') return; const v = (id) => +document.getElementById(id).value;
+  const o = { x: v('imX'), y: v('imY'), sx: v('imSX') / 100 || 1, sy: v('imSY') / 100 || 1, angle: v('imA') || 0, alpha: Math.max(0.05, Math.min(1, v('imO') / 100)), locked: document.getElementById('imL').checked };
+  editLayer('Image Settings', (L2) => Object.assign(L2.image, o));
+}
+
+// ---------- annotations ----------
+const ANNO = [['text', 'Text', 'T'], ['arrow', 'Arrow', '↗'], ['circle', 'Circle', '◯'], ['plus', 'Plus', '+'], ['minus', 'Minus', '−']];
+function annoHit(L, p, s) { const tol = 8 / s; const as = L.annotations || [];
+  for (let k = as.length - 1; k >= 0; k--) { const a = as[k]; const d = Math.hypot(p[0] - a.x, p[1] - a.y);
+    if (a.type === 'circle') { const r = (a.width || 50) / 2; if (Math.abs(d - r) < tol || d < tol) return k; }
+    else if (a.type === 'text') { const w = Math.max(40, (a.text || '').length * 6.5 + 12) / s; if (p[0] >= a.x - tol && p[0] <= a.x + w && p[1] <= a.y + tol && p[1] >= a.y - 22 / s) return k; }
+    else if (d < 12 / s) return k; }
+  return -1; }
+evHooks.activeOver.push((ctx, it, T, L) => {
+  // global guides (per master), red like Glyphs
+  if (app.settings.showGuides !== false) (((app.font.project.masterGuides || {})[app.master]) || []).forEach((gd, k) => {
+    const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)]; const A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
+    const on = sel.kind === 'mg' && sel.k === k; ctx.strokeStyle = on ? '#2f6fdf' : COL.guideG; ctx.lineWidth = on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.stroke();
+    if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
+  });
+  // annotations
+  if (app.settings.showAnnotations === false) return;
+  (L.annotations || []).forEach((an, k) => {
+    const S = T([an.x, an.y]); const on = sel.kind === 'anno' && sel.k === k; const col = on ? '#2f6fdf' : COL.anno; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
+    if (an.type === 'text') { ctx.font = UI; const w = Math.max(40, ctx.measureText(an.text || '').width + 12); ctx.fillStyle = COL.annoBg; ctx.fillRect(S[0], S[1] - 20, w, 20); ctx.strokeRect(S[0] + 0.5, S[1] - 19.5, w - 1, 19); ctx.fillStyle = '#7a3d05'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(an.text || '…', S[0] + 6, S[1] - 10); }
+    else if (an.type === 'arrow') { const a = -(an.angle || 0) * Math.PI / 180; const L1 = 46; const tail = [S[0] - Math.cos(a) * L1, S[1] - Math.sin(a) * L1]; ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(S[0], S[1]); ctx.stroke(); ctx.beginPath(); ctx.moveTo(S[0], S[1]); ctx.lineTo(S[0] - Math.cos(a - 0.45) * 12, S[1] - Math.sin(a - 0.45) * 12); ctx.lineTo(S[0] - Math.cos(a + 0.45) * 12, S[1] - Math.sin(a + 0.45) * 12); ctx.closePath(); ctx.fill(); }
+    else if (an.type === 'circle') { const R = T([an.x + (an.width || 50) / 2, an.y]); ctx.beginPath(); ctx.arc(S[0], S[1], Math.abs(R[0] - S[0]), 0, Math.PI * 2); ctx.stroke(); }
+    else { ctx.beginPath(); ctx.arc(S[0], S[1], 9, 0, Math.PI * 2); ctx.fillStyle = COL.annoBg; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(S[0] - 5, S[1]); ctx.lineTo(S[0] + 5, S[1]); if (an.type === 'plus') { ctx.moveTo(S[0], S[1] - 5); ctx.lineTo(S[0], S[1] + 5); } ctx.stroke(); }
+  });
+});
+async function editAnnoText(k) {
+  const L = activeLayer(); const an = L && (L.annotations || [])[k]; if (!an) return;
+  const r = await dialog('Annotation', '<input type="text" id="anTxt" value="' + esc(an.text || '') + '" spellcheck="true" placeholder="Note">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const v = document.getElementById('anTxt').value; editLayer('Edit Annotation', (L2) => { L2.annotations[k].text = v; });
+}
+function annoBar() {
+  let bar = document.getElementById('annoBar'); const show = isEdit() && app.tool === 'annotate';
+  if (!bar) { const wrap = evApi.canvas() && evApi.canvas().parentElement; if (!wrap || !show) return; bar = document.createElement('div'); bar.id = 'annoBar'; bar.className = 'annoBar'; wrap.appendChild(bar);
+    bar.onclick = (e) => { const b = e.target.closest('[data-anno]'); if (!b) return; app.settings.annoType = b.dataset.anno; annoBar(); }; }
+  bar.hidden = !show; if (!show) return; const cur = app.settings.annoType || 'text';
+  bar.innerHTML = ANNO.map(([id, lbl, sym]) => '<button data-anno="' + id + '" class="' + (id === cur ? 'on' : '') + '" title="' + lbl + ' annotation">' + sym + '</button>').join('') + '<span class="muted">Click to place · drag a placed one to move · Delete removes</span>';
+}
+
+// ---------- kerning marks, placeholders, group members, measurement line ----------
+evHooks.over.push((ctx, S) => {
+  const { t, v, items, act, preview } = S; if (preview) return;
+  const T = (it, q) => [v.ox + (q[0] + it.x) * v.s, v.oy - (q[1] + it.y) * v.s]; const p = app.font.project;
+  if (app.settings.showKerning !== false && t.kern !== false) for (const it of items) { if (it.nl || !it.kern) continue;
+    const a = T(it, [0, p.descender]), b = T(it, [-it.kern, p.ascender]); const c = it.kern < 0 ? COL.neg : COL.pos;
+    ctx.fillStyle = c + '0.13)'; ctx.fillRect(Math.min(a[0], b[0]), b[1], Math.abs(b[0] - a[0]), a[1] - b[1]);
+    ctx.fillStyle = c + '0.9)'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(fmt(it.kern), (a[0] + b[0]) / 2, a[1] + 3); }
+  for (const it of items) { if (!it.ph) continue; const a = T(it, [0, p.descender]), b = T(it, [it.w, p.descender]); ctx.strokeStyle = 'rgba(47,111,223,0.7)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1] + 14); ctx.lineTo(b[0], b[1] + 14); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = 'rgba(47,111,223,0.85)'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('Placeholder', (a[0] + b[0]) / 2, a[1] + 17); }
+  if (act && app.settings.showGroups) drawGroups(ctx, act, v);
+  measureLine(ctx, S);
+});
+function membersOf(side, grp) { return app.font.glyphs.filter((g) => (side === 'L' ? g.leftGroup : g.rightGroup) === grp).map((g) => g.name); }
+function drawGroups(ctx, act, v) {
+  const g = app.font.glyph(act.name); if (!g) return; const p = app.font.project; const sc = 0.4; let y0 = act.y + p.descender - 180;
+  for (const [side, grp, lbl] of [['L', g.leftGroup, 'Left group'], ['R', g.rightGroup, 'Right group']]) {
+    if (!grp) continue; const ms = membersOf(side, grp); let x = act.x;
+    const S0 = [v.ox + x * v.s, v.oy - y0 * v.s]; ctx.fillStyle = 'rgba(31,79,174,0.9)'; ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(lbl + ' @' + grp + ' (' + ms.length + ')', S0[0], S0[1] - (p.ascender * sc) * v.s - 2);
+    for (const n of ms) { const fp = app.font.flatPaths(n, app.master); const w = (app.font.layer(n, app.master) || { width: 500 }).width;
+      const T = (q) => [v.ox + (x + q[0] * sc) * v.s, v.oy - (y0 + q[1] * sc) * v.s]; ctx.beginPath(); for (const P of fp) tracePath(ctx, P, T); ctx.fillStyle = n === act.name ? 'rgba(47,111,223,0.8)' : 'rgba(90,100,120,0.55)'; ctx.fill('nonzero'); x += w * sc + 20; }
+    y0 -= (p.ascender - p.descender) * sc + 90; }
+}
+// horizontal line × outline: x positions where the line at height y crosses the paths
+function crossings(paths, y) {
+  const xs = [];
+  for (const P of paths) { const n = P.pts.length; if (!n) continue; const segs = P.closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) { const A = P.pts[i], B = P.pts[(i + 1) % n]; const c = [A.a, A.r, B.l, B.a];
+      const Y = (t) => { const u = 1 - t; return u * u * u * c[0][1] + 3 * u * u * t * c[1][1] + 3 * u * t * t * c[2][1] + t * t * t * c[3][1] - y; };
+      const X = (t) => { const u = 1 - t; return u * u * u * c[0][0] + 3 * u * u * t * c[1][0] + 3 * u * t * t * c[2][0] + t * t * t * c[3][0]; };
+      const N = 24; let t0 = 0, y0 = Y(0);
+      for (let k = 1; k <= N; k++) { const t1 = k / N, y1 = Y(t1);
+        if (y0 === 0 && k === 1) xs.push(X(0));
+        if ((y0 < 0 && y1 >= 0) || (y0 > 0 && y1 <= 0)) { let lo = t0, hi = t1; for (let m = 0; m < 30; m++) { const mid = (lo + hi) / 2; if ((Y(lo) < 0) === (Y(mid) < 0)) lo = mid; else hi = mid; } xs.push(X((lo + hi) / 2)); }
+        t0 = t1; y0 = y1; } } }
+  xs.sort((a, b) => a - b); return xs.filter((x, i) => i === 0 || x - xs[i - 1] > 0.05);
+}
+function pill(ctx, txt, x, y, bg, fg) { ctx.font = UI; const w = ctx.measureText(txt).width + 8; ctx.fillStyle = bg; ctx.fillRect(x - w / 2, y - 8, w, 16); ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y); }
+function measureLine(ctx, S) {
+  const { v, items, act } = S; if (!act) return;
+  const live = app.tool === 'measure' && mouse && !(evApi.uiState().toolActive);
+  if (live) app.settings.measureY = Math.round(mouse[1]);
+  if (!live && !(app.settings.showMeasure && app.settings.measureY != null)) return;
+  const y = app.settings.measureY; const sy = v.oy - (y + act.y) * v.s;
+  ctx.strokeStyle = 'rgba(26,158,117,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + 0.5); ctx.lineTo(S.W, Math.round(sy) + 0.5); ctx.stroke();
+  const line = items.filter((it) => !it.nl && !it.missing && it.y === act.y);
+  line.forEach((it, idx) => {
+    const xs = crossings(app.font.flatPaths(it.name, app.master), y); const X = (x) => v.ox + (x + it.x) * v.s;
+    if (xs.length) {
+      pill(ctx, fmt(xs[0]), (X(0) + X(xs[0])) / 2, sy - 11, 'rgba(255,255,255,0.9)', '#5e646d');
+      pill(ctx, fmt(it.w - xs[xs.length - 1]), (X(it.w) + X(xs[xs.length - 1])) / 2, sy - 11, 'rgba(255,255,255,0.9)', '#5e646d');
+      for (let i = 0; i < xs.length - 1; i++) { const d = xs[i + 1] - xs[i]; if (d * v.s < 18) continue; const ink = i % 2 === 0; pill(ctx, fmt(d), (X(xs[i]) + X(xs[i + 1])) / 2, sy + 11, ink ? '#1a9e75' : 'rgba(221,245,236,0.95)', ink ? '#fff' : '#12634b'); }
+      for (const x of xs) { ctx.beginPath(); ctx.arc(X(x), sy, 2.6, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); } }
+    const nx = line[idx + 1]; if (nx && nx.kern) pill(ctx, (nx.kern > 0 ? '+' : '') + fmt(nx.kern), v.ox + (nx.x - nx.kern / 2) * v.s, sy + 28, nx.kern < 0 ? COL.neg + '0.9)' : COL.pos + '0.9)', '#fff');
+  });
+}
+
+// ---------- rulers ----------
+const RW = 16;
+evHooks.top.push((ctx, S) => {
+  if (!app.settings.showRulers || S.preview) return; const { v, act, W, H } = S; const ox = act ? v.ox + act.x * v.s : v.ox, oy = act ? v.oy - act.y * v.s : v.oy;
+  ctx.fillStyle = '#eef3fb'; ctx.fillRect(0, 0, W, RW); ctx.fillRect(0, 0, RW, H); ctx.strokeStyle = '#c9d6ec'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, RW + 0.5); ctx.lineTo(W, RW + 0.5); ctx.moveTo(RW + 0.5, 0); ctx.lineTo(RW + 0.5, H); ctx.stroke();
+  const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]; const step = steps.find((s) => s * v.s >= 50) || 5000; const minor = step / (String(step)[0] === '2' ? 4 : 5);
+  ctx.font = '9px system-ui, sans-serif'; ctx.fillStyle = '#6b7a93'; ctx.strokeStyle = '#9fb0cc'; ctx.beginPath();
+  for (let u = Math.floor((RW - ox) / v.s / minor) * minor; ox + u * v.s < W; u += minor) { const x = Math.round(ox + u * v.s) + 0.5; if (x < RW) continue; const big = Math.abs(u / step - Math.round(u / step)) < 1e-6; ctx.moveTo(x, big ? 4 : 11); ctx.lineTo(x, RW); if (big) { ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(String(Math.round(u)), x + 2, 1); } }
+  for (let u = Math.floor((oy - H) / v.s / minor) * minor; oy - u * v.s > RW; u += minor) { const y = Math.round(oy - u * v.s) + 0.5; if (y > H) continue; const big = Math.abs(u / step - Math.round(u / step)) < 1e-6; ctx.moveTo(big ? 4 : 11, y); ctx.lineTo(RW, y); if (big) { ctx.save(); ctx.translate(2, y - 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(String(Math.round(u)), 0, 0); ctx.restore(); } }
+  ctx.stroke(); ctx.fillStyle = '#eef3fb'; ctx.fillRect(0, 0, RW, RW);
+  if (drag && drag.kind === 'ruler' && drag.cur) { ctx.strokeStyle = drag.alt ? COL.guideG : 'rgba(26,150,140,0.85)'; ctx.setLineDash([4, 3]); ctx.beginPath(); if (drag.h) { ctx.moveTo(0, drag.curS[1]); ctx.lineTo(W, drag.curS[1]); } else { ctx.moveTo(drag.curS[0], 0); ctx.lineTo(drag.curS[0], H); } ctx.stroke(); ctx.setLineDash([]); }
+});
+
+// ---------- pointer handling (runs before the edit view's own handlers) ----------
+function screenPt(e) { const r = evApi.canvas().getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function guideDist(g, p) { const a = (+g.angle || 0) * Math.PI / 180; return Math.abs(-(p[0] - g.x) * Math.sin(a) + (p[1] - g.y) * Math.cos(a)); }
+function onDown(e) {
+  if (!isEdit() || e.button !== 0 || evApi.uiState().space) return;
+  const sp = screenPt(e); const act = evApi.activeItem();
+  if (app.settings.showRulers && (sp[0] < RW || sp[1] < RW) && act) { stop(e); drag = { kind: 'ruler', h: sp[1] < RW && sp[0] >= RW, cur: null }; return; }
+  if (!act) return; const p = evApi.local(e); const L = activeLayer(); if (!L) return; const s = curTab().view.s;
+  if (app.tool === 'annotate') { stop(e); const k = annoHit(L, p, s);
+    if (k >= 0) { sel.kind = 'anno'; sel.k = k; drag = { kind: 'anno', k, start: p, before: snapshotLayer(activeGlyphName(), app.master), orig: { ...L.annotations[k] }, name: activeGlyphName(), master: app.master }; changed('view'); return; }
+    const type = app.settings.annoType || 'text'; const before = snapshotLayer(activeGlyphName(), app.master);
+    (L.annotations = L.annotations || []).push({ type, x: Math.round(p[0]), y: Math.round(p[1]), ...(type === 'text' ? { text: '' } : {}), ...(type === 'circle' ? { width: 60 } : {}), ...(type === 'arrow' ? { angle: 45 } : {}) });
+    sel.kind = 'anno'; sel.k = L.annotations.length - 1; drag = { kind: 'annoNew', k: sel.k, start: p, before, name: activeGlyphName(), master: app.master }; changed('layer'); return; }
+  if (app.tool !== 'select') { clearSel(); return; }
+  const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
+  const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
+  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideDist(g, p) < tol) : -1;
+  if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
+  const im = L.image; const el = im && imageEl(im);
+  if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, el))) {
+    if (im.locked) { if (sel.kind) { clearSel(); changed('view'); } return; }
+    stop(e); app.sel.clear(); sel.kind = 'img'; drag = { kind: 'img', start: p, orig: { x: im.x, y: im.y }, before: snapshotLayer(activeGlyphName(), app.master), name: activeGlyphName(), master: app.master }; changed('sel'); return; }
+  if (sel.kind) { clearSel(); changed('view'); }
+}
+function stop(e) { e.stopImmediatePropagation(); e.preventDefault(); try { evApi.canvas().setPointerCapture(e.pointerId); } catch (_) {} }
+function onMove(e) {
+  if (!isEdit()) return; const act = evApi.activeItem(); if (act) mouse = evApi.local(e);
+  if (!drag) { if (app.tool === 'measure') changed('view'); return; }
+  e.stopImmediatePropagation(); const p = mouse; const L = activeLayer();
+  if (drag.kind === 'ruler') { drag.cur = p; drag.curS = screenPt(e); drag.alt = e.altKey; changed('view'); return; }
+  if (!L || !p) return; const dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
+  if (drag.kind === 'anno') { const a = L.annotations[drag.k]; a.x = Math.round(drag.orig.x + dx); a.y = Math.round(drag.orig.y + dy); drag.moved = true; }
+  if (drag.kind === 'annoNew') { const a = L.annotations[drag.k]; if (a.type === 'arrow') { if (Math.hypot(dx, dy) > 3 / curTab().view.s) { a.x = Math.round(p[0]); a.y = Math.round(p[1]); a.angle = Math.round(Math.atan2(dy, dx) * 1800 / Math.PI) / 10; } } else if (a.type === 'circle') a.width = Math.max(10, Math.round(2 * Math.hypot(dx, dy))); }
+  if (drag.kind === 'mg') { const g = app.font.project.masterGuides[app.master][drag.k]; g.x = rg(drag.orig.x + dx); g.y = rg(drag.orig.y + dy); drag.moved = true; }
+  if (drag.kind === 'img') { L.image.x = rg(drag.orig.x + dx); L.image.y = rg(drag.orig.y + dy); drag.moved = true; }
+  changed('view');
+}
+function onUp(e) {
+  if (!drag) return; e.stopImmediatePropagation(); const d = drag; drag = null; const L = activeLayer();
+  if (d.kind === 'ruler') { const sp = screenPt(e); if (!d.cur || sp[0] < RW || sp[1] < RW || !L) { changed('view'); return; }
+    const g = d.h ? { x: 0, y: rg(d.cur[1]), angle: 0 } : { x: rg(d.cur[0]), y: 0, angle: 90 };
+    if (e.altKey) editFont('Add Global Guide', () => { const p = app.font.project; p.masterGuides = p.masterGuides || {}; (p.masterGuides[app.master] = p.masterGuides[app.master] || []).push(g); });
+    else editLayer('Add Guide', (L2) => { (L2.guides = L2.guides || []).push(g); });
+    toast((e.altKey ? 'Global guide' : 'Guide') + (d.h ? ' at y = ' + g.y : ' at x = ' + g.x) + (e.altKey ? ' (all glyphs of this master)' : ' · hold Alt when dropping for a global guide'), 'ok', 2500); return; }
+  if (d.kind === 'annoNew') { recordLayer('Add Annotation', d.name, d.master, d.before); changed('layer'); if (L.annotations[d.k] && L.annotations[d.k].type === 'text') editAnnoText(d.k); return; }
+  if (d.kind === 'anno' || d.kind === 'img') { if (d.moved) recordLayer(d.kind === 'img' ? 'Move Image' : 'Move Annotation', d.name, d.master, d.before); changed('layer'); return; }
+  if (d.kind === 'mg') { if (d.moved) recordFont('Move Global Guide', d.before); changed('font'); }
+}
+function onDbl(e) {
+  if (!isEdit() || !evApi.activeItem()) return; const L = activeLayer(); if (!L) return; const p = evApi.local(e); const s = curTab().view.s;
+  if (app.tool === 'annotate' || app.tool === 'select') { const k = annoHit(L, p, s); if (k >= 0 && L.annotations[k].type === 'text') { e.stopImmediatePropagation(); editAnnoText(k); return; } }
+  if (app.tool !== 'select' || evApi.hitAt(e)) return;
+  if (sel.kind === 'mg') { e.stopImmediatePropagation(); editGlobalGuide(sel.k); return; }
+  const im = L.image; if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
+}
+async function editGlobalGuide(k) {
+  const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g) return;
+  const n = (id, lbl, v) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + fmt(v) + '">';
+  const r = await dialog('Global Guide', '<div class="ocGrid">' + n('ggX', 'X', g.x) + n('ggY', 'Y', g.y) + n('ggA', 'Angle °', g.angle || 0) + '<label>Name</label><input type="text" id="ggN" value="' + esc(g.name || '') + '"></div><label class="chk"><input type="checkbox" id="ggL"' + (g.locked ? ' checked' : '') + '> Locked</label><div class="hint">Global guides show in every glyph of this master.</div>',
+    [{ label: 'Make Local', value: 'local' }, { label: 'Delete', value: 'del' }, { label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r === 'del') { editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1)); clearSel(); return; }
+  if (r === 'local') { toLocal(k); return; }
+  if (r !== 'ok') return; const v = (id) => document.getElementById(id).value;
+  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; });
+}
+function toLocal(k) {
+  const name = activeGlyphName(); const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g || !name) return;
+  editFont('Make Guide Local', (f) => { f.project.masterGuides[app.master].splice(k, 1); const L = f.layer(name, app.master); (L.guides = L.guides || []).push({ ...g }); }); clearSel();
+}
+// Path › Make Guide Global / Local: selected local guides → global; a selected global guide → local guide of this glyph
+function toggleGlobal() {
+  if (sel.kind === 'mg') return toLocal(sel.k);
+  const L = activeLayer(); const ks = [...app.sel].filter((k) => k[0] === 'g').map((k) => +k.split(':')[1]).sort((a, b) => b - a);
+  if (!L || !ks.length) return toast('Select a guide first (click on it with the Select tool).', 'info', 2500);
+  const name = activeGlyphName();
+  editFont('Make Guide Global', (f) => { const L2 = f.layer(name, app.master); const p = f.project; p.masterGuides = p.masterGuides || {}; const arr = p.masterGuides[app.master] = p.masterGuides[app.master] || [];
+    for (const k of ks) { const g = L2.guides[k]; if (!g) continue; arr.push({ ...g }); L2.guides.splice(k, 1); } });
+  app.sel.clear(); toast(ks.length + ' guide' + (ks.length > 1 ? 's are' : ' is') + ' now global (red): visible in every glyph of this master.', 'ok', 3000);
+}
+function onKey(e) {
+  if (!sel.kind || !isEdit() || !(e.key === 'Delete' || e.key === 'Backspace') || app.tool === 'text') return;
+  const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+  e.stopImmediatePropagation(); e.preventDefault(); const k = sel.k, kind = sel.kind; clearSel();
+  if (kind === 'anno') editLayer('Delete Annotation', (L) => { L.annotations.splice(k, 1); if (!L.annotations.length) delete L.annotations; });
+  else if (kind === 'mg') editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1));
+  else if (kind === 'img') editLayer('Remove Image', (L) => { delete L.image; });
+}
+
+// ---------- placeholder ----------
+export function addPlaceholder() {
+  const t = curTab(); if (!t || t.type !== 'edit') return toast('Open an edit tab first.', 'info');
+  if (!t.ph) t.ph = app.phGlyph || activeGlyphName() || 'n';
+  if (app.tool === 'text') insertText([PH]); else { t.text.splice(t.active + 1, 0, PH); t.active += 1; t.cursor = t.active + 1; changed('text'); }
+  toast('Placeholder added. It shows the glyph you pick with Show Next/Previous Glyph (End/Home) or select in the font view.', 'ok', 4000);
+}
+let lastFontSel = '';
+onChange(() => { // a single glyph selected in the font view → placeholders show it
+  if (sel.kind === 'anno' || sel.kind === 'img') { const L = activeLayer(); if (!L || (sel.kind === 'anno' && !(L.annotations || [])[sel.k]) || (sel.kind === 'img' && !L.image)) clearSel(); }
+  if (app.fontSel && app.fontSel.size === 1) { const n = [...app.fontSel][0]; if (n !== lastFontSel) { lastFontSel = n; app.phGlyph = n; for (const t of app.tabs || []) if (t.type === 'edit' && t.text.includes(PH)) t.ph = n; } }
+  annoBar();
+});
+
+// ---------- info box: lock = kerning exception for this glyph ----------
+function lockInfo(side) {
+  const t = curTab(); const name = activeGlyphName(); if (!t || !name) return null; const o = nameAt(t, t.active + (side === 'l' ? -1 : 1)); const g = app.font.glyph(name), og = o && app.font.glyph(o); if (!g || !og) return null;
+  const mine = side === 'l' ? g.leftGroup : g.rightGroup; const other = side === 'l' ? (og.rightGroup ? '@' + og.rightGroup : o) : (og.leftGroup ? '@' + og.leftGroup : o);
+  const [L, R] = side === 'l' ? [other, name] : [name, other];
+  const e = (app.font.project.kerning || []).find((k) => k.left === L && k.right === R);
+  return { possible: !!mine, locked: !!(mine && e), L, R, left: side === 'l' ? o : name, right: side === 'l' ? name : o };
+}
+function toggleLock(side) {
+  const li = lockInfo(side); if (!li) return; if (!li.possible) return toast('This glyph has no kerning group on that side, so its kerning is always its own.', 'info', 3000);
+  const ms = app.font.masters;
+  editFont(li.locked ? 'Remove Kerning Exception' : 'Kerning Exception', (f) => { const p = f.project; p.kerning = p.kerning || [];
+    const i = p.kerning.findIndex((k) => k.left === li.L && k.right === li.R);
+    if (li.locked) { if (i >= 0) p.kerning.splice(i, 1); return; }
+    const mv = {}; for (const m of ms) mv[m] = kernValue(f, li.left, li.right, m); p.kerning.push({ left: li.L, right: li.R, value: mv[ms[0]] || 0, mv }); });
+}
+const LOCK = (on) => '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="2" y="5.2" width="8" height="5.6" rx="1" fill="' + (on ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.1"/><path d="M4 5.2V3.8a2 2 0 0 1 4 0' + (on ? 'V5.2' : 'V3.4') + '" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+function decorateInfo() {
+  const box = document.getElementById('infoBox'); if (!box || box.hidden) return;
+  for (const side of ['l', 'r']) { const inp = box.querySelector('#ib_k' + side); if (!inp) continue; let b = box.querySelector('[data-klock="' + side + '"]'); const li = lockInfo(side);
+    if (!b) { b = document.createElement('button'); b.className = 'ib-lock'; b.dataset.klock = side; inp.after(b); inp.classList.add('hasLock'); inp.parentElement.classList.add('ib-rel'); }
+    b.style.left = (inp.offsetLeft + inp.offsetWidth - 15) + 'px'; b.style.top = (inp.offsetTop + Math.max(0, (inp.offsetHeight - 14) / 2)) + 'px';
+    const st = (li && li.locked ? 1 : 0) + ':' + (li && li.possible ? 1 : 0); if (b.dataset.st === st) continue; b.dataset.st = st;
+    b.innerHTML = LOCK(li && li.locked); b.classList.toggle('on', !!(li && li.locked)); b.disabled = !li; b.classList.toggle('na', !!(li && !li.possible));
+    b.title = !li ? 'No neighbour on this side' : !li.possible ? 'No kerning group on this side: the kerning is always just for this glyph' : li.locked ? 'Exception: this pair keeps its own kerning (click to use the group kerning again)' : 'Uses group kerning – click to make an exception for this glyph'; }
+}
+function initInfoLocks() {
+  const box = document.getElementById('infoBox'); if (!box) return;
+  new MutationObserver(() => decorateInfo()).observe(box, { childList: true, subtree: false });
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-klock]'); if (b) { e.stopPropagation(); toggleLock(b.dataset.klock); } }, true);
+}
+
+export function initEditExtras() {
+  const cv = evApi.canvas(); if (!cv) return setTimeout(initEditExtras, 100);
+  cv.addEventListener('pointerdown', onDown, true); cv.addEventListener('pointermove', onMove, true); cv.addEventListener('pointerup', onUp, true); cv.addEventListener('dblclick', onDbl, true);
+  cv.addEventListener('pointerleave', () => { if (app.tool === 'measure') { mouse = null; changed('view'); } });
+  window.addEventListener('keydown', onKey, true);
+  cv.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.type.startsWith('image/'))) { e.preventDefault(); e.stopPropagation(); } }, true);
+  cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
+  initInfoLocks(); annoBar();
+}
+export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo };

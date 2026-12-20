@@ -4,6 +4,7 @@
 // „Show all glyphs using this glyph as component“.
 import { app, changed, activeGlyphName, activeLayer, editLayer, editFont, toast, cmd, cmdById, hooks, curTab } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
+import { reveal } from './fontview.js';
 
 const isFontTab = () => { const t = curTab(); return t && t.type === 'font'; };
 const targets = () => (isFontTab() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean));
@@ -84,6 +85,38 @@ export function showComponentUsers() {
   toast(us.length + ' glyph(s) use “' + n + '” as a component.', 'ok');
 }
 
+// Komponente an die erste Stelle (Basis für Ausrichtung und Breite)
+export function makeFirst() {
+  const ks = selComps(); if (ks.length !== 1 || ks[0] === 0) return; const k = ks[0];
+  editLayer('Make First', (L) => { const [c] = L.components.splice(k, 1); L.components.unshift(c); });
+  app.sel.clear(); app.sel.add('k:0'); changed('sel');
+}
+export function lockComponents(on) {
+  const ks = on ? selComps() : null; let n = 0;
+  editLayer(on ? 'Lock Component' : 'Unlock Components', (L) => { L.components.forEach((c, i) => { if (on && ks.includes(i)) { c.locked = true; n++; } else if (!on && c.locked) { delete c.locked; n++; } }); });
+  if (on) { app.sel.clear(); changed('sel'); }
+  toast(on ? n + ' component(s) locked: they can no longer be selected or moved. Right-click › Unlock Components.' : n + ' component(s) unlocked.', 'ok', 3500);
+}
+export function showInFontView() {
+  const ks = selComps(); const L = activeLayer(); const n = ks.length ? L.components[ks[0]].ref : activeGlyphName(); if (!n) return;
+  const i = app.tabs.findIndex((t) => t.type === 'font'); const b = document.querySelector('#tabs [data-tab="' + i + '"]'); if (b) b.click();
+  reveal(n);
+}
+// Gewählter Anker: alle Marks, die daran passen, grau als Vorschau (wie Glyphs)
+export function drawMarkPreview(ctx, L, T) {
+  if (app.sel.size !== 1) return; const s = [...app.sel][0]; if (s[0] !== 'a') return; const A = L.anchors[+s.split(':')[1]]; if (!A || A.name[0] === '_') return;
+  const want = '_' + A.name.replace(/_\d+$/, ''); const f = app.font; let n = 0;
+  ctx.save(); ctx.beginPath();
+  for (const g of f.glyphs) {
+    if (n >= 40) break; const M = f.layer(g.name, f.masterOfKey(g.name, app.master)); if (!M || !M.anchors) continue; const ma = M.anchors.find((a) => a.name === want); if (!ma) continue;
+    const dx = A.x - ma.x, dy = A.y - ma.y; n++;
+    for (const P of f.flatPaths(g.name, app.master)) { const q = P.pts; if (!q.length) continue; const m = (p) => T([p[0] + dx, p[1] + dy]); let a = m(q[0].a); ctx.moveTo(a[0], a[1]);
+      for (let i = 1; i <= q.length; i++) { if (i === q.length && !P.closed) break; const pr = q[i - 1], cu = q[i % q.length]; const c1 = m(pr.r), c2 = m(cu.l); a = m(cu.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], a[0], a[1]); }
+      if (P.closed) ctx.closePath(); }
+  }
+  ctx.fillStyle = 'rgba(110,125,160,0.16)'; ctx.fill('nonzero'); ctx.strokeStyle = 'rgba(110,125,160,0.35)'; ctx.lineWidth = 0.6; ctx.stroke(); ctx.restore();
+}
+
 export function initAnchors() {
   // vorhandene Befehle Set/Reset Anchors erweitern: mehrere Glyphen (Schriftübersicht), Alt = alle Master
   const sa = cmdById.get('autoAnchors'), ra = cmdById.get('resetAnchors');
@@ -93,12 +126,16 @@ export function initAnchors() {
   cmd('resetAnchorsAll', '', 'Reset Anchors in All Masters', 'Ctrl+Alt+Shift+U', () => setAnchors(true, true), { enabled: () => targets().length > 0 });
   cmd('showCompUsers', '', 'Show all glyphs using this glyph as component', '', showComponentUsers, { enabled: () => targets().length > 0 || selComps().length > 0, syn: 'component users where used composites' });
   cmd('toggleAutoAlign', '', () => { const L = activeLayer(); const ks = selComps(); return ks.length && L.components[ks[0]].alignment === -1 ? 'Enable Automatic Alignment' : 'Disable Automatic Alignment'; }, '', toggleAutoAlign, { enabled: () => selComps().length > 0, syn: 'automatic alignment component' });
+  cmd('makeFirstComp', '', 'Make First', '', makeFirst, { enabled: () => selComps().length === 1 && selComps()[0] > 0, syn: 'component order base' });
+  cmd('lockComp', '', 'Lock Component', '', () => lockComponents(true), { enabled: () => selComps().length > 0, syn: 'lock component fix' });
+  cmd('unlockComps', '', 'Unlock Components', '', () => lockComponents(false), { enabled: () => { const L = activeLayer(); return !!(L && L.components.some((c) => c.locked)); } });
+  cmd('showInFontView', '', 'Show Glyph in Font View', '', showInFontView, { enabled: () => !isFontTab() && !!activeGlyphName() });
   hooks.ctx.push((d, ids) => {
     if (d.where === 'font') { if (!d.glyph) return ids; return ids.concat(['-', 'autoAnchors', 'resetAnchors', 'showCompUsers']); }
     const ks = selComps(); const out = ids.slice();
     if (ks.length) { const L = activeLayer(); const host = hostAnchors(L, ks[0]); const items = host.map((a) => ({ label: a.name, checked: L.components[ks[0]].anchor === a.name, run: () => attachTo(a.name) }));
-      out.push('-', 'toggleAutoAlign'); if (items.length) out.push({ sub: 'Attach to Anchor', items }); out.push('showCompUsers'); }
-    else if (activeGlyphName()) out.push('-', 'showCompUsers');
+      out.unshift('makeFirstComp', 'decompose', 'toggleAutoAlign', 'lockComp', '-'); if (items.length) out.push('-', { sub: 'Attach to Anchor', items }); out.push('showCompUsers', 'showInFontView'); }
+    else if (activeGlyphName()) { out.push('-'); if (activeLayer() && activeLayer().components.some((c) => c.locked)) out.push('unlockComps'); out.push('showCompUsers', 'showInFontView'); }
     return out;
   });
 }

@@ -76,6 +76,28 @@ E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte)
 E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
 E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
 
+### Features, Glyphen, Export, Import, Einstellungen
+
+E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Flyfont merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
+E2. **Schriftinfo › Masters:** neuer Abschnitt **Vertical Metrics** (typo/hhea/win). „Fill in“ setzt sinnvolle Werte, „Reset“ leert sie wieder.
+E3. **Schriftinfo › Features:** links eine Gruppe **Automatic** mit den automatisch erzeugten Features (Code nur zum Lesen). **Update** erzeugt sie neu. Darunter: Namen für Stylistic Sets, Tokens und ein kleines Formular für **Kontext-Kerning** (z. B. f T o, −40).
+E4. **Türkisch/Katalanisch:** Glyphe „i.loclTRK“ anlegen, dann **Update**. Das locl-Feature entsteht von selbst.
+E5. **Glyph › Add Glyphs… (Strg+Umschalt+G):** Rezepte wie „a+acutecomb=aacute“ oder „f+f+i=f_f_i“ bauen die Glyphe gleich aus Komponenten.
+E6. **Glyph › Glyph Info…:** Zeichen suchen (Name, Unicode oder das Zeichen selbst), abhaken, „Add to Font“. **Glyph › Custom GlyphData…:** eigene Namen und Unicodes eintragen oder eine GlyphData.xml laden.
+E7. **Glyph › Batch Rename…:** z. B. Endung „.sc“ anfügen oder ersetzen. Komponenten, Kerning, Features und Metrik-Schlüssel werden mit umbenannt.
+E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Flyfont mit Strg+V einfügen.
+E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte), Shortcuts (auf ein Kürzel klicken und die neue Taste drücken), Appearance (Größe, Akzentfarbe) und Glyph Data.
+E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
+E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
+
+E12. **Edit › Add Placeholder (Strg+Alt+Umschalt+P):** z. B. „nn“ tippen, Placeholder einfügen, „oo“ dahinter. Mit Ende/Pos1 wechselt nur die Glyphe im Placeholder, der Text drumherum bleibt. Eine Glyphe in der Übersicht anklicken geht auch.
+E13. **Raster:** Schriftinfo › Other › Grid Spacing 10 und Subdivision 2. Beim Zoomen erscheinen hellere Zwischenlinien, Punkte rasten auf 5er-Schritte.
+E14. **Skizze als Bild:** Glyph › Add Image… oder ein PNG/JPG in die Edit-Ansicht ziehen. Das Bild wird auf Schrifthöhe gesetzt, halb durchsichtig. Mit dem Auswahlwerkzeug verschieben, Doppelklick öffnet Deckkraft, Größe, Drehung, Sperren, „Fit to Metrics“. View › Show Image blendet es aus.
+E15. **Annotation-Werkzeug (A):** oben erscheint eine Leiste mit Text, Pfeil, Kreis, Plus, Minus. Klicken setzt, beim Kreis die Größe ziehen, beim Pfeil die Richtung. Gesetzte Anmerkungen lassen sich ziehen, Entf löscht, Doppelklick ändert den Text.
+E16. **Lineale und globale Hilfslinien:** View › Show Rulers. Aus dem oberen Lineal eine waagrechte, aus dem linken eine senkrechte Hilfslinie ziehen. Mit gedrückter Alt-Taste beim Loslassen wird sie global (rot, in jeder Glyphe dieses Masters). Path › Make Guide Global / Local wandelt um.
+E17. **Kerning:** In der Textzeile siehst du gekernte Stellen farbig (rot negativ, blau positiv, View › Show Kerning). Im Info-Feld neben „Kern“ sitzt ein Schloss: Klick macht eine Ausnahme nur für diese Glyphe. View › Show Group Members zeigt die Mitglieder der Gruppen unter der Glyphe. Window › Kerning: Suche links/rechts, Sortieren per Spaltenkopf, Filter „Exceptions“, Clean Up und Compress.
+E18. **Messwerkzeug (L):** Maus über die Textzeile bewegen. Eine waagrechte Linie zeigt an dieser Höhe die Abstände zum Rand, Stammdicken, Punzen und das Kerning. View › Show Measurement Line (Strg+Alt+L) lässt die Linie auch mit den anderen Werkzeugen stehen.
+
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
 ### Bauteile, Ebenen und Master
@@ -90,3 +112,7 @@ B7. **Ligatur-Anker**: Glyphe f_f_i anlegen (Glyph › Add Glyphs), Strg+U: top_
 B8. **Akzent an Ligatur hängen**: in einer Glyphe aus Ligatur + acutecomb den Akzent wählen, Rechtsklick › Attach to Anchor › top_2. Glyph › Realign Components lässt ihn dort.
 B9. **Automatische Ausrichtung**: Komponente wählen, Rechtsklick › Disable Automatic Alignment; danach bleibt sie beim Realign stehen.
 B10. **Wo wird eine Glyphe benutzt?** Rechtsklick auf acutecomb (Übersicht oder Komponente in der Edit-Ansicht) › Show all glyphs using this glyph as component: ein neuer Reiter zeigt alle Glyphen mit diesem Teil.
+B11. **Komponente im Info-Feld:** neben Drehung gibt es jetzt Schrägstellung (⫽, in Grad) und darunter Bezugspunkt, Position (X/Y) und Größe (W/H) der Komponente. Ins Namensfeld klicken öffnet eine Suchliste mit Vorschau und Unicode, Enter oder Klick tauscht die Komponente.
+B12. **Seitenleiste „Component“** (bei gewählter Komponente): Mask schneidet die Komponente aus den übrigen Formen aus, Reverse kehrt ihre Richtung um (z. B. für eine Punze). Bei mehreren Mastern bekommen auch Komponenten eine eigene Tönung und Nummer.
+B13. **Rechtsklick auf eine Komponente** wie in Glyphs: Make First, Decompose, Disable Automatic Alignment, Lock Component, … Show Glyph in Font View. Gesperrte Komponenten lassen sich nicht mehr anklicken; Rechtsklick › Unlock Components.
+B14. **Anker anklicken** (z. B. „top“ im o): alle Akzente, die an diesen Anker passen, erscheinen grau darüber.

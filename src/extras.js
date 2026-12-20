@@ -9,6 +9,9 @@ import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
 import { readTables } from '../engine/fontbuilder.js';
 import * as GT from './glyphtools.js';
 import * as IM from './importer.js';
+import * as EX from './editextras.js';
+import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
+import { changed } from './app.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
 export function replaceCmd(id, menu, label, keys, run, opts = {}) {
@@ -57,9 +60,24 @@ export function registerExtras() {
   cmd('addFilter', 'Glyph', 'Add Sidebar Filter…', '', () => FL.filterDlg(null), { syn: 'smart filter list sidebar custom' });
   cmd('toggleListView', 'View', 'Font View as List', '', () => { app.settings.fontListView = !app.settings.fontListView; saveSettings(); FL.showFontList(); }, { checked: () => !!app.settings.fontListView, syn: 'list table spacing sidebearings' });
   addToMenu('Glyph', ['sortGlyphs', 'addFilter']); addToMenu('View', ['toggleListView']);
+  // Edit view extras: Placeholder, image (Sketching), annotations, guides, rulers, kerning display, measurement line
+  const tog = (id, menu, label, keys, key, def, opts = {}) => replaceCmd(id, menu, label, keys, () => { app.settings[key] = def ? app.settings[key] === false : !app.settings[key]; saveSettings(); changed('view'); }, { checked: () => (def ? app.settings[key] !== false : !!app.settings[key]), ...opts });
+  replaceCmd('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P', () => EX.addPlaceholder(), { syn: 'placeholder spacing step through glyphs' });
+  replaceCmd('addImage', 'Glyph', 'Add Image…', '', async () => { const f = await EX.pickImage(); if (f) EX.addImageFile(f); }, { syn: 'image picture sketch scan background trace' });
+  cmd('imageSettings', 'Glyph', 'Image Settings…', '', () => EX.imageSettings(), { syn: 'image lock opacity scale position remove sketch' });
+  tog('showImage', 'View', 'Show Image', '', 'showImage', true, { syn: 'image sketch picture' });
+  tog('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L', 'showMeasure', false, { syn: 'measure line distances sidebearing' });
+  tog('showAnnotations', 'View', 'Show Annotations', '', 'showAnnotations', true, { syn: 'notes annotation' });
+  tog('showGroups', 'View', 'Show Group Members', '', 'showGroups', false, { syn: 'kerning groups members' });
+  cmd('showKerning', 'View', 'Show Kerning', '', () => { app.settings.showKerning = app.settings.showKerning === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showKerning !== false, syn: 'kerning marks colors pairs' });
+  cmd('showRulers', 'View', 'Show Rulers', '', () => { app.settings.showRulers = !app.settings.showRulers; saveSettings(); changed('view'); }, { checked: () => !!app.settings.showRulers, syn: 'ruler guides drag' });
+  cmd('guideGlobal', 'Path', 'Make Guide Global / Local', '', () => EX.toggleGlobal(), { syn: 'guide global master local' });
+  replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => openKerningWindow(), { syn: 'pairs spacing exceptions clean up compress' });
+  addToMenu('Glyph', ['imageSettings']); addToMenu('View', ['showKerning', 'showRulers']); addToMenu('Path', ['guideGlobal']);
+  setTimeout(() => EX.initEditExtras(), 0);
   window.addEventListener('ff-sample', (e) => openEdit(e.detail.names, curTab().type !== 'edit'));
   setTimeout(() => { FL.initFontList(); PR.applyAppearance(); }, 0);
   for (const f of hooks) f();
   PR.applyShortcuts();
-  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM, PR, FL });
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM, PR, FL, EX, cleanUpKerning, compressKerning });
 }
