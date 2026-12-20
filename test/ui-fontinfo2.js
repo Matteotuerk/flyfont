@@ -27,6 +27,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => { const t = document.querySelector('.vfCard textarea'); t.value = 'Variable Font File Name = Testa-VF'; t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true })); const n = document.querySelector('.vfCard input[data-f="name"]'); n.value = 'Upright'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(60);
   ok(JSON.stringify((await P()).vfSettings) === '[{"name":"Upright","active":true,"customParams":[{"name":"Variable Font File Name","value":"Testa-VF"}]}]', 'VF-Einstellung gespeichert');
   const txt = await F(() => window.__ff.glyphsText()); ok(/type = variable;/.test(txt) && /Testa-VF/.test(txt), 'VF-Einstellung in .glyphs (type = variable)');
+  await p.click('[data-page="features"]'); await sleep(80); await p.click('[data-fea-pick="addFea"]'); await sleep(80);
+  await p.type('#feaTagQ', 'small cap'); await sleep(60);
+  ok(await F(() => [...document.querySelectorAll('#feaTagList [data-fea-new]')].filter((b) => !b.hidden).map((b) => b.dataset.feaNew).join() === 'c2sc,smcp'), 'Feature-Liste durchsuchbar (small cap → c2sc, smcp)');
+  await p.click('[data-fea-new="smcp"]'); await sleep(80);
+  ok(/feature smcp \{/.test((await P()).features || ''), '+ Feature legt smcp an');
+  await p.click('[data-fea-pick="addCls"]'); await sleep(80); await p.click('[data-cls-new="Uppercase"]'); await sleep(80);
+  ok(/@Uppercase = \[ A B C/.test((await P()).features || ''), '+ Class › Uppercase füllt die Klasse');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
