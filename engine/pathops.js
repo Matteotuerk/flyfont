@@ -34,6 +34,8 @@ export function correctDirection(paths) {
   const flags = []; correctPathDirection(closed.map((x) => ({ pts: x.P.pts })), flags);
   const out = paths.map(copyPath); let n = 0;
   closed.forEach((x, k) => { if (flags[k]) { out[x.i] = reverseContour(x.P); n++; } });
+  // wie Glyphs: Startpunkt jeder geschlossenen Kontur auf den untersten (bei Gleichstand linkesten) Punkt setzen
+  for (const x of closed) { const P = out[x.i]; let k = 0; P.pts.forEach((q, j) => { const b = P.pts[k].a; if (q.a[1] < b[1] - 1e-9 || (Math.abs(q.a[1] - b[1]) <= 1e-9 && q.a[0] < b[0])) k = j; }); if (k) out[x.i] = makeFirstNode(P, k); }
   return { paths: out, changed: n };
 }
 // ---- Startpunkt / Knoten duplizieren ----

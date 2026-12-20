@@ -32,6 +32,9 @@ export function initEditView() {
   wrap = document.getElementById('editWrap'); cv = document.getElementById('editCanvas'); ctx = cv.getContext('2d');
   new ResizeObserver(() => resize()).observe(wrap);
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
+  // Umschalt/Alt mitten im Ziehen: sofort neu anwenden, damit Griff/Punkt ohne Mausbewegung hinspringt (wie Glyphs)
+  const modKey = (e) => { if (!ui.drag || !ui.lastMoveEv || !['Shift', 'Alt'].includes(e.key)) return; const o = ui.lastMoveEv; onMove({ clientX: o.clientX, clientY: o.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }); if (e.key === 'Alt') e.preventDefault(); };
+  window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
   cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h } })); });
@@ -310,7 +313,12 @@ function drawActive(it, T) {
       const xs = [A[0] - 6.5, (A[0] + B[0]) / 2, B[0] + 6.5], ys = [A[1] - 6.5, (A[1] + B[1]) / 2, B[1] + 6.5]; ui.boxH = [];
       for (let iy = 0; iy < 3; iy++) for (let ix = 0; ix < 3; ix++) { if (ix === 1 && iy === 1) continue; const x = xs[ix], y = ys[iy];
         ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
-        ui.boxH.push({ x, y, ix, iy, box: si }); } } }
+        ui.boxH.push({ x, y, ix, iy, box: si }); }
+      if (ui.drag && ui.drag.kind === 'scale' && ui.drag.sc) { const dd = ui.drag; // Größenanzeige beim Skalieren wie Glyphs: Prozent und Breite/Höhe
+        const t1 = fmt(Math.round(dd.sc[0] * 1000) / 10) + '% / ' + fmt(Math.round(dd.sc[1] * 1000) / 10) + '%', t2 = 'w: ' + fmt(Math.round(si.x1 - si.x0)) + '  h: ' + fmt(Math.round(si.y1 - si.y0));
+        ctx.font = '600 11px ' + UI_FONT; const tw = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + 10; const mx = B[0] + 14, my = B[1] + 10;
+        ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
+        ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   // Anker
   if (app.settings.showAnchors !== false) L.anchors.forEach((an, k) => {
     const A = T([an.x, an.y]); const on = app.sel.has('a:' + k); ctx.beginPath(); ctx.moveTo(A[0], A[1] - 5); ctx.lineTo(A[0] + 5, A[1]); ctx.lineTo(A[0], A[1] + 5); ctx.lineTo(A[0] - 5, A[1]); ctx.closePath();
@@ -419,7 +427,7 @@ function onDown(e) {
 }
 function onMove(e) {
   if (!isVisible()) return; const r = cv.getBoundingClientRect(); const sp = [e.clientX - r.left, e.clientY - r.top];
-  const d = ui.drag;
+  const d = ui.drag; if (d) ui.lastMoveEv = { clientX: e.clientX, clientY: e.clientY };
   if (ui.toolActive && EXTRA_TOOLS.has(app.tool)) { toolMove(e, local(e)); draw(); return; }
   if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
@@ -432,7 +440,7 @@ function onMove(e) {
 }
 function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
-  const d = ui.drag; ui.drag = null; if (!d) return;
+  const d = ui.drag; ui.drag = null; ui.lastMoveEv = null; if (!d) return;
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
   if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
@@ -501,6 +509,7 @@ function selectDown(e, p, sp) {
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
   if (h.type === 'handle' && keys.length === 1) ui.drag.handleKey = keys[0]; // Umschalt: Griff rastet waagrecht/senkrecht ein
   if (h.type === 'node' && !ca && (mode === null || mode === 'slide' || mode === 'noHandles')) ui.drag.altNode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles'; // Alt auch während des Ziehens
+  if (h.type === 'handle' && !ca && (mode === null || mode === 'keepDir')) ui.drag.altNode = 'keepDir'; // Alt auch mitten im Griff-Ziehen: Winkel bleibt
   if (mode === 'dup') ui.drag.label = 'Duplicate';
   changed('sel');
 }
@@ -759,6 +768,7 @@ function scaleDrag(d, p, e) {
   const px = hx + p[0] - d.start[0], py = hy + p[1] - d.start[1];
   let sx = fx == null || Math.abs(hx - ox) < 1e-6 ? 1 : (px - ox) / (hx - ox), sy = fy == null || Math.abs(hy - oy) < 1e-6 ? 1 : (py - oy) / (hy - oy);
   if (e.shiftKey) { if (fx == null) sx = sy; else if (fy == null) sy = sx; else { const m = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = sy = m; } }
+  d.sc = [sx, sy];
   const g = +P().gridSpacing || 0; const S = (q) => [round(ox + (q[0] - ox) * sx, g), round(oy + (q[1] - oy) * sy, g)]; const Sf = (q) => [ox + (q[0] - ox) * sx, oy + (q[1] - oy) * sy];
   const L = activeLayer(); L.paths = clone(d.orig.paths); L.anchors = clone(d.orig.anchors); L.components = clone(d.orig.components);
   for (const k of app.sel) { const s2 = k.split(':');
