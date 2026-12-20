@@ -58,6 +58,7 @@ F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien w
 F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
 F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org installieren (oder ttfautohint.exe neben Flyfont.exe legen). Window › TrueType Autohint… › Häkchen setzen, „Test“ muss „Found: ttfautohint …“ zeigen. Dann File › Export › TTF oder Webfont: die Dateien sind mit TrueType-Anweisungen gehintet. Window › Hinting Preview vergleicht mit und ohne.
 F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, alef-ar, alef-ar.fina anlegen (Glyph › Add Glyphs). In einer Glyphe das Text-Werkzeug nehmen und mit arabischer Tastatur ببا tippen: Die Zeile läuft von rechts nach links, und Flyfont setzt die passenden Formen (Anfang, Mitte, Ende). View › Right to Left und View › Contextual Forms while Typing schalten das von Hand.
+F16. **Mark Cloud und CJK-Raster:** View › Show Mark Cloud einschalten und „a“ öffnen: alle Akzente mit passendem Anker erscheinen blass darüber; bei einem Akzent erscheinen alle Buchstaben, auf die er passt. File › Font Info › Font › Custom Parameters › „CJK Grid“ = 8 und „CJK Guide“ = 80: die Edit-Ansicht zeigt die Geviert-Box mit Raster und Mittelquadrat.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
