@@ -37,8 +37,16 @@ export function curTab() { return app.tabs[app.tab]; }
 export function activeGlyphName() { const t = curTab(); if (!t || t.type !== 'edit') return null; const n = t.text[t.active]; return n && n !== '\n' ? n : null; }
 // Zusatz-Ebene (z. B. Farbebene) der aktiven Glyphe bearbeiten: app.subLayer = { name, master, i } → L.assoc[i]
 export function subLayerOf(n, L) { const s = app.subLayer; if (!s || s.name !== n || s.master !== app.master || !L || !L.assoc) return null; const S = L.assoc[s.i]; return S && S.editable ? S : null; }
+// Ebene je Stelle der Textzeile: t.keys[i] (Show all Masters, Sonder-Ebenen aus der Layers-Palette), sonst der aktive Master
+export function tabKey(t, i) {
+  if (!t || t.type !== 'edit' || !t.keys || t.keys.length !== t.text.length) return null;
+  const k = t.keys[i]; const g = k && app.font.glyph(t.text[i]); return g && g.layers[k] ? k : null;
+}
+export function activeKey() { const t = curTab(); return tabKey(t, t && t.active) || app.master; }
+// Ebenen-Schlüssel für eine Glyphe: die aktive Glyphe kann eine andere Ebene zeigen als den Master
+const realKey = (name, master) => (master === app.master && name && name === activeGlyphName() ? activeKey() : master);
 export function activeLayer() {
-  const n = activeGlyphName(); if (!n || !app.font.glyph(n)) return null; const L = app.font.layer(n, app.master);
+  const n = activeGlyphName(); if (!n || !app.font.glyph(n)) return null; const L = app.font.layer(n, activeKey()) || app.font.layer(n, app.master);
   if (!app.bgEdit) { const S = subLayerOf(n, L); return S || L; }
   if (!L.background) L.background = { paths: [], components: [], anchors: [] };
   return L.background;
@@ -47,13 +55,19 @@ export function activeLayer() {
 // ---- Rückgängig / Wiederholen ----
 // Jeder Eintrag merkt sich Zustände vorher/nachher; Glyphen-Ebenen oder ganze Schrift.
 const undoStack = [], redoStack = [];
-export function snapshotLayer(name, master) { const L = app.font.layer(name, master); return L ? clone(L) : null; }
+export function snapshotLayer(name, master) { const L = app.font.layer(name, realKey(name, master)); return L ? clone(L) : null; }
 // ---- Alle Master gleichzeitig (Einstellung allMasters) ----
 // Aufbau einer Ebene: Pfade (offen/zu + Punktzahl), Komponenten, Anker – gleich = kompatibel
 export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
 export let propagating = false;
-export const hooks = { afterLayer: null, palettes: [] };
-function otherMasters() { return app.settings.allMasters && !app.bgEdit && !app.subLayer ? app.font.masters.filter((m) => m !== app.master) : []; }
+export const hooks = { afterLayer: null, ctx: [], palettes: [] }; // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
+// Mehrere Ebenen einer Glyphe auf einmal (Ebenen anlegen/löschen/umbenennen): map { Schlüssel: { before, after } }, null = nicht vorhanden
+export function recordLayers(label, name, map, tabKeys) {
+  if (!Object.keys(map).length) return; const master = app.master;
+  undoStack.push({ label, kind: 'layers', name, master, layers: clone(map), tabKeys: tabKeys ? clone(tabKeys) : null, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
+  app.font.touch(); changed('layer');
+}
+function otherMasters() { return app.settings.allMasters && !app.bgEdit && !app.subLayer && activeKey() === app.master ? app.font.masters.filter((m) => m !== app.master) : []; }
 const dxy = (o, b, a) => { o[0] += a[0] - b[0]; o[1] += a[1] - b[1]; };
 // Änderung als Verschiebung übertragen: jeder Punkt bekommt dieselbe Bewegung wie im aktiven Master
 function propagateDelta(B, A, M) {
@@ -82,6 +96,7 @@ function propagateDelta(B, A, M) {
 let warnedAt = 0;
 function warnStruct(n) { if (Date.now() - warnedAt < 4000) return; warnedAt = Date.now(); toast('Changed only in “' + app.master + '”: ' + n + ' other master(s) no longer match (point structure).', 'warn', 5000); }
 export function recordLayer(label, name, master, before, others) {
+  master = realKey(name, master);
   const after = snapshotLayer(name, master);
   const multi = {}; let bad = 0;
   if (!propagating && master === app.master) for (const M of otherMasters()) {
@@ -122,7 +137,7 @@ export function recordFont(label, before) {
 }
 export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font); recordFont(label, before); return r; }
 function apply(e, state, which) {
-  if (e.kind === 'layers') { const g = app.font.glyph(e.name); if (g) for (const M in e.layers) g.layers[M] = clone(e.layers[M][which]); app.master = e.master; return; }
+  if (e.kind === 'layers') { const g = app.font.glyph(e.name); if (g) for (const M in e.layers) { const v = e.layers[M][which]; if (v == null) delete g.layers[M]; else g.layers[M] = clone(v); } if (e.tabKeys) { const t = app.tabs[e.tabKeys.tab]; if (t) t.keys = clone(e.tabKeys[which]); } app.master = app.font.masterOfKey(e.name, e.master); return; }
   if (e.kind === 'layer') { const g = app.font.glyph(e.name); if (g) g.layers[e.master] = clone(state); app.master = e.master; }
   else { app.font.glyphs = clone(state.glyphs); app.font.project = clone(state.project); app.font.reindex(); }
 }

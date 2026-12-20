@@ -1,0 +1,39 @@
+/* Flyfont – Ebenen-Palette, Bauteile, Smart Components, Variable-Vorschau (Strang Bauteile/Master) */
+.lyList { display: flex; flex-direction: column; gap: 1px; }
+.layerRow.lyMaster .lyN { font-weight: 600; }
+.layerRow.lySub { padding-left: 22px; font-size: 12px; }
+.layerRow .lyIcon { width: 18px; font-size: 10px; color: var(--mut2); font-family: ui-monospace, Consolas, monospace; text-align: center; }
+.layerRow.lySub.backup .lyN { color: #5a6475; font-style: italic; }
+.layerRow.bad .lyN { color: var(--err); }
+.lyBad { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: #fde7e7; color: var(--err); font-size: 10px; }
+.lyEmpty { color: var(--mut2); font-size: 12px; padding: 4px 8px; }
+.lyBtns .pbtn { min-width: 30px; }
+.dlgRow { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.dlgRow > span { flex: 0 0 170px; color: #333942; }
+.dlgRow input, .dlgRow select { flex: 1; border: 1px solid var(--line2); border-radius: 7px; padding: 6px 8px; font: 13px var(--font); outline: 0; min-width: 0; }
+.dlgRow input:focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }
+.dlgHint { color: #4b5463 !important; font-size: 12.5px; }
+.dlgList { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; }
+.dlgList button { display: flex; width: 100%; gap: 10px; align-items: center; border: 0; background: #fff; padding: 6px 10px; font: 13px var(--font); cursor: pointer; text-align: left; }
+.dlgList button:hover, .dlgList button.on { background: var(--accSoft); color: var(--accInk); }
+.dlgList button small { margin-left: auto; color: var(--mut2); }
+/* Smart-Regler und Variable-Vorschau */
+.smartRow { display: grid; grid-template-columns: 110px 1fr 56px; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }
+.smartRow input[type=range] { accent-color: var(--acc); width: 100%; }
+.smartRow input[type=number], .smartRow input.num { width: 56px; border: 1px solid var(--line2); border-radius: 6px; padding: 3px 5px; font: 12px var(--font); }
+.vfBar { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 10px; font-size: 12px; color: #4b5463; border-bottom: 1px solid var(--line); background: #f7f9fd; }
+.vfBar label { display: flex; align-items: center; gap: 6px; }
+.vfBar input[type=range] { accent-color: var(--acc); width: 150px; }
+.vfBar .vfVal { width: 44px; border: 1px solid var(--line2); border-radius: 6px; padding: 2px 4px; font: 12px var(--font); }
+.vfBar select { border: 1px solid var(--line2); border-radius: 6px; padding: 2px 4px; font: 12px var(--font); background: #fff; }
+.partAlign { display: inline-flex; gap: 2px; }
+.partAlign button { border: 1px solid var(--line2); background: #fff; border-radius: 5px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
+.partAlign button.on { background: var(--accSoft); color: var(--accInk); border-color: var(--acc); }
+/* Show Master Compatibility: Liste oben links in der Zeichenfläche */
+.compatBox { position: absolute; left: 12px; top: 12px; z-index: 4; width: 300px; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(40,80,150,.10); padding: 10px 12px; font-size: 12px; color: #333942; }
+.compatBox .cbH { font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.compatBox .cbBad { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #fde7e7; color: var(--err); font-size: 11px; }
+.compatBox .cbOk { color: var(--ok); }
+.compatBox ul { margin: 4px 0 8px; padding-left: 16px; } .compatBox li { margin: 2px 0; } .compatBox li.fixable { color: var(--accInk); }
+.compatBox p { margin: 2px 0 0; color: #5a6475; }
+.vfBar.vfFloat { position: absolute; right: 10px; top: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(247,249,253,.95); z-index: 2; }

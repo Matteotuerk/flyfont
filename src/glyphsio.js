@@ -69,7 +69,9 @@ export function readLayers(d, font) {
     const g = font.glyph(gd.glyphname); if (!g) continue;
     for (const [k, a, b] of [['lsb', 'metricLeft', 'leftMetricsKey'], ['rsb', 'metricRight', 'rightMetricsKey'], ['width', 'metricWidth', 'widthMetricsKey']]) { const v = gd[a] != null ? gd[a] : gd[b]; if (v != null && v !== '') g.keys[k] = String(v).startsWith('=') ? String(v) : '=' + v; }
     for (const L of gd.layers || []) {
-      if (L.associatedMasterId) continue; const m = names[ids.indexOf(L.layerId)]; const FL = m && g.layers[m]; if (!FL) continue;
+      let FL;
+      if (L.associatedMasterId) { FL = associatedLayer(g, L, names[ids.indexOf(L.associatedMasterId)], font); if (!FL) continue; }
+      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       const shapes = L.shapes || (L.paths || []);
       if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length && !onlyStrokeAttr(sh.attr))) continue;
       FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath);
@@ -89,6 +91,21 @@ export function readLayers(d, font) {
     }
   }
   readAssocLayers(d, font);
+}
+// Zugeordnete Ebene der Datei (Brace/Bracket/Smart-Pol/Sicherung) → Ebene im Modell (gleicher Schlüssel wie die Engine)
+function associatedLayer(g, L, master, font) {
+  if (!master) return null; const nm = String(L.name || ''); const at = L.attr || {};
+  if (L.attr && (at.colorPalette !== undefined || +at.color === 1)) return null; if (/^Color\s+(\d+|\*)$/.test(nm)) return null;
+  const pole = L.partSelection || (L.userData && L.userData.PartSelection);
+  const keys = Object.keys(g.layers).filter((k) => !font.masters.includes(k));
+  let key = null;
+  if (at.coordinates || /\{/.test(nm)) { const cs = at.coordinates ? [].concat(at.coordinates).map(Number) : ((/\{([^}]*)\}/.exec(nm) || [])[1] || '').split(',').map((x) => parseFloat(x)); key = keys.find((k) => { const b = GW.braceLocs(k); return b && cs.every((v, i) => b[i] == null || Math.abs(b[i] - v) < 1e-6); }); if (key) g.layers[key].meta.master = master; }
+  else if (pole && Object.keys(pole).length) key = keys.find((k) => { const i = GW.smartPoleInfo(k); return i && i.master === master && Object.keys(pole).every((a) => i.poles[a] === (+pole[a] === 1 ? 'bottom' : 'top')); });
+  else if (at.axisRules || /[\[\]]\s*-?\d/.test(nm)) key = keys.find((k) => { const i = GW.bracketInfo(k); if (!i || i.master !== master) return false; if (at.axisRules) { const r = [].concat(at.axisRules)[0] || {}; return (r.min === undefined ? i.min === -Infinity : +r.min === i.min) && (r.max === undefined ? i.max === Infinity : +r.max === i.max); } return true; });
+  else { key = '~' + (L.layerId || nm || keys.length); g.layers[key] = { width: +L.width || 0, paths: [], components: [], anchors: [], meta: { kind: 'backup', master, name: nm || 'Backup', id: L.layerId } }; }
+  if (!key) return null; const FL = g.layers[key];
+  if (FL.meta && FL.meta.kind !== 'backup') { FL.meta.id = L.layerId; FL.meta.name = nm; }
+  return FL;
 }
 const pairOf = (v) => (Array.isArray(v) ? v.map(Number) : String(v).replace(/[{}()]/g, '').split(',').map(Number));
 // Glyphs-Hint-Bezug (Form/Pfad, Knotenindex mit Off-Curves) → Flyfont [Pfad, Punkt]
@@ -168,6 +185,9 @@ export function buildGlyphsText(font) {
   const d = GW.parsePlist(GW.buildGlyphsFile(project, raws).text);
   const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
   const byName = new Map((d.glyphs || []).map((gd) => [gd.glyphname, gd]));
+  // Sonder-Ebenen: die Engine vergibt Ebenen-Kennungen „GW-LAYER-<Nr>-<Glyphe>“ nach der Reihenfolge der Schlüssel
+  const spKeys = [...new Set(raws.flatMap((r) => Object.keys(r.layers || {}).filter((k) => GW.isSpecialLayer(k))))];
+  const spKeyOf = {}; for (const r of raws) for (const k of Object.keys(r.layers || {})) { const ki = spKeys.indexOf(k); if (ki >= 0) spKeyOf['GW-LAYER-' + String(ki + 1).padStart(4, '0') + '-' + r.name] = k; }
   const out = [];
   for (const g of font.glyphs) {
     let gd = byName.get(g.name);
@@ -179,7 +199,9 @@ export function buildGlyphsText(font) {
     }
     out.push(gd);
     for (const L of gd.layers || []) {
-      if (L.associatedMasterId) continue; const m = names[ids.indexOf(L.layerId)]; const FL = m && g.layers[m]; if (!FL) continue;
+      let FL;
+      if (L.associatedMasterId) { const k = spKeyOf[L.layerId]; FL = k && g.layers[k]; if (!FL) continue; if (FL.meta && FL.meta.id) L.layerId = FL.meta.id; if (FL.meta && FL.meta.name && (+d['.formatVersion'] >= 3 || FL.meta.kind === 'smart')) L.name = FL.meta.name; }
+      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       L.width = r3(FL.width);
       const sh = shapesOf(FL); if (sh.length) L.shapes = sh; else delete L.shapes;
       if (FL.anchors.length) L.anchors = anchorsOf(FL); else delete L.anchors;
@@ -191,6 +213,10 @@ export function buildGlyphsText(font) {
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
       delete L.metricLeft; delete L.metricRight; delete L.metricWidth;
     }
+    // Sicherungs-Ebenen (Layers-Palette „+“) schreibt die Engine nicht: hier anhängen, gleich aufgebaut wie Master-Ebenen
+    for (const k in g.layers) { const FL = g.layers[k]; if (!FL.meta || FL.meta.kind !== 'backup') continue; const mi = names.indexOf(FL.meta.master); if (mi < 0) continue;
+      const L = { associatedMasterId: ids[mi], layerId: FL.meta.id || ('FF-' + Math.random().toString(36).slice(2, 10).toUpperCase()), name: FL.meta.name || 'Backup', width: r3(FL.width) }; FL.meta.id = L.layerId;
+      const sh = shapesOf(FL); if (sh.length) L.shapes = sh; if (FL.anchors.length) L.anchors = anchorsOf(FL); gd.layers = (gd.layers || []).concat([L]); }
     // Metrik-Schlüssel wie in Glyphs auf Glyphen-Ebene
     for (const [k, gk] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = g.keys[k]; if (v) gd[gk] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; else delete gd[gk]; }
   }

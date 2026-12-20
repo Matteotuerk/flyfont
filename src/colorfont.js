@@ -38,7 +38,7 @@ export function readAssocLayers(d, font) {
     const g = font.glyph(gd.glyphname); if (!g) continue;
     for (const m of names) if (g.layers[m]) delete g.layers[m].assoc;
     for (const L of gd.layers || []) {
-      if (!L.associatedMasterId || engineLayer(L)) continue; const m = names[ids.indexOf(L.associatedMasterId)]; const FL = m && g.layers[m]; if (!FL) continue;
+      if (!L.associatedMasterId || engineLayer(L) || !(isColorLayer(L) || +(L.attr || {}).color === 1)) continue; const m = names[ids.indexOf(L.associatedMasterId)]; const FL = m && g.layers[m]; if (!FL) continue; // übrige Zusatz-Ebenen: Layers-Palette (glyphsio)
       const shapes = L.shapes || [].concat(L.paths || [], L.components || []);
       const raw = clone(L); const e = { name: L.name || '', raw };
       // bearbeitbar: Farbebenen und schlichte Ebenen ohne Füllfarben/Bilder (Formen nur mit Strich-Attributen)

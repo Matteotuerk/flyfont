@@ -1,0 +1,272 @@
+// Flyfont – Ebenen einer Glyphe: Master-Ebenen und ihre Zusatz-Ebenen
+// Zwischen-Ebenen („Intermediate“, Brace {500}), Wechsel-Ebenen („Alternate“, Bracket [600‹]) und Sicherungen (Backup).
+// Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
+import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
+import { clone, newLayer } from './model.js';
+import * as GW from '../engine/fontbuilder.js';
+import { sourceWeights, locsOf } from '../engine/varmodel.js';
+import { dialog } from './main.js';
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtN = (v) => String(Math.round(v * 1000) / 1000);
+const axesOf = () => { const ax = app.font.project.axes || []; return ax.length ? ax : [{ name: 'Weight', tag: 'wght' }]; };
+export const masterLocs = (m) => { const l = locsOf(m) || [0]; const n = axesOf().length; const o = l.slice(0, n); while (o.length < n) o.push(0); return o; };
+const masterObj = (name) => app.font.project.masters.find((m) => m.name === name);
+
+// ---- Art und Name einer Ebene ----
+export function isMasterKey(k) { return app.font.masters.includes(k); }
+export function layerKind(g, k) { if (isMasterKey(k)) return 'master'; const L = g && g.layers[k]; return (L && L.meta && L.meta.kind) || 'backup'; }
+export function layerLabel(g, k) {
+  if (isMasterKey(k)) return k; const L = g.layers[k]; const m = (L && L.meta) || {};
+  if (m.kind === 'brace') { const b = GW.braceLocs(k) || []; return '{' + b.map(fmtN).join(', ') + '}'; }
+  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length > 1) return '[' + i.rules.map((r) => r.tag.trim() + ' ' + (r.min !== -Infinity ? fmtN(r.min) : '') + (r.max !== Infinity ? '‹' + fmtN(r.max) : '')).join('; ') + ']'; return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
+  if (m.kind === 'smart') { const i = GW.smartPoleInfo(k); return i ? Object.keys(i.poles).map((a) => a + ' ' + (i.poles[a] === 'top' ? 'max' : 'min')).join(', ') : k; }
+  return m.name || 'Backup';
+}
+// Zusatz-Ebenen eines Masters (Reihenfolge: Zwischen-, Wechsel-, Smart-, Sicherungs-Ebenen)
+export function subLayers(g, master) {
+  const order = { brace: 0, bracket: 1, smart: 2, backup: 3 };
+  return Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && g.layers[k].meta.master === master)
+    .sort((a, b) => (order[g.layers[a].meta.kind] - order[g.layers[b].meta.kind]) || ((GW.braceLocs(a) || [0])[0] - (GW.braceLocs(b) || [0])[0]));
+}
+// Ort einer Ebene im Designraum
+export function layerLoc(g, k) {
+  if (isMasterKey(k)) return masterLocs(masterObj(k));
+  const L = g.layers[k]; const ml = masterLocs(masterObj(L.meta.master));
+  if (L.meta.kind === 'brace') { const b = GW.braceLocs(k).slice(); while (b.length < ml.length) b.push(ml[b.length]); return b.slice(0, ml.length); }
+  return ml;
+}
+const braceKey = (locs) => '{' + locs.map(fmtN).join(', ') + '}';
+const bracketKey = (master, min, max) => master + ' [' + (min != null && min !== '' ? fmtN(+min) : '') + (max != null && max !== '' ? '‹' + fmtN(+max) : '') + ']';
+
+// ---- Interpolation (Flyfont-Ebenen: Pfade, Komponenten, Anker, Breite) ----
+const numsOf = (L) => { const o = [L.width || 0]; for (const P of L.paths) for (const q of P.pts) o.push(q.a[0], q.a[1], q.l[0], q.l[1], q.r[0], q.r[1]); for (const c of L.components) o.push(+c.x || 0, +c.y || 0, c.sx != null ? +c.sx : 1, c.sy != null ? +c.sy : 1, +c.angle || 0); for (const a of L.anchors) o.push(a.x, a.y); return o; };
+function fromNums(T, v) {
+  const L = { width: 0, paths: clone(T.paths), components: clone(T.components), anchors: clone(T.anchors) }; let k = 0; const n = () => Math.round(v[k++] * 100) / 100;
+  L.width = n(); for (const P of L.paths) for (const q of P.pts) { q.a = [n(), n()]; q.l = [n(), n()]; q.r = [n(), n()]; }
+  for (const c of L.components) { c.x = n(); c.y = n(); const sx = n(), sy = n(), an = n(); if (sx !== 1 || sy !== 1) { c.sx = sx; c.sy = sy; } else { delete c.sx; delete c.sy; } if (an) c.angle = an; else delete c.angle; }
+  for (const a of L.anchors) { a.x = n(); a.y = n(); } return L;
+}
+// Quellen für die Interpolation einer Glyphe: Master-Ebenen (an Bracket-Stellen ggf. ersetzt) + Zwischen-Ebenen
+function sourcesOf(g, target, opts = {}) {
+  const src = [];
+  for (const m of app.font.project.masters) {
+    let k = m.name; if (!g.layers[k]) continue;
+    if (opts.brackets) for (const bk of subLayers(g, m.name)) { if (g.layers[bk].meta.kind !== 'bracket') continue; const bi = GW.bracketInfo(bk); if (bi && GW.bracketActive(bi, axesOf().length > 1 ? target : target[0])) { k = bk; break; } }
+    src.push({ key: k, locs: masterLocs(m) });
+  }
+  for (const k of Object.keys(g.layers)) { const L = g.layers[k]; if (!L.meta || L.meta.kind !== 'brace' || k === opts.exclude) continue; const l = layerLoc(g, k); if (!src.some((s) => s.locs.join() === l.join())) src.push({ key: k, locs: l }); }
+  return src;
+}
+// Ebene einer Glyphe an einem beliebigen Ort (null, wenn nicht interpolierbar → dann nächste Quelle mit flag)
+export function interpolateGlyph(name, target, opts = {}) {
+  const g = app.font.glyph(name); if (!g) return null;
+  const src = sourcesOf(g, target, opts); if (!src.length) return null;
+  const exact = src.find((s) => s.locs.join() === target.join()); if (exact) return { layer: g.layers[exact.key], exact: true };
+  const st = layerStruct(g.layers[src[0].key]); const ok = src.filter((s) => layerStruct(g.layers[s.key]) === st);
+  const nearest = () => { let b = src[0], d0 = Infinity; for (const s of src) { const d = s.locs.reduce((a, v, i) => a + Math.abs(v - target[i]), 0); if (d < d0) { d0 = d; b = s; } } return { layer: g.layers[b.key], incompatible: true }; };
+  if (ok.length < src.length) return nearest();
+  const w = sourceWeights(ok.map((s) => s.locs), target, 0); const vs = ok.map((s) => numsOf(g.layers[s.key]));
+  const out = vs[0].map((_, i) => vs.reduce((a, v, j) => a + (w[j] ? v[i] * w[j] : 0), 0));
+  return { layer: fromNums(g.layers[ok[0].key], out) };
+}
+
+// ---- Bearbeiten der Ebenen (mit Rückgängig) ----
+const tabState = () => { const t = curTab(); return t && t.type === 'edit' ? { tab: app.tab, keys: t.keys && t.keys.length === t.text.length ? t.keys.slice() : null } : null; };
+function setTabKey(key) { const t = curTab(); if (!t || t.type !== 'edit') return; if (!t.keys || t.keys.length !== t.text.length) t.keys = t.text.map(() => null); t.keys[t.active] = key; }
+function change(label, name, fn) {
+  const g = app.font.glyph(name); const before = {}; for (const k in g.layers) before[k] = clone(g.layers[k]); const tb = tabState();
+  const r = fn(g); const map = {};
+  for (const k of new Set(Object.keys(before).concat(Object.keys(g.layers)))) { const b = before[k] || null, a = g.layers[k] ? clone(g.layers[k]) : null; if (JSON.stringify(a) !== JSON.stringify(b)) map[k] = { before: b, after: a }; }
+  const ta = tabState(); recordLayers(label, name, map, tb && ta && JSON.stringify(tb.keys) !== JSON.stringify(ta.keys) ? { tab: app.tab, before: tb.keys, after: ta.keys } : null);
+  return r;
+}
+export function selectLayer(key) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !g.layers[key]) return;
+  const t = curTab(); const keysOn = t && t.keys && t.keys.length === t.text.length && t.keys.some(Boolean);
+  if (isMasterKey(key) && !keysOn) app.master = key;
+  else { setTabKey(key); app.master = app.font.masterOfKey(name, key); }
+  if (!app.settings.keepSelSync) app.sel.clear(); changed('master');
+}
+function stamp() { const d = new Date(); return d.toLocaleString('en-US', { month: 'short' }) + ' ' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+// „+“: Kopie der aktiven Ebene als Sicherung (wie Glyphs); die neue Ebene wird gleich ausgewählt
+export function addBackupLayer() {
+  const name = activeGlyphName(); if (!name) return; const src = activeKey();
+  const key = change('Add Layer', name, (g) => { const k = '~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const L = clone(g.layers[src]); delete L.meta; L.meta = { kind: 'backup', master: app.font.masterOfKey(name, src), name: stamp() }; g.layers[k] = L; return k; });
+  selectLayer(key); toast('Layer “' + app.font.glyph(name).layers[key].meta.name + '” added – a copy to try things out. It is not exported.', 'ok');
+}
+async function locDialog(title, defLocs, hint) {
+  const ax = axesOf();
+  const body = '<p class="dlgHint">' + hint + '</p>' + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
+  const r = await dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return null;
+  return ax.map((_, i) => +(document.querySelector('#dlgBody [data-ax="' + i + '"]') || {}).value);
+}
+// Zwischen-Ebene (Brace): Ort abfragen, gleich richtig interpoliert anlegen und auswählen (Glyphs: erst kopieren, dann Re-Interpolate)
+export async function addIntermediateLayer(locs) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name);
+  const ms = app.font.project.masters; const cur = masterLocs(masterObj(app.master)); const i0 = ms.findIndex((m) => m.name === app.master);
+  const other = masterLocs(ms[i0 + 1] || ms[i0 - 1] || masterObj(app.master)); const mid = cur.map((v, i) => Math.round((v + other[i]) / 2));
+  if (!locs) locs = await locDialog('Add Intermediate Layer', mid, 'Where in the design space should this glyph get an extra drawing? The new layer is interpolated there right away, so you can start correcting it.');
+  if (!locs || locs.some((v) => isNaN(v))) return;
+  const key = braceKey(locs); if (g.layers[key]) { selectLayer(key); toast('This glyph already has a layer at ' + key + '.', 'info'); return; }
+  const ip = interpolateGlyph(name, locs);
+  change('Add Intermediate Layer', name, (gg) => { const L = clone(ip && ip.layer ? ip.layer : gg.layers[app.master]); L.meta = { kind: 'brace', master: app.master }; gg.layers[key] = L; });
+  selectLayer(key);
+  toast(ip && ip.incompatible ? 'Intermediate layer ' + key + ' added as a copy: the masters are not compatible, so it could not be interpolated.' : 'Intermediate layer ' + key + ' added and interpolated. It acts like an extra master for this glyph.', ip && ip.incompatible ? 'warn' : 'ok', 5000);
+}
+// Wechsel-Ebene (Bracket): ab welchem Achsenwert die andere Form gilt
+export async function addAlternateLayer(range) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); const ax = axesOf()[0];
+  if (!range) {
+    const ml = masterLocs(masterObj(app.master))[0];
+    const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside an axis range – for example a “$” without the bar through it in heavy weights. Leave a field empty for “no limit”.</p>' +
+      '<label class="dlgRow"><span>' + esc(ax.name || ax.tag) + ' from</span><input id="brMin" value="' + fmtN(ml) + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value=""></label>';
+    const r = await dialog('Add Alternate Layer', body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+    range = [document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim()];
+  }
+  if ((range[0] !== '' && isNaN(+range[0])) || (range[1] !== '' && isNaN(+range[1])) || (range[0] === '' && range[1] === '')) { toast('Enter at least one number for the axis range.', 'warn'); return; }
+  const key = bracketKey(app.master, range[0], range[1]); if (g.layers[key]) { selectLayer(key); return; }
+  change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
+  selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added. Draw the other shape here; it must stay compatible with the other alternate layers.', 'ok', 5000);
+}
+export function reinterpolateLayer(key) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); key = key || activeKey();
+  if (isMasterKey(key)) { toast('Re-Interpolate works on intermediate, alternate and backup layers, not on masters.', 'info', 4000); return; }
+  const ip = interpolateGlyph(name, layerLoc(g, key), { exclude: key });
+  if (!ip || ip.incompatible) { toast('Could not re-interpolate: the masters of “' + name + '” are not compatible.', 'warn', 5000); return; }
+  change('Re-Interpolate', name, (gg) => { const meta = gg.layers[key].meta; const bg = gg.layers[key].background; const L = clone(ip.layer); delete L.background; L.meta = meta; if (bg) L.background = bg; gg.layers[key] = L; });
+  toast('Re-interpolated ' + layerLabel(g, key) + ' from the masters (Ctrl+Z undoes it).', 'ok');
+}
+export function deleteLayer(key) {
+  const name = activeGlyphName(); if (!name) return; key = key || activeKey(); if (isMasterKey(key)) { toast('Masters are removed in File › Font Info › Masters.', 'info'); return; }
+  const g = app.font.glyph(name); const lbl = layerLabel(g, key); const m = g.layers[key].meta.master;
+  change('Delete Layer', name, (gg) => { delete gg.layers[key]; const t = curTab(); if (t && t.keys) t.keys = t.keys.map((k) => (k === key ? null : k)); });
+  app.master = m; changed('master'); toast('Layer ' + lbl + ' deleted.', 'ok');
+}
+// Umbenennen: bei Zwischen-/Wechsel-Ebenen ändert der Name den Ort (wie Glyphs), Sicherungen bekommen einen neuen Namen
+export async function renameLayer(key) {
+  const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
+  const kind = L.meta.kind;
+  if (kind === 'brace') { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
+  if (kind === 'bracket') { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
+    const r = await dialog('Alternate Layer Range', body, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; return rekey(name, key, bracketKey(L.meta.master, document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim())); }
+  const r = await dialog('Rename Layer', '<label class="dlgRow"><span>Name</span><input id="lyName" value="' + esc(L.meta.name || '') + '"></label>', [{ label: 'Cancel', value: null }, { label: 'Rename', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const nn = document.getElementById('lyName').value.trim(); if (!nn) return;
+  // Glyphs-Schreibweise im Namen wandelt die Art: „{500}“ → Zwischen-Ebene, „[600]“ → Wechsel-Ebene
+  if (GW.braceLocs(nn)) return convertLayer(key, 'brace', GW.braceLocs(nn));
+  const bm = /^\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
+  change('Rename Layer', name, (gg) => { gg.layers[key].meta.name = nn; });
+}
+function rekey(name, key, nk) {
+  const g = app.font.glyph(name); if (nk === key) return; if (g.layers[nk]) { toast('There is already a layer ' + nk + '.', 'warn'); return; }
+  change('Change Layer Position', name, (gg) => { gg.layers[nk] = gg.layers[key]; delete gg.layers[key]; delete gg.layers[nk].meta.name; const t = curTab(); if (t && t.keys) t.keys = t.keys.map((k) => (k === key ? nk : k)); });
+  changed('master');
+}
+// Art wechseln (Kontextmenü: Intermediate / Alternate / Backup)
+export async function convertLayer(key, kind, arg) {
+  const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
+  let nk;
+  if (kind === 'brace') { const locs = arg || await locDialog('Make Intermediate Layer', layerLoc(g, key), 'Where should this layer sit in the design space?'); if (!locs) return; nk = braceKey(locs); }
+  else if (kind === 'bracket') { const ml = masterLocs(masterObj(L.meta.master))[0]; nk = bracketKey(L.meta.master, arg ? arg[0] : fmtN(ml), arg ? arg[1] : ''); }
+  else nk = '~FF' + Date.now().toString(36);
+  if (g.layers[nk]) { toast('There is already a layer ' + nk + '.', 'warn'); return; }
+  change('Change Layer Type', name, (gg) => { const X = gg.layers[key]; delete gg.layers[key]; X.meta = { kind, master: X.meta.master, ...(kind === 'backup' ? { name: X.meta.name || stamp() } : {}) }; gg.layers[nk] = X; const t = curTab(); if (t && t.keys) t.keys = t.keys.map((k) => (k === key ? nk : k)); });
+  changed('master'); if (kind === 'brace') toast('Now an intermediate layer at ' + nk + '. Use Re-Interpolate to start from the interpolated shape.', 'ok', 4500);
+}
+export function duplicateLayer(key) {
+  const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name);
+  const nk = change('Duplicate Layer', name, (gg) => { const k = '~FF' + Date.now().toString(36); const L = clone(gg.layers[key]); L.meta = { kind: 'backup', master: app.font.masterOfKey(name, key), name: layerLabel(g, key) + ' copy' }; gg.layers[k] = L; return k; });
+  selectLayer(nk);
+}
+// Sicherung als Master-Umriss übernehmen (Glyphs: „Use as Master“)
+export function useAsMaster(key) {
+  const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
+  const m = L.meta.master;
+  change('Use as Master', name, (gg) => { const old = gg.layers[m]; const nw = clone(L); delete nw.meta; gg.layers[m] = nw; const bk = clone(old); bk.meta = { kind: 'backup', master: m, name: 'Master ' + stamp() }; gg.layers[key] = bk; });
+  selectLayer(m); toast('The layer is now the “' + m + '” master. The old master drawing was kept as a backup layer.', 'ok', 5000);
+}
+
+// Passt die Ebene zu ihren Partnern? Zwischen-Ebenen zu den Mastern, Wechsel-Ebenen zu den Wechsel-Ebenen gleichen Bereichs der anderen Master
+function isBad(g, k, st) {
+  const X = g.layers[k]; const kind = X.meta.kind;
+  if (kind === 'brace' || kind === 'smart') return st != null && layerStruct(X) !== st;
+  if (kind === 'bracket') { const r = k.slice(k.lastIndexOf(' [')); const mates = Object.keys(g.layers).filter((o) => o !== k && o.endsWith(r) && g.layers[o].meta && g.layers[o].meta.kind === 'bracket'); return mates.some((o) => layerStruct(g.layers[o]) !== layerStruct(X)); }
+  return false;
+}
+// ---- Ebenen-Palette ----
+export function layersPaletteHTML(g) {
+  if (!g) return '<div class="lyEmpty">Select a glyph.</div>';
+  const ak = activeKey(); let h = '<div class="lyList" role="listbox">';
+  app.font.masters.forEach((m, i) => {
+    const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
+    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + '" data-lkey="' + esc(m) + '" draggable="false"><span class="dot"></span><span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    for (const k of subLayers(g, m)) {
+      const X = g.layers[k]; const kind = X.meta.kind; const bad = isBad(g, k, st);
+      const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
+      h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + '" data-lkey="' + esc(k) + '" title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span><span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
+    }
+  });
+  h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button></div>';
+  return h;
+}
+function layerMenu(key, x, y) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
+  const m = isMasterKey(key); const kind = layerKind(g, key);
+  const items = [
+    { label: 'Add Layer (Copy)', run: () => { selectLayer(key); addBackupLayer(); } },
+    { label: 'Add Intermediate Layer…', run: () => addIntermediateLayer() },
+    { label: 'Add Alternate Layer…', run: () => { if (!m) selectLayer(g.layers[key].meta.master); addAlternateLayer(); } },
+    '-',
+    { label: 'Re-Interpolate', disabled: m, run: () => reinterpolateLayer(key) },
+    { label: kind === 'brace' ? 'Change Position…' : kind === 'bracket' ? 'Change Axis Range…' : 'Rename…', disabled: m, run: () => renameLayer(key) },
+    { label: 'Duplicate', run: () => duplicateLayer(key) },
+    '-',
+    { label: 'Intermediate', checked: kind === 'brace', disabled: m || kind === 'brace' || kind === 'smart', run: () => convertLayer(key, 'brace') },
+    { label: 'Alternate', checked: kind === 'bracket', disabled: m || kind === 'bracket' || kind === 'smart', run: () => convertLayer(key, 'bracket') },
+    { label: 'Backup', checked: kind === 'backup', disabled: m || kind === 'backup' || kind === 'smart', run: () => convertLayer(key, 'backup') },
+    '-',
+    { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },
+    { label: 'Delete Layer', disabled: m, run: () => deleteLayer(key) },
+  ];
+  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
+}
+export function initLayers() {
+  const sb = document.getElementById('sidebar'); if (!sb) return;
+  sb.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lyact]');
+    if (b) { e.stopPropagation(); const a = b.dataset.lyact; if (a === 'add') addBackupLayer(); else if (a === 'del') deleteLayer(); else { const r = b.getBoundingClientRect(); layerMenu(activeKey(), r.left, r.bottom + 2); } return; }
+    const r = e.target.closest('[data-lkey]'); if (r) { e.stopPropagation(); selectLayer(r.dataset.lkey); }
+  }, true);
+  sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { e.stopPropagation(); renameLayer(r.dataset.lkey); } }, true);
+  sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
+  // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
+  onChange((what) => {
+    const t = curTab(); if (!t || t.type !== 'edit') return; const k = tabKey(t, t.active); if (!k) return;
+    const m = app.font.masterOfKey(t.text[t.active], k); if (m !== app.master) { app.master = m; changed('master'); }
+  });
+}
+
+// ---- Edit › Show all Masters: jede Glyphe der Zeile in allen Mastern nebeneinander ----
+export function showAllMasters() {
+  const t = curTab(); if (!t || t.type !== 'edit') return;
+  const keysOn = t.keys && t.keys.length === t.text.length && t.keys.some(Boolean);
+  if (keysOn && t.allMasters) { // zweites Mal: wieder normale Zeile (Flyfont-Ergänzung)
+    const text = [], keys = []; t.text.forEach((n, i) => { if (i > 0 && t.text[i - 1] === n && t.keys[i] && t.keys[i - 1] && n !== '\n') return; text.push(n); keys.push(null); });
+    const act = t.text[t.active]; t.text = text; t.keys = null; t.allMasters = false; t.active = Math.max(0, text.indexOf(act)); t.cursor = Math.min(text.length, t.active + 1); changed('text'); return;
+  }
+  const ms = app.font.masters; const text = [], keys = [];
+  const src = t.text.length ? t.text : [];
+  // nur die Glyphen der aktuellen Zeile bzw. alle, wenn sie kurz ist
+  let a = t.active; const actName = src[a];
+  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
+  t.text = text; t.keys = keys; t.allMasters = true; t.active = a; t.cursor = Math.min(text.length, a + 1);
+  changed('text'); toast('Showing “' + (actName || '') + '” and the rest of the line in all ' + ms.length + ' masters. Choose the command again to go back.', 'info', 3500);
+}
+
+export function registerLayerCommands() {
+  const E = () => !!activeGlyphName();
+  cmd('addIntermediate', '', 'Add Intermediate Layer…', '', () => addIntermediateLayer(), { enabled: E, syn: 'brace layer intermediate master virtual' });
+  cmd('addAlternate', '', 'Add Alternate Layer…', '', () => addAlternateLayer(), { enabled: E, syn: 'bracket layer alternate switching shapes' });
+  cmd('reinterpolate', '', 'Re-Interpolate Layer', '', () => reinterpolateLayer(), { enabled: () => E() && !isMasterKey(activeKey()), syn: 'brace bracket layer interpolate' });
+  cmd('addLayerCopy', '', 'Add Layer (Backup Copy)', '', () => addBackupLayer(), { enabled: E, syn: 'layer backup copy' });
+}
