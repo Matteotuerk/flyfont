@@ -1,6 +1,7 @@
 // Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
+import { drawGhostHints } from './hinting.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
@@ -255,12 +256,15 @@ function drawActive(it, T) {
   if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke(); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
-    L.paths.forEach((Pp, ci) => { if (!Pp.closed || !Pp.pts.length) return; ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero');
-      if (L.paths.length > 1) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+    // Tönung nur auf der tatsächlich gefüllten Fläche (Punzen bleiben weiß, wie Glyphs)
+    const clip = new Path2D(); for (const Pp of L.paths) if (Pp.closed) tracePath(clip, Pp, T);
+    L.paths.forEach((Pp, ci) => { if (!Pp.pts.length) return; if (Pp.closed) { ctx.save(); ctx.clip(clip, 'nonzero'); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); ctx.restore(); }
+      if (L.paths.length > 1 || !Pp.closed) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
   // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)
-  for (const h of (L.hints || []).filter((x) => !x.raw)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
+  if (app.settings.showHints !== false) drawGhostHints(ctx, L, T, LF.width);
+  for (const h of (L.hints || []).filter((x) => !x.raw && !x.ghost && app.settings.showHints !== false)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
     ctx.fillStyle = 'rgba(214,137,16,0.13)'; ctx.strokeStyle = 'rgba(214,137,16,0.8)'; ctx.lineWidth = 1;
     if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
     else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
@@ -311,6 +315,15 @@ function drawActive(it, T) {
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
     if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) { ctx.beginPath(); ctx.arc(A[0], A[1], r + 3, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); }
   }));
+  // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
+  ui.boxH = null;
+  if (app.tool === 'select' && !ui.drag || (ui.drag && ui.drag.kind === 'scale')) { const si = selBox(L);
+    if (si && (si.x1 - si.x0) * V().s + (si.y1 - si.y0) * V().s > 16) { const A = T([si.x0, si.y1]), B = T([si.x1, si.y0]);
+      ctx.setLineDash([2, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(A[0]) - 6.5, Math.round(A[1]) - 6.5, Math.round(B[0] - A[0]) + 13, Math.round(B[1] - A[1]) + 13); ctx.setLineDash([]);
+      const xs = [A[0] - 6.5, (A[0] + B[0]) / 2, B[0] + 6.5], ys = [A[1] - 6.5, (A[1] + B[1]) / 2, B[1] + 6.5]; ui.boxH = [];
+      for (let iy = 0; iy < 3; iy++) for (let ix = 0; ix < 3; ix++) { if (ix === 1 && iy === 1) continue; const x = xs[ix], y = ys[iy];
+        ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ui.boxH.push({ x, y, ix, iy, box: si }); } } }
   // Anker
   if (app.settings.showAnchors !== false) L.anchors.forEach((an, k) => {
     const A = T([an.x, an.y]); const on = app.sel.has('a:' + k); ctx.beginPath(); ctx.moveTo(A[0], A[1] - 5); ctx.lineTo(A[0] + 5, A[1]); ctx.lineTo(A[0], A[1] + 5); ctx.lineTo(A[0] - 5, A[1]); ctx.closePath();
@@ -427,6 +440,7 @@ function onMove(e) {
   const p = local(e);
   if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
   if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
+  if (d.kind === 'scale') { scaleDrag(d, p, e); return; }
   if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
 }
@@ -435,6 +449,7 @@ function onUp(e) {
   const d = ui.drag; ui.drag = null; if (!d) return;
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
+  if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
   if (d.kind === 'band' && !d.cur) { if (!e.shiftKey) app.sel.clear(); }
   changed('sel');
@@ -475,6 +490,7 @@ function insertOthers(name, before, h) {
   return others;
 }
 function selectDown(e, p, sp) {
+  if (ui.boxH && !e.altKey) { const bh = ui.boxH.find((b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
@@ -741,6 +757,25 @@ export function ensureVisible() {
 export function setSpace(on) { if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
 export function spaceState() { return ui.space; }
 export function openGlyphInTab(name, newTab) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [name], newTab } })); }
+function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Glyphs)
+  if (!app.sel.size) return null; let n = 0, comp = false; for (const k of app.sel) { if (k[0] === 'n') n++; if (k[0] === 'k') comp = true; }
+  if (n < 2 && !comp) return null; const si = selectionInfo(); if (!si || (si.x1 - si.x0 < 0.5 && si.y1 - si.y0 < 0.5)) return null; return si; }
+function scaleDrag(d, p, e) {
+  const b = d.box; const fx = d.ix === 1 ? null : (d.ix === 0 ? b.x1 : b.x0), fy = d.iy === 1 ? null : (d.iy === 0 ? b.y0 : b.y1); // fester Gegenpunkt
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; const alt = e.altKey;
+  const ox = fx == null ? cx : alt ? cx : fx, oy = fy == null ? cy : alt ? cy : fy;
+  const hx = d.ix === 0 ? b.x0 : d.ix === 2 ? b.x1 : cx, hy = d.iy === 0 ? b.y1 : d.iy === 2 ? b.y0 : cy;
+  const px = hx + p[0] - d.start[0], py = hy + p[1] - d.start[1];
+  let sx = fx == null || Math.abs(hx - ox) < 1e-6 ? 1 : (px - ox) / (hx - ox), sy = fy == null || Math.abs(hy - oy) < 1e-6 ? 1 : (py - oy) / (hy - oy);
+  if (e.shiftKey) { if (fx == null) sx = sy; else if (fy == null) sy = sx; else { const m = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = sy = m; } }
+  const g = +P().gridSpacing || 0; const S = (q) => [round(ox + (q[0] - ox) * sx, g), round(oy + (q[1] - oy) * sy, g)]; const Sf = (q) => [ox + (q[0] - ox) * sx, oy + (q[1] - oy) * sy];
+  const L = activeLayer(); L.paths = clone(d.orig.paths); L.anchors = clone(d.orig.anchors); L.components = clone(d.orig.components);
+  for (const k of app.sel) { const s2 = k.split(':');
+    if (s2[0] === 'n') { const q = L.paths[+s2[1]] && L.paths[+s2[1]].pts[+s2[2]]; if (!q) continue; q.a = S(q.a); q.l = S(q.l); q.r = S(q.r); }
+    else if (s2[0] === 'a') { const an = L.anchors[+s2[1]]; if (an) { const r = S([an.x, an.y]); an.x = r[0]; an.y = r[1]; } }
+    else if (s2[0] === 'k') { const c = L.components[+s2[1]]; if (c) { const r = Sf([c.x || 0, c.y || 0]); c.x = Math.round(r[0]); c.y = Math.round(r[1]); c.sx = (c.sx ?? 1) * sx; c.sy = (c.sy ?? 1) * sy; } } }
+  d.moved = true; changed('layer');
+}
 export function selectionInfo() {
   // Für Info-Feld: Grenzen der Auswahl
   const L = activeLayer(); if (!L || !app.sel.size) return null; const pts = [];

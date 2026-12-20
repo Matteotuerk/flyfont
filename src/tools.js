@@ -129,8 +129,11 @@ function shapePath(a, b, oval, fromCenter, square) {
 }
 
 // ---------- public: pointer handlers ----------
+// Pixel-Werkzeug (Variante des Pencil, src/pixeltool.js) hängt sich hier ein
+export const pixelHooks = { on: () => false, down: null, move: null, up: null };
 export const EXTRA_TOOLS = new Set(['pencil', 'shape', 'rotate', 'scale', 'knife', 'measure', 'annotate']);
 export function toolDown(e, p, scale) {
+  if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.down(e, p);
   const tool = app.tool; const L = activeLayer(); if (!L) return;
   if (tool === 'annotate') { toast('Annotations come in a later Flyfont version.', 'info', 2000); return; }
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
@@ -139,6 +142,7 @@ export function toolDown(e, p, scale) {
   if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
 }
 export function toolMove(e, p) {
+  if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.move(e, p);
   if (!D) return false; const L = activeLayer(); if (!L) return false;
   if (app.tool === 'pencil') { D.pts.push(p); return true; }
   if (app.tool === 'shape') { D.b = snapP(p); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
@@ -157,6 +161,7 @@ export function toolMove(e, p) {
 }
 function constrain(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l]; }
 export function toolUp(e, p, scale) {
+  if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.up(e, p);
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
   if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) L.paths.splice(D.ci, 1); commit(); return true; }
