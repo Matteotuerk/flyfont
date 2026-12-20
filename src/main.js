@@ -15,6 +15,7 @@ import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { toolReset } from './tools.js';
 import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
 import { openKerning, adjustKern, setKern } from './kerning.js';
+import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
@@ -57,7 +58,7 @@ const TOOLS = [
   { id: 'select', label: 'Select', key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B' },
   { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
   { id: 'rotate', label: 'Rotate (Shift = 15° steps)', key: 'R' }, { id: 'scale', label: 'Scale (Shift = proportional)', key: 'S' }, { id: 'knife', label: 'Knife (drag a line across a path)', key: 'E' },
-  { id: 'annotate', label: 'Annotation (soon)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
+  { id: 'annotate', label: 'Annotation (Text, Arrow, Circle, Plus, Minus)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
   { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
 function renderTools() {
@@ -210,7 +211,7 @@ function renderInfo() {
   const f = (id, label, val, opts = {}) => '<label class="ib-f' + (opts.wide ? ' wide' : '') + (opts.off ? ' off' : '') + '" title="' + esc(opts.title || label) + '"><span>' + label + '</span><input id="' + id + '" value="' + esc(val == null ? '' : val) + '"' + (opts.off ? ' disabled' : '') + (opts.key ? ' class="key"' : '') + ' spellcheck="false" placeholder="–"></label>';
   const si = selectionInfo(); const nSel = app.sel.size;
   // Layout like the classic glyph info panel: name on top, kerning | LSB ⌖ RSB | kerning, group | width | group
-  const t = curTab(); const ai = t.active; const prevN = t.text[ai - 1], nextN = t.text[ai + 1];
+  const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
   const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
   const mv = (k, val) => (g.keys[k] ? g.keys[k] : val);
@@ -291,11 +292,11 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
-  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = t.text[t.active + (id === 'ib_kl' ? -1 : 1)]; const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
-    const g = +app.font.project.gridSpacing || 0; const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
+    const g = gridStep(); const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
     editLayer('Handle Angle/Length', (L) => { const q = L.paths[+hk[1]].pts[+hk[2]]; const s0 = hk[3], o = s0 === 'l' ? 'r' : 'l'; const d = sub(q[s0], q.a);
       let ang = Math.atan2(d[1], d[0]), ln = len(d); if (id === 'ib_ang') ang = num * Math.PI / 180; else ln = Math.max(0, num);
       q[s0] = [rd(q.a[0] + Math.cos(ang) * ln), rd(q.a[1] + Math.sin(ang) * ln)];
@@ -567,7 +568,7 @@ function arrowKey(e) {
   }
   if (!H || !hasGlyph()) return false;
   const name = activeGlyphName(); if (!name) return false;
-  if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = t.text[c - 1], b = t.text[c]; if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
+  if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
   if (!bb) { if (e.ctrlKey) { editLayer('Width', (L2) => { L2.width = Math.max(0, L2.width + dir * step); }); return true; } return false; }
@@ -579,7 +580,7 @@ function nudgeSel(dx, dy, mode) {
   editLayer(mode === 'nudge' ? 'Nudge' : 'Move', (L) => {
     if (mode === 'nudge') {
       const paths = L.paths.map((P, ci) => ({ closed: P.closed, pts: P.pts.map((q, i) => { const n = app.sel.has('n:' + ci + ':' + i), hl = app.sel.has('h:' + ci + ':' + i + ':l'), hr = app.sel.has('h:' + ci + ':' + i + ':r'); return { a: q.a.slice(), l: q.l.slice(), r: q.r.slice(), smooth: q.smooth, sel: n ? 'a' : hl && hr ? 'lr' : hl ? 'l' : hr ? 'r' : '' }; }) }));
-      const res = peMove(paths, { dx, dy, mode: 'nudge', grid: +app.font.project.gridSpacing || 0 });
+      const res = peMove(paths, { dx, dy, mode: 'nudge', grid: gridStep() });
       res.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const o = L.paths[ci].pts[i]; o.a = q.a; o.l = q.l; o.r = q.r; }));
       const rest = new Set([...app.sel].filter((k) => k[0] !== 'n' && k[0] !== 'h')); if (rest.size) { const keep = app.sel; app.sel = rest; moveSelection(L, clone(L), [dx, dy], false); app.sel = keep; }
       return;
@@ -696,7 +697,7 @@ function stepGlyph(d, filtered) {
   const t = curTab(); if (t.type !== 'edit') return; const name = activeGlyphName();
   // Umschalt: nur durch die Glyphen, die in der Schriftübersicht gerade gezeigt (gefiltert) bzw. ausgewählt sind
   let names = app.font.glyphs.map((g) => g.name); if (filtered) { const vis = visibleNames(); const sel = vis.filter((n) => app.fontSel.has(n)); names = sel.length > 1 ? sel : vis.length ? vis : names; }
-  const i = names.indexOf(name); const nn = names[(i + d + names.length) % names.length]; const n = nn && app.font.glyph(nn); if (!n) return; t.text[t.active] = n.name; app.sel.clear(); changed('active'); ensureVisible();
+  const i = names.indexOf(name); const nn = names[(i + d + names.length) % names.length]; const n = nn && app.font.glyph(nn); if (!n) return; if (t.text[t.active] === PH) { t.ph = n.name; app.phGlyph = n.name; } else t.text[t.active] = n.name; app.sel.clear(); changed('active'); ensureVisible();
 }
 async function addAnchorDlg() {
   if (!hasGlyph()) return; const r = await dialog('Add Anchor', '<input type="text" id="dlgAnchor" value="top" spellcheck="false"><div class="hint">Common names: top, bottom, center, ogonek, _top (for marks).</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
@@ -969,7 +970,7 @@ function registerCommands() {
   toggle('togglePreview', 'Window', 'Preview Panel', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
   todo('textPreview', 'Window', 'Text Preview');
   // Kerning at the text cursor (no menu, but shortcuts + command search)
-  const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = t.text[c - 1], b = t.text[c]; return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
+  const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
   const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair();
   for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowLeft', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowRight', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowLeft', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowRight', 10]])
     cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
