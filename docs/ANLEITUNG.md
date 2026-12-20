@@ -50,5 +50,6 @@ F4. **Filter › Shape Order…** (bei mehreren Mastern): alle Formen aller Mast
 F5. **Filter › Glyph as Image…:** speichert die Glyphe als PNG oder SVG.
 F6. **Path › Harmonize** (am Ende des Menüs): glatte Punkte zwischen zwei Kurven werden so verschoben, dass die Krümmung auf beiden Seiten gleich ist. Die Griffe bleiben stehen.
 F7. **Path › Cursivy…:** schrägt wie Slant, dreht Rundungen aber leicht mit, damit sie geschrieben wirken. Vorschau beim Tippen.
+F8. **Monoline (Palette „Stroke“ rechts):** mit dem Zeichenstift einen offenen Pfad zeichnen, dann in der Palette „Add Stroke“. Breite, Höhe, Lage (Left/Center/Right) und runde oder eckige Enden einstellen. Die Punkte bleiben bearbeitbar, die Fläche folgt sofort. „Expand“ macht echte Umrisse daraus.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
