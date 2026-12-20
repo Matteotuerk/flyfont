@@ -108,3 +108,18 @@
 .feaPop label.chk { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
 .feaPop .muted { margin-left: auto; font-family: ui-monospace, monospace; font-size: 11px; }
 #btnFeatures.on { background: var(--accSoft); color: var(--accInk); }
+.nfs { display: grid; grid-template-columns: 1fr 260px; gap: 14px; min-width: 640px; }
+.nfsLeft input { width: 100%; margin-bottom: 8px; }
+.nfsGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 330px; overflow: auto; }
+.nfsTile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--line2); border-radius: 8px; background: #fff; cursor: pointer; font-size: 11px; color: var(--mut); }
+.nfsTile .nfsS { font-size: 24px; color: #2b3445; }
+.nfsTile.on { border-color: var(--acc); background: var(--accSoft); color: var(--accInk); }
+.nfsRight { border-left: 1px solid var(--line2); padding-left: 12px; max-height: 400px; overflow: auto; font-size: 12px; }
+.nfsPrep { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.nfsSw { border: 1px solid var(--line2); border-radius: 12px; padding: 2px 10px; background: #fff; font-size: 11px; cursor: pointer; }
+.nfsSw.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+.nfsRegHead { font-weight: 600; margin: 6px 0 2px; color: var(--accInk); }
+.nfsRight label.off { opacity: .45; }
+.dlgBox:has(.nfs) { width: min(820px, 94vw); }
+.nfs { min-width: 0; grid-template-columns: 1fr 290px; }
+.nfsLeft input[type=search] { width: 100%; border: 1px solid var(--line2); border-radius: 7px; padding: 7px 8px; font: 13px var(--font); }

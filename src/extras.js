@@ -11,6 +11,7 @@ import * as GT from './glyphtools.js';
 import * as IM from './importer.js';
 import * as EX from './editextras.js';
 import * as FP from './feapreview.js';
+import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
 import { changed, onChange } from './app.js';
 
@@ -74,6 +75,7 @@ export function registerExtras() {
   cmd('showRulers', 'View', 'Show Rulers', '', () => { app.settings.showRulers = !app.settings.showRulers; saveSettings(); changed('view'); }, { checked: () => !!app.settings.showRulers, syn: 'ruler guides drag' });
   cmd('guideGlobal', 'Path', 'Make Guide Global / Local', '', () => EX.toggleGlobal(), { syn: 'guide global master local' });
   replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => openKerningWindow(), { syn: 'pairs spacing exceptions clean up compress' });
+  replaceCmd('newFromSets', 'File', 'New from Glyph Sets…', null, () => newFromGlyphSets(), { syn: 'new font scripts languages latin greek cyrillic regions' });
   addToMenu('Glyph', ['imageSettings']); addToMenu('View', ['showKerning', 'showRulers']); addToMenu('Path', ['guideGlobal']);
   setTimeout(() => { EX.initEditExtras(); FP.initFeatureButton(); onChange(() => FP.updateFeatureButton()); }, 0);
   window.addEventListener('ff-sample', (e) => openEdit(e.detail.names, curTab().type !== 'edit'));
