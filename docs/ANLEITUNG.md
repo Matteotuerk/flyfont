@@ -57,6 +57,7 @@ F11. **Pixel-Schrift:** File › Font Info › Other: Grid Spacing z. B. 50. In 
 F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien wählen (z. B. heart.svg). Jede wird eine Glyphe mit eigenem Code ab U+E000, auf Wunsch als Ligatur (h_e_a_r_t): Tippt man in der fertigen Schrift „heart“, erscheint das Icon. File › Export Icon Webfont… lädt WOFF, CSS und eine HTML-Übersicht aller Icons herunter.
 F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
 F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org installieren (oder ttfautohint.exe neben Flyfont.exe legen). Window › TrueType Autohint… › Häkchen setzen, „Test“ muss „Found: ttfautohint …“ zeigen. Dann File › Export › TTF oder Webfont: die Dateien sind mit TrueType-Anweisungen gehintet. Window › Hinting Preview vergleicht mit und ohne.
+F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, alef-ar, alef-ar.fina anlegen (Glyph › Add Glyphs). In einer Glyphe das Text-Werkzeug nehmen und mit arabischer Tastatur ببا tippen: Die Zeile läuft von rechts nach links, und Flyfont setzt die passenden Formen (Anfang, Mitte, Ende). View › Right to Left und View › Contextual Forms while Typing schalten das von Hand.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
