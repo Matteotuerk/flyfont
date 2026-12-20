@@ -1,0 +1,32 @@
+/* Strang Features/Glyphen/Export/Import/Grundlagen – eigene Stile (hell, dezentes Blau) */
+.exSeg { margin-bottom: 10px; } .exSeg .segB { flex: 1; }
+.exLbl { margin: 10px 0 2px; font-weight: 600; font-size: 12px; color: var(--mut); }
+.exInst { max-height: 140px; overflow: auto; }
+.exDest { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.exDest .chk { flex: none; } .exDir { flex: 1; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .exDest .pbtn { padding: 0 10px; }
+.pfList { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.pf { display: grid; grid-template-columns: 62px auto 1fr; gap: 8px; padding: 5px 8px; border-bottom: 1px solid #eef2f8; align-items: baseline; }
+.pf:last-child { border-bottom: 0; } .pf[data-pf-glyph] { cursor: pointer; } .pf[data-pf-glyph]:hover { background: var(--accSoft); }
+.pf b { font-weight: 600; } .pf.err b { color: var(--err); } .pf.warn b { color: var(--warn); } .pf.info b { color: var(--mut); }
+.pfG { font-family: ui-monospace, Consolas, monospace; color: var(--accInk); }
+.pfOK { color: var(--ok); }
+.fiTable.vmet .fiTr { grid-template-columns: 90px repeat(3, 110px); justify-content: start; }
+.fiVm { display: flex; flex-direction: column; gap: 1px; } .fiVm em { font-style: normal; font-size: 11px; color: var(--mut); }
+.fiVm input::placeholder { color: #9aa6b8; }
+.dlgBox.wide { width: min(760px, 94vw); }
+/* Features-Seite */
+.feaA { font-style: normal; font-size: 10px; font-weight: 600; color: var(--acc); background: var(--accSoft); border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+.fiSideList .feaTog { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--mut); padding: 0 10px 4px 12px; margin-top: -3px; cursor: pointer; }
+.fiSideList button.feaGen b { font-weight: 500; color: #3b4a63; }
+.feaGenBox { border: 1px solid var(--line2); border-radius: 8px; margin: 8px 0; background: #f8fbff; }
+.feaGenHead { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.feaGenHead .chk { display: flex; gap: 6px; align-items: center; } .feaGenHead .pbtn { padding: 0 10px; }
+.feaGenCode { margin: 0; padding: 8px 12px; max-height: 300px; overflow: auto; font: 12px/18px Consolas, "Cascadia Mono", monospace; color: #2b3546; }
+.feaGenBox .hint { padding: 0 10px 8px; }
+.feaPick { border: 1px solid var(--line2); border-radius: 8px; margin: 8px 0; padding: 6px; background: #fff; }
+.feaPickHead { display: flex; align-items: center; padding: 2px 4px 6px; } .feaPickHead .pbtn { width: 24px; height: 22px; }
+.feaPick > button { display: grid; grid-template-columns: 300px 1fr; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+.feaPick > button:hover { background: var(--accSoft); } .feaPick code { font: 12px Consolas, monospace; color: var(--accInk); } .feaPick em { font-style: normal; color: var(--mut); }
+.ckGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.ckPrev { font: 12px Consolas, monospace; background: var(--panel); border-radius: 6px; padding: 6px 8px; min-height: 28px; margin: 8px 0 0; color: var(--accInk); }
+.feaSS { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; } .feaSS .fiGrpT, .feaSS .hint { grid-column: 1 / -1; padding-left: 0; }
