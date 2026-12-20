@@ -1,5 +1,6 @@
 // Flyfont – Hinting: Ghost Hints (ein Punkt an Ober- oder Unterkante), View › Show Hints, Fenster „Hinting Preview“
 // (Wasserfall und vergrößerte Pixel der exportierten Schrift, mit und ohne Hints, so wie der Browser bzw. Windows sie rastert).
+import { ttfaAvailable, ttfaRun } from './ttfautohint.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, cmd, toast, saveSettings, changed, hooks } from './app.js';
 import { exportFonts } from './io.js';
 import { dialog, selNodes } from './main.js';
@@ -39,16 +40,18 @@ function sampleText() { const t = curTab(); const n = activeGlyphName(); const c
   const line = t && t.type === 'edit' ? t.text.filter((x) => x !== '\n').map(ch).join('') : ''; return { line: line || 'Hamburgefonstiv 0123', glyph: n ? ch(n) : '' }; }
 async function hintingPreview() {
   const inst = (app.font.project.instances || []).find((x) => x.name === app.master) || null;
+  const tt = app.font.project.ttfAutohint && ttfaAvailable(); // TrueType mit ttfautohint (Windows-App), sonst PostScript-Hints
   let A, B; try {
-    const r1 = exportFonts({ otf: true, autohint: true, instances: inst ? [inst] : undefined }); const r0 = exportFonts({ otf: true, noHints: true, instances: inst ? [inst] : undefined });
-    const id = ++fontSeq; A = await loadFace(r1.files[0].data, 'ffHint' + id); B = await loadFace(r0.files[0].data, 'ffNoHint' + id);
+    const I = inst ? [inst] : undefined; const r1 = exportFonts(tt ? { ttf: true, instances: I } : { otf: true, autohint: true, instances: I }); const r0 = exportFonts(tt ? { ttf: true, noHints: true, instances: I } : { otf: true, noHints: true, instances: I });
+    const hinted = tt ? await ttfaRun(r1.files[0].data, app.font.project.ttfAutohintOptions || '') : r1.files[0].data;
+    const id = ++fontSeq; A = await loadFace(hinted, 'ffHint' + id); B = await loadFace(r0.files[0].data, 'ffNoHint' + id);
   } catch (e) { return toast('Could not build the preview font: ' + e.message, 'err'); }
   const famH = A.family, famN = B.family; const st = sampleText(); const sizes = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36];
   const water = (fam) => sizes.map((s) => '<div class="hpLine"><span class="hpS">' + s + '</span><span style="font-family:\'' + fam + '\';font-size:' + s + 'px">' + esc(st.line) + '</span></div>').join('');
   const body = '<div class="hpTop"><label>Text <input id="hpTxt" value="' + esc(st.line) + '" spellcheck="false"></label><label>Pixel view <input id="hpPx" type="number" min="6" max="48" value="' + (app.settings.hpPx || 12) + '"> px</label></div>' +
     '<div class="hpCols"><div><div class="hpH">With hints</div><div id="hpA" class="hpW">' + water(famH) + '</div></div><div><div class="hpH">Without hints</div><div id="hpB" class="hpW">' + water(famN) + '</div></div></div>' +
     '<div class="hpH" style="margin-top:10px">Pixels (enlarged)</div><div class="hpPix"><canvas id="hpCA" width="300" height="120"></canvas><canvas id="hpCB" width="300" height="120"></canvas></div>' +
-    '<p class="ocHint">PostScript hints from your stems, alignment zones and manual hints. The pixels come from this computer’s font renderer; on Windows they show how ClearType/DirectWrite treats the font. TrueType autohinting needs the separate ttfautohint program and is not built in.</p>';
+    '<p class="ocHint">' + (tt ? 'TrueType instructions from ttfautohint (Window › TrueType Autohint…). The pixels come from this computer’s font renderer; on Windows they show how ClearType/DirectWrite treats the font.' : 'PostScript hints from your stems, alignment zones and manual hints. The pixels come from this computer’s font renderer; on Windows they show how ClearType/DirectWrite treats the font. TrueType autohinting needs the separate ttfautohint program and is not built in.') + '</p>';
   const drawPix = () => {
     const px = Math.max(6, Math.min(48, +($('#hpPx') || {}).value || 12)); app.settings.hpPx = px; const txt = (($('#hpTxt') || {}).value || st.line).slice(0, 12);
     for (const [id, fam] of [['#hpCA', famH], ['#hpCB', famN]]) { const c = $(id); if (!c) continue; const k = Math.max(3, Math.floor(110 / (px * 1.4)));

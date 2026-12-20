@@ -56,6 +56,7 @@ F10. **Hinting:** einen Punkt an der Oberkante einer Form wählen › Rechtsklic
 F11. **Pixel-Schrift:** File › Font Info › Other: Grid Spacing z. B. 50. In einer Glyphe Rechtsklick (oder Halten) auf den Bleistift › Pixel. Klicken setzt ein Pixel, Klick auf ein Pixel löscht es, Ziehen malt bzw. löscht weiter. Die Glyphe „pixel“ entsteht von selbst; ändert man ihre Form, ändern sich alle Pixel. Filter › Pixelate… wandelt vorhandene Umrisse in Pixel um.
 F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien wählen (z. B. heart.svg). Jede wird eine Glyphe mit eigenem Code ab U+E000, auf Wunsch als Ligatur (h_e_a_r_t): Tippt man in der fertigen Schrift „heart“, erscheint das Icon. File › Export Icon Webfont… lädt WOFF, CSS und eine HTML-Übersicht aller Icons herunter.
 F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
+F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org installieren (oder ttfautohint.exe neben Flyfont.exe legen). Window › TrueType Autohint… › Häkchen setzen, „Test“ muss „Found: ttfautohint …“ zeigen. Dann File › Export › TTF oder Webfont: die Dateien sind mit TrueType-Anweisungen gehintet. Window › Hinting Preview vergleicht mit und ohne.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
