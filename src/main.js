@@ -1,6 +1,7 @@
 // Flyfont – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
+import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames } from './fontview.js';
@@ -84,6 +85,7 @@ function showTab(i) {
   changed('tab');
 }
 export function openEdit(names, newTab) {
+  if (typeof names === 'string') names = [names];
   let t = app.tabs.find((x, i) => i === app.tab && x.type === 'edit');
   if (!t || newTab) { const last = [...app.tabs].reverse().find((x) => x.type === 'edit'); t = !newTab && last ? last : null; }
   if (!t) { t = { type: 'edit', text: [], active: 0, cursor: null, view: null }; app.tabs.push(t); }
@@ -164,7 +166,7 @@ function palRender() {
 function palRun(id) { $('#palette').hidden = true; const r = (app.settings.recentCmds || []).filter((x) => x !== id); r.unshift(id); app.settings.recentCmds = r.slice(0, 5); saveSettings(); runCmd(id); }
 
 // =============== Dialog ===============
-export function dialog(title, bodyHTML, buttons) {
+export function dialog(title, bodyHTML, buttons, opts = {}) {
   return new Promise((res) => {
     $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false;
     $('#dlgBtns').innerHTML = buttons.map((b, i) => '<button class="btn' + (b.primary ? ' primary' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('');
@@ -172,6 +174,7 @@ export function dialog(title, bodyHTML, buttons) {
     const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA' && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); const p = buttons.findIndex((b) => b.primary); done(p >= 0 ? p : 0); } };
     document.addEventListener('keydown', key, true);
     $('#dlgBtns').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) done(+b.dataset.i); };
+    $('#dlgBody').oninput = opts.onInput || null; $('#dlgBody').onchange = opts.onInput || null;
     const f = $('#dlgBody').querySelector('input,textarea'); if (f) setTimeout(() => { f.focus(); f.select && f.select(); }, 20);
   });
 }
@@ -719,6 +722,7 @@ function registerCommands() {
   cmd('invertSel', 'Edit', 'Invert Selection', 'Ctrl+Alt+Shift+I', invertSelection);
   toggle('keepSelSync', 'Edit', 'Keep Layer Selections in Sync', '', 'keepSelSync');
   cmd('find', 'Edit', 'Find…', 'Ctrl+F', findCmd, { syn: 'search glyph' });
+  cmd('findReplace', 'Edit', 'Find and Replace…', 'Ctrl+Shift+F', findReplaceDlg, { enabled: () => app.font.glyphs.length > 0, syn: 'rename glyph names suffix regex' });
   cmd('palette', 'Edit', 'Find Command…', 'Ctrl+K', palOpen, { syn: 'search commands' });
   cmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', sampleTextDlg, { syn: 'text proof words' });
   todo('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P');
@@ -741,7 +745,7 @@ function registerCommands() {
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
-  todo('compFromSel', 'Glyph', 'Component from Selection');
+  cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
   cmd('autoAnchors', 'Glyph', 'Set Anchors', 'Ctrl+U', autoAnchors, { enabled: E });
   cmd('resetAnchors', 'Glyph', 'Reset Anchors', 'Ctrl+Shift+U', resetAnchors, { enabled: E });
@@ -809,7 +813,7 @@ function registerCommands() {
   cmd('zoomActual', 'View', 'Zoom to Actual Size', 'Ctrl+Alt+0', () => { const t = curTab(); if (t.view) { zoomBy(app.font.project.unitsPerEm / 1000 / t.view.s * 0.1); } }, { enabled: isEdit });
   cmd('newTab', 'View', 'New Tab', 'Ctrl+T', () => { const n = isFont() && app.fontSel.size ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; openEdit(n, true); setTool('text'); });
   cmd('closeTab', 'View', 'Close Tab', 'Ctrl+Shift+W', () => closeTab(app.tab), { enabled: isEdit });
-  cmd('fontTab', 'View', 'Show Font Overview', 'Ctrl+Shift+F', () => showTab(0));
+  cmd('fontTab', 'View', 'Show Font Overview', '', () => showTab(0));
   cmd('nextGlyph', 'View', 'Show Next Glyph', 'End,PageDown', () => stepGlyph(1), { enabled: isEdit });
   cmd('prevGlyph', 'View', 'Show Previous Glyph', 'Home,PageUp', () => stepGlyph(-1), { enabled: isEdit });
   cmd('nextGlyphF', '', 'Show Next Glyph in Font View Selection', 'Shift+End', () => stepGlyph(1, true), { enabled: isEdit });
@@ -869,7 +873,7 @@ function registerCommands() {
 // Menu layout: '-' = separator, { sub, items } = submenu
 const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
-  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
+  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
   Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont'],
@@ -907,6 +911,22 @@ function invertSelection() {
   L.anchors.forEach((_, k) => { if (!app.sel.has('a:' + k)) out.add('a:' + k); }); L.components.forEach((_, k) => { if (!app.sel.has('k:' + k)) out.add('k:' + k); });
   app.sel = out; changed('sel');
 }
+// Find and Replace in Glyph Name (wie Glyphs): für die gewählten Glyphen, sonst alle; sicher umbenennen (Komponenten, Kerning, Features)
+async function findReplaceDlg() {
+  const sel = isFont() ? [...app.fontSel].filter((n) => app.font.glyph(n)) : hasGlyph() ? [activeGlyphName()] : []; const scope = sel.length ? sel : app.font.glyphs.map((g) => g.name);
+  const r = await dialog('Find and Replace in Glyph Name', '<p>' + (sel.length ? 'In the ' + sel.length + ' selected glyph' + (sel.length > 1 ? 's' : '') + '.' : 'In all glyphs (nothing selected).') + '</p><label class="fl">Find<input type="text" id="frFind" spellcheck="false"></label><label class="fl">Replace<input type="text" id="frRep" spellcheck="false"></label><label class="chk"><input type="checkbox" id="frRx"> Regex</label><div class="hint" id="frPrev"></div>', [{ label: 'Cancel' }, { label: 'Replace', primary: true, value: 'ok' }], {
+    onInput: () => { const pv = frPlan(scope, $('#frFind').value, $('#frRep').value, $('#frRx').checked); $('#frPrev').textContent = pv.err ? pv.err : pv.list.length ? pv.list.slice(0, 4).map(([a, b]) => a + ' → ' + b).join(',  ') + (pv.list.length > 4 ? '  … (' + pv.list.length + ')' : '') : 'No matches.'; } });
+  if (r !== 'ok') return; const pv = frPlan(scope, $('#frFind').value, $('#frRep').value, $('#frRx').checked); if (pv.err) return toast(pv.err, 'err');
+  if (!pv.list.length) return toast('No glyph names matched.', 'warn');
+  let n = 0; const bad = []; for (const [a, b] of pv.list) { if (app.font.glyph(b)) { bad.push(b); continue; } renameGlyph(a, b); n++; }
+  if (isFont()) app.fontSel = new Set(pv.list.filter(([, b]) => app.font.glyph(b)).map(([, b]) => b)); changed('font');
+  toast(n + ' glyph' + (n === 1 ? '' : 's') + ' renamed.' + (bad.length ? ' Skipped (name exists): ' + bad.slice(0, 5).join(' ') : ''), bad.length ? 'warn' : 'ok', 4000);
+}
+function frPlan(names, find, rep, rx) {
+  if (!find) return { list: [] }; let re;
+  try { re = rx ? new RegExp(find, 'g') : new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'); } catch (e) { return { err: 'Invalid regular expression: ' + e.message, list: [] }; }
+  const list = []; for (const n of names) { const m = n.replace(re, rep); if (m !== n && m) list.push([n, m]); } return { list };
+}
 function findCmd() { if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
@@ -943,15 +963,27 @@ function updateGlyphInfo() {
   toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
 }
 function createComposite() {
-  const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set();
-  editFont('Create Composite', (f) => { for (const nm of names) { const info = GW.glyphInfo(nm) || {}; const rec = info.recipe; if (!rec || !rec.length) continue; if (rec.some((r) => !f.glyph(r))) { rec.filter((r) => !f.glyph(r)).forEach((r) => miss.add(r)); continue; }
-    for (const m of f.masters) { const L = f.layer(nm, m); L.paths = []; L.components = []; let x0 = 0;
-      rec.forEach((ref, k) => { let x = 0, y = 0; const C = f.layer(ref, m);
-        if (k > 0) for (const a of C.anchors) if (a.name[0] === '_') { let host = null; for (let j = k - 1; j >= 0 && !host; j--) { const H = f.layer(rec[j], m); const ha = H.anchors.find((q) => q.name === a.name.slice(1)); if (ha) host = { x: ha.x + L.components[j].x, y: ha.y + L.components[j].y }; } if (host) { x = host.x - a.x; y = host.y - a.y; break; } }
-        if (k > 0 && info.category === 'Letter' && info.subCategory === 'Ligature') { x = x0; }
-        L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (k === 0 || info.subCategory === 'Ligature') x0 += C.width; });
-      L.width = info.subCategory === 'Ligature' ? x0 : f.layer(rec[0], m).width; } n++; } });
-  toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
+  const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set(); let none = 0;
+  editFont('Create Composite', (f) => { for (const nm of names) { const r = buildComposite(f, nm); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
+  toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
+}
+// Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
+async function compFromSelDlg() {
+  const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
+  const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; const guess = '';
+  const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const nm = ($('#dlgCfs').value || '').trim();
+  if (!/^[A-Za-z_.][\w.\-]*$/.test(nm)) return toast('Please use a valid glyph name (letters, digits, . _ -).', 'warn');
+  if (app.font.glyph(nm)) return toast('A glyph “' + nm + '” already exists. Choose another name.', 'warn');
+  const s0 = layerStruct(L0); const skipped = [];
+  editFont('Component from Selection', (f) => {
+    const g = f.addGlyph(nm, f.glyphs.findIndex((x) => x.name === src) + 1);
+    for (const m of f.masters) { const L = f.layer(src, m); const ok = m === app.master || layerStruct(L) === s0; if (!ok) { skipped.push(m); continue; }
+      const N = g.layers[m]; N.paths = cis.map((ci) => clone(L.paths[ci])); N.width = L.width;
+      L.paths = L.paths.filter((_, ci) => !cis.includes(ci)); L.components.push({ ref: nm, x: 0, y: 0 }); }
+  });
+  app.sel.clear(); const L = activeLayer(); app.sel.add('k:' + (L.components.length - 1)); changed('layer');
+  toast('“' + nm + '” created and placed as a component.' + (skipped.length ? ' Not compatible, left as is: ' + skipped.join(', ') : ''), skipped.length ? 'warn' : 'ok', 4000);
 }
 function resetAnchors() { editLayer('Reset Anchors', (L) => { L.anchors = []; }); autoAnchors(); }
 // ---- Path ----

@@ -80,7 +80,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const ex = await p.evaluate(() => { try { const r = window.__ff.exportFonts({ otf: true, ttf: true, woff: true }); return { files: r.files.map((x) => x.name + ':' + x.data.length), w: r.warnings.length }; } catch (e) { return 'ERR ' + e.message; } });
   ok(ex.files && ex.files.length === 3, 'Export OTF/TTF/WOFF: ' + JSON.stringify(ex));
   // Schriftübersicht: Kategorie + Suche
-  await p.keyboard.down('Control'); await p.keyboard.down('Shift'); await p.keyboard.press('f'); await p.keyboard.up('Shift'); await p.keyboard.up('Control'); await sleep(100);
+  await p.evaluate(() => window.__ff.runCmd('fontTab')); await sleep(100);
   await p.click('[data-cat="Number"]'); await sleep(100);
   ok(await p.evaluate(() => document.querySelector('#fontCount').textContent.startsWith('10 of')), 'Kategorie Ziffern: ' + await p.evaluate(() => document.querySelector('#fontCount').textContent));
   await p.click('[data-cat="all"]'); await p.click('#fontSearch'); await p.keyboard.type('par'); await sleep(100);

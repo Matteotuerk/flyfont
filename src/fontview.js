@@ -5,11 +5,13 @@ import { tracePath } from './geom.js';
 import * as GW from '../engine/fontbuilder.js';
 import { layerStruct } from './app.js';
 import { applyMetricValue } from './editview.js';
+import { LANGS } from './charsets.js';
+import { buildComposite } from './composite.js';
 
 let secs = [], secOf = [];
 const headH = 34;
-const SEC_ORDER = ['Letter/upper', 'Letter/lower', 'Letter/other', 'Number', 'Punctuation', 'Symbol', 'Mark', 'Separator', 'Other'];
-const SEC_LABEL = { 'Letter/upper': 'Uppercase', 'Letter/lower': 'Lowercase', 'Letter/other': 'Other Letters', Number: 'Numbers', Punctuation: 'Punctuation', Symbol: 'Symbols', Mark: 'Marks', Separator: 'Separators', Other: 'Other' };
+const SEC_ORDER = ['Letter/upper', 'Letter/lower', 'Letter/other', 'Number', 'Punctuation', 'Symbol', 'Mark/combining', 'Mark/modifier', 'Mark/legacy', 'Mark', 'Separator', 'Other'];
+const SEC_LABEL = { 'Letter/upper': 'Uppercase', 'Letter/lower': 'Lowercase', 'Letter/other': 'Other Letters', Number: 'Numbers', Punctuation: 'Punctuation', Symbol: 'Symbols', 'Mark/combining': 'Marks, Combining', 'Mark/modifier': 'Marks, Modifier', 'Mark/legacy': 'Marks, Legacy (spacing)', Mark: 'Marks', Separator: 'Separators', Other: 'Other' };
 let scroller, cv, ctx, dpr = 1, W = 0, H = 0, list = [], cols = 1, cell = 84, labelH = 18, anchor = null;
 
 export const CATS = [
@@ -18,7 +20,7 @@ export const CATS = [
   { id: 'Number', label: 'Numbers' },
   { id: 'Punctuation', label: 'Punctuation' },
   { id: 'Symbol', label: 'Symbols' },
-  { id: 'Mark', label: 'Marks' },
+  { id: 'Mark', label: 'Marks', sub: [{ id: 'Mark/combining', label: 'Combining' }, { id: 'Mark/modifier', label: 'Modifier' }, { id: 'Mark/legacy', label: 'Legacy' }] },
   { id: 'Separator', label: 'Separators' },
   { id: 'Other', label: 'Other' },
   { id: 'exporting', label: 'Exporting Glyphs', group: 'Filters' },
@@ -32,6 +34,7 @@ export function catOf(g) {
   const i = GW.glyphInfo(g.name) || {}; let c = i.category || 'Other';
   if (!['Letter', 'Number', 'Punctuation', 'Symbol', 'Mark', 'Separator'].includes(c)) c = 'Other';
   if (c === 'Letter') return 'Letter/' + (i.case === 'upper' ? 'upper' : i.case === 'lower' ? 'lower' : 'other');
+  if (c === 'Mark' || (c === 'Symbol' && i.subCategory === 'Spacing')) return 'Mark/' + (i.subCategory === 'Modifier' ? 'modifier' : i.subCategory === 'Spacing' ? 'legacy' : 'combining');
   return c;
 }
 // Farbmarkierungen wie Glyphs (12 Farben); gespeichert als Glyphs-Farbindex
@@ -44,6 +47,10 @@ function charsetChars(enc) {
   try { const dec = new TextDecoder(enc); for (let b = 0x20; b <= 0xff; b++) { if (b === 0x7f) continue; const ch = dec.decode(new Uint8Array([b])); const cp = ch.codePointAt(0); if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0) || (cp >= 0xe000 && cp <= 0xf8ff) || cp === 0xfffd) continue; if (!out.includes(ch)) out.push(ch); } } catch (e) { /* */ }
   return (csCache[enc] = out);
 }
+function langChars(id) { const [l, sub] = id.slice(5).split('/'); const L = LANGS.find((x) => x.id === l); if (!L) return []; return sub ? [...(L.sub.find((x) => x.id === sub) || { chars: '' }).chars] : [...new Set(L.sub.flatMap((x) => [...x.chars]))]; }
+// Glyphen eines Zeichensatzes/einer Sprache: vorhandene oder Platzhalter für fehlende
+export function setItems(cat) { const C = CATS.find((c) => c.id === cat && c.charset); if (C) return charsetItems(C.charset); if (cat && cat.startsWith('lang:')) return charItems(langChars(cat)); return null; }
+function charItems(chars) { const f = app.font; const seen = new Set(); return chars.map((ch) => { const n = f.glyphForChar(ch); if (seen.has(n)) return null; seen.add(n); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }).filter(Boolean); }
 function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((ch) => { const n = f.glyphForChar(ch); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }); }
 const isIncompat = (g) => { const ms = app.font.masters; if (ms.length < 2) return false; const s0 = layerStruct(g.layers[ms[0]]); return ms.some((m) => layerStruct(g.layers[m]) !== s0); };
 const isEmpty = (g) => Object.values(g.layers).every((L) => !L.paths.length && !L.components.length);
@@ -69,8 +76,8 @@ export function refresh() { renderCats(); computeList(); resize(); renderInfo(tr
 function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim().toLowerCase();
   const cat = app.settings.category;
-  const csCat = CATS.find((c) => c.id === cat && c.charset);
-  list = (csCat ? charsetItems(csCat.charset) : app.font.glyphs).filter((g) => (csCat || matches(g, cat)) && (!q || g.name.toLowerCase().includes(q) || (g.unicode != null && (String.fromCodePoint(g.unicode) === q || g.unicode.toString(16).padStart(4, '0') === q.replace(/^u\+/, '')))));
+  const csItems = setItems(cat); const csCat = !!csItems;
+  list = (csCat ? csItems : app.font.glyphs).filter((g) => (csCat || matches(g, cat)) && (!q || g.name.toLowerCase().includes(q) || (g.unicode != null && (String.fromCodePoint(g.unicode) === q || g.unicode.toString(16).padStart(4, '0') === q.replace(/^u\+/, '')))));
   // Abschnitte mit Überschrift (Großbuchstaben, Kleinbuchstaben, Ziffern …), Reihenfolge innerhalb bleibt
   const ci = new Map(); list.forEach((g) => ci.set(g, SEC_ORDER.indexOf(catOf(g))));
   list = list.map((g, i) => [g, i]).sort((a, b) => ci.get(a[0]) - ci.get(b[0]) || a[1] - b[1]).map((x) => x[0]);
@@ -84,15 +91,17 @@ function renderCats() {
   const count = (id) => (counts[id] ??= all.filter((g) => matches(g, id)).length);
   let html = '', grp = '';
   const row = (c, lvl) => {
-    if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (app.settings.category === c.id ? ' on' : '') + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add."><span>' + c.label + '</span><b>' + have + '/' + it.length + '</b></button>'; }
+    if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (app.settings.category === c.id ? ' on' : '') + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add."><span>' + c.label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + c.id + '">' + have + '/' + it.length + '</b></button>'; }
     const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return ''; return '<button class="cat' + (lvl ? ' sub' : '') + (app.settings.category === c.id ? ' on' : '') + '" data-cat="' + c.id + '"><span>' + c.label + '</span><b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b></button>'; };
+  const langRow = (id, label, sub) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (sub ? ' sub' : '') + (app.settings.category === id ? ' on' : '') + '" data-cat="' + id + '"><span>' + label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + id + '" title="' + (have < it.length ? 'Click to see and generate the ' + (it.length - have) + ' missing glyphs' : 'Complete') + '">' + have + '/' + it.length + '</b></button>'; };
   for (const c of CATS) {
+    if (c.group === 'Filters' && grp !== 'Filters' && grp !== 'Languages') { html += '<div class="catHead">Languages</div>'; for (const L of LANGS) { html += langRow('lang:' + L.id, L.label, false); for (const sb of L.sub) html += langRow('lang:' + L.id + '/' + sb.id, sb.label, true); } grp = 'Languages'; }
     if (c.group && c.group !== grp) { grp = c.group; html += '<div class="catHead">' + grp + '</div>'; }
     if (!c.group && !grp && c.id === 'all') html += '<div class="catHead">Categories</div>';
     html += row(c, 0); if (c.sub) for (const s of c.sub) if (count(s.id)) html += row(s, 1);
   }
   box.innerHTML = html;
-  box.onclick = (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; app.settings.category = b.dataset.cat; saveSettings(); scroller.scrollTop = 0; refresh(); };
+  box.onclick = (e) => { const mb = e.target.closest('[data-missing]'); if (mb && mb.classList.contains('miss')) { e.stopPropagation(); const id = mb.dataset.missing; app.settings.category = id; saveSettings(); refresh(); showMissing(id, box.querySelector('[data-missing="' + id + '"]') || mb); return; } const b = e.target.closest('[data-cat]'); if (!b) return; app.settings.category = b.dataset.cat; saveSettings(); scroller.scrollTop = 0; refresh(); };
 }
 
 function layoutSecs() {
@@ -217,4 +226,23 @@ function bindInfo(box, gs, miss) {
     if (k === 'lsb' || k === 'rsb' || k === 'width') { const n = +v; if (v === '' || isNaN(n)) { renderInfo(true); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricValue(f, g.name, app.master, k, n)); draw(); renderInfo(true); }
   };
   box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { renderInfo(true); e.target.blur && e.target.blur(); } };
+}
+
+// ---- Missing Glyphs: Liste mit Häkchen, „Generate“ legt an und baut Akzente aus Komponenten ----
+export function showMissing(cat, anchorEl) {
+  document.getElementById('ffMissing')?.remove(); const it = setItems(cat) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
+  const d = document.createElement('div'); d.id = 'ffMissing'; d.className = 'missPop'; d.tabIndex = -1;
+  d.innerHTML = '<div class="missHead">Missing Glyphs <b>' + miss.length + '</b></div><div class="missList">' + miss.map((g) => '<label><input type="checkbox" checked value="' + escH(g.name) + '"><span class="ch">' + (g.unicode != null ? escH(String.fromCodePoint(g.unicode)) : '') + '</span>' + escH(g.name) + '</label>').join('') + '</div><div class="missActs"><button class="btn" data-ms="none">None</button><button class="btn" data-ms="cancel">Cancel</button><button class="btn primary" data-ms="gen">Generate</button></div>';
+  document.body.appendChild(d); const r = anchorEl.getBoundingClientRect(); d.style.left = Math.round(r.right + 8) + 'px'; d.style.top = Math.max(8, Math.min(window.innerHeight - d.offsetHeight - 8, r.top - 20)) + 'px';
+  const close = () => { d.remove(); document.removeEventListener('mousedown', out, true); }; const out = (e) => { if (!d.contains(e.target)) close(); }; setTimeout(() => document.addEventListener('mousedown', out, true), 0);
+  d.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); };
+  d.onclick = (e) => { const b = e.target.closest('[data-ms]'); if (!b) return; const a = b.dataset.ms;
+    if (a === 'cancel') close(); if (a === 'none') { const all = [...d.querySelectorAll('input')]; const on = all.some((x) => !x.checked); all.forEach((x) => (x.checked = on)); b.textContent = on ? 'None' : 'All'; }
+    if (a === 'gen') { const names = [...d.querySelectorAll('input:checked')].map((x) => x.value); close(); generateGlyphs(names); } };
+  d.querySelector('[data-ms="gen"]').focus();
+}
+export function generateGlyphs(names) {
+  const n2 = names.filter((n) => !app.font.glyph(n)); if (!n2.length) return; let comp = 0;
+  editFont('Generate Glyphs', (f) => { for (const n of n2) f.addGlyph(n); for (let pass = 0; pass < 2; pass++) for (const n of n2) { const L = f.layer(n, f.masters[0]); if (L.components.length || L.paths.length) continue; const r = buildComposite(f, n); if (r && !r.length) comp++; } });
+  app.fontSel = new Set(n2); toast(n2.length + ' glyphs generated' + (comp ? ', ' + comp + ' built from components' : '') + '.', 'ok', 3500); refresh();
 }
