@@ -406,6 +406,7 @@ function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
   const d = ui.drag; ui.drag = null; if (!d) return;
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
+  if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
   if (d.kind === 'band' && !d.cur) { if (!e.shiftKey) app.sel.clear(); }
   changed('sel');
@@ -455,7 +456,7 @@ function selectDown(e, p, sp) {
   else if (h.type === 'path') keys = L.paths[h.ci].pts.map((_, i) => 'n:' + h.ci + ':' + i);
   else keys = [selKey(h)];
   const allIn = keys.every((k) => app.sel.has(k));
-  if (e.shiftKey) { if (allIn) { keys.forEach((k) => app.sel.delete(k)); changed('sel'); return; } keys.forEach((k) => app.sel.add(k)); }
+  let unsel = null; if (e.shiftKey) { if (allIn) unsel = keys; else keys.forEach((k) => app.sel.add(k)); } // Umschalt-Klick auf Ausgewähltes: erst beim Loslassen ohne Ziehen abwählen, damit Umschalt-Ziehen geht
   else if (!allIn) { app.sel.clear(); keys.forEach((k) => app.sel.add(k)); }
   // Ziehen-Varianten wie Glyphs: Alt = Punkt gleitet / Griffwinkel bleibt / Duplikat; Strg+Alt = Nudge bzw. Gegengriff gleich lang
   const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
@@ -467,7 +468,7 @@ function selectDown(e, p, sp) {
   else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg')) mode = 'dup';
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
-  startMove(p, mode, extra, before);
+  startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
   if (mode === 'dup') ui.drag.label = 'Duplicate';
   changed('sel');
 }
@@ -508,7 +509,8 @@ function startMove(p, mode, extra, before) {
 }
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
-  if (shift) { const ax = Math.abs(dv[0]), ay = Math.abs(dv[1]); if (ax > ay * 2.4) dv = [dv[0], 0]; else if (ay > ax * 2.4) dv = [0, dv[1]]; else { const m = (ax + ay) / 2; dv = [Math.sign(dv[0]) * m, Math.sign(dv[1]) * m]; } }
+  d.moved = true;
+  if (shift) { dv = Math.abs(dv[0]) >= Math.abs(dv[1]) ? [dv[0], 0] : [0, dv[1]]; } // Umschalt: nur waagrecht oder senkrecht (90°), wie Glyphs
   const L = activeLayer();
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
   moveSelection(L, d.orig, dv, true); changed('layer');
