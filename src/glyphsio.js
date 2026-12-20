@@ -88,7 +88,6 @@ export function readLayers(d, font) {
       FL.hints = [];
       delete FL.parts;
       for (const h of L.hints || []) {
-        if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         // Bauteile (Corner/Cap/Segment/Brush): Bezug auf Flyfont-Punkte umrechnen, damit sie beim Bearbeiten richtig bleiben
         const pk = String(h.type || '').toLowerCase();
         if (['corner', 'cap', 'segment', 'brush'].includes(pk) && h.name) { const o = h.origin != null ? pairOf(h.origin) : null; const t = h.target != null && h.target !== '' && /^\s*[({]?\s*-?\d/.test(String(Array.isArray(h.target) ? h.target.join(',') : h.target)) ? pairOf(h.target) : null;

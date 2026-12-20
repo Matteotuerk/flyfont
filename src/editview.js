@@ -1,4 +1,5 @@
 // Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
+import { mirrorRTL } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -79,7 +80,7 @@ export function layout(t) {
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
-  return items;
+  return t.rtl ? mirrorRTL(items) : items;
 }
 
 // Ansicht: s = Pixel pro Einheit, ox/oy = Bildschirmposition des Ursprungs
@@ -723,19 +724,20 @@ function placeCaret(e) {
   const lines = new Map(); for (const it of items) { if (!lines.has(it.y)) lines.set(it.y, []); lines.get(it.y).push(it); }
   let ly = 0, lbd = Infinity; for (const y of lines.keys()) { const d = Math.abs(w[1] - (y + (p.ascender + p.descender) / 2)); if (d < lbd) { lbd = d; ly = y; } }
   const row = lines.get(ly) || [];
-  for (const it of row) { if (it.nl) { const d = Math.abs(w[0] - it.x); if (d < bd) { bd = d; bestI = it.i; } continue; } for (const [x, idx] of [[it.x, it.i], [it.x + it.w, it.i + 1]]) { const d = Math.abs(w[0] - x); if (d < bd) { bd = d; bestI = idx; } } }
+  for (const it of row) { if (it.nl) { const d = Math.abs(w[0] - it.x); if (d < bd) { bd = d; bestI = it.i; } continue; } for (const [x, idx] of (items.rtl ? [[it.x + it.w, it.i], [it.x, it.i + 1]] : [[it.x, it.i], [it.x + it.w, it.i + 1]])) { const d = Math.abs(w[0] - x); if (d < bd) { bd = d; bestI = idx; } } }
   if (!row.length) bestI = t.text.length;
   t.cursor = bestI; syncActiveFromCaret(t); ui.caretOn = true; changed('active');
 }
 export function syncActiveFromCaret(t) { const i = t.cursor > 0 && t.text[t.cursor - 1] !== '\n' ? t.cursor - 1 : t.cursor; if (i < t.text.length && t.text[i] !== '\n') t.active = i; }
 function caretPos(t, items) {
   const c = t.cursor ?? t.text.length; const it = items.find((x) => x.i === c);
-  if (it) return { x: it.x - (it.kern || 0) / 2, y: it.y };
+  if (it) return items.rtl ? { x: it.x + it.w + (it.kern || 0) / 2, y: it.y } : { x: it.x - (it.kern || 0) / 2, y: it.y };
   const e = items.end; return { x: e.x, y: e.y };
 }
 export function textKey(e) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   if (ui.slash != null) return false;
+  if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'Home') { t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }
