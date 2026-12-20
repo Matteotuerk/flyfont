@@ -23,7 +23,7 @@ import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
-import { initParts } from './parts.js';
+import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
 
@@ -339,7 +339,7 @@ function renderSidebar() {
     '<div class="tIcons">' + T('pathUnion', sv('<path d="M3 3 H12 V8 H17 V17 H8 V12 H3 Z" fill="currentColor" opacity=".85"/>'), 'Union (merge selected paths, or all)') +
     T('pathSubtract', sv('<path d="M3 3 H12 V8 H8 V12 H3 Z" fill="currentColor" opacity=".85"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/>'), 'Subtract the selected paths from the others') +
     T('pathIntersect', sv('<rect x="3" y="3" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="4" height="4" fill="currentColor"/>'), 'Intersect the selected paths with the others') + '</div>';
-  const L = g && app.font.layer(name, app.master);
+  const L = g && (activeLayer() || app.font.layer(name, app.master));
   const anchors = (L && L.anchors.length ? L.anchors.map((a, k) => '<div class="layerRow' + (app.sel.has('a:' + k) ? ' on' : '') + '" data-anchor="' + k + '"><span class="dot" style="background:#e0573b"></span><span>' + esc(a.name) + '</span><span class="k">' + fmt(a.x) + ', ' + fmt(a.y) + '</span></div>').join('') : '<div class="muted" style="padding:2px 0 6px">No anchors.</div>') +
     '<div class="prow"><button class="pbtn" data-cmd="addAnchor">Add…</button><button class="pbtn" data-cmd="autoAnchors" title="Set typical anchors (top, bottom …)">Automatic</button></div>';
   // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
@@ -361,7 +361,7 @@ function renderSidebar() {
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
 }
 
 // =============== Vorschau unten ===============
@@ -1268,7 +1268,7 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };

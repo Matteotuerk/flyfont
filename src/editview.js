@@ -8,6 +8,7 @@ import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertN
 import { evalMetric } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
+import { drawPartsOverlay } from './parts.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -230,6 +231,7 @@ function drawActive(it, T) {
     const one = compPaths(c); for (const Pp of one) tracePath(ctx, Pp, T);
     ctx.fillStyle = app.sel.has('k:' + k) ? C.compSel : C.comp; ctx.fill('nonzero');
   });
+  if (!app.bgEdit) drawPartsOverlay(ctx, it.name, L, T);
   // Pfade
   ctx.beginPath(); for (const Pp of L.paths) tracePath(ctx, Pp, T);
   ctx.fillStyle = C.fillActive; ctx.fill('nonzero');

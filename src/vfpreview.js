@@ -19,7 +19,7 @@ const cache = new Map(); let cacheRev = -1, cacheKey = '';
 export function glyphAt(name, locs, depth = 0) {
   const ck = name + '@' + locs.join(','); if (app.font.rev !== cacheRev || cacheKey !== locs.join(',')) { cache.clear(); cacheRev = app.font.rev; cacheKey = locs.join(','); }
   if (cache.has(ck)) return cache.get(ck);
-  const ip = interpolateGlyph(name, locs, { brackets: true }); if (!ip) return null; const L = ip.layer;
+  const ip = interpolateGlyph(name, locs, { brackets: true, parts: true }); if (!ip) return null; const L = ip.layer;
   const paths = L.paths.slice();
   if (depth < 6) for (const c of L.components) { const sub = glyphAt(c.ref, locs, depth + 1); if (!sub) continue; const t = compMatrix(c); for (const P of sub.paths) paths.push(transformPath(P, t)); }
   const r = { paths, width: L.width, incompatible: !!ip.incompatible }; cache.set(ck, r); return r;

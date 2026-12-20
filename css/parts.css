@@ -37,3 +37,14 @@
 .compatBox ul { margin: 4px 0 8px; padding-left: 16px; } .compatBox li { margin: 2px 0; } .compatBox li.fixable { color: var(--accInk); }
 .compatBox p { margin: 2px 0 0; color: #5a6475; }
 .vfBar.vfFloat { position: absolute; right: 10px; top: 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(247,249,253,.95); z-index: 2; }
+/* Parts-Palette */
+.partRow { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 0 0 6px; cursor: pointer; }
+.partRow:hover { border-color: var(--line2); }
+.partTop { display: flex; gap: 6px; align-items: baseline; }
+.partType { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #7a4fd0; }
+.linkBtn { border: 0; background: none; padding: 0; color: var(--accInk); font: 600 12px var(--font); cursor: pointer; text-decoration: underline dotted; }
+.partWhere { font-size: 11px; color: var(--mut2); margin: 1px 0 4px; }
+.partCtl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.partCtl .tNum.sm { width: 64px; }
+.pbtn.sm { padding: 2px 7px; font-size: 11px; }
+[data-pal="parts"] .prow { flex-wrap: wrap; } [data-pal="parts"] .prow .pbtn { flex: 1 1 40%; }
