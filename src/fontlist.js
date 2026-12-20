@@ -1,0 +1,205 @@
+// Flyfont – Schriftübersicht: Listenansicht (Tabelle, sortierbar, bearbeitbar, Reihenfolge ziehen), eigene Seitenleisten-Filter, Glyphen sortieren
+import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
+import { dialog } from './main.js';
+import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames } from './fontview.js';
+import { applyMetricValue } from './editview.js';
+import * as GW from '../engine/fontbuilder.js';
+// Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
+export function nameCmp(a, b) {
+  const ra = a.match(/\d+|\D+/g) || [], rb = b.match(/\d+|\D+/g) || [];
+  for (let i = 0; i < Math.min(ra.length, rb.length); i++) {
+    const x = ra[i], y = rb[i];
+    if (/^\d/.test(x) && /^\d/.test(y)) { if (+x !== +y) return +x - +y; continue; }
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return ra.length - rb.length;
+}
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const r1 = (v) => (v == null ? '' : Math.round(v * 10) / 10);
+
+// ================= Listenansicht =================
+const COLS = [
+  { k: 'order', l: '#', w: 46, get: (g, i) => i + 1, num: 1 },
+  { k: 'color', l: '', w: 22 },
+  { k: 'char', l: 'Char', w: 44, get: (g) => (g.unicode != null ? String.fromCodePoint(g.unicode) : '') },
+  { k: 'name', l: 'Name', w: 170, get: (g) => g.name, edit: 1 },
+  { k: 'unicode', l: 'Unicode', w: 72, get: (g) => (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : ''), edit: 1 },
+  { k: 'cat', l: 'Category', w: 96, get: (g) => catOf(g).split('/')[0] },
+  { k: 'lsb', l: 'LSB', w: 60, get: (g) => r1(app.font.lsb(g.name, app.master)), num: 1, edit: 1 },
+  { k: 'rsb', l: 'RSB', w: 60, get: (g) => r1(app.font.rsb(g.name, app.master)), num: 1, edit: 1 },
+  { k: 'width', l: 'Width', w: 64, get: (g) => r1((g.layers[app.master] || {}).width), num: 1, edit: 1 },
+  { k: 'leftGroup', l: 'Left Group', w: 100, get: (g) => g.leftGroup || '', edit: 1 },
+  { k: 'rightGroup', l: 'Right Group', w: 100, get: (g) => g.rightGroup || '', edit: 1 },
+  { k: 'keys', l: 'Metrics Keys', w: 110, get: (g) => ['lsb', 'width', 'rsb'].map((x) => (g.keys || {})[x] || '').filter(Boolean).join(' ') },
+  { k: 'export', l: 'Export', w: 54, get: (g) => g.export !== false },
+  { k: 'note', l: 'Note', w: 160, get: (g) => (g.extra && g.extra.note) || '', edit: 1 },
+];
+const RH = 26; let rows = [], sortK = 'order', sortDir = 1, anchorRow = null, dragFrom = null;
+const isList = () => app.settings.fontListView === true;
+function ensureDom() {
+  if ($('#fontList')) return;
+  const main = $('.fontMain'); const el = document.createElement('div'); el.id = 'fontList'; el.hidden = true; el.tabIndex = 0;
+  el.innerHTML = '<div class="flHead"></div><div class="flBody"><div class="flSpacer"></div><div class="flRows"></div></div>'; main.insertBefore(el, main.querySelector('.bottombar'));
+  const seg = document.createElement('div'); seg.className = 'seg flSeg'; seg.innerHTML = '<button data-fl="grid" title="Grid view"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z" fill="currentColor"/></svg></button><button data-fl="list" title="List view: sidebearings, groups, keys – sortable"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M2 3h12M2 8h12M2 13h12" stroke="currentColor" stroke-width="1.8"/></svg></button>';
+  const cs = $('#cellSize'); cs.parentNode.insertBefore(seg, cs);
+  seg.onclick = (e) => { const b = e.target.closest('[data-fl]'); if (!b) return; app.settings.fontListView = b.dataset.fl === 'list'; saveSettings(); show(); };
+  const body = el.querySelector('.flBody'); body.addEventListener('scroll', () => paint());
+  new ResizeObserver(() => paint()).observe(body);
+  el.querySelector('.flHead').onclick = (e) => { const h = e.target.closest('[data-sort]'); if (!h) return; const k = h.dataset.sort; if (sortK === k) sortDir = -sortDir; else { sortK = k; sortDir = 1; } build(); };
+  const rowsEl = el.querySelector('.flRows');
+  rowsEl.addEventListener('mousedown', onDown); rowsEl.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-row]'); if (r && !e.target.closest('input')) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [r.dataset.row], newTab: e.ctrlKey } })); });
+  rowsEl.addEventListener('change', onEdit); rowsEl.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { e.target.blur(); paint(true); } });
+  rowsEl.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-row]'); if (!r) return; e.preventDefault(); if (!app.fontSel.has(r.dataset.row)) { app.fontSel = new Set([r.dataset.row]); paint(true); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', glyph: r.dataset.row } })); });
+  rowsEl.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-row]'); if (!r || sortK !== 'order') { e.preventDefault(); return; } dragFrom = r.dataset.row; if (!app.fontSel.has(dragFrom)) app.fontSel = new Set([dragFrom]); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragFrom); });
+  rowsEl.addEventListener('dragover', (e) => { if (!dragFrom) return; e.preventDefault(); const r = e.target.closest('[data-row]'); rowsEl.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); if (r) r.classList.add('dropB'); });
+  rowsEl.addEventListener('drop', (e) => { if (!dragFrom) return; e.preventDefault(); const r = e.target.closest('[data-row]'); const to = r ? r.dataset.row : null; dragFrom = null; if (to) moveGlyphs([...app.fontSel], to); });
+  rowsEl.addEventListener('dragend', () => { dragFrom = null; rowsEl.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); });
+}
+function show() {
+  ensureDom(); const on = isList() && curTab().type === 'font';
+  $('#fontList').hidden = !on; $('#fontGrid').hidden = on; $('#cellSize').hidden = on;
+  document.querySelectorAll('[data-fl]').forEach((b) => b.classList.toggle('on', (b.dataset.fl === 'list') === isList()));
+  if (on) build(); else if (!isList()) refreshFont();
+}
+function build() {
+  if (!isList()) return; const order = new Map(app.font.glyphs.map((g, i) => [g.name, i]));
+  rows = visibleNames().map((n) => app.font.glyph(n)).filter(Boolean);
+  const col = COLS.find((c) => c.k === sortK) || COLS[0];
+  const val = (g) => (col.k === 'order' ? order.get(g.name) : col.k === 'color' ? ((g.extra && g.extra.color) ? COLORS.findIndex((c) => c[0] === g.extra.color) : 99) : col.get(g, order.get(g.name)));
+  rows.sort((a, b) => { const x = val(a), y = val(b); const nx = x === '' || x == null, ny = y === '' || y == null; if (nx !== ny) return nx ? 1 : -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : nameCmp(String(x), String(y))) * sortDir; });
+  const tpl = COLS.map((c) => c.w + 'px').join(' ');
+  $('#fontList').style.setProperty('--flCols', tpl);
+  $('#fontList .flHead').innerHTML = COLS.map((c) => '<span data-sort="' + c.k + '" class="' + (c.num ? 'num' : '') + (sortK === c.k ? ' on' : '') + '" title="Sort by ' + (c.l || 'color') + (c.k === 'order' ? ' (glyph order – drag rows to reorder)' : '') + '">' + esc(c.l) + (sortK === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</span>').join('');
+  $('#fontList .flSpacer').style.height = rows.length * RH + 'px';
+  paint(true);
+}
+let lastKey = '';
+function paint(force) {
+  const el = $('#fontList'); if (!el || el.hidden) return; const body = el.querySelector('.flBody'); const top = body.scrollTop, h = body.clientHeight || 600;
+  const a = Math.max(0, Math.floor(top / RH) - 5), b = Math.min(rows.length, Math.ceil((top + h) / RH) + 5); const key = a + ':' + b + ':' + rows.length;
+  if (!force && key === lastKey) return; lastKey = key;
+  const order = new Map(app.font.glyphs.map((g, i) => [g.name, i]));
+  let html = ''; for (let i = a; i < b; i++) { const g = rows[i]; const sel = app.fontSel.has(g.name); const col = g.extra && g.extra.color ? COLORS.find((c) => c[0] === g.extra.color) : null;
+    html += '<div class="flRow' + (sel ? ' sel' : '') + (g.export === false ? ' noex' : '') + '" data-row="' + esc(g.name) + '" style="top:' + i * RH + 'px" draggable="' + (sortK === 'order') + '">' + COLS.map((c) => {
+      if (c.k === 'color') return '<span class="flC"><i style="background:' + (col ? col[2] : 'transparent') + '"></i></span>';
+      if (c.k === 'export') return '<span class="flX"><input type="checkbox" data-fe="export"' + (g.export !== false ? ' checked' : '') + '></span>';
+      const v = c.get(g, order.get(g.name));
+      if (c.edit && sel) return '<span class="' + (c.num ? 'num' : '') + '"><input data-fe="' + c.k + '" value="' + esc(v) + '" spellcheck="false"></span>';
+      return '<span class="' + (c.num ? 'num' : '') + (c.k === 'char' ? ' flCh' : '') + '">' + esc(v) + '</span>'; }).join('') + '</div>'; }
+  el.querySelector('.flRows').innerHTML = html;
+  const cnt = $('#fontCount'); if (cnt && app.fontSel.size > 1) cnt.textContent = rows.length + ' glyphs · ' + app.fontSel.size + ' selected';
+}
+function onDown(e) {
+  const r = e.target.closest('[data-row]'); if (!r || e.target.closest('input')) return; const n = r.dataset.row; const idx = rows.findIndex((g) => g.name === n);
+  if (e.shiftKey && anchorRow != null) { const a = Math.min(anchorRow, idx), b = Math.max(anchorRow, idx); app.fontSel = new Set(rows.slice(a, b + 1).map((g) => g.name)); }
+  else if (e.ctrlKey || e.metaKey) { if (app.fontSel.has(n)) app.fontSel.delete(n); else app.fontSel.add(n); anchorRow = idx; }
+  else { if (!(app.fontSel.has(n) && app.fontSel.size > 1)) app.fontSel = new Set([n]); anchorRow = idx; }
+  paint(true); window.__ff && window.__ff.changed && window.__ff.changed('fontsel');
+}
+function onEdit(e) {
+  const t = e.target; const k = t.dataset.fe; const r = t.closest('[data-row]'); if (!k || !r) return; const g = app.font.glyph(r.dataset.row); if (!g) return; const v = t.value != null ? t.value.trim() : '';
+  if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; if (t.checked) delete x.export; else x.export = false; } }); build(); return; }
+  if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
+  if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
+  if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
+  if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
+  if (k === 'lsb' || k === 'rsb' || k === 'width') { const n = +v; if (v === '' || isNaN(n)) { build(); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricValue(f, g.name, app.master, k, n)); build(); }
+}
+// Glyphen in der Reihenfolge vor „to“ verschieben (Glyphenreihenfolge der Schrift)
+export function moveGlyphs(names, to) {
+  if (!names.length || names.includes(to)) return; const set = new Set(names);
+  editFont('Glyph Order', (f) => { const moving = f.glyphs.filter((g) => set.has(g.name)); const rest = f.glyphs.filter((g) => !set.has(g.name)); const at = rest.findIndex((g) => g.name === to); rest.splice(at < 0 ? rest.length : at, 0, ...moving); f.glyphs = rest; f.reindex(); });
+  syncOrderParam(); build(); toast(names.length + ' glyph(s) moved before “' + to + '”.', 'ok', 2000);
+}
+// Custom Parameter glyphOrder mitführen, wenn er schon gesetzt ist
+function syncOrderParam() { const p = app.font.project; if (p.glyphOrder && p.glyphOrder.length) p.glyphOrder = app.font.glyphs.map((g) => g.name); }
+
+// ================= Glyphen sortieren (Glyph › Sort Glyphs…) =================
+const CAT_RANK = ['Letter/upper', 'Letter/lower', 'Letter/other', 'Number', 'Punctuation', 'Symbol', 'Mark/combining', 'Mark/modifier', 'Mark/legacy', 'Mark', 'Separator', 'Other'];
+export function sortedNames(mode, names) {
+  const gs = names.map((n) => app.font.glyph(n)); const base = (n) => n.split('.')[0]; const uni = (g) => (g.unicode != null ? g.unicode : (GW.glyphInfo(base(g.name)) || {}).unicode ?? 0x110000);
+  const cmp = {
+    category: (a, b) => CAT_RANK.indexOf(catOf(a)) - CAT_RANK.indexOf(catOf(b)) || uni(a) - uni(b) || nameCmp(a.name, b.name),
+    alpha: (a, b) => nameCmp(a.name, b.name),
+    unicode: (a, b) => uni(a) - uni(b) || nameCmp(a.name, b.name),
+    suffix: (a, b) => (a.name.split('.').slice(1).join('.')).localeCompare(b.name.split('.').slice(1).join('.')) || uni(a) - uni(b),
+  }[mode];
+  return gs.sort(cmp).map((g) => g.name);
+}
+export function applyOrder(names) {
+  const pos = new Map(names.map((n, i) => [n, i])); editFont('Sort Glyphs', (f) => { const keep = f.glyphs.filter((g) => !pos.has(g.name)); const sorted = f.glyphs.filter((g) => pos.has(g.name)).sort((a, b) => pos.get(a.name) - pos.get(b.name)); f.glyphs = sorted.concat(keep); f.reindex(); });
+  syncOrderParam();
+}
+export async function sortGlyphsDlg() {
+  const body = '<p>New glyph order for the whole font (the order of the exported font and of the list view).</p>' + [['category', 'By category and Unicode (letters, figures, punctuation …)'], ['unicode', 'By Unicode'], ['alpha', 'Alphabetically by name'], ['suffix', 'By suffix (.sc, .ss01 … grouped)'], ['custom', 'Custom: paste a list of glyph names']].map(([v, l], i) => '<label class="chk"><input type="radio" name="sgM" value="' + v + '"' + (i === 0 ? ' checked' : '') + '> ' + l + '</label>').join('') +
+    '<textarea id="sgList" rows="4" placeholder="A B C a b c …" spellcheck="false" hidden></textarea><label class="chk" title="Write the order into the font as the custom parameter glyphOrder"><input type="checkbox" id="sgParam"' + ((app.font.project.glyphOrder || []).length ? ' checked' : '') + '> Store as custom parameter “glyphOrder”</label><div class="hint">In the list view you can also drag rows (sorted by #) to move glyphs.</div>';
+  const pr = dialog('Sort Glyphs', body, [{ label: 'Cancel' }, { label: 'Sort', primary: true, value: 'ok' }], { onInput: () => { $('#sgList').hidden = (document.querySelector('[name="sgM"]:checked') || {}).value !== 'custom'; } });
+  if ((await pr) !== 'ok') return; const mode = document.querySelector('[name="sgM"]:checked').value; const all = app.font.glyphs.map((g) => g.name);
+  let order; if (mode === 'custom') { const want = $('#sgList').value.split(/[\s,]+/).filter((n) => app.font.glyph(n)); const seen = new Set(want); order = [...new Set(want)].concat(all.filter((n) => !seen.has(n))); } else order = sortedNames(mode, all);
+  applyOrder(order); const p = app.font.project; if ($('#sgParam').checked) p.glyphOrder = app.font.glyphs.map((g) => g.name); else delete p.glyphOrder;
+  changed('font'); toast('Glyphs sorted.', 'ok');
+}
+
+// ================= Eigene Seitenleisten-Filter =================
+const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['export', 'Exports'], ['color', 'Color label'], ['components', 'Has components'], ['empty', 'Is empty'], ['group', 'Kerning group'], ['note', 'Note']];
+const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], export: ['yes', 'no'], color: ['is', 'none'], components: ['yes', 'no'], empty: ['yes', 'no'], group: ['contains', 'is empty'], note: ['contains', 'is empty'] };
+function test(g, r) {
+  const info = GW.glyphInfo(g.name) || {}; const v = String(r.v || ''); const lc = (s) => String(s || '').toLowerCase();
+  switch (r.f) {
+    case 'name': return r.op === 'contains' ? g.name.includes(v) : r.op === 'begins with' ? g.name.startsWith(v) : r.op === 'ends with' ? g.name.endsWith(v) : r.op === 'is' ? g.name === v : (() => { try { return new RegExp(v).test(g.name); } catch (e) { return false; } })();
+    case 'category': { const c = catOf(g).split('/')[0]; return (lc(c) === lc(v) || lc(info.subCategory) === lc(v)) === (r.op === 'is'); }
+    case 'case': return (lc(info.case || 'none') === lc(v)) === (r.op === 'is');
+    case 'script': return (lc(info.script || 'none') === lc(v)) === (r.op === 'is');
+    case 'unicode': return (g.unicode != null) === (r.op === 'has one');
+    case 'export': return (g.export !== false) === (r.op === 'yes');
+    case 'color': { const c = g.extra && g.extra.color; if (r.op === 'none') return !c; const col = COLORS.find((x) => lc(x[1]) === lc(v) || x[0] === v); return !!c && !!col && col[0] === c; }
+    case 'components': return Object.values(g.layers).some((L) => L.components.length) === (r.op === 'yes');
+    case 'empty': return Object.values(g.layers).every((L) => !L.paths.length && !L.components.length) === (r.op === 'yes');
+    case 'group': return r.op === 'is empty' ? !g.leftGroup && !g.rightGroup : (g.leftGroup || '').includes(v) || (g.rightGroup || '').includes(v);
+    case 'note': { const n = (g.extra && g.extra.note) || ''; return r.op === 'is empty' ? !n : n.includes(v); }
+  }
+  return false;
+}
+export function filterMatch(flt, g) {
+  if (flt.type === 'list') return (flt.names || []).includes(g.name);
+  const res = (flt.rules || []).map((r) => test(g, r)); return !res.length ? true : flt.any ? res.some(Boolean) : res.every(Boolean);
+}
+export function installFilters() {
+  // alte eigene Einträge entfernen, dann nach dem letzten „Filters“-Eintrag einfügen
+  for (let i = CATS.length - 1; i >= 0; i--) if (CATS[i].custom) CATS.splice(i, 1);
+  for (const k of [...customMatchers.keys()]) if (k.startsWith('cf:')) customMatchers.delete(k);
+  const list = app.settings.customFilters || []; let at = CATS.map((c) => c.group).lastIndexOf('Filters') + 1;
+  list.forEach((flt, i) => { const id = 'cf:' + i; CATS.splice(at++, 0, { id, label: (flt.type === 'list' ? '☰ ' : '⚲ ') + flt.name, group: 'Filters', custom: true }); customMatchers.set(id, (g) => filterMatch(flt, g)); });
+}
+function saveFilters(list) { app.settings.customFilters = list; saveSettings(); installFilters(); refreshFont(); }
+export async function filterDlg(index, preset) {
+  const list = app.settings.customFilters || []; const flt = index != null ? JSON.parse(JSON.stringify(list[index])) : preset || { name: 'New Filter', type: 'smart', any: false, rules: [{ f: 'name', op: 'ends with', v: '.sc' }] };
+  const ruleRow = (r, i) => '<div class="cfRule" data-i="' + i + '"><select data-r="f">' + FIELDS.map(([v, l]) => '<option value="' + v + '"' + (r.f === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><select data-r="op">' + OPS[r.f].map((o) => '<option' + (r.op === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select><input data-r="v" value="' + esc(r.v || '') + '" spellcheck="false"' + (/^(has|yes|no|none|is empty)/.test(r.op) ? ' hidden' : '') + '><button class="pbtn" data-del-rule="' + i + '">−</button></div>';
+  const render = () => { $('#cfBody').innerHTML = flt.type === 'list' ? '<textarea id="cfNames" rows="5" spellcheck="false" placeholder="a b c a.sc …">' + esc((flt.names || []).join(' ')) + '</textarea><div class="hint">Glyph names separated by spaces. “Use Selection” takes the glyphs selected in the font view.</div><button class="pbtn" id="cfSel">Use Selection (' + app.fontSel.size + ')</button>' : '<div class="cfAny">Show glyphs that match <select id="cfAny"><option value="0"' + (flt.any ? '' : ' selected') + '>all</option><option value="1"' + (flt.any ? ' selected' : '') + '>any</option></select> of these rules:</div>' + (flt.rules || []).map(ruleRow).join('') + '<button class="pbtn" id="cfAdd">+ Rule</button><div class="hint" id="cfCount"></div>'; count(); };
+  const count = () => { const c = $('#cfCount'); if (c) c.textContent = app.font.glyphs.filter((g) => filterMatch(flt, g)).length + ' glyph(s) match right now.'; };
+  const body = '<label class="fl">Name<input id="cfName" value="' + esc(flt.name) + '" spellcheck="false"></label><div class="seg cfSeg"><button class="segB' + (flt.type !== 'list' ? ' on' : '') + '" data-cft="smart">Smart Filter</button><button class="segB' + (flt.type === 'list' ? ' on' : '') + '" data-cft="list">List</button></div><div id="cfBody"></div>';
+  const btns = [{ label: 'Cancel' }].concat(index != null ? [{ label: 'Delete', value: 'del' }] : []).concat([{ label: index != null ? 'Save' : 'Add Filter', primary: true, value: 'ok' }]);
+  const pr = dialog(index != null ? 'Edit Filter' : 'New Filter', body, btns, { onInput: (e) => { const t = e.target; if (t.id === 'cfName') flt.name = t.value; else if (t.id === 'cfAny') flt.any = t.value === '1'; else if (t.id === 'cfNames') flt.names = t.value.split(/[\s,]+/).filter(Boolean); else if (t.dataset && t.dataset.r) { const i = +t.closest('.cfRule').dataset.i; const r = flt.rules[i]; r[t.dataset.r] = t.value; if (t.dataset.r === 'f') { r.op = OPS[r.f][0]; r.v = ''; render(); return; } if (t.dataset.r === 'op') { render(); return; } } count(); } });
+  render();
+  $('#dlgBody').onclick = (e) => { const t = e.target; if (t.dataset.cft) { flt.type = t.dataset.cft; if (flt.type === 'list' && !flt.names) flt.names = [...app.fontSel]; if (flt.type !== 'list' && !flt.rules) flt.rules = [{ f: 'name', op: 'contains', v: '' }]; document.querySelectorAll('[data-cft]').forEach((b) => b.classList.toggle('on', b === t)); render(); } if (t.id === 'cfAdd') { flt.rules.push({ f: 'name', op: 'contains', v: '' }); render(); } if (t.dataset.delRule != null) { flt.rules.splice(+t.dataset.delRule, 1); render(); } if (t.id === 'cfSel') { flt.names = [...app.fontSel]; render(); } };
+  const r = await pr; const L = (app.settings.customFilters || []).slice();
+  if (r === 'del') { L.splice(index, 1); saveFilters(L); if (String(app.settings.category).startsWith('cf:')) { app.settings.category = 'all'; saveSettings(); refreshFont(); } return; }
+  if (r !== 'ok') return; flt.name = (flt.name || '').trim() || 'Filter'; if (index != null) L[index] = flt; else L.push(flt); saveFilters(L);
+  app.settings.category = 'cf:' + (index != null ? index : L.length - 1); saveSettings(); refreshFont();
+}
+function initFilterUI() {
+  const side = $('#fontSide'); if (!side || $('#cfAddBtn')) return; const b = document.createElement('button'); b.id = 'cfAddBtn'; b.className = 'cfAddBtn'; b.textContent = '+ Filter'; b.title = 'Add your own filter or glyph list to the sidebar. Double-click a filter of yours to edit it.'; side.insertBefore(b, $('#fontInfo'));
+  b.onclick = () => filterDlg(null);
+  $('#fontCats').addEventListener('dblclick', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (c) { e.stopPropagation(); filterDlg(+c.dataset.cat.slice(3)); } });
+  $('#fontCats').addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (c) { e.preventDefault(); e.stopPropagation(); filterDlg(+c.dataset.cat.slice(3)); } }, true);
+}
+
+export function initFontList() {
+  installFilters(); initFilterUI(); ensureDom();
+  afterRefresh.push(() => { if (isList()) { if ($('#fontList').hidden) show(); else build(); } });
+  window.addEventListener('ff-fontloaded', () => { if (isList()) setTimeout(show, 0); });
+  show();
+}
+export { show as showFontList };
