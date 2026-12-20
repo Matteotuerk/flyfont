@@ -5,7 +5,7 @@ import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
-import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames } from './fontview.js';
+import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
 import { evalMetric } from './metrics.js';
@@ -817,6 +817,18 @@ function registerCommands() {
   cmd('find', 'Edit', 'Find…', 'Ctrl+F', findCmd, { syn: 'search glyph' });
   cmd('findReplace', 'Edit', 'Find and Replace…', 'Ctrl+Shift+F', findReplaceDlg, { enabled: () => app.font.glyphs.length > 0, syn: 'rename glyph names suffix regex' });
   cmd('palette', 'Edit', 'Find Command…', 'Ctrl+K', palOpen, { syn: 'search commands' });
+  // Edit › Find wie Glyphs: Replace, Find Next/Previous, Use Selection for Find/Replace (Textfelder wie Features-Code; sonst Glyphennamen in der Übersicht)
+  cmd('findNext', 'Edit', 'Find Next', 'Ctrl+G', () => findStep(1), { syn: 'search again' });
+  cmd('findPrev', 'Edit', 'Find Previous', '', () => findStep(-1));
+  cmd('replaceOne', 'Edit', 'Replace', '', replaceOne);
+  cmd('useSelFind', 'Edit', 'Use Selection for Find', '', () => useSel('find'));
+  cmd('useSelReplace', 'Edit', 'Use Selection for Replace', '', () => useSel('replace'));
+  // Edit › Other wie Glyphs
+  cmd('nextSample', 'Edit', 'Select Next Sample String', '', () => stepSample(1));
+  cmd('prevSample', 'Edit', 'Select Previous Sample String', '', () => stepSample(-1));
+  cmd('commentSel', 'Edit', 'Comment Selection', 'Ctrl+/', () => codeLines('comment'), { syn: 'features code' });
+  cmd('shiftRight', 'Edit', 'Shift Right', 'Ctrl+]', () => codeLines('right'), { syn: 'indent' });
+  cmd('shiftLeft', 'Edit', 'Shift Left', 'Ctrl+[', () => codeLines('left'), { syn: 'outdent' });
   cmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', sampleTextDlg, { syn: 'text proof words' });
   todo('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P');
   cmd('showAllMasters', 'Edit', 'Show all Masters', '', showAllMasters, { enabled: () => isEdit(), syn: 'masters side by side compare all layers' });
@@ -987,7 +999,7 @@ function registerCommands() {
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
-  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
+  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
   Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate'],
@@ -1041,6 +1053,34 @@ function frPlan(names, find, rep, rx) {
   try { re = rx ? new RegExp(find, 'g') : new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'); } catch (e) { return { err: 'Invalid regular expression: ' + e.message, list: [] }; }
   const list = []; for (const n of names) { const m = n.replace(re, rep); if (m !== n && m) list.push([n, m]); } return { list };
 }
+// Zuletzt benutzte Textfelder (Features-Code, Notizen …) für Find/Replace merken
+let lastField = null; document.addEventListener('focusin', (e) => { if (e.target && e.target.tagName === 'TEXTAREA') lastField = e.target; });
+const FIND = { find: '', replace: '' };
+function codeField() { const a = document.activeElement; if (a && a.tagName === 'TEXTAREA') return a; return lastField && document.body.contains(lastField) && lastField.offsetParent ? lastField : null; }
+function useSel(which) { const f = codeField(); let t = f ? f.value.slice(f.selectionStart, f.selectionEnd) : ''; if (!t) t = isEdit() ? activeGlyphName() || '' : [...app.fontSel][0] || '';
+  if (!t) return toast('Nothing selected.', 'warn'); FIND[which] = t; if (which === 'find' && !f && $('#fontSearch')) { } toast((which === 'find' ? 'Find: ' : 'Replace with: ') + t, 'ok', 1800); }
+function findStep(dir) {
+  const f = codeField(); if (!FIND.find) { const s = $('#fontSearch'); FIND.find = (f ? f.value.slice(f.selectionStart, f.selectionEnd) : '') || (s && s.value.trim()) || ''; }
+  const q = FIND.find; if (!q) { findCmd(); return; }
+  if (f) { const v = f.value; let i = dir > 0 ? v.indexOf(q, f.selectionEnd) : v.lastIndexOf(q, Math.max(0, f.selectionStart - 1)); if (i < 0) i = dir > 0 ? v.indexOf(q) : v.lastIndexOf(q); if (i < 0) return toast('„' + q + '“ not found.', 'warn');
+    f.focus(); f.setSelectionRange(i, i + q.length); const line = v.slice(0, i).split('\n').length; f.scrollTop = Math.max(0, (line - 4) * 16); return; }
+  const names = app.font.glyphs.map((g) => g.name).filter((n) => n.toLowerCase().includes(q.toLowerCase())); if (!names.length) return toast('No glyph name contains „' + q + '“.', 'warn');
+  const cur = isEdit() ? activeGlyphName() : [...app.fontSel][0]; const all = app.font.glyphs.map((g) => g.name); const ci = all.indexOf(cur);
+  const order = dir > 0 ? all.slice(ci + 1).concat(all.slice(0, ci + 1)) : all.slice(0, Math.max(0, ci)).reverse().concat(all.slice(Math.max(0, ci)).reverse());
+  const nx = order.find((n) => names.includes(n)); if (!nx) return;
+  if (isEdit()) { const t = curTab(); t.text[t.active] = nx; changed('layer'); showTab(app.tab); } else { revealGlyph(nx); }
+}
+function replaceOne() { const f = codeField(); if (!f) return toast('Replace works in text fields such as the feature code. For glyph names use Find and Replace…', 'warn', 3500);
+  const sel = f.value.slice(f.selectionStart, f.selectionEnd); if (!sel || (FIND.find && sel !== FIND.find)) { findStep(1); return; }
+  const a = f.selectionStart; f.focus(); f.setRangeText(FIND.replace, a, f.selectionEnd, 'end'); f.dispatchEvent(new Event('input', { bubbles: true })); findStep(1); }
+function codeLines(mode) { const f = codeField(); if (!f) return toast('Works in text fields such as the feature code.', 'warn');
+  const v = f.value; const a = v.lastIndexOf('\n', f.selectionStart - 1) + 1; let b = v.indexOf('\n', Math.max(f.selectionEnd - (f.selectionEnd > f.selectionStart && v[f.selectionEnd - 1] === '\n' ? 1 : 0), a)); if (b < 0) b = v.length;
+  const lines = v.slice(a, b).split('\n'); let out;
+  if (mode === 'comment') { const all = lines.filter((l) => l.trim()).every((l) => /^\s*#/.test(l)); out = lines.map((l) => (!l.trim() ? l : all ? l.replace(/^(\s*)# ?/, '$1') : '# ' + l)); }
+  else if (mode === 'right') out = lines.map((l) => '\t' + l); else out = lines.map((l) => l.replace(/^(\t| {1,4})/, ''));
+  const txt = out.join('\n'); f.focus(); f.setRangeText(txt, a, b, 'select'); f.dispatchEvent(new Event('input', { bubbles: true })); }
+function stepSample(dir) { const t = isEdit() ? curTab() : null; let i = app.sampleIdx; i = i == null ? (dir > 0 ? 0 : SAMPLES.length - 1) : (i + dir + SAMPLES.length) % SAMPLES.length; app.sampleIdx = i;
+  const names = [...SAMPLES[i]].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c))); if (t) { t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true); toast(SAMPLES[i], 'ok', 1500); }
 function findCmd() { if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
@@ -1175,7 +1215,7 @@ function onKey(e) {
   if (!$('#palette').hidden) return palKey(e);
   if (!$('#welcome').hidden) { if (e.key === 'Escape') hideWelcome(); return; }
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); if (!(e.ctrlKey && /^[ksoe]$/i.test(e.key))) return; }
+  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key))))) return; }
   if (!$('#menuPop').hidden || !$('#ctxMenu').hidden) { if (e.key === 'Escape') { closePops(); e.preventDefault(); return; } }
   const combo = comboOf(e);
   if (isEdit() && /^Arrow/.test(e.key) && (e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph') && !e.ctrlKey) && arrowKey(e)) { e.preventDefault(); return; }
