@@ -124,6 +124,7 @@ export function draw() {
       ctx.beginPath(); for (const Pp of fp) tracePath(ctx, Pp, T);
       if (app.settings.fillPreview === false) { ctx.strokeStyle = '#3c3b38'; ctx.lineWidth = 1; ctx.stroke(); } else { ctx.fillStyle = C.inactive; ctx.fill('nonzero'); }
     }
+    if (!preview) overBar(it, T);
   }
   // Metric names
   if (act && !preview && app.settings.showMetricNames !== false) {
@@ -177,6 +178,12 @@ function metricLines() {
   return out.filter((x) => !isNaN(x.y));
 }
 
+// Rote Leiste wie Glyphs: Glyphe ragt über die Ober- bzw. unter die Unterlänge hinaus (wird beim Export ggf. abgeschnitten)
+function overBar(it, T) {
+  const b = app.font.bounds(it.name, app.master); if (!b) return; const p = P(); const L = app.font.layer(it.name, app.master); ctx.fillStyle = 'rgba(229,72,77,0.85)';
+  if (b.yMax > p.ascender + 0.5) { const a = T([0, p.ascender]), c = T([L.width, p.ascender]); ctx.fillRect(a[0], a[1] - 4, c[0] - a[0], 3); }
+  if (b.yMin < p.descender - 0.5) { const a = T([0, p.descender]), c = T([L.width, p.descender]); ctx.fillRect(a[0], a[1] + 1, c[0] - a[0], 3); }
+}
 function drawMissing(it, T) {
   const p = P(); const a = T([0, p.ascender]), b = T([it.w, p.descender]);
   ctx.setLineDash([4, 4]); ctx.strokeStyle = '#c9c5bb'; ctx.lineWidth = 1; ctx.strokeRect(a[0] + 0.5, a[1] + 0.5, b[0] - a[0], b[1] - a[1]); ctx.setLineDash([]);

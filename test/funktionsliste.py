@@ -127,6 +127,7 @@ rows = [
 ("Grundlagen","Marks-Untergruppen Combining/Modifier/Legacy","Video Building Diacritics",1,""),
 ("Grundlagen","Rechtsklick Edit/Übersicht: Farbmarkierung und Export","Video Building Diacritics",1,""),
 ("Grundlagen","Punkt-/Pfad-/Komponentenzähler im Info-Feld","Video Drawing Paths",1,""),
+("Ansicht","Rote Leiste, wenn eine Glyphe über Ober-/Unterlänge ragt","Video",1,""),
 ]
 w = sum(r[3] for r in rows); n = len(rows)
 areas = []
