@@ -1,7 +1,10 @@
 // Flyfont – Strang „Features, Glyphen, Export, Import, Grundlagen“: Befehle anmelden und Menüs ergänzen.
 // Eigene Befehle kommen ans Ende eines Menüs; vorhandene Platzhalter („soon“) werden hier durch echte Befehle ersetzt.
-import { cmd, commands, cmdById } from './app.js';
-import { MENU_SPEC } from './main.js';
+import { cmd, commands, cmdById, app, saveSettings } from './app.js';
+import { MENU_SPEC, openEdit } from './main.js';
+import * as PR from './prefs.js';
+import * as FL from './fontlist.js';
+import { curTab } from './app.js';
 import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
 import { readTables } from '../engine/fontbuilder.js';
 import * as GT from './glyphtools.js';
@@ -44,6 +47,19 @@ export function registerExtras() {
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
   { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
   IM.initDrop();
+  // Grundlagen
+  replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
+  cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
+  cmd('prevSample', 'Edit', 'Previous Sample Text', '', () => PR.stepSample(-1), { syn: 'sample string previous' });
+  cmd('preferences', 'Edit', 'Preferences…', 'Ctrl+Comma', () => PR.openPrefs(), { syn: 'settings options shortcuts keys appearance sample strings' });
+  addToMenu('Edit', ['nextSample', 'prevSample', 'preferences']);
+  cmd('sortGlyphs', 'Glyph', 'Sort Glyphs…', '', () => FL.sortGlyphsDlg(), { syn: 'glyph order reorder sort alphabetical unicode' });
+  cmd('addFilter', 'Glyph', 'Add Sidebar Filter…', '', () => FL.filterDlg(null), { syn: 'smart filter list sidebar custom' });
+  cmd('toggleListView', 'View', 'Font View as List', '', () => { app.settings.fontListView = !app.settings.fontListView; saveSettings(); FL.showFontList(); }, { checked: () => !!app.settings.fontListView, syn: 'list table spacing sidebearings' });
+  addToMenu('Glyph', ['sortGlyphs', 'addFilter']); addToMenu('View', ['toggleListView']);
+  window.addEventListener('ff-sample', (e) => openEdit(e.detail.names, curTab().type !== 'edit'));
+  setTimeout(() => { FL.initFontList(); PR.applyAppearance(); }, 0);
   for (const f of hooks) f();
-  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM });
+  PR.applyShortcuts();
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT, IM, PR, FL });
 }

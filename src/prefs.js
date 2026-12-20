@@ -1,0 +1,118 @@
+// Flyfont – Preferences (Strg+,): Sample Strings, eigene Tastenkürzel, Appearance, Glyph Data
+import { app, saveSettings, toast, commands, cmdById, changed } from './app.js';
+import { resetKeyMap, dialog } from './main.js';
+import { customGlyphDataDlg } from './glyphtools.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const PAGES = [['samples', 'Sample Strings'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'], ['glyphdata', 'Glyph Data']];
+let page = 'samples', root = null, rec = null, q = '';
+
+// ---- Sample Strings ----
+export const DEFAULT_SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
+export const samples = () => (app.settings.sampleStrings && app.settings.sampleStrings.length ? app.settings.sampleStrings : DEFAULT_SAMPLES);
+export async function sampleTextDlg() {
+  const list = samples();
+  const r = await dialog('Select Sample Text', '<div class="sampleList">' + list.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === (app.settings.sampleIdx || 0) % list.length ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px"><div class="hint">Edit this list in Preferences › Sample Strings.</div>', [{ label: 'Edit List…', value: 'edit' }, { label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  if (r === 'edit') { openPrefs('samples'); return; }
+  if (r !== 'ok') return; const own = $('#dlgSmp').value; const idx = +(document.querySelector('[name="smp"]:checked') || { value: 0 }).value; app.settings.sampleIdx = idx; saveSettings();
+  useSample(own || list[idx]);
+}
+export function useSample(txt) {
+  const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
+  window.dispatchEvent(new CustomEvent('ff-sample', { detail: { names } }));
+}
+export function stepSample(d) { const list = samples(); const i = (((app.settings.sampleIdx || 0) + d) % list.length + list.length) % list.length; app.settings.sampleIdx = i; saveSettings(); useSample(list[i]); toast('Sample ' + (i + 1) + '/' + list.length + ': ' + list[i].slice(0, 40), 'info', 1500); }
+
+// ---- Tastenkürzel ----
+export function comboOf(e) {
+  let k = e.key; if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph'].includes(k)) return null; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k === ' ') k = 'Space'; else if (k === ',') k = 'Comma'; else if (k.length === 1) k = k.toUpperCase();
+  if (e.code && /^Digit\d$/.test(e.code) && (e.ctrlKey || e.altKey)) k = e.code.slice(5);
+  return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
+}
+export function applyShortcuts() {
+  const ov = app.settings.shortcuts || {};
+  for (const c of commands) { if (c.defKeys === undefined) c.defKeys = c.keys; c.keys = ov[c.id] !== undefined ? ov[c.id] : c.defKeys; }
+  resetKeyMap();
+}
+export function setShortcut(id, keys) {
+  const c = cmdById.get(id); if (!c) return; const ov = Object.assign({}, app.settings.shortcuts || {});
+  if (keys === null || keys === c.defKeys) delete ov[id]; else ov[id] = keys;
+  app.settings.shortcuts = ov; saveSettings(); applyShortcuts();
+}
+export function conflicts(keys, id) { const out = []; if (!keys) return out; for (const k of keys.split(',').filter(Boolean)) for (const c of commands) if (c.id !== id && c.keys.split(',').includes(k)) out.push(c); return out; }
+const pretty = (k) => (k || '').split(',').filter(Boolean).map((x) => x.replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/ArrowUp/g, '↑').replace(/ArrowDown/g, '↓').replace(/Backspace/g, '⌫').replace(/Delete/g, 'Del').replace(/Comma/g, ',').replace(/Plus/g, '+').replace(/Minus/g, '−')).join(' / ');
+const lbl = (c) => (typeof c.label === 'function' ? c.label() : c.label);
+function shortcutsPage() {
+  const ov = app.settings.shortcuts || {};
+  const list = commands.filter((c) => c.menu && !c.todo && (!q || (lbl(c) + ' ' + c.menu + ' ' + c.keys).toLowerCase().includes(q.toLowerCase())));
+  const menus = [...new Set(list.map((c) => c.menu))];
+  return '<div class="pfTop"><input id="pfQ" placeholder="Search commands or keys…" value="' + esc(q) + '" spellcheck="false"><span class="muted">' + Object.keys(ov).length + ' changed</span><button class="pbtn" id="pfResetAll"' + (Object.keys(ov).length ? '' : ' disabled') + '>Reset All</button></div>' +
+    '<div class="hint">Click a shortcut, then press the new keys. Esc cancels, the × button removes the shortcut. Changed shortcuts are shown in blue.</div>' +
+    menus.map((m) => '<div class="fiGrpT">' + esc(m) + '</div>' + list.filter((c) => c.menu === m).map((c) => { const cf = conflicts(c.keys, c.id).filter((x) => x.when === c.when || !x.when || !c.when);
+      return '<div class="pfRow' + (ov[c.id] !== undefined ? ' changed' : '') + '"><span>' + esc(lbl(c)) + '</span><button class="pfKey' + (rec === c.id ? ' rec' : '') + '" data-rec="' + c.id + '">' + (rec === c.id ? 'Press keys…' : esc(pretty(c.keys)) || '<i>none</i>') + '</button><button class="pbtn" data-clear="' + c.id + '" title="Remove shortcut">×</button><button class="pbtn" data-reset="' + c.id + '" title="Back to the default (' + esc(pretty(c.defKeys)) + ')"' + (ov[c.id] !== undefined ? '' : ' disabled') + '>↺</button>' + (cf.length ? '<em class="pfConf">also used by ' + esc(cf.slice(0, 2).map(lbl).join(', ')) + '</em>' : '') + '</div>'; }).join('')).join('');
+}
+// ---- Appearance ----
+const ACCENTS = [['#2f6fdf', '#e6eefc', '#1f4fa8', 'Blue'], ['#2b7fb8', '#e3f0f8', '#1d5b85', 'Steel Blue'], ['#5465d6', '#eaecfb', '#3a48a8', 'Indigo'], ['#2a8c82', '#e2f3f1', '#1d665e', 'Teal'], ['#7a5bd0', '#efe9fb', '#5a3fa6', 'Violet']];
+export function applyAppearance() {
+  const s = app.settings; const r = document.documentElement.style; const a = ACCENTS.find((x) => x[0] === s.accent) || ACCENTS[0];
+  r.setProperty('--acc', a[0]); r.setProperty('--accSoft', a[1]); r.setProperty('--accInk', a[2]);
+  const z = +s.uiScale || 100; document.body.style.zoom = z === 100 ? '' : z / 100;
+}
+function appearancePage() {
+  const s = app.settings;
+  return '<div class="fiSec"><h3>Interface size</h3></div><div class="pfLine"><input type="range" id="pfScale" min="80" max="140" step="5" value="' + (+s.uiScale || 100) + '"><b id="pfScaleV">' + (+s.uiScale || 100) + ' %</b><button class="pbtn" id="pfScaleReset">100 %</button></div>' +
+    '<div class="fiSec"><h3>Accent color</h3></div><div class="pfAcc">' + ACCENTS.map((a) => '<button data-acc="' + a[0] + '" class="' + ((s.accent || ACCENTS[0][0]) === a[0] ? 'on' : '') + '" title="' + a[3] + '"><i style="background:' + a[0] + '"></i>' + a[3] + '</button>').join('') + '</div>' +
+    '<div class="fiSec"><h3>Font view</h3></div><div class="pfLine"><span>Cell size</span><input type="range" id="pfCell" min="48" max="200" step="4" value="' + (s.fontCellSize || 84) + '"><b id="pfCellV">' + (s.fontCellSize || 84) + '</b></div>' +
+    '<label class="chk"><input type="checkbox" id="pfList"' + (s.fontListView ? ' checked' : '') + '> Open the font view as a list</label>' +
+    '<div class="fiSec"><h3>Edit view</h3></div>' + [['showGrid', 'Show grid'], ['showMetricNames', 'Show metric names'], ['showHandles', 'Show handles'], ['showAnchors', 'Show anchors'], ['fillPreview', 'Filled preview while holding Space']].map(([k, l]) => '<label class="chk"><input type="checkbox" data-set="' + k + '"' + (s[k] !== false ? ' checked' : '') + '> ' + l + '</label>').join('') +
+    '<div class="hint">The interface stays light. Sizes and colors are stored on this computer.</div>';
+}
+function samplesPage() {
+  return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="hint">One text per line. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them (give them a shortcut under Shortcuts).</div><textarea id="pfSamples" rows="14" spellcheck="false">' + esc(samples().join('\n')) + '</textarea><div class="pfLine"><button class="pbtn" id="pfSamplesReset">Restore defaults</button><span class="spacer"></span><span class="muted">' + samples().length + ' texts</span></div>';
+}
+function glyphDataPage() {
+  const n = (app.settings.customGlyphData || []).length;
+  return '<div class="fiSec"><h3>Custom GlyphData</h3></div><p>' + n + ' custom entr' + (n === 1 ? 'y' : 'ies') + '. Your own names, Unicodes and categories win over the built-in glyph data (like a GlyphData.xml next to your font in Glyphs).</p><button class="btn" id="pfGD">Edit Custom GlyphData…</button>';
+}
+
+export function openPrefs(p) {
+  root = document.getElementById('sheet'); if (p) page = p; rec = null; root.hidden = false; render();
+  if (onKey) window.removeEventListener('keydown', onKey, true);
+  onKey = (e) => {
+    if (root.hidden) return;
+    e.stopPropagation();
+    if (rec) { e.preventDefault(); if (e.key === 'Escape') { rec = null; render(); return; } const k = comboOf(e); if (!k) return; const id = rec; rec = null; setShortcut(id, k); const cf = conflicts(k, id); if (cf.length) toast(k + ' is also used by “' + lbl(cf[0]) + '”.', 'warn', 4000); render(); return; }
+    if (e.key === 'Escape') close();
+  };
+  window.addEventListener('keydown', onKey, true);
+}
+let onKey = null;
+function close() { root.hidden = true; if (onKey) window.removeEventListener('keydown', onKey, true); onKey = null; changed('view'); }
+function render() {
+  const body = page === 'shortcuts' ? shortcutsPage() : page === 'appearance' ? appearancePage() : page === 'glyphdata' ? glyphDataPage() : samplesPage();
+  const keepScroll = root.querySelector('.shBody') ? root.querySelector('.shBody').scrollTop : 0;
+  root.innerHTML = '<div class="shBox fiWin pfWin"><header class="fiHead"><div class="shTitle">Preferences</div><nav class="shTabs">' + PAGES.map(([id, l]) => '<button data-pp="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><button class="shClose" title="Close (Esc)">Done</button></header><div class="shBody">' + body + '</div></div>';
+  root.querySelector('.shBody').scrollTop = keepScroll;
+  root.querySelector('.shClose').onclick = close;
+  root.onclick = (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button') || e.target; const D = t.dataset || {};
+    if (D.pp) { page = D.pp; rec = null; render(); return; }
+    if (D.rec) { rec = rec === D.rec ? null : D.rec; render(); root.focus(); return; }
+    if (D.clear) { setShortcut(D.clear, ''); render(); return; }
+    if (D.reset) { setShortcut(D.reset, null); render(); return; }
+    if (t.id === 'pfResetAll') { app.settings.shortcuts = {}; saveSettings(); applyShortcuts(); render(); return; }
+    if (D.acc) { app.settings.accent = D.acc; saveSettings(); applyAppearance(); render(); return; }
+    if (t.id === 'pfScaleReset') { app.settings.uiScale = 100; saveSettings(); applyAppearance(); render(); return; }
+    if (t.id === 'pfSamplesReset') { delete app.settings.sampleStrings; saveSettings(); render(); return; }
+    if (t.id === 'pfGD') { close(); customGlyphDataDlg(); }
+  };
+  root.oninput = (e) => { const t = e.target;
+    if (t.id === 'pfQ') { q = t.value; const pos = t.selectionStart; render(); const f = root.querySelector('#pfQ'); f.focus(); f.setSelectionRange(pos, pos); return; }
+    if (t.id === 'pfSamples') { app.settings.sampleStrings = t.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); return; }
+    if (t.id === 'pfScale') { app.settings.uiScale = +t.value; root.querySelector('#pfScaleV').textContent = t.value + ' %'; saveSettings(); }
+    if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
+    if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
+    if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); }
+  };
+  root.onchange = (e) => { if (e.target.id === 'pfScale') applyAppearance(); };
+}
