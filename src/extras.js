@@ -1,0 +1,32 @@
+// Flyfont – Strang „Features, Glyphen, Export, Import, Grundlagen“: Befehle anmelden und Menüs ergänzen.
+// Eigene Befehle kommen ans Ende eines Menüs; vorhandene Platzhalter („soon“) werden hier durch echte Befehle ersetzt.
+import { cmd, commands, cmdById } from './app.js';
+import { MENU_SPEC } from './main.js';
+import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
+import { readTables } from '../engine/fontbuilder.js';
+
+// Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
+export function replaceCmd(id, menu, label, keys, run, opts = {}) {
+  const old = cmdById.get(id); const i = old ? commands.indexOf(old) : -1;
+  const c = cmd(id, menu ?? (old && old.menu), label ?? (old && old.label), keys ?? (old && old.keys) ?? '', run, opts);
+  if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; }
+  return c;
+}
+// Menüpunkt ans Ende eines Menüs (oder Untermenüs) hängen, ohne Vorhandenes zu verschieben
+export function addToMenu(menu, ids, sub) {
+  const list = MENU_SPEC[menu]; if (!list) return;
+  if (sub) { const s = list.find((x) => x && x.sub === sub); if (s && Array.isArray(s.items)) { for (const id of ids) if (!s.items.includes(id)) s.items.push(id); return; } }
+  if (!list.some((x) => x && x.ownEnd)) list.push('-'), list.push({ ownEnd: true });
+  const at = list.length; for (const id of ids) if (!list.includes(id)) list.splice(list.length, 0, id);
+  return at;
+}
+
+const hooks = [];
+export function onRegister(f) { hooks.push(f); }
+
+export function registerExtras() {
+  replaceCmd('export', 'File', 'Export…', 'Ctrl+E', () => exportDlg(), { syn: 'otf ttf woff generate destination autohint overlap' });
+  replaceCmd('validate', 'Edit', 'Validate Font…', '', () => showPreflight(), { syn: 'check problems errors before export' });
+  for (const f of hooks) f();
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables });
+}

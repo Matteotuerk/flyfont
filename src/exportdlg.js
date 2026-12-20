@@ -1,0 +1,120 @@
+// Flyfont – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
+import { app, toast, saveSettings, layerStruct } from './app.js';
+import { exportFonts, download } from './io.js';
+import { dialog } from './main.js';
+import { compileFeatures } from '../engine/otlayout.js';
+import * as GW from '../engine/fontbuilder.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const FS_DIR = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+
+// ---- Export-Ziel: Ordner-Handle in IndexedDB (eigene Datenbank, damit io.js unverändert bleibt) ----
+let dbp = null;
+function db() { return dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('flyfont-export', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); }
+async function kvGet(k) { try { const d = await db(); return await new Promise((res) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+async function kvPut(k, v) { try { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { /* privat */ } }
+export async function exportDir() { return kvGet('dir'); }
+async function chooseDir() {
+  if (!FS_DIR) { toast('This browser cannot pick a folder. Files go to the Downloads folder.', 'warn', 5000); return null; }
+  try { const h = await window.showDirectoryPicker({ id: 'flyfont-export', mode: 'readwrite' }); await kvPut('dir', h); return h; } catch (e) { if (e.name !== 'AbortError') toast('Could not use this folder: ' + e.message, 'err'); return null; }
+}
+async function writeTo(dir, files) {
+  if (dir.queryPermission && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { if (!dir.requestPermission || (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write into “' + dir.name + '”'); }
+  for (const f of files) { const fh = await dir.getFileHandle(f.name, { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
+}
+
+// ---- Prüfung vor dem Export (wie Glyphs’ Fehlermeldungen beim Exportieren, aber vorher und mit Sprung zur Glyphe) ----
+export function preflight(font = app.font) {
+  const out = []; const add = (level, glyph, msg) => out.push({ level, glyph, msg });
+  const ex = font.glyphs.filter((g) => g.export !== false); const names = new Set(font.glyphs.map((g) => g.name));
+  for (const g of ex) {
+    if (!/^(?:\.notdef|\.null|[A-Za-z_][A-Za-z0-9_.\-]*)$/.test(g.name)) add('err', g.name, 'Invalid glyph name (use A–Z, a–z, 0–9, period, underscore, hyphen; no digit at the start).');
+    for (const m of font.masters) {
+      const L = g.layers[m]; if (!L) continue;
+      for (const c of L.components) { if (!names.has(c.ref)) add('err', g.name, 'Component “' + c.ref + '” does not exist (' + m + ').'); else if (font.glyph(c.ref).export === false && !c.ref.startsWith('_')) add('info', g.name, 'Uses the non-exporting glyph “' + c.ref + '” as a component; it is decomposed on export.'); }
+      const open = L.paths.filter((P) => !P.closed && P.pts.length > 1).length; if (open) add('warn', g.name, open + ' open path(s) in ' + m + ' (open paths are not exported).');
+    }
+    if (font.masters.length > 1) { const s0 = layerStruct(g.layers[font.masters[0]]); const bad = font.masters.filter((m) => layerStruct(g.layers[m]) !== s0); if (bad.length) add('err', g.name, 'Masters are not compatible: ' + bad.join(', ') + ' differ from ' + font.masters[0] + '.'); }
+  }
+  const seen = new Map(); for (const g of ex) if (g.unicode != null) { if (seen.has(g.unicode)) add('err', g.name, 'Same Unicode U+' + g.unicode.toString(16).toUpperCase().padStart(4, '0') + ' as “' + seen.get(g.unicode) + '”.'); else seen.set(g.unicode, g.name); }
+  if (!names.has('space')) add('warn', '', 'The font has no “space” glyph.');
+  if (!ex.length) add('err', '', 'No glyph is set to export.');
+  // Kerning mit fehlenden Glyphen oder Gruppen
+  const groups = new Set(); for (const g of font.glyphs) { if (g.leftGroup) groups.add('@' + g.leftGroup); if (g.rightGroup) groups.add('@' + g.rightGroup); }
+  let kb = 0, kex = ''; for (const k of font.project.kerning || []) for (const s of [k.left, k.right]) if (s && !(s[0] === '@' ? groups.has(s) : names.has(s))) { kb++; kex = kex || s; }
+  if (kb) add('warn', '', kb + ' kerning value(s) refer to missing glyphs or groups, e.g. “' + kex + '” (they are left out).');
+  // Feature-Code
+  if ((font.project.features || '').trim()) {
+    const errors = [], warnings = [];
+    try { compileFeatures(font.project.features, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
+  }
+  // Instanzen
+  const inst = (font.project.instances || []).filter((x) => x.exports !== false); const dn = new Set(); for (const x of inst) { if (dn.has(x.name)) add('warn', '', 'Two exports are called “' + x.name + '” – the second file overwrites the first.'); dn.add(x.name); }
+  const order = { err: 0, warn: 1, info: 2 }; out.sort((a, b) => order[a.level] - order[b.level]);
+  return out;
+}
+export const enFea = (m) => String(m).replace(/Glyphe „(.+?)“ gibt es nicht/, 'glyph “$1” does not exist').replace(/Zeile (\d+)/, 'line $1');
+
+const issueHTML = (list) => '<div class="pfList">' + list.slice(0, 300).map((x) => '<div class="pf ' + x.level + '"' + (x.glyph ? ' data-pf-glyph="' + esc(x.glyph) + '"' : '') + '><b>' + (x.level === 'err' ? 'Error' : x.level === 'warn' ? 'Warning' : 'Note') + '</b>' + (x.glyph ? '<span class="pfG">' + esc(x.glyph) + '</span>' : '') + '<span>' + esc(x.msg) + '</span></div>').join('') + (list.length > 300 ? '<div class="muted">… and ' + (list.length - 300) + ' more</div>' : '') + '</div>';
+function bindIssueClicks() { const b = $('#dlgBody'); b.addEventListener('click', (e) => { const r = e.target.closest('[data-pf-glyph]'); if (!r) return; $('#dialog').hidden = true; window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [r.dataset.pfGlyph], newTab: true } })); }, { once: true }); }
+export async function showPreflight() {
+  const list = preflight(); const e = list.filter((x) => x.level === 'err').length, w = list.filter((x) => x.level === 'warn').length;
+  const p = dialog('Check Font', list.length ? '<p>' + e + ' error(s), ' + w + ' warning(s). Click a line to open the glyph.</p>' + issueHTML(list) : '<p class="pfOK">No problems found. The font is ready to export.</p>', [{ label: 'OK', primary: true }]);
+  bindIssueClicks(); return p;
+}
+
+// ---- Der Dialog ----
+const DEF = { tab: 'otf', flavor: 'cff', woff: true, otfWoff: false, removeOverlap: true, autohint: true, check: true, useDir: false };
+export async function exportDlg() {
+  const o = Object.assign({}, DEF, app.settings.exportOpts || {});
+  const p = app.font.project; const inst = p.instances || []; const multi = app.font.masters.length > 1;
+  const dir = await exportDir(); const dirName = dir ? dir.name : '';
+  const seg = (v, l) => '<button class="segB' + (o.tab === v ? ' on' : '') + '" data-ex-tab="' + v + '">' + l + '</button>';
+  const body = '<div class="seg exSeg">' + seg('otf', 'OTF / TTF') + (multi ? seg('var', 'Variable Font') : '') + seg('web', 'Webfont') + '</div>' +
+    '<div class="exPane" data-pane="otf"' + (o.tab === 'otf' ? '' : ' hidden') + '><p class="exLbl">Outline flavor</p><label class="chk"><input type="radio" name="exFl" value="cff"' + (o.flavor !== 'ttf' ? ' checked' : '') + '> PostScript/CFF (.otf)</label><label class="chk"><input type="radio" name="exFl" value="ttf"' + (o.flavor === 'ttf' ? ' checked' : '') + '> TrueType (.ttf)</label></div>' +
+    (multi ? '<div class="exPane" data-pane="var"' + (o.tab === 'var' ? '' : ' hidden') + '><p class="hint">One TrueType file with all masters (axes from Font Info › Font). Remove Overlap does not apply to variable fonts.</p></div>' : '') +
+    '<div class="exPane" data-pane="web"' + (o.tab === 'web' ? '' : ' hidden') + '><label class="chk"><input type="checkbox" id="exWoff"' + (o.woff ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="exTtfToo"' + (o.otfWoff ? ' checked' : '') + '> also plain TTF</label></div>' +
+    (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
+    '<p class="exLbl">Options</p><label class="chk" title="Merge overlapping shapes into one outline (recommended)"><input type="checkbox" id="exR"' + (o.removeOverlap ? ' checked' : '') + '> Remove Overlap</label>' +
+    '<label class="chk" title="PostScript hints for stems and alignment zones (CFF). TrueType autohinting needs the external ttfautohint program and is not built in."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label>' +
+    '<label class="chk" title="Looks for missing components, incompatible masters, duplicate Unicodes, feature errors … before writing files"><input type="checkbox" id="exC"' + (o.check ? ' checked' : '') + '> Check font before export</label>' +
+    '<div class="exDest"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '> Export Destination</label><span class="exDir" id="exDirName">' + (dirName ? esc(dirName) : FS_DIR ? 'not chosen' : 'Downloads folder (browser)') + '</span><button class="pbtn" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + '>Choose…</button></div>' +
+    '<div class="hint">Without a destination the files go to your Downloads folder.</div>';
+  let pickedDir = dir;
+  const pr = dialog('Export', body, [{ label: 'Cancel' }, { label: 'Next', primary: true, value: 'ok' }]);
+  $('#dlgBody').onclick = async (e) => {
+    const t = e.target.closest('[data-ex-tab]'); if (t) { o.tab = t.dataset.exTab; document.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('on', b === t)); document.querySelectorAll('.exPane').forEach((x) => { x.hidden = x.dataset.pane !== o.tab; }); return; }
+    if (e.target.id === 'exDirPick') { const h = await chooseDir(); if (h) { pickedDir = h; $('#exDirName').textContent = h.name; $('#exD').checked = true; } }
+  };
+  const r = await pr; if (r !== 'ok') return;
+  o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.woff = $('#exWoff').checked; o.otfWoff = $('#exTtfToo').checked;
+  o.removeOverlap = $('#exR').checked; o.autohint = $('#exH').checked; o.check = $('#exC').checked; o.useDir = $('#exD').checked && !!pickedDir;
+  const chosen = inst.filter((_, i) => { const c = document.querySelector('[data-inst="' + i + '"]'); return c ? c.checked : true; });
+  app.settings.exportOpts = o; saveSettings();
+  if (inst.length && !chosen.length && o.tab !== 'var') { toast('Choose at least one instance.', 'warn'); return; }
+  return runExport(o, chosen, o.useDir ? pickedDir : null);
+}
+export async function runExport(o, chosen, dir) {
+  if (o.check) {
+    const list = preflight(); const errs = list.filter((x) => x.level === 'err');
+    if (errs.length || list.some((x) => x.level === 'warn')) {
+      const pr = dialog('Before Export', '<p>' + errs.length + ' error(s) and ' + list.filter((x) => x.level === 'warn').length + ' warning(s) found. Click a line to open the glyph and fix it, or export anyway.</p>' + issueHTML(list), [{ label: 'Cancel' }, { label: 'Export Anyway', primary: !errs.length, value: 'ok' }]);
+      bindIssueClicks(); if ((await pr) !== 'ok') return;
+    }
+  }
+  const opts = { removeOverlap: o.removeOverlap, autohint: o.autohint, instances: chosen && chosen.length ? chosen : null };
+  if (o.tab === 'var') Object.assign(opts, { variable: true, instances: [] }); else if (o.tab === 'web') Object.assign(opts, { woff: o.woff, ttf: o.otfWoff }); else if (o.flavor === 'ttf') opts.ttf = true; else opts.otf = true;
+  toast('Exporting …', 'info', 1200);
+  await new Promise((r) => setTimeout(r, 30));
+  let res; try { res = exportFonts(opts); } catch (e) { console.error(e); toast('Export failed: ' + e.message, 'err'); return; }
+  if (o.tab === 'var') res.files = res.files.filter((f) => /\.ttf$/.test(f.name) && (opts.variable)); // nur die variable Datei
+  if (!res.files.length) { toast('Nothing was exported.', 'warn'); return res; }
+  let where = 'Downloads';
+  if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name, f.data); } }
+  else for (const f of res.files) download(f.name, f.data);
+  const w = res.warnings || []; toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
+  app.lastExport = res.files.map((f) => f.name);
+  return res;
+}

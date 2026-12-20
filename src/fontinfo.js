@@ -4,6 +4,8 @@ import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.j
 import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
+import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null;
@@ -65,6 +67,8 @@ const CP = [
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
+for (const c of CP) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
+{ const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Flyfont never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (Flyfont writes all glyphs as outlines anyway.)'; }
 const cpOf = (n) => CP.find((c) => c.n === n);
 function cpRows(p) {
   const rows = [];
@@ -104,6 +108,22 @@ const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '')
 function sideList(items, sel, attr, buttons) {
   return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '" class="' + (i === sel ? 'on' : '') + (t.off ? ' off' : '') + '">' + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
+// Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Flyfont rechnet den Wert beim Export aus (grau angezeigt)
+const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
+const bbCache = new Map();
+export function vmetricDefaults(p, m) {
+  const upm = +p.unitsPerEm || 1000, asc = +(m.ascender ?? p.ascender) || 0, desc = +(m.descender ?? p.descender) || 0;
+  const ck = m.name + '|' + app.font.rev; let bb = bbCache.get(ck); if (!bb) { bb = [asc, desc]; for (const g of app.font.glyphs) { if (g.export === false) continue; const b = app.font.bounds && app.font.bounds(g.name, m.name); if (b) { if (b.yMax > bb[0]) bb[0] = b.yMax; if (b.yMin < bb[1]) bb[1] = b.yMin; } } bbCache.set(ck, bb); } const [yMax, yMin] = bb;
+  const gap = Math.max(0, Math.floor(upm * 1.2) - asc + desc);
+  return { typoAscender: asc, typoDescender: desc, typoLineGap: gap, hheaAscender: asc + gap, hheaDescender: desc, hheaLineGap: 0, winAscent: Math.ceil(Math.max(asc + gap, yMax)), winDescent: Math.ceil(Math.max(Math.abs(desc), -yMin)), underlinePosition: Math.round(upm * -0.1), underlineThickness: Math.round(upm * 0.05) };
+}
+function vmetricsSect(p, m, i) {
+  const d = vmetricDefaults(p, m);
+  return sect('Vertical Metrics', '<button class="pbtn" data-vm-fill="' + i + '" title="Write the calculated values into the empty fields so you can adjust them">Fill in</button><button class="pbtn" data-vm-clear="' + i + '" title="Empty all fields: Flyfont calculates the values on export">Reset</button>') +
+    '<div class="fiTable vmet">' + VMET.map(([, lab, keys]) => '<div class="fiTr"><span class="pill">' + lab + '</span>' + keys.map(([k, l]) => '<label class="fiVm"><em>' + l + '</em><input data-m="' + i + '" data-f="' + k + '" value="' + esc(m[k] ?? '') + '" placeholder="' + esc(d[k]) + '" title="' + l + ' (' + k + '). Empty = calculated: ' + d[k] + '" spellcheck="false"></label>').join('') + '</div>').join('') +
+    '<label class="chk" title="Sets the OS/2 flag: apps use the typo values for line spacing (recommended)"><input type="checkbox" data-k="useTypoMetrics"' + (p.useTypoMetrics !== false ? ' checked' : '') + '> Use Typo Metrics</label></div>' +
+    '<div class="hint">Grey numbers are calculated on export (typo = ascender/descender with a line gap to 120 %, hhea = typo with the gap on top, win = covers the tallest and deepest glyph). Type a number to set your own value for this master.</div>';
+}
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
   const side = sideList(p.masters.map((x) => ({ name: x.name, sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
@@ -114,6 +134,7 @@ function mastersPage(p) {
     sect('Metrics') + '<div class="fiTable met"><div class="fiTh"><span></span><span>Position</span><span>Overshoot</span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
     sect('Stems') + '<div class="fiGrid">' + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div>' +
+    vmetricsSect(p, m, i) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
   return '<div class="fiSplit">' + side + main + '</div>';
 }
@@ -158,7 +179,7 @@ function render() {
   if (page === 'font') body = fontPage(p);
   else if (page === 'masters') body = mastersPage(p);
   else if (page === 'instances') body = instancesPage(p);
-  else if (page === 'features') body = featuresPage(p);
+  else if (page === 'features') body = featuresPage2(p, chk);
   else if (page === 'other') body = otherPage(p);
   else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
@@ -208,13 +229,17 @@ function bind() {
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
     if (D.delI != null) { p.instances.splice(+D.delI, 1); selI = Math.max(0, selI - 1); render(); return; }
-    if (D.feaLine != null) { gotoLine(+D.feaLine); return; }
+    if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
+    if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
+    if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
+    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
     if (t.id === 'feaUpdate') { render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };
   root.oninput = (e) => { const t = e.target; const p = P();
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
+    if (page === 'features' && featuresInput(t, p)) return;
     if (t.dataset.k) { const k = t.dataset.k; let v = t.type === 'checkbox' ? t.checked : t.value;
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
@@ -226,7 +251,7 @@ function bind() {
       if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; const b = root.querySelector('[data-sel-m="' + t.dataset.m + '"] b'); if (b) b.textContent = nn; }
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = m.locs || [m.loc]; l[k] = +t.value; m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; }
       else if (f.startsWith('z_')) { m.zones = Object.assign(zonesOf(p, m.name), m.zones || {}); m.zones[f.slice(2)] = +t.value || 0; if (m.zones.xHeight) m.overshoot = Math.abs(m.zones.xHeight); }
-      else m[f] = t.value === '' ? undefined : +t.value; }
+      else { if (t.value === '') delete m[f]; else if (!isNaN(+t.value)) m[f] = +t.value; } }
     if (t.dataset.inst != null) { const x = p.instances[+t.dataset.inst], f = t.dataset.f;
       if (f === 'exports') { if (t.checked) delete x.exports; else x.exports = false; }
       else if (f === 'isBold' || f === 'isItalic') { if (t.checked) x[f] = true; else delete x[f]; }
@@ -251,7 +276,7 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
   const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr');
-  if (!errors.length && !warnings.length) { out.textContent = 'Alles in Ordnung.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
+  if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));
   ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + '</li>').join('');

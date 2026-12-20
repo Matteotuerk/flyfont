@@ -1,0 +1,106 @@
+// Flyfont – Schriftinfo › Features: Liste (Präfix, Klassen, eigene und automatische Features), „Generate automatically“ je Feature,
+// Update-Knopf, benannte Stylistic Sets, Tokens einfügen, Hilfe für Kontext-Kerning
+import { app } from './app.js';
+import * as GW from '../engine/fontbuilder.js';
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const fea = { sel: null, pick: null }; // sel: gewähltes automatisches Feature; pick: offenes Zusatzfeld (tokens | ckern)
+
+const FEA_NAMES = { aalt: 'Access All Alternates', ccmp: 'Glyph Composition', locl: 'Localized Forms', subs: 'Subscript', sinf: 'Scientific Inferiors', sups: 'Superscript', numr: 'Numerators', dnom: 'Denominators', frac: 'Fractions', ordn: 'Ordinals', case: 'Case-Sensitive Forms', tnum: 'Tabular Figures', pnum: 'Proportional Figures', onum: 'Oldstyle Figures', lnum: 'Lining Figures', zero: 'Slashed Zero', smcp: 'Small Capitals', c2sc: 'Capitals to Small Caps', liga: 'Standard Ligatures', dlig: 'Discretionary Ligatures', hist: 'Historical Forms', titl: 'Titling', salt: 'Stylistic Alternates', swsh: 'Swash', init: 'Initial Forms', medi: 'Medial Forms', fina: 'Final Forms', kern: 'Kerning', mark: 'Mark Positioning', mkmk: 'Mark to Mark', calt: 'Contextual Alternates' };
+export const feaName = (t) => FEA_NAMES[t] || (/^ss(\d\d)$/.test(t) ? 'Stylistic Set ' + +t.slice(2) : /^cv(\d\d)$/.test(t) ? 'Character Variant ' + +t.slice(2) : '');
+
+// Features im eigenen Code: Name, Zeile, Inhalt
+export function userFeatures(code) {
+  const out = []; const re = /(^|\n)([ \t]*)feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\3\s*;/g; let m;
+  while ((m = re.exec(code || ''))) { const start = m.index + m[1].length; out.push({ tag: m[3], body: m[4], start, end: re.lastIndex, line: (code.slice(0, start).match(/\n/g) || []).length + 1 }); }
+  return out;
+}
+const isAutoBody = (b) => /^\s*#\s*Automatic Code[^\n]*\s*$/i.test(b);
+export function autoInfo(p) {
+  const names = app.font.glyphs.filter((g) => g.export !== false).map((g) => g.name);
+  try { return GW.autoFeaCode(names, '') || { tags: [], rules: {} }; } catch (e) { return { tags: [], rules: {}, err: e.message }; }
+}
+const autoBody = (a, t) => (a.rules && a.rules[t] ? a.rules[t].join('\n') : '');
+const indent = (s) => s.split('\n').map((l) => (l ? '    ' + l : l)).join('\n');
+
+export function featuresPage(p, chk) {
+  const code = p.features || ''; const lines = code.split('\n');
+  const idx = []; lines.forEach((l, i) => { let m;
+    if ((m = /^\s*(@[\w.\-]+)\s*=/.exec(l))) idx.push({ kind: 'Classes', name: m[1], line: i + 1 });
+    else if ((m = /^\s*(languagesystem|lookup|markClass|table)\b\s*([^\s;{]*)/.exec(l)) && !/^\s*lookup\s+\w+\s*;/.test(l) && !/^\s*(\s{2,}|\t)/.test(l)) idx.push({ kind: 'Prefix', name: m[1] + (m[2] ? ' ' + m[2] : ''), line: i + 1 }); });
+  const uf = userFeatures(code); const a = p.autoFeatures !== false ? autoInfo(p) : { tags: [], rules: {} };
+  const userTags = new Set(uf.map((f) => f.tag)); const autoOnly = (a.tags || []).filter((t) => !userTags.has(t));
+  const grp = (k, items) => '<div class="fiGrpT">' + k + '</div>' + (items || '<div class="fiGrpE">none</div>');
+  const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
+    return '<button data-fea-line="' + f.line + '" title="' + esc(feaName(f.tag)) + '"><b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
+      (can ? '<label class="feaTog" title="Generate automatically: Flyfont writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
+  const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em></button>').join('');
+  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
+    '<div class="fiSideBar"><button class="pbtn" data-fea-add="feature" title="Add a feature">+ Feature</button><button class="pbtn" data-fea-add="class" title="Add a class">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
+  let main = '<div class="fiMain">' + chk('autoFeatures', p.autoFeatures !== false, 'Generate features automatically', 'liga, smcp, frac, locl, ss01 … are written from the glyph names on export') ;
+  if (fea.sel && autoOnly.includes(fea.sel)) {
+    main += '<div class="feaGenBox"><div class="feaGenHead"><b>' + esc(fea.sel) + '</b> <span class="muted">' + esc(feaName(fea.sel)) + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="feaGenOn" checked> Generate automatically</label><button class="pbtn" data-fea-back>Back to code</button></div>' +
+      '<pre class="feaGenCode">' + esc(autoBody(a, fea.sel)) + '</pre><div class="hint">This code is written from the glyph names every time you export. Turn off “Generate automatically” to copy it into your own code and change it.</div></div>';
+  }
+  if (fea.pick === 'tokens') main += tokensBox();
+  if (fea.pick === 'ckern') main += ckernBox();
+  main += '<div class="feaWrap"' + (fea.sel && autoOnly.includes(fea.sel) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(code) + '</textarea></div>';
+  // Benannte Stylistic Sets
+  const ss = [...new Set([...(a.tags || []), ...uf.map((f) => f.tag)].filter((t) => /^ss\d\d$/.test(t)))].sort();
+  if (ss.length) main += '<div class="feaSS"><div class="fiGrpT">Stylistic Set Names</div>' + ss.map((t) => '<label class="fi"><span>' + t + '</span><input data-ssname="' + t + '" value="' + esc((p.ssNames || {})[t] || '') + '" placeholder="e.g. Single-storey a" spellcheck="false"></label>').join('') + '<div class="hint">Apps show these names in their OpenType menus (name table, featureNames).</div></div>';
+  main += '<div class="fiActs"><span id="feaOut" class="muted"></span><button class="btn" id="feaUpdate" title="Read the glyph names again and refresh the automatic features and the list">Update</button><button class="btn primary" id="feaCheck">Compile</button></div><ul id="feaErr" class="feaErr"></ul></div>';
+  return '<div class="fiSplit">' + side + main + '</div>';
+}
+
+// ---- Tokens: kurze Liste mit Beispielen zum Einfügen ----
+const TOKENS = [
+  ['$[category == "Letter"]', 'All letters'], ['$[case == upper]', 'All uppercase glyphs'], ['$[name endswith ".sc"]', 'All glyphs ending in .sc'], ['$[name like "a*"]', 'Glyph names starting with a'],
+  ['$[script == "latin" and case == lower]', 'Latin lowercase'], ['$[countOfUnicodes == 0 and export == YES]', 'Exporting glyphs without Unicode'], ['${xHeight}', 'A number from the master (Font Info › Masters)'], ['$pairs', 'Kerning: insert the kerning pairs here (in feature kern)'],
+];
+function tokensBox() { return '<div class="feaPick"><div class="feaPickHead"><b>Insert Token</b><span class="spacer"></span><button class="pbtn" data-fea-pick-close>×</button></div>' + TOKENS.map(([t, d], i) => '<button data-fea-token="' + i + '"><code>' + esc(t) + '</code><em>' + esc(d) + '</em></button>').join('') + '<div class="hint">Tokens are replaced on export. Example: <code>@lower = [$[case == lower]];</code></div></div>'; }
+// ---- Kontext-Kerning: Formular, das gültigen Feature-Code in „kern“ schreibt ----
+function ckernBox() {
+  const f = (id, l, ph) => '<label class="fi"><span>' + l + '</span><input id="' + id + '" placeholder="' + ph + '" spellcheck="false"></label>';
+  return '<div class="feaPick ck"><div class="feaPickHead"><b>Contextual Kerning</b><span class="spacer"></span><button class="pbtn" data-fea-pick-close>×</button></div>' +
+    '<div class="ckGrid">' + f('ckBefore', 'Before (optional)', 'e.g. f or @L_f') + f('ckLeft', 'Left', 'e.g. T or @L_T') + f('ckRight', 'Right', 'e.g. o or @R_o') + f('ckAfter', 'After (optional)', 'e.g. period') + f('ckVal', 'Value', '-40') + '</div>' +
+    '<pre class="ckPrev" id="ckPrev"></pre><div class="fiActs"><span class="muted" id="ckMsg"></span><button class="btn primary" data-ck-insert>Insert into kern</button></div>' +
+    '<div class="hint">The pair is only kerned when the context matches. Several glyphs: [T Tcaron] or a kerning group @L_T. Your normal kerning stays (the code goes next to “# Automatic Code”).</div></div>';
+}
+export function ckernLine(before, left, right, after, val) {
+  const part = (s) => String(s || '').trim(); const L = part(left), R = part(right), B = part(before), A = part(after); const v = Math.round(+val);
+  if (!L || !R) return { err: 'Left and right are needed.' }; if (!isFinite(v) || String(val).trim() === '') return { err: 'Type a value, e.g. -40.' };
+  const known = (t) => t.split(/[\s\[\]]+/).filter(Boolean).every((n) => n.startsWith('@') || app.font.glyph(n));
+  for (const t of [B, L, R, A].filter(Boolean)) if (!known(t)) return { err: '“' + t + '” is not a glyph in this font.' };
+  return { line: 'pos ' + (B ? B + ' ' : '') + L + "' " + v + ' ' + R + (A ? ' ' + A : '') + ';' };
+}
+// In den kern-Code einfügen (Feature anlegen, falls nötig; # Automatic Code bleibt für die normalen Paare)
+export function insertCkern(code, line) {
+  const uf = userFeatures(code).find((f) => f.tag === 'kern');
+  if (!uf) return (code.replace(/\s*$/, '') + '\n\nfeature kern {\n    # Automatic Code\n    ' + line + '\n} kern;\n').replace(/^\n+/, '');
+  const body = uf.body.replace(/\s*$/, '') + '\n    ' + line + '\n';
+  const head = code.slice(uf.start, uf.end).replace(/\{[\s\S]*\}/, '{' + body + '}');
+  return code.slice(0, uf.start) + head + code.slice(uf.end);
+}
+
+// Klicks und Eingaben; gibt true zurück, wenn neu gezeichnet werden soll
+export function featuresClick(t, p) {
+  const D = t.dataset || {};
+  if (D.feaSel != null) { fea.sel = D.feaSel; return true; }
+  if (D.feaBack != null) { fea.sel = null; return true; }
+  if (D.feaPick != null) { fea.pick = fea.pick === D.feaPick ? null : D.feaPick; return true; }
+  if (D.feaPickClose != null) { fea.pick = null; return true; }
+  if (D.feaToken != null) { const tok = TOKENS[+D.feaToken][0]; const ta = document.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setRangeText(tok, ta.selectionStart, ta.selectionEnd, 'end'); p.features = ta.value; } return 'keep'; }
+  if (D.ckInsert != null) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); if (r.err) { document.getElementById('ckMsg').textContent = r.err; document.getElementById('ckMsg').style.color = 'var(--err)'; return 'keep'; } p.features = insertCkern(p.features || '', r.line); fea.pick = null; return true; }
+  if (t.id === 'feaGenOn' && !t.checked) { const tag = fea.sel; const a = autoInfo(p); p.features = (p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + indent(autoBody(a, tag)) + '\n} ' + tag + ';\n'; p.features = p.features.replace(/^\n+/, ''); fea.sel = null; return true; }
+  if (D.feaAuto != null) { const tag = D.feaAuto; const f = userFeatures(p.features || '').find((x) => x.tag === tag); if (!f) return true; const a = autoInfo(p);
+    const nb = t.checked ? '\n    # Automatic Code\n' : '\n' + indent(autoBody(a, tag)) + '\n';
+    p.features = p.features.slice(0, f.start) + p.features.slice(f.start, f.end).replace(/\{[\s\S]*\}/, '{' + nb + '}') + p.features.slice(f.end); return true; }
+  return false;
+}
+export function featuresInput(t, p) {
+  if (t.dataset.ssname != null) { p.ssNames = p.ssNames || {}; if (t.value.trim()) p.ssNames[t.dataset.ssname] = t.value; else delete p.ssNames[t.dataset.ssname]; if (!Object.keys(p.ssNames).length) delete p.ssNames; return true; }
+  if (/^ck(Before|Left|Right|After|Val)$/.test(t.id)) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); document.getElementById('ckPrev').textContent = r.line || ''; const m = document.getElementById('ckMsg'); m.textContent = r.err || ''; m.style.color = r.err ? 'var(--err)' : ''; return true; }
+  return false;
+}

@@ -31,6 +31,7 @@ export { showcaseHTML, SHOWCASE_THEMES } from './showcase.js';
 export { proofPDF } from './proof.js';
 export { pathCommand, reverseContour, correctDirection, makeFirstNode, duplicateNode, addExtremesPath, tidyUp, openCorner, reconnectNodes, makeCorner, roundCorners, offsetPaths, roughen, hatchOutline, extrude, roundedFont, shapeOrder } from './pathops.js';
 import { expandTokens } from './tokens.js';
+import { loclCode } from './autolocl.js';
 export { expandTokens, evalNumberExpression } from './tokens.js';
 
 export const DEFAULT_PROJECT = {
@@ -856,6 +857,8 @@ export function autoFeaCode(names, userCode) {
     code += "lookup FRAC_den {\n  sub [fraction " + den + '] [' + num + "]' by [" + den + '];\n} FRAC_den;';
     add('frac', code);
   }
+  // locl: Endungen .loclXXX (Sprache), wie Glyphs
+  const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // aalt: alle Alternativen eines Glyphs
   const altsOf = {};
   for (const f in af.singles) for (const [a, b] of af.singles[f]) (altsOf[a] = altsOf[a] || new Set()).add(b);
@@ -870,7 +873,7 @@ export function autoFeaCode(names, userCode) {
     if (userTags.has(t)) continue;
     code += 'feature ' + t + ' {\n' + body + '\n} ' + t + ';\n';
   }
-  return { code, inserts, tags: Object.keys(rules) };
+  return { code, inserts, tags: Object.keys(rules), rules, langsys: lc.langsys };
 }
 
 function hexToRGBA(h) { h = (h || '#000000').replace('#', ''); const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16); return ((b << 24) | (g << 16) | (r << 8) | 255) >>> 0; }
@@ -1371,6 +1374,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     };
     try { userBody = expandTokens(userBody, { glyphs: tokGlyphs, numbers, layerValue }); } catch (e) { warnings.push('Feature-Token: ' + e.message); }
   }
+  // Sprachsysteme für automatische locl-Regeln ergänzen (sonst gelten kern/liga … dort nicht)
+  if (auto.langsys && auto.langsys.length) { if (!lsLines.length) lsLines.push('languagesystem DFLT dflt;', 'languagesystem latn dflt;'); for (const [sc, L] of auto.langsys) { if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+dflt\\b').test(x))) lsLines.push('languagesystem ' + sc + ' dflt;'); if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+' + L + '\\s*;').test(x))) lsLines.push('languagesystem ' + sc + ' ' + L + ';'); } }
   const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};

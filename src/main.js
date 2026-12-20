@@ -21,6 +21,7 @@ import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
+import { registerExtras } from './extras.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -353,7 +354,8 @@ function renderSidebar() {
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
-  sb.innerHTML = pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+  const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
 }
 
 // =============== Vorschau unten ===============
@@ -859,6 +861,18 @@ function registerCommands() {
   cmd('alignCenterY', 'Path', 'Align Vertical Centers', '', () => align('cy'), { enabled: S });
   // Filter
   cmd('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
+  // Change Case (Seitenleiste wie Glyphs): ganze Textzeile in Groß-/Kleinbuchstaben/Titel
+  const caseOf = (n, up) => { const g = app.font.glyph(n); const u = g && g.unicode != null ? g.unicode : (GW.glyphInfo(n.split('.')[0]) || {}).unicode;
+    const suf = n.includes('.') ? n.slice(n.indexOf('.')) : '';
+    if (u == null) return n; const ch = String.fromCodePoint(u); const c2 = up ? ch.toUpperCase() : ch.toLowerCase(); if (c2 === ch || [...c2].length !== 1) return n;
+    const base = app.font.glyphForChar(c2); if (!suf) return base; const withSuf = base + suf; return app.font.glyph(withSuf) ? withSuf : n; };
+  const changeCase = (mode) => { const t = curTab(); if (!t || !t.text) return; let start = true;
+    t.text = t.text.map((n) => { if (n === '\n') { start = true; return n; } const g = app.font.glyph(n); const u = g && g.unicode != null ? g.unicode : null; const letter = u != null && /\p{L}/u.test(String.fromCodePoint(u));
+      const up = mode === 'u' ? true : mode === 'l' ? false : start; const r = letter || u == null ? caseOf(n, up) : n; start = !(letter || (u == null && /^[A-Za-z]/.test(n))); return r; });
+    changed('text'); };
+  cmd('caseUpper', 'Edit', 'Change Case: Uppercase', '', () => changeCase('u'), { enabled: isEdit, syn: 'capitals upper case' });
+  cmd('caseLower', 'Edit', 'Change Case: Lowercase', '', () => changeCase('l'), { enabled: isEdit, syn: 'small lower case' });
+  cmd('caseTitle', 'Edit', 'Change Case: Title', '', () => changeCase('t'), { enabled: isEdit, syn: 'title case capitalize' });
   cmd('fOffset', 'Filter', 'Offset Curve…', '', () => offsetCurveDlg(), { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
   registerFilters();
   // View
@@ -933,7 +947,7 @@ function registerCommands() {
   cmd('palette2', 'Help', 'Find Command…', '', palOpen);
 }
 // Menu layout: '-' = separator, { sub, items } = submenu
-const MENU_SPEC = {
+export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
@@ -1117,6 +1131,7 @@ function comboOf(e) {
 }
 function keyMap() { const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
 let KEYS = null;
+export function resetKeyMap() { KEYS = null; }
 function onKey(e) {
   if (!$('#dialog').hidden) return; // Dialog hat eigene Tasten
   if (!$('#palette').hidden) return palKey(e);
@@ -1243,7 +1258,7 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  registerCommands(); registerExtras(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind();
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
