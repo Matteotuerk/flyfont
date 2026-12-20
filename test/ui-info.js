@@ -12,7 +12,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const k0 = await p.evaluate(() => window.__ff.app.font.project.kerning.find((k) => k.left === '@A' && k.right === '@n'));
   await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(100);
   const k1 = await p.evaluate(() => window.__ff.app.font.project.kerning.find((k) => k.left === '@A' && k.right === '@n'));
-  ok(k1 && k1.mv.Light === (k0 ? k0.mv.Light : 0) - 20, 'Strg+Alt+← ×2: @A @n ' + (k0 && k0.mv.Light) + ' → ' + (k1 && k1.mv.Light));
+  ok(k1 && k1.mv.Light === (k0 ? k0.mv.Light : 0) - 2, 'Strg+Alt+← ×2 (je 1 wie Glyphs): @A @n ' + (k0 && k0.mv.Light) + ' → ' + (k1 && k1.mv.Light));
   await p.screenshot({ path: '/tmp/ffshots/12-kern.png' });
   // Schriftinfo
   await p.keyboard.press('Escape');

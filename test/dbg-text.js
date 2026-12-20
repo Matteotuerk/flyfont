@@ -1,0 +1,22 @@
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => console.log('LOG', m.text()));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.evaluate(() => localStorage.clear()); await p.reload(); await sleep(300);
+  await p.click('[data-w="new"]'); await sleep(300); await p.keyboard.press('Enter'); await sleep(300);
+  const T0 = async () => console.log('sel', await p.evaluate(() => [...window.__ff.app.fontSel].join()));
+  const T = async (l) => console.log(l, await p.evaluate(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; return JSON.stringify({ tab: a.tab, tool: a.tool, text: t.text && t.text.join(' '), cur: t.cursor, ae: document.activeElement.tagName + '#' + document.activeElement.id }); }));
+  const c = await p.evaluate(() => { const r = document.getElementById('fontCanvas').getBoundingClientRect(); return [r.left, r.top]; });
+  await p.mouse.click(c[0] + 50, c[1] + 80); await sleep(100); await T0(); await p.mouse.click(c[0] + 50, c[1] + 80, { count: 2 }); await sleep(300);
+  await T('offen');
+  await p.click('[data-tool="text"]'); await sleep(100); await T('T geklickt');
+  await p.keyboard.type('Hallo'); await sleep(100); await T('getippt');
+  const e = await p.evaluate(() => { const r = document.getElementById('editCanvas') || document.querySelector('#editWrap canvas'); const b = r.getBoundingClientRect(); return [b.left + b.width / 2 + 200, b.top + b.height / 2]; });
+  await p.mouse.click(e[0], e[1]); await sleep(100); await p.keyboard.type('xy'); await sleep(100); await T('nach Klick');
+  await p.click('#mb_width'); await sleep(50); await p.mouse.click(e[0] - 300, e[1]); await sleep(100); await p.keyboard.type('qq'); await sleep(100); await T('nach Feld+Klick');
+  await p.click('[data-tool="select"]'); await sleep(50); await p.click('[data-tool="text"]'); await sleep(50); await p.keyboard.type('ww'); await T('Knopf-Fokus');
+  await p.evaluate(() => document.querySelector('.tab.font').click()); await sleep(200); await p.evaluate(() => document.querySelector('[data-tool="text"]').click()); await sleep(200); await p.keyboard.type('Neu'); await sleep(100); await T('aus Übersicht');
+  await p.screenshot({ path: '/tmp/ffshots/dbg-text.png' });
+  await b.close();
+})();

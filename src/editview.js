@@ -6,6 +6,7 @@ import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
 import { evalMetric } from './metrics.js';
+import { peMove } from '../engine/pointedit.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -367,12 +368,14 @@ function onMove(e) {
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
   const p = local(e);
   if (d.kind === 'band') { d.cur = p; d.curS = sp; bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
+  if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
   if (d.kind === 'move') { moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
 }
 function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
   const d = ui.drag; ui.drag = null; if (!d) return;
+  if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
   if (d.kind === 'band' && !d.cur) { if (!e.shiftKey) app.sel.clear(); }
   changed('sel');
@@ -413,17 +416,8 @@ function insertOthers(name, before, h) {
 }
 function selectDown(e, p, sp) {
   const L = activeLayer(); const h = hit(p);
-  if (h && h.type === 'seg' && e.altKey && isLine(segOf(L.paths[h.ci], h.i))) { // Alt+Klick auf Gerade: zur Kurve (Umschalt: Griffe waagrecht/senkrecht) wie Glyphs
-    const name = activeGlyphName(), before = snapshotLayer(name, app.master); lineToCurve(L.paths[h.ci], h.i, e.shiftKey);
-    let others = null; if (app.settings.allMasters && !app.bgEdit) { const g = app.font.glyph(name); others = {}; for (const M of app.font.masters) { const LM = g.layers[M]; if (M === app.master || !LM || layerStruct(LM) !== layerStruct(before) || !isLine(segOf(LM.paths[h.ci], h.i))) continue; others[M] = clone(LM); lineToCurve(LM.paths[h.ci], h.i, e.shiftKey); } }
-    const n = L.paths[h.ci].pts.length; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n));
-    recordLayer('Line to Curve', name, app.master, before, others); return;
-  }
-  if (h && h.type === 'seg' && e.altKey) { // Alt+Klick auf Kurve: Punkt einfügen
-    const name = activeGlyphName(), before = snapshotLayer(name, app.master);
-    const others = insertOthers(name, before, h); const ni = insertNode(L.paths[h.ci], h.i, h.t); fixSel(h.ci, ni, +1); app.sel.clear(); app.sel.add('n:' + h.ci + ':' + ni);
-    recordLayer('Insert Point', name, app.master, before, others); return;
-  }
+  // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
+  if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
   if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel) }; changed('sel'); return; }
   let keys = [];
   if (h.type === 'seg') { const Pp = L.paths[h.ci], n = Pp.pts.length; keys = ['n:' + h.ci + ':' + h.i, 'n:' + h.ci + ':' + ((h.i + 1) % n)]; }
@@ -432,16 +426,92 @@ function selectDown(e, p, sp) {
   const allIn = keys.every((k) => app.sel.has(k));
   if (e.shiftKey) { if (allIn) { keys.forEach((k) => app.sel.delete(k)); changed('sel'); return; } keys.forEach((k) => app.sel.add(k)); }
   else if (!allIn) { app.sel.clear(); keys.forEach((k) => app.sel.add(k)); }
-  startMove(p, e.altKey && h.type === 'node' ? 'pull' : null);
+  // Ziehen-Varianten wie Glyphs: Alt = Punkt gleitet / Griffwinkel bleibt / Duplikat; Strg+Alt = Nudge bzw. Gegengriff gleich lang
+  const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
+  const curveSeg = h.type === 'seg' && !isLine(segOf(L.paths[h.ci], h.i));
+  if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
+  else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
+  else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
+  else if (al && h.type === 'handle') mode = 'keepDir';
+  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg')) mode = 'dup';
+  const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
+  if (mode === 'dup') duplicateSel(L);
+  startMove(p, mode, extra, before);
+  if (mode === 'dup') ui.drag.label = 'Duplicate';
   changed('sel');
 }
-function startMove(p, mode) {
-  const name = activeGlyphName(); ui.drag = { kind: 'move', name, master: app.master, before: snapshotLayer(name, app.master), orig: snapshotLayer(name, app.master), start: p, label: 'Move', mode };
+// Alt-Ziehen: ganze ausgewählte Pfade und Komponenten kopieren, Kopie wird gezogen
+function duplicateSel(L) {
+  const whole = new Set(), comps = [];
+  L.paths.forEach((Pp, ci) => { if (Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))) whole.add(ci); });
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'k') comps.push(+s[1]); }
+  const nsel = new Set();
+  for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
+  for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
+  if (nsel.size) app.sel = nsel;
+}
+function altSegClick(h, shift) {
+  const L = activeLayer();
+  if (isLine(segOf(L.paths[h.ci], h.i))) { // Alt+Klick auf Gerade: zur Kurve (Umschalt: Griffe waagrecht/senkrecht) wie Glyphs
+    const name = activeGlyphName(), before = snapshotLayer(name, app.master); lineToCurve(L.paths[h.ci], h.i, shift);
+    let others = null; if (app.settings.allMasters && !app.bgEdit) { const g = app.font.glyph(name); others = {}; for (const M of app.font.masters) { const LM = g.layers[M]; if (M === app.master || !LM || layerStruct(LM) !== layerStruct(before) || !isLine(segOf(LM.paths[h.ci], h.i))) continue; others[M] = clone(LM); lineToCurve(LM.paths[h.ci], h.i, shift); } }
+    const n = L.paths[h.ci].pts.length; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n));
+    recordLayer('Line to Curve', name, app.master, before, others); return;
+  }
+  // Alt+Klick auf Kurve: Punkt einfügen
+  const name = activeGlyphName(), before = snapshotLayer(name, app.master);
+  const others = insertOthers(name, before, h); const ni = insertNode(L.paths[h.ci], h.i, h.t); fixSel(h.ci, ni, +1); app.sel.clear(); app.sel.add('n:' + h.ci + ':' + ni);
+  recordLayer('Insert Point', name, app.master, before, others);
+}
+// Alt-Ziehen auf Segment beginnt erst nach Bewegung
+function altSegStart(d) {
+  const L = activeLayer(), h = d.h, Pp = L.paths[h.ci], n = Pp.pts.length;
+  const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
+  if (!isLine(segOf(Pp, h.i))) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n)); startMove(d.start, 'segKeep', { ci: h.ci, i: h.i, t: h.t }, before); }
+  else { if (!Pp.pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i))) { app.sel.clear(); Pp.pts.forEach((_, i) => app.sel.add('n:' + h.ci + ':' + i)); } duplicateSel(L); startMove(d.start, 'dup', null, before); ui.drag.label = 'Duplicate'; }
+  changed('sel');
+}
+function startMove(p, mode, extra, before) {
+  const name = activeGlyphName(); const b = before || snapshotLayer(name, app.master);
+  ui.drag = { kind: 'move', name, master: app.master, before: b, orig: snapshotLayer(name, app.master), start: p, label: mode === 'seg' || mode === 'segKeep' ? 'Edit Segment' : mode === 'nudge' ? 'Nudge' : 'Move', mode, extra };
 }
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
   if (shift) { const ax = Math.abs(dv[0]), ay = Math.abs(dv[1]); if (ax > ay * 2.4) dv = [dv[0], 0]; else if (ay > ax * 2.4) dv = [0, dv[1]]; else { const m = (ax + ay) / 2; dv = [Math.sign(dv[0]) * m, Math.sign(dv[1]) * m]; } }
-  const L = activeLayer(); moveSelection(L, d.orig, dv, true); changed('layer');
+  const L = activeLayer();
+  if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
+  moveSelection(L, d.orig, dv, true); changed('layer');
+}
+// Ziehen mit Sondertasten; L ist frisch aus d.orig kopiert
+function dragSpecial(L, d, dv) {
+  const g = +P().gridSpacing || 0; const rp = (q) => [round(q[0], g), round(q[1], g)];
+  if (d.mode === 'seg' || d.mode === 'segKeep') { segDrag(L, d.orig, d.extra, dv, d.mode === 'segKeep', rp); return; }
+  if (d.mode === 'noHandles') { for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = L.paths[+s[1]].pts[+s[2]]; q.a = rp(add(q.a, dv)); } return; }
+  // übrige Modi über die Punkt-Engine (dieselbe wie Pfeiltasten)
+  const mode = d.mode === 'equal' ? 'normal' : d.mode;
+  const paths = L.paths.map((Pp, ci) => ({ closed: Pp.closed, pts: Pp.pts.map((q, i) => { const n = app.sel.has('n:' + ci + ':' + i), hl = app.sel.has('h:' + ci + ':' + i + ':l'), hr = app.sel.has('h:' + ci + ':' + i + ':r'); return { a: q.a.slice(), l: q.l.slice(), r: q.r.slice(), smooth: q.smooth, sel: n ? 'a' : hl && hr ? 'lr' : hl ? 'l' : hr ? 'r' : '' }; }) }));
+  const res = peMove(paths, { dx: dv[0], dy: dv[1], mode, equal: d.mode === 'equal', grid: d.mode === 'slide' ? 0 : g });
+  res.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { const o = L.paths[ci].pts[i]; o.a = q.a; o.l = q.l; o.r = q.r; }));
+  const rest = new Set([...app.sel].filter((k) => k[0] !== 'n' && k[0] !== 'h')); if (rest.size) { const keep = app.sel; app.sel = rest; moveSelection(L, d.orig, dv, true); app.sel = keep; }
+}
+// Kurvensegment direkt ziehen: Griffe so ändern, dass der gepackte Kurvenpunkt der Maus folgt (Alt: Winkel bleiben)
+function segDrag(L, orig, ex, dv, keep, rp) {
+  const Pp = L.paths[ex.ci], O = orig.paths[ex.ci]; const n = Pp.pts.length; const j = (ex.i + 1) % n;
+  const t = Math.min(0.95, Math.max(0.05, ex.t)); const b1 = 3 * (1 - t) * (1 - t) * t, b2 = 3 * (1 - t) * t * t;
+  const A = O.pts[ex.i], B = O.pts[j]; let d1, d2;
+  if (keep) {
+    const v1 = sub(A.r, A.a), v2 = sub(B.l, B.a); const l1 = len(v1), l2 = len(v2); if (l1 < 1e-6 || l2 < 1e-6) return;
+    const u1 = mul(v1, 1 / l1), u2 = mul(v2, 1 / l2);
+    // b1*s1*u1 + b2*s2*u2 = dv (2x2), bei parallelen Griffen Kleinste-Quadrate
+    const a11 = b1 * u1[0], a12 = b2 * u2[0], a21 = b1 * u1[1], a22 = b2 * u2[1]; const det = a11 * a22 - a12 * a21;
+    let s1, s2; if (Math.abs(det) > 1e-6) { s1 = (dv[0] * a22 - a12 * dv[1]) / det; s2 = (a11 * dv[1] - a21 * dv[0]) / det; }
+    else { const pr = dv[0] * u1[0] + dv[1] * u1[1]; const w = b1 * b1 + b2 * b2; s1 = pr * b1 / w; s2 = pr * b2 / w; }
+    s1 = Math.max(-l1 + 1, s1); s2 = Math.max(-l2 + 1, s2);
+    d1 = mul(u1, s1); d2 = mul(u2, s2);
+  } else { const w = b1 * b1 + b2 * b2; d1 = mul(dv, b1 / w); d2 = mul(dv, b2 / w); }
+  Pp.pts[ex.i].r = rp(add(A.r, d1)); Pp.pts[j].l = rp(add(B.l, d2));
+  // glatte Punkte: Gegengriff mitdrehen (Länge bleibt)
+  for (const [k, side, oth] of [[ex.i, 'r', 'l'], [j, 'l', 'r']]) { const q = Pp.pts[k]; if (!q.smooth || same(q[oth], q.a)) continue; const dir = sub(q.a, q[side]); const l = len(dir); const ol = len(sub(q[oth], q.a)); if (l > 0.01) q[oth] = add(q.a, mul(dir, ol / l)); }
 }
 // Auswahl um dv verschieben (auf Raster); orig = Stand vor dem Ziehen
 export function moveSelection(L, orig, dv, toGrid) {
