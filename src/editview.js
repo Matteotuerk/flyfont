@@ -11,6 +11,10 @@ import { evalMetric } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
 import { drawPartsOverlay } from './parts.js';
+import { gridStep, nameAt, PH } from './textline.js';
+// Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
+export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
+const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { console.error(e); } };
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -60,13 +64,13 @@ export function lineHeight() { const p = P(); return Math.max(1200, (p.ascender 
 export function layout(t) {
   const items = []; let x = 0, y = 0, prev = null;
   for (let i = 0; i < t.text.length; i++) {
-    const n = t.text[i];
+    const n = nameAt(t, i);
     if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; continue; }
     const g = app.font.glyph(n);
     const w = g ? (app.font.layer(n, tabKey(t, i) || app.master) || app.font.layer(n, app.master)).width : 500;
     const k = prev && g && t.kern !== false ? kernValue(app.font, prev, n, app.master) : 0;
     x += k;
-    items.push({ i, name: n, x, y, w, kern: k, missing: !g });
+    items.push({ i, name: n, x, y, w, kern: k, missing: !g, ph: t.text[i] === PH });
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
@@ -99,7 +103,13 @@ export function draw() {
   const items = layout(t); const act = items.find((it) => it.i === t.active && !it.nl);
   const preview = ui.space || app.tool === 'text' && false;
   // Grid: visible when zoomed in far enough (spacing from Font Info › Other › Grid Spacing)
-  const gs = +p.gridSpacing || 0;
+  const gs = +p.gridSpacing || 0; const gsub = gridStep();
+  if (gsub && gsub < gs && !preview && app.settings.showGrid !== false && gsub * v.s >= 8) { // subdivision: lighter lines
+    const step = gsub * v.s; const x0 = v.ox % step, y0 = v.oy % step; ctx.beginPath();
+    for (let x = x0; x < W; x += step) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
+    for (let y = y0; y < H; y += step) { ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(W, Math.round(y) + 0.5); }
+    ctx.strokeStyle = 'rgba(47,111,223,0.05)'; ctx.lineWidth = 1; ctx.stroke();
+  }
   if (gs && !preview && app.settings.showGrid !== false && gs * v.s >= 6) {
     const step = gs * v.s; const x0 = v.ox % step, y0 = v.oy % step; ctx.beginPath();
     for (let x = x0; x < W; x += step) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, H); }
@@ -133,6 +143,7 @@ export function draw() {
     }
     if (!preview) overBar(it, T);
   }
+  runHooks(evHooks.over, ctx, { t, v, items, act, preview, W, H });
   // Metric names
   if (act && !preview && app.settings.showMetricNames !== false) {
     ctx.font = '11px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -157,6 +168,7 @@ export function draw() {
   if (app.bgEdit && act) { ctx.font = '600 12px ' + UI_FONT; const tx = 'Editing Background  ·  Ctrl+B to go back'; const w = ctx.measureText(tx).width + 20; ctx.fillStyle = '#e0573b'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(W / 2 - w / 2, 10, w, 26, 13) : ctx.rect(W / 2 - w / 2, 10, w, 26); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tx, W / 2, 23); }
   if (act && !preview) drawToolOverlay(ctx, (q) => toScreen(q, act), v.s);
   if (act && !preview && app.settings.showStems && ui.mouse && !ui.drag) drawStem(act);
+  runHooks(evHooks.top, ctx, { t, v, items, act, preview, W, H });
   placeMetricBox(act, preview);
   window.dispatchEvent(new CustomEvent('ff-drawn'));
 }
@@ -212,6 +224,7 @@ function drawActive(it, T) {
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
   ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
   for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke();
+  runHooks(evHooks.activeUnder, ctx, it, T, L);
   if (!L.paths.length && !L.components.length) drawGhost(it, T);
   // Hintergrund bzw. Vordergrund als Hilfe dahinter
   if (app.bgEdit) { ctx.beginPath(); for (const Pp of app.font.flatPaths(it.name, activeKey())) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(40,80,150,0.13)'; ctx.fill('nonzero'); }
@@ -318,6 +331,7 @@ function drawActive(it, T) {
   if (ui.hover && ui.hover.type === 'seg' && app.tool !== 'text') {
     const Pp = L.paths[ui.hover.ci]; if (Pp) { const s = segOf(Pp, ui.hover.i); ctx.beginPath(); const a0 = T(s[0]), c1 = T(s[1]), c2 = T(s[2]), b0 = T(s[3]); ctx.moveTo(a0[0], a0[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b0[0], b0[1]); ctx.strokeStyle = 'rgba(47,111,223,0.55)'; ctx.lineWidth = 3; ctx.stroke(); }
   }
+  runHooks(evHooks.activeOver, ctx, it, T, L);
 }
 function startMark(Pp, T, col) {
   if (Pp.pts.length < 2) return; const q = Pp.pts[0]; let d = sub(q.r, q.a); if (len(d) < 0.01) d = sub(Pp.pts[1].l, q.a); if (len(d) < 0.01) d = sub(Pp.pts[1].a, q.a);
@@ -451,7 +465,7 @@ function cursorFor(h) {
   const c = EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
   cv.style.cursor = c;
 }
-function snap(p) { const g = +P().gridSpacing || 0; return [round(p[0], g), round(p[1], g)]; }
+function snap(p) { const g = gridStep(); return [round(p[0], g), round(p[1], g)]; }
 
 // ---------- Auswählen und Bewegen ----------
 // Alle Master: Punkt an derselben Stelle der Kurve (gleiches t) auch in den anderen Mastern einfügen
@@ -533,7 +547,7 @@ function moveDrag(d, p, shift) {
 }
 // Ziehen mit Sondertasten; L ist frisch aus d.orig kopiert
 function dragSpecial(L, d, dv) {
-  const g = +P().gridSpacing || 0; const rp = (q) => [round(q[0], g), round(q[1], g)];
+  const g = gridStep(); const rp = (q) => [round(q[0], g), round(q[1], g)];
   if (d.mode === 'seg' || d.mode === 'segKeep') { segDrag(L, d.orig, d.extra, dv, d.mode === 'segKeep', rp); return; }
   if (d.mode === 'noHandles') { for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = L.paths[+s[1]].pts[+s[2]]; q.a = rp(add(q.a, dv)); } return; }
   // übrige Modi über die Punkt-Engine (dieselbe wie Pfeiltasten)
@@ -564,7 +578,7 @@ function segDrag(L, orig, ex, dv, keep, rp) {
 }
 // Auswahl um dv verschieben (auf Raster); orig = Stand vor dem Ziehen
 export function moveSelection(L, orig, dv, toGrid) {
-  const g = toGrid ? +P().gridSpacing || 0 : 0;
+  const g = toGrid ? gridStep() : 0;
   const nodeSel = new Set(), hSel = [];
   for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') nodeSel.add(s[1] + ':' + s[2]); if (s[0] === 'h') hSel.push(s); }
   // Knoten: mit ihren Griffen
@@ -743,4 +757,5 @@ export function selectionInfo() {
 export { compPaths };
 // Für Tests: Glyphen-Koordinate → Bildschirm (Seite)
 export function screenOf(p) { const it = activeItem(); const r = cv.getBoundingClientRect(); const s = toScreen(p, it); return [s[0] + r.left, s[1] + r.top]; }
+export const evApi = { local: (e) => local(e), world: (e) => world(e), activeItem: () => activeItem(), hitAt: (e) => hit(local(e)), canvas: () => cv, size: () => [W, H], toScreen: (p, it) => toScreen(p, it), uiState: () => ui };
 export function ctxPoint() { return ui.ctxPoint || null; }

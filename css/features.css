@@ -75,3 +75,31 @@
 .pfAcc { display: flex; gap: 6px; flex-wrap: wrap; } .pfAcc button { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line2); background: #fff; border-radius: 7px; padding: 4px 10px; cursor: pointer; }
 .pfAcc button.on { border-color: var(--acc); box-shadow: 0 0 0 2px var(--accSoft); } .pfAcc i { width: 12px; height: 12px; border-radius: 50%; }
 #pfSamples { width: 100%; border: 1px solid var(--line2); border-radius: 8px; padding: 8px 10px; font: 13px/1.6 var(--font); }
+
+/* ---- edit view extras: annotation bar, kerning lock, kerning window ---- */
+.annoBar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; background: rgba(245,248,253,.97); border: 1px solid var(--line2); border-radius: 9px; padding: 4px 8px; z-index: 6; box-shadow: 0 4px 14px rgba(40,80,150,.08); font-size: 12px; }
+.annoBar button { min-width: 28px; height: 26px; border: 1px solid transparent; border-radius: 6px; background: none; color: #7a3d05; font-size: 14px; cursor: pointer; }
+.annoBar button:hover { background: #fff4e4; }
+.annoBar button.on { background: #fde6c8; border-color: #e8b179; }
+.annoBar .muted { margin-left: 6px; }
+.ib-rel { position: relative; }
+#infoBox input.hasLock { padding-right: 15px; }
+.ib-lock { position: absolute; width: 14px; height: 14px; padding: 0; border: 0; background: none; color: #9aa6ba; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 1; }
+.ib-lock:hover { color: var(--acc); }
+.ib-lock.on { color: #d9731a; }
+.ib-lock.na { opacity: .35; }
+.ib-lock:disabled { display: none; }
+.kwBox .kwM { display: block; padding: 4px 10px 8px; font-size: 12px; }
+.kwBox .kwM select { margin-left: 4px; }
+.kwTools { display: flex; gap: 6px; padding: 10px; flex-wrap: wrap; }
+.kwSearch { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; }
+.kwSearch input { width: 170px; }
+.kwTable { border-collapse: collapse; width: 100%; font-size: 12px; }
+.kwTable th { text-align: left; font-weight: 600; color: var(--mut); padding: 4px 6px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--line2); }
+.kwTable th.on { color: var(--accInk); }
+.kwTable td { padding: 2px 6px; border-bottom: 1px solid #eef2f8; }
+.kwTable td.grp { color: var(--accInk); }
+.kwTable td input { width: 64px; }
+.kwTable td.kwLock { width: 16px; color: #d9731a; }
+.kwAdd { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+.kwAdd input { width: 110px; }

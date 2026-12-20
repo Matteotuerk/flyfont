@@ -3,6 +3,7 @@
 // (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Flyfont direkt aus seinem Modell – so geht nichts verloren.
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
+import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T } from '../engine/glyphsfile.js';
 
@@ -98,6 +99,7 @@ export function readLayers(d, font) {
     }
   }
   readAssocLayers(d, font);
+  readLayerExtras(d, font);
 }
 // Zugeordnete Ebene der Datei (Brace/Bracket/Smart-Pol/Sicherung) → Ebene im Modell (gleicher Schlüssel wie die Engine)
 function associatedLayer(g, L, master, font) {
@@ -229,7 +231,7 @@ export function buildGlyphsText(font) {
     for (const [k, gk] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = g.keys[k]; if (v) gd[gk] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; else delete gd[gk]; }
   }
   writeAssocLayers(d, font, out);
-  d.glyphs = out;
+  d.glyphs = out; writeLayerExtras(d, font);
   writeZones(d, font); writeDims(d, font);
   return GW.stringifyPlist(d);
 }

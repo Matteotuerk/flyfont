@@ -4,7 +4,8 @@ import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 
 const round = (x, g) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
-const grid = () => +app.font.project.gridSpacing || 0;
+const grid = () => gridStep();
+import { gridStep } from './textline.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
 
 let D = null; // current drag

@@ -1,5 +1,6 @@
 // Flyfont – zentraler Zustand, Rückgängig, Befehle
 import { Font, clone } from './model.js';
+import { nameAt } from './textline.js';
 
 export const app = {
   font: Font.create(),
@@ -34,7 +35,7 @@ export function changed(what = 'all') {
 export function onChange(f) { app.listeners.add(f); }
 
 export function curTab() { return app.tabs[app.tab]; }
-export function activeGlyphName() { const t = curTab(); if (!t || t.type !== 'edit') return null; const n = t.text[t.active]; return n && n !== '\n' ? n : null; }
+export function activeGlyphName() { const t = curTab(); if (!t || t.type !== 'edit') return null; const n = nameAt(t, t.active); return n && n !== '\n' ? n : null; }
 // Zusatz-Ebene (z. B. Farbebene) der aktiven Glyphe bearbeiten: app.subLayer = { name, master, i } → L.assoc[i]
 export function subLayerOf(n, L) { const s = app.subLayer; if (!s || s.name !== n || s.master !== app.master || !L || !L.assoc) return null; const S = L.assoc[s.i]; return S && S.editable ? S : null; }
 // Ebene je Stelle der Textzeile: t.keys[i] (Show all Masters, Sonder-Ebenen aus der Layers-Palette), sonst der aktive Master
