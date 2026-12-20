@@ -50,6 +50,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(l.paths.length === 2 && J(l.paths[0].pts[0].a) === '[0,0]' && J(l.paths[1].pts[0].a) === '[200,0]', 'Alt-Ziehen Pfad: Kopie, Original bleibt');
   await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(80); l = await L();
   ok(l.paths.length === 1, 'Strg+Z entfernt die Kopie in einem Schritt');
+  // 11 Lasso: Umschalt+V, Polygon wählt nur Punkte darin
+  await setPaths(sq()); await p.keyboard.down('Shift'); await p.keyboard.press('V'); await p.keyboard.up('Shift'); await sleep(80);
+  ok(await p.evaluate(() => window.__ff.app.settings.lasso === true), 'Umschalt+V schaltet Lasso ein');
+  { const pts = [[-20, -20], [130, -20], [-20, 130]]; const s0 = await S(...pts[0]); await p.mouse.move(s0[0], s0[1]); await p.mouse.down(); for (const q of pts.slice(1).concat([pts[0]])) { const sq2 = await S(...q); for (let i = 1; i <= 5; i++) await p.mouse.move(sq2[0], sq2[1]); } await p.mouse.up(); await sleep(80); }
+  const ls = await p.evaluate(() => [...window.__ff.app.sel].sort().join(' '));
+  ok(ls === 'n:0:0 n:0:1 n:0:3', 'Lasso wählt nur die Punkte im Dreieck (' + ls + ')');
+  await p.keyboard.down('Shift'); await p.keyboard.press('V'); await p.keyboard.up('Shift'); await sleep(80);
+  ok(await p.evaluate(() => window.__ff.app.settings.lasso === false), 'nochmal Umschalt+V: Rechteck');
+  // 12 Alt+Enter: Ecke→Rund ohne Griffe zu bewegen
+  await setPaths(curve()); await p.evaluate(() => { const a = window.__ff.app; a.font.layer('A', a.master).paths[0].pts[1].smooth = false; a.sel = new Set(['n:0:1']); window.__ff.changed('sel'); });
+  await p.keyboard.down('Alt'); await p.keyboard.press('Enter'); await p.keyboard.up('Alt'); await sleep(80); l = await L(); q = l.paths[0].pts[1];
+  ok(q.smooth === true && J(q.l) === '[100,200]' && J(q.r) === '[300,200]', 'Alt+Enter: rund, Griffe unverändert');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

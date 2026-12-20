@@ -139,7 +139,9 @@ export function draw() {
     if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#f1f0ec'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
   }
   // Auswahlrahmen
-  if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur) {
+  if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur && ui.drag.lassoS) {
+    ctx.fillStyle = C.band; ctx.strokeStyle = C.bandLine; ctx.lineWidth = 1; ctx.beginPath(); ui.drag.lassoS.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur) {
     const a = ui.drag.startS, b = ui.drag.curS; ctx.fillStyle = C.band; ctx.strokeStyle = C.bandLine; ctx.lineWidth = 1;
     ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
     ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
@@ -367,7 +369,7 @@ function onMove(e) {
   if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
   const p = local(e);
-  if (d.kind === 'band') { d.cur = p; d.curS = sp; bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
+  if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
   if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
   if (d.kind === 'move') { moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
@@ -418,7 +420,7 @@ function selectDown(e, p, sp) {
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
-  if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel) }; changed('sel'); return; }
+  if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel), lasso: app.settings.lasso ? [p] : null, lassoS: app.settings.lasso ? [sp] : null }; changed('sel'); return; }
   let keys = [];
   if (h.type === 'seg') { const Pp = L.paths[h.ci], n = Pp.pts.length; keys = ['n:' + h.ci + ':' + h.i, 'n:' + h.ci + ':' + ((h.i + 1) % n)]; }
   else if (h.type === 'path') keys = L.paths[h.ci].pts.map((_, i) => 'n:' + h.ci + ':' + i);
@@ -557,11 +559,14 @@ export function moveSelection(L, orig, dv, toGrid) {
 }
 function bandSelect(d, shift, nodesOnly) {
   const L = activeLayer(); const x0 = Math.min(d.start[0], d.cur[0]), x1 = Math.max(d.start[0], d.cur[0]), y0 = Math.min(d.start[1], d.cur[1]), y1 = Math.max(d.start[1], d.cur[1]);
-  const inR = (q) => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1;
+  const inRect = (q) => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1;
+  const poly = d.lasso && d.lasso.length > 2 ? d.lasso : null;
+  const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
+  const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
   app.sel = new Set(shift ? d.base : []);
   L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
-  L.components.forEach((c, k) => { const b = pathsBounds(compPaths(c)); if (b && b.xMin >= x0 && b.xMax <= x1 && b.yMin >= y0 && b.yMax <= y1) app.sel.add('k:' + k); });
+  L.components.forEach((c, k) => { const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben
 function fixSel(ci, at, delta) {
