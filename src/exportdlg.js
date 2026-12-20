@@ -1,4 +1,5 @@
 // Flyfont – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
+import { postExport } from './ttfautohint.js';
 import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
@@ -109,6 +110,7 @@ export async function runExport(o, chosen, dir) {
   toast('Exporting …', 'info', 1200);
   await new Promise((r) => setTimeout(r, 30));
   let res; try { res = exportFonts(opts); } catch (e) { console.error(e); toast('Export failed: ' + e.message, 'err'); return; }
+  try { res = await postExport(res, opts); } catch (e) { console.error(e); (res.warnings = res.warnings || []).push('ttfautohint: ' + e.message); }
   if (o.tab === 'var') res.files = res.files.filter((f) => /\.ttf$/.test(f.name) && (opts.variable)); // nur die variable Datei
   if (!res.files.length) { toast('Nothing was exported.', 'warn'); return res; }
   let where = 'Downloads';

@@ -88,7 +88,7 @@ rows = [
 ("Export","Fehlerprüfung vor Export (Troubleshooting)","Troubleshooting export",1,"Check font before export; Klick auf Zeile öffnet Glyphe"),
 ("Hinting","PostScript-Autohinting, Stems","PS autohinting",0.5,"Engine vorhanden"),
 ("Hinting","Manuelles PS-Hinting (Hint-Werkzeug)","Manual PS hinting",0.5,"Add Horizontal/Vertical Hint, Ghost Hints (Rechtsklick, Flip), View › Show Hints, Window › Hinting Preview (Wasserfall + Pixel, mit/ohne Hints); eigenes Hint-Werkzeug und Badge-Umschalter fehlen"),
-("Hinting","TrueType-Autohinting (ttfautohint extern)","TT autohinting",0,"GPL → nur extern"),
+("Hinting","TrueType-Autohinting (ttfautohint extern)","TT autohinting",1,"Window › TrueType Autohint…: Optionen wie Glyphs-Parameter TTFAutohint options (speichern/laden), Programm-Pfad + Test; Export TTF/WOFF und Hinting Preview rufen das extern installierte ttfautohint in der Windows-App auf (GPL, nicht eingebaut)"),
 ("Hinting","Manuelles TrueType-Hinting","Manual TT hinting",0,""),
 ("Farbe/Spezial","Farbschrift COLR/CPAL, Layered color","Color fonts",1,"Palette Color Layers (anlegen, Farbe wählen, Reihenfolge, löschen, bearbeiten mit Vorschau aller Farben), Window › Color Palettes…, Export COLR/CPAL mit mehreren Paletten"),
 ("Farbe/Spezial","sbix, SVG-Farbschrift","Color fonts",0.5,"SVG-Tabelle aus Farbebenen (Häkchen im Color-Palettes-Fenster bzw. Parameter Export SVG Table); sbix/Bild-Ebenen noch nicht"),

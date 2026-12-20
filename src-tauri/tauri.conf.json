@@ -9,14 +9,33 @@
   },
   "app": {
     "windows": [
-      { "title": "Flyfont", "width": 1440, "height": 900, "minWidth": 900, "minHeight": 600, "dragDropEnabled": false }
+      {
+        "title": "Flyfont",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
     "copyright": "Flyfont",
     "category": "DeveloperTool",
     "shortDescription": "Schriftgestaltung"

@@ -411,6 +411,10 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
 
   // Was Glyphs nicht kennt (Standard-Vor-/Nachbreite usw.), bleibt in userData erhalten
   doc.userData = { 'de.glyphswerkstatt': { defaultLSB: project.defaultLSB, defaultRSB: project.defaultRSB, metricsMode: project.metricsMode, autoComposites: project.autoComposites, autoFeatures: project.autoFeatures, styleName: project.styleName, overshoot: project.overshoot, removeOverlap: project.removeOverlap } };
+  // Farbschrift-/Hinting-Schalter: auf Schrift-Ebene schreiben, wenn keine Instanz sie schon trägt (wie Glyphs-Parameter)
+  { const inI = (n) => (doc.instances || []).some((it) => (it.customParameters || []).some((x) => x.name === n)); const add = (n, v) => { if (!inI(n) && !(doc.customParameters || []).some((x) => x.name === n)) (doc.customParameters = doc.customParameters || []).push({ name: n, value: v }); };
+    if (project.svgTable) add('Export SVG Table', 1);
+    if (project.ttfAutohint && !inI('Autohint')) add('TTFAutohint options', project.ttfAutohintOptions || ''); }
   for (const w of builds[0].warnings) if (!warnings.includes(w)) warnings.push(w);
   return { text: stringifyPlist(doc), warnings, glyphCount: doc.glyphs.length, masterCount: masters.length };
 }
@@ -969,7 +973,7 @@ export function parseGlyphsFile(text, opts = {}) {
   try { const am = axisMappingsOf(d, project, axes, cp, cpF, masters); if (am) project.axisMappings = am; } catch (e) { warnings.push('Achsen-Zuordnung übersprungen: ' + e.message); }
   const mNames = masters.map((m) => m.name);
   const specialLayers = [...new Set(raws.flatMap((r) => Object.keys(r.layers).filter((k) => !mNames.includes(k))))].sort();
-  { const ta = (d.instances || []).map((it) => cp(it.customParameters, 'TTFAutohint options')).find(Boolean) || cp(d.customParameters, 'TTFAutohint options'); if (ta) { project.ttfAutohintOptions = String(ta); project.ttfAutohint = true; } }
+  { const ta = (d.instances || []).map((it) => cp(it.customParameters, 'TTFAutohint options')).find((x) => x !== undefined) ?? cp(d.customParameters, 'TTFAutohint options'); if (ta !== undefined && ta !== null) { project.ttfAutohintOptions = String(ta); project.ttfAutohint = true; } }
   if ((d.instances || []).some((it) => cp(it.customParameters, 'Autohint'))) project.ttfAutohint = true;
   if (cp(d.customParameters, 'Export SVG Table') || (d.instances || []).some((it) => cp(it.customParameters, 'Export SVG Table'))) project.svgTable = true;
   if (usesColor) { project.colorFont = true; warnings.push('Farbebenen übernommen: Export als COLR/CPAL-Farbschrift (mit Transparenz oder Verläufen als COLR Version 1).'); }

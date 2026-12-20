@@ -15,8 +15,10 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 
 Nur zum Bauen und Testen (nicht im fertigen Programm): esbuild (MIT), puppeteer-core (Apache-2.0).
 
-Nicht enthalten: GPL-Programme (z. B. ttfautohint). Falls später gewünscht, nur als
-getrenntes, austauschbares Zusatzprogramm.
+Nicht enthalten: GPL-Programme (z. B. ttfautohint). Die Windows-App kann ttfautohint als
+getrenntes Programm aufrufen (Window › TrueType Autohint…), wenn die Person es selbst
+installiert hat; Flyfont liefert es nicht mit und linkt es nicht ein. Für die Tests wird
+ttfautohint-py (GPL/FreeType, nur in der Testumgebung) benutzt.
 
 Symbole, Texte und Optik von Flyfont sind eigenständig gestaltet; kein Code und
 keine Grafiken aus Glyphs.
