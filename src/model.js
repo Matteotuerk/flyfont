@@ -19,7 +19,9 @@ export class Font {
   get masters() { return this.project.masters.map((m) => m.name); }
   reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) if (g.unicode != null) this.byUni.set(g.unicode, g); }
   glyph(name) { return this.byName.get(name); }
-  layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) g.layers[master] = newLayer(this.defaultWidth(g)); return g.layers[master]; }
+  layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) { if (!this.masters.includes(master)) return null; g.layers[master] = newLayer(this.defaultWidth(g)); } return g.layers[master]; }
+  // Ebenen-Schlüssel: Mastername oder Sonder-Ebene (Brace „{500}“, Bracket „Bold [600‹]“, Smart-Pol „Regular #Breite=oben“, Sicherung „~…“)
+  masterOfKey(name, key) { if (this.masters.includes(key)) return key; const g = this.byName.get(name); const L = g && g.layers[key]; return (L && L.meta && L.meta.master) || this.masters[0]; }
   defaultWidth(g) { if (g && g.name === 'space') return 250; const d = (this.project.customParams || []).find((c) => c && c.name === 'Default Layer Width' && !c.disabled); return d && +d.value > 0 ? +d.value : 600; }
   touch() { this.rev++; }
   glyphForChar(ch) {
@@ -40,9 +42,10 @@ export class Font {
   // Liefert alle Pfade einer Ebene, Komponenten aufgelöst (für Zeichnen, Maße, Export)
   flatPaths(name, master, depth = 0) {
     const L = this.layer(name, master); if (!L) return [];
-    const out = L.paths.slice();
+    const out = partsHook.apply ? partsHook.apply(this, name, master, L) : L.paths.slice();
+    const mk = this.masterOfKey(name, master);
     if (depth < 8) for (const c of L.components) {
-      const sub = this.smartPaths(c, master) || this.flatPaths(c.ref, master, depth + 1); const t = compMatrix(c);
+      const sub = this.smartPaths(c, mk) || this.flatPaths(c.ref, mk, depth + 1); const t = compMatrix(c);
       for (const P of sub) out.push(transformPath(P, t));
     }
     return out;
@@ -53,7 +56,7 @@ export class Font {
     const L = g.layers[master]; if (!L) return null;
     const toRaw = (paths) => ({ contours: paths.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })), anchors: [] });
     const raw = { name: g.name, layers: { [master]: toRaw(L.paths) } };
-    for (const k in g.extraLayers) if (k.startsWith(master + ' #')) raw.layers[k] = { contours: g.extraLayers[k].contours, anchors: [] };
+    for (const k in g.layers) if (k.startsWith(master + ' #')) raw.layers[k] = toRaw(g.layers[k].paths);
     try { const geo = GW.smartGeomAt(raw, axes, c.piece || {}, [{ name: master, loc: 0 }], 0); return geo.contours.map((ct, i) => ({ closed: L.paths[i] ? L.paths[i].closed : true, pts: ct.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })); } catch (e) { return null; }
   }
   bounds(name, master) { return pathsBounds(this.flatPaths(name, master)); }
@@ -98,9 +101,13 @@ export class Font {
         if (me && me.dx) shiftLayer(L, me.dx);
         g.layers[m] = L;
       }
-      // Sonder-Ebenen (Brace/Bracket/Smart) unverändert mitführen
-      if (raw) for (const k of Object.keys(raw.layers)) if (!masters.includes(k)) { (g.extraLayers = g.extraLayers || {})[k] = clone(raw.layers[k]); }
-      if (s.masterMetrics) for (const k in s.masterMetrics) if (!masters.includes(k)) { (g.extraMetrics = g.extraMetrics || {})[k] = clone(s.masterMetrics[k]); }
+      // Sonder-Ebenen (Brace/Bracket/Smart) als bearbeitbare Ebenen; Unbekanntes unverändert mitführen
+      if (raw) for (const k of Object.keys(raw.layers)) if (!masters.includes(k)) {
+        if (GW.isSpecialLayer(k)) { g.layers[k] = rawToLayer(raw.layers[k], (s.masterMetrics || {})[k], specialMeta(k, project.masters)); continue; }
+        (g.extraLayers = g.extraLayers || {})[k] = clone(raw.layers[k]);
+      }
+      if (g.extraLayers && !Object.keys(g.extraLayers).length) delete g.extraLayers;
+      if (s.masterMetrics) for (const k in s.masterMetrics) if (!masters.includes(k) && !g.layers[k]) { (g.extraMetrics = g.extraMetrics || {})[k] = clone(s.masterMetrics[k]); }
       // Übrige Einstellungen (Hints, Farbe, …) behalten
       const rest = { ...s }; for (const k of ['lsb', 'rsb', 'width', 'masterMetrics', 'components', 'leftGroup', 'rightGroup', 'unicode', 'mode', 'lsbNum', 'rsbNum']) delete rest[k];
       if (Object.keys(rest).length) g.extra = rest;
@@ -133,6 +140,14 @@ export class Font {
         s.masterMetrics[m] = b && !compOnly ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
       }
       if (g.extraLayers) for (const k in g.extraLayers) raw.layers[k] = clone(g.extraLayers[k]);
+      // Sonder-Ebenen: Umrisse samt Komponenten (aufgelöst) und Bauteilen; Sicherungs-Ebenen gehen nicht in die Schrift
+      for (const k in g.layers) {
+        if (this.masters.includes(k)) continue; const L = g.layers[k]; if (!L.meta || L.meta.kind === 'backup') continue;
+        raw.layers[k] = { contours: this.flatPaths(g.name, k).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        if (L.meta.kind === 'smart') raw.layers[k].width = L.width;
+        const b = this.bounds(g.name, k);
+        s.masterMetrics[k] = b ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
+      }
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
       { const L0 = g.layers[this.masters[0]]; const hv = { h: [], v: [] }; // Stamm-Hints für den Export (CFF)
         for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); }
@@ -160,6 +175,23 @@ export class Font {
   }
 }
 
+// Hook für Bauteile (Ecken-, Kappen-, Segment-Komponenten, Pinsel): src/parts.js setzt apply(font, name, key, L) → Pfade
+export const partsHook = { apply: null };
+// Sonder-Ebene aus dem Engine-Format
+export function specialMeta(key, masters) {
+  const b = GW.braceLocs(key); if (b) { let best = masters[0], d0 = Infinity; for (const m of masters) { const l = m.locs && m.locs.length ? m.locs : [m.loc]; const d = l.reduce((s2, v, i) => s2 + Math.abs(+v - (b[i] != null ? b[i] : +v)), 0); if (d < d0) { d0 = d; best = m; } } return { kind: 'brace', master: best && best.name }; }
+  const sp = GW.smartPoleInfo(key); if (sp) return { kind: 'smart', master: sp.master };
+  const br = GW.bracketInfo(key); if (br) return { kind: 'bracket', master: br.master };
+  return { kind: 'backup', master: masters[0] && masters[0].name };
+}
+export function rawToLayer(RL, mm, meta) {
+  const L = newLayer(600);
+  L.paths = (RL.contours || []).map((c) => { const pts = c.pts.map((p) => ({ a: p.a.slice(), l: (p.l || p.a).slice(), r: (p.r || p.a).slice(), smooth: !!p.smooth || isSmooth(p) })); if (!c.open && pts.length > 1) pts.unshift(pts.pop()); return { closed: !c.open, pts }; });
+  L.anchors = (RL.anchors || []).map((a) => ({ name: a.name, x: +a.x, y: +a.y }));
+  const b = pathsBounds(L.paths);
+  if (RL.width != null) L.width = +RL.width; else if (mm && mm.width != null && !b) L.width = +mm.width; else if (mm && b && mm.rsb != null && !isNaN(+mm.rsb)) L.width = Math.round((b.xMax + +mm.rsb) * 100) / 100; else if (mm && mm.width != null) L.width = +mm.width;
+  L.meta = meta; return L;
+}
 function isSmooth(p) {
   const d1 = [p.a[0] - p.l[0], p.a[1] - p.l[1]], d2 = [p.r[0] - p.a[0], p.r[1] - p.a[1]];
   const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2); if (l1 < 0.01 || l2 < 0.01) return false;

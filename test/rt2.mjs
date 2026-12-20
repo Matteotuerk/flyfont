@@ -1,6 +1,6 @@
 import fs from 'fs'; import * as GW from '../engine/fontbuilder.js'; import { Font } from '../src/model.js'; import { buildGlyphsText, readBackgrounds, readLayers } from '../src/glyphsio.js';
 const load = (t) => { const d = GW.parsePlist(t); const f = Font.fromEngine(GW.parseGlyphsFile(d)); readLayers(d, f); readBackgrounds(d, f); return f; };
-const strip = (f) => JSON.stringify(f.glyphs.map((g) => ({ n: g.name, k: g.keys, L: Object.fromEntries(Object.entries(g.layers).map(([m, L]) => [m, { w: Math.round(L.width), p: L.paths.map((P) => [P.closed, P.pts.map((q) => [[q.a, q.l, q.r].map((v) => v.map(Math.round)).join(), q.smooth])]), c: L.components.map((c) => [c.ref, Math.round(c.x), Math.round(c.y)]), a: L.anchors.map((a) => [a.name, Math.round(a.x), Math.round(a.y)]), b: L.background ? L.background.paths.length : 0 }])) })));
+const strip = (f) => JSON.stringify(f.glyphs.map((g) => ({ n: g.name, k: g.keys, L: Object.fromEntries(Object.entries(g.layers).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([m, L]) => [m, { w: Math.round(L.width), p: L.paths.map((P) => [P.closed, P.pts.map((q) => [[q.a, q.l, q.r].map((v) => v.map(Math.round)).join(), q.smooth])]), c: L.components.map((c) => [c.ref, Math.round(c.x), Math.round(c.y)]), a: L.anchors.map((a) => [a.name, Math.round(a.x), Math.round(a.y)]), b: L.background ? L.background.paths.length : 0 }])) })));
 let ok = 0, bad = 0;
 for (const fp of process.argv.slice(2)) {
   try {
