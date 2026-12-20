@@ -4,6 +4,7 @@ import { cmd, commands, cmdById } from './app.js';
 import { MENU_SPEC } from './main.js';
 import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
 import { readTables } from '../engine/fontbuilder.js';
+import * as GT from './glyphtools.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
 export function replaceCmd(id, menu, label, keys, run, opts = {}) {
@@ -27,6 +28,13 @@ export function onRegister(f) { hooks.push(f); }
 export function registerExtras() {
   replaceCmd('export', 'File', 'Export…', 'Ctrl+E', () => exportDlg(), { syn: 'otf ttf woff generate destination autohint overlap' });
   replaceCmd('validate', 'Edit', 'Validate Font…', '', () => showPreflight(), { syn: 'check problems errors before export' });
+  // Glyphen
+  GT.applyCustomGlyphData();
+  replaceCmd('addGlyphs', 'Glyph', 'Add Glyphs…', 'Ctrl+Shift+G', () => GT.addGlyphsDlg(), { syn: 'new create characters recipe range components' });
+  replaceCmd('glyphInfoWin', 'Window', 'Glyph Info', '', () => GT.glyphInfoWin(), { syn: 'glyph data unicode name category search' });
+  cmd('batchRename', 'Glyph', 'Batch Rename…', '', () => GT.batchRenameDlg(), { syn: 'suffix rename many glyphs list' });
+  cmd('customGlyphData', 'Glyph', 'Custom GlyphData…', '', () => GT.customGlyphDataDlg(), { syn: 'glyphdata xml names unicode own' });
+  addToMenu('Glyph', ['batchRename', 'customGlyphData']);
   for (const f of hooks) f();
-  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables });
+  if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { preflight, runExport, readTables, GT });
 }
