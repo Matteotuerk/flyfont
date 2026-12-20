@@ -69,7 +69,8 @@ export function download(name, data, type = 'application/octet-stream') {
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
   // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
-  if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }
+  if (opts.noHints) { project.psHinting = false; project.psStemHints = false; }
+  else if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }
   const insts = opts.instances && opts.instances.length ? opts.instances : [null];
   const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');

@@ -81,7 +81,8 @@ export function readLayers(d, font) {
       if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
       // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Flyfont (Pfad, Punkt)
       FL.hints = [];
-      for (const h of L.hints || []) { const plain = Object.keys(h).every((k) => ['horizontal', 'origin', 'target', 'type'].includes(k)) && (!h.type || h.type === 'Stem');
+      for (const h of L.hints || []) { if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
+        const plain = Object.keys(h).every((k) => ['horizontal', 'origin', 'target', 'type'].includes(k)) && (!h.type || h.type === 'Stem');
         const o = plain && h.origin && pairOf(h.origin), t = plain && h.target && pairOf(h.target);
         const r1 = o && t && o.length === 2 && t.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, r2 = r1 ? hintRef(shapes, !!L.shapes, t) : null;
         if (r1 && r2) { const x = { h: !!+h.horizontal, o: r1, t: r2 }; if (h.type) x.typed = true; FL.hints.push(x); } else FL.hints.push({ raw: h }); }
@@ -207,7 +208,7 @@ export function buildGlyphsText(font) {
       if (FL.anchors.length) L.anchors = anchorsOf(FL); else delete L.anchors;
       delete L.guides; delete L.guideLines;
       { const v3 = +d['.formatVersion'] >= 3; const pt = (q) => (v3 ? T(q[0], q[1]) : '{' + q[0] + ', ' + q[1] + '}'); const hs = [];
-        for (const h of FL.hints || []) { if (h.raw) { hs.push(h.raw); continue; } const o = hintOut(FL, h.o), t = hintOut(FL, h.t); if (!o || !t) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); x.target = pt(t); if (h.typed !== false) x.type = 'Stem'; hs.push(x); }
+        for (const h of FL.hints || []) { if (h.raw) { hs.push(h.raw); continue; } if (h.ghost) { const o = hintOut(FL, h.o); if (o) hs.push({ horizontal: 1, origin: pt(o), type: h.ghost === 'top' ? 'TopGhost' : 'BottomGhost' }); continue; } const o = hintOut(FL, h.o), t = hintOut(FL, h.t); if (!o || !t) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); x.target = pt(t); if (h.typed !== false) x.type = 'Stem'; hs.push(x); }
         if (hs.length) L.hints = hs; else delete L.hints; }
       if (FL.guides && FL.guides.length) { const v3 = +d['.formatVersion'] >= 3; const gk = v3 ? 'guides' : 'guideLines'; L[gk] = FL.guides.map((g) => { const o = {}; if (g.angle) o.angle = +g.angle; if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }); }
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;

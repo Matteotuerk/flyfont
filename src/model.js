@@ -153,8 +153,9 @@ export class Font {
       }
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
       { const L0 = g.layers[this.masters[0]]; const hv = { h: [], v: [] }; // Stamm-Hints für den Export (CFF)
-        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); }
-        if (hv.h.length || hv.v.length) s.hints = hv; else delete s.hints; }
+        for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
+        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); }
+        if (hv.h.length || hv.v.length || hv.g) s.hints = hv; else delete s.hints; }
       if (anyComp) { s.components = comps; if (!g.layers[this.masters[0]].paths.length) s.mode = 'components'; }
       const m0 = s.masterMetrics[this.masters[0]] || {};
       if (m0.lsb !== undefined) { s.lsb = m0.lsb; s.rsb = m0.rsb; } else s.width = m0.width;
