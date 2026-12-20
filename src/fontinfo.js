@@ -5,6 +5,7 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null;
@@ -178,7 +179,7 @@ function render() {
   if (page === 'font') body = fontPage(p);
   else if (page === 'masters') body = mastersPage(p);
   else if (page === 'instances') body = instancesPage(p);
-  else if (page === 'features') body = featuresPage(p);
+  else if (page === 'features') body = featuresPage2(p, chk);
   else if (page === 'other') body = otherPage(p);
   else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
@@ -230,13 +231,15 @@ function bind() {
     if (D.delI != null) { p.instances.splice(+D.delI, 1); selI = Math.max(0, selI - 1); render(); return; }
     if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
     if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
-    if (D.feaLine != null) { gotoLine(+D.feaLine); return; }
+    if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
+    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
     if (t.id === 'feaUpdate') { render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };
   root.oninput = (e) => { const t = e.target; const p = P();
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
+    if (page === 'features' && featuresInput(t, p)) return;
     if (t.dataset.k) { const k = t.dataset.k; let v = t.type === 'checkbox' ? t.checked : t.value;
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
@@ -273,7 +276,7 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
   const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr');
-  if (!errors.length && !warnings.length) { out.textContent = 'Alles in Ordnung.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
+  if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));
   ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + '</li>').join('');

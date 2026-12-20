@@ -14,3 +14,19 @@
 .fiVm { display: flex; flex-direction: column; gap: 1px; } .fiVm em { font-style: normal; font-size: 11px; color: var(--mut); }
 .fiVm input::placeholder { color: #9aa6b8; }
 .dlgBox.wide { width: min(760px, 94vw); }
+/* Features-Seite */
+.feaA { font-style: normal; font-size: 10px; font-weight: 600; color: var(--acc); background: var(--accSoft); border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: 1px; }
+.fiSideList .feaTog { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--mut); padding: 0 10px 4px 12px; margin-top: -3px; cursor: pointer; }
+.fiSideList button.feaGen b { font-weight: 500; color: #3b4a63; }
+.feaGenBox { border: 1px solid var(--line2); border-radius: 8px; margin: 8px 0; background: #f8fbff; }
+.feaGenHead { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.feaGenHead .chk { display: flex; gap: 6px; align-items: center; } .feaGenHead .pbtn { padding: 0 10px; }
+.feaGenCode { margin: 0; padding: 8px 12px; max-height: 300px; overflow: auto; font: 12px/18px Consolas, "Cascadia Mono", monospace; color: #2b3546; }
+.feaGenBox .hint { padding: 0 10px 8px; }
+.feaPick { border: 1px solid var(--line2); border-radius: 8px; margin: 8px 0; padding: 6px; background: #fff; }
+.feaPickHead { display: flex; align-items: center; padding: 2px 4px 6px; } .feaPickHead .pbtn { width: 24px; height: 22px; }
+.feaPick > button { display: grid; grid-template-columns: 300px 1fr; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+.feaPick > button:hover { background: var(--accSoft); } .feaPick code { font: 12px Consolas, monospace; color: var(--accInk); } .feaPick em { font-style: normal; color: var(--mut); }
+.ckGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.ckPrev { font: 12px Consolas, monospace; background: var(--panel); border-radius: 6px; padding: 6px 8px; min-height: 28px; margin: 8px 0 0; color: var(--accInk); }
+.feaSS { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; } .feaSS .fiGrpT, .feaSS .hint { grid-column: 1 / -1; padding-left: 0; }
