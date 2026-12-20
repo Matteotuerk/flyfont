@@ -84,12 +84,12 @@ export function readLayers(d, font) {
       FL.hints = [];
       delete FL.parts;
       for (const h of L.hints || []) {
-        if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         // Bauteile (Corner/Cap/Segment/Brush): Bezug auf Flyfont-Punkte umrechnen, damit sie beim Bearbeiten richtig bleiben
         const pk = String(h.type || '').toLowerCase();
         if (['corner', 'cap', 'segment', 'brush'].includes(pk) && h.name) { const o = h.origin != null ? pairOf(h.origin) : null; const t = h.target != null && h.target !== '' && /^\s*[({]?\s*-?\d/.test(String(Array.isArray(h.target) ? h.target.join(',') : h.target)) ? pairOf(h.target) : null;
           const at = o && o.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, to = at && t && t.length === 2 ? hintRef(shapes, !!L.shapes, t) : null;
           if (at || (pk === 'brush' && !o)) { const x = { type: pk, name: String(h.name) }; if (at) x.at = at; if (to) x.to = to; const rest = { ...h }; for (const k of ['type', 'name', 'origin', 'target']) delete rest[k]; if (h.target != null && !to) rest.target = h.target; if (Object.keys(rest).length) x.raw = rest; (FL.parts = FL.parts || []).push(x); continue; } }
+        if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         const plain = Object.keys(h).every((k) => ['horizontal', 'origin', 'target', 'type'].includes(k)) && (!h.type || h.type === 'Stem');
         const o = plain && h.origin && pairOf(h.origin), t = plain && h.target && pairOf(h.target);
         const r1 = o && t && o.length === 2 && t.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, r2 = r1 ? hintRef(shapes, !!L.shapes, t) : null;
