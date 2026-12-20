@@ -1,6 +1,7 @@
 # Flyfont – Testversion (Stufe 1, englische Oberfläche)
 
 **Starten:** `Flyfont.html` doppelklicken (Chrome oder Edge). Kein Installieren nötig.
+**Oder als Windows-Programm:** auf GitHub unter Actions › neuester Lauf „Windows-App bauen“ › Artifacts › **Flyfont-Windows** herunterladen, entpacken, Installer (.exe) starten.
 
 ## Aufbau (wie Glyphs)
 - **Menüs** wie in Glyphs: File, Edit, Glyph, Path, Filter, View, Script, Window, Help – gleiche Namen und Reihenfolge. Was noch fehlt, ist grau mit „soon“ markiert. Eigene Zusätze stehen jeweils am Ende des Menüs.
@@ -25,5 +26,9 @@
 11. **Overshoots**: File › Font Info › Masters › Overshoots – pro Master; die Zonen erscheinen als helle Bänder an den Metriklinien.
 12. Schrift mit mehreren Mastern: Edit › Edit All Masters at Once (Strg+Alt+Umschalt+M), Punkt verschieben → alle Master. View › Show Master Compatibility (Strg+Alt+N) zeigt die Master übereinander.
 13. Strg+S speichern, File › Export (Strg+E) → OTF/TTF/WOFF.
+14. **Ziehen wie Glyphs:** Alt-Ziehen am runden (grünen) Punkt lässt ihn zwischen den Griffen gleiten; Alt-Ziehen an einer Ecke bewegt sie ohne Griffe; Alt-Ziehen am Griff behält den Winkel; Strg+Alt-Ziehen am Griff macht den Gegengriff gleich lang; Strg+Alt-Ziehen am Punkt = Nudge.
+15. **Kurvensegment direkt ziehen** formt die Kurve (Griffe passen sich an), mit Alt bleiben die Griffwinkel. Alt-Ziehen an einem ganz gewählten Pfad = Kopie.
+16. **Umschalt+V** schaltet zwischen Rechteck- und Lasso-Auswahl. **Alt+Enter** macht eine Ecke rund, ohne die Griffe zu bewegen.
+17. **Schriftinfo (Strg+I)** ist jetzt ein Fenster mit Reitern oben: Font · Masters · Exports · Features · Other · Notes. Ausprobieren: Achse mit + hinzufügen, Custom Parameter mit + suchen (jede Zeile hat eine Erklärung), Masters links wählen und Overshoots in den Metrik-Zeilen ändern, bei Exports „+ › Add Instance for each Master“, Style Linking (Bold of Regular), unter Other „with Shift“ auf 20 setzen und dann Umschalt+Pfeil probieren, UPM eintippen und „Scale…“ klicken.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
