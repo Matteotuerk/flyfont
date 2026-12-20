@@ -1,0 +1,104 @@
+// Flyfont – Komponenten-Extras wie im Glyphs-3-Info-Feld und in der Seitenleiste:
+// Schrägstellung (slant), Bezugspunkt 3×3 mit Position/Größe der Komponente, Kästchen Mask und Reverse.
+import { app, activeLayer, editLayer, toast, hooks } from './app.js';
+import { compMatrix, transformPath, pathsBounds } from './model.js';
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => String(Math.round(n * 100) / 100);
+const isEdit = () => { const t = app.tabs[app.tab]; return t && t.type !== 'font'; };
+const selComps = () => { const L = activeLayer(); if (!L) return []; return [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).filter((i) => L.components[i]); };
+const origin = () => app.settings.ibOrigin ?? 6; // 0 = oben links … 8 = unten rechts
+function compBounds(c) {
+  const f = app.font; const sub = f.smartPaths(c, f.masterOfKey(c.ref, app.master)) || f.flatPaths(c.ref, app.master);
+  return pathsBounds(sub.map((P) => transformPath(P, compMatrix(c))));
+}
+const refOf = (b, o) => [b.xMin + (b.xMax - b.xMin) * (o % 3) / 2, b.yMax - (b.yMax - b.yMin) * Math.floor(o / 3) / 2];
+
+// Zusatz für das Info-Feld bei genau einer gewählten Komponente: Schrägstellung, dann Bezugspunkt + X/Y/W/H
+export function compInfoExtra(c, f) {
+  const sl = c.slant ? +c.slant[0] || 0 : 0;
+  let h = f('ib_cslant', '⫽', fmt(sl) + '°', { title: 'Slant in degrees (positive leans to the right)' });
+  const b = compBounds(c); if (!b) return h;
+  const o = origin(); const r = refOf(b, o);
+  h += '<div class="ib-refrow"><span class="ib-ref" title="Reference point for X/Y and for W/H of the component">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === o ? 'on' : '') + '"></button>').join('') + '</span><span>Position and size</span></div>' +
+    f('ib_cbx', 'X', fmt(r[0]), { title: 'Position of the reference point (moves the component)' }) + f('ib_cby', 'Y', fmt(r[1]), { title: 'Position of the reference point (moves the component)' }) +
+    f('ib_cbw', 'W', fmt(b.xMax - b.xMin), { title: 'Width of the component (scales it around the reference point)' }) + f('ib_cbh', 'H', fmt(b.yMax - b.yMin), { title: 'Height of the component (scales it around the reference point)' });
+  return h;
+}
+// Eingaben aus diesen Feldern; true = erledigt
+export function compInfoChange(id, v) {
+  if (!/^ib_c(slant|bx|by|bw|bh)$/.test(id)) return false;
+  const k = selComps()[0]; if (k == null) return true;
+  const num = parseFloat(String(v).replace(',', '.').replace(/[%°]/g, '')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return true; }
+  const key = id.slice(4);
+  if (key === 'slant') {
+    if (Math.abs(num) >= 89) { toast('Slant must be between −89° and 89°.', 'warn'); return true; }
+    editLayer('Slant Component', (L) => { const c = L.components[k]; const y = c.slant ? +c.slant[1] || 0 : 0; if (num || y) c.slant = [num, y]; else delete c.slant; });
+    return true;
+  }
+  editLayer(key === 'bx' || key === 'by' ? 'Move Component' : 'Scale Component', (L) => {
+    const c = L.components[k]; const b = compBounds(c); if (!b) return; const o = origin(); const r = refOf(b, o);
+    if (key === 'bx') c.x = Math.round(((+c.x || 0) + num - r[0]) * 100) / 100;
+    else if (key === 'by') c.y = Math.round(((+c.y || 0) + num - r[1]) * 100) / 100;
+    else {
+      const cur = key === 'bw' ? b.xMax - b.xMin : b.yMax - b.yMin; if (cur < 0.01 || num === 0) return; const fct = num / cur;
+      if (c.sx == null) { c.sx = 1; c.sy = 1; }
+      if (key === 'bw') c.sx = Math.round(c.sx * fct * 100000) / 100000; else c.sy = Math.round(c.sy * fct * 100000) / 100000;
+      if (c.sx === 1 && c.sy === 1) { delete c.sx; delete c.sy; }
+      const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; // Bezugspunkt bleibt stehen
+    }
+  });
+  return true;
+}
+
+// Seitenleiste „Component“: Mask und Reverse (wie Glyphs 3)
+function compPalette(pal) {
+  if (!isEdit()) return ''; const ks = selComps(); if (!ks.length) return ''; const L = activeLayer();
+  const all = (k) => ks.every((i) => L.components[i].attr && +L.components[i].attr[k] === 1);
+  const chk = (k, label, tip) => '<label class="chk" title="' + esc(tip) + '"><input type="checkbox" data-cattr="' + k + '"' + (all(k) ? ' checked' : '') + '> ' + label + '</label>';
+  return pal('component', 'Component', '<div class="prow">' + chk('mask', 'Mask', 'The component cuts its shape out of the other shapes of this glyph') + chk('reverse', 'Reverse', 'Reverse the path direction of the component (e.g. to punch a counter)') + '</div>');
+}
+function onSidebar(e) {
+  const t = e.target; if (e.type !== 'change' || !t.dataset || !t.dataset.cattr) return; const key = t.dataset.cattr; const on = t.checked; const ks = selComps(); if (!ks.length) return;
+  editLayer(key === 'mask' ? 'Mask Component' : 'Reverse Component', (L) => { for (const k of ks) { const c = L.components[k]; if (on) c.attr = { ...(c.attr || {}), [key]: 1 }; else if (c.attr) { delete c.attr[key]; if (!Object.keys(c.attr).length) delete c.attr; } } });
+  toast(key === 'mask' ? (on ? 'Mask on: the component cuts out of the other shapes.' : 'Mask off.') : (on ? 'Reverse on: path direction of the component is reversed.' : 'Reverse off.'), 'ok');
+}
+// Komponentenname im Info-Feld: Suchliste mit Vorschau und Unicode (Auswahl tauscht die Komponente)
+let pop = null, hits = [], hi = -1;
+function glyphSVG(name) {
+  const f = app.font; const P = f.flatPaths(name, app.master); const b = pathsBounds(P); if (!b) return '<svg width="28" height="28"></svg>';
+  const s = 24 / Math.max(b.xMax - b.xMin, b.yMax - b.yMin, 1); const ox = 14 - (b.xMin + b.xMax) / 2 * s, oy = 14 + (b.yMin + b.yMax) / 2 * s; const m = (p) => (p[0] * s + ox).toFixed(1) + ' ' + (oy - p[1] * s).toFixed(1);
+  let d = ''; for (const Q of P) { const q = Q.pts; if (!q.length) continue; d += 'M' + m(q[0].a); for (let i = 1; i <= q.length; i++) { if (i === q.length && !Q.closed) break; const a = q[i - 1], c = q[i % q.length]; d += 'C' + m(a.r) + ' ' + m(c.l) + ' ' + m(c.a); } if (Q.closed) d += 'Z'; }
+  return '<svg width="28" height="28" viewBox="0 0 28 28"><path d="' + d + '" fill="#2b3a5c"/></svg>';
+}
+function closePop() { if (pop) pop.hidden = true; hits = []; hi = -1; }
+function openPop(inp) {
+  if (!pop) { pop = document.createElement('div'); pop.id = 'compPick'; pop.className = 'compPick'; document.body.appendChild(pop);
+    pop.addEventListener('mousedown', (e) => { const it = e.target.closest('[data-cp]'); if (!it) return; e.preventDefault(); pick(+it.dataset.cp); }); }
+  const q = inp.value.trim().toLowerCase(); const cur = app.tabs[app.tab]; const self = cur && cur.text ? cur.text[cur.active] : null;
+  const all = app.font.glyphs.filter((g) => g.name !== self);
+  const score = (g) => { const n = g.name.toLowerCase(); return !q ? 1 : n === q ? 4 : n.startsWith(q) ? 3 : n.includes(q) ? 2 : 0; };
+  hits = all.map((g) => [g, score(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 30).map((x) => x[0]);
+  hi = hits.length ? 0 : -1;
+  pop.innerHTML = hits.length ? hits.map((g, i) => '<div class="cpRow' + (i === hi ? ' on' : '') + '" data-cp="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>';
+  const r = inp.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.width = Math.max(220, r.width) + 'px';
+  pop.hidden = false; const h = pop.offsetHeight; pop.style.top = (r.top - h - 4 > 8 ? r.top - h - 4 : r.bottom + 4) + 'px';
+}
+function mark() { if (!pop) return; pop.querySelectorAll('.cpRow').forEach((el, i) => el.classList.toggle('on', i === hi)); const el = pop.querySelector('.cpRow.on'); if (el) el.scrollIntoView({ block: 'nearest' }); }
+function pick(i) { const g = hits[i]; const inp = document.getElementById('ib_cref'); closePop(); if (!g || !inp) return; inp.value = g.name; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+
+let init = false;
+export function initCompAttr() {
+  hooks.palettes.push(compPalette);
+  if (init) return; init = true;
+  const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
+  document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });
+  document.addEventListener('input', (e) => { if (e.target.id === 'ib_cref') openPop(e.target); });
+  document.addEventListener('focusout', (e) => { if (e.target.id === 'ib_cref') setTimeout(closePop, 120); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'ib_cref' || !pop || pop.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (hits.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; mark(); } }
+    else if (e.key === 'Enter' && hi >= 0 && hits[hi] && e.target.value.trim() !== hits[hi].name && !app.font.glyph(e.target.value.trim())) { e.target.value = hits[hi].name; closePop(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); closePop(); }
+  }, true);
+}

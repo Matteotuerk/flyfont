@@ -323,6 +323,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
           if (+c.angle) sh.angle = +c.angle;
           if (Math.abs(px) > 0.001 || Math.abs(py) > 0.001) sh.pos = T(Math.round(px * 1000) / 1000, Math.round(py * 1000) / 1000);
           if (c.sx != null && (+c.sx !== 1 || +c.sy !== 1)) sh.scale = T(+c.sx, +c.sy);
+          if (c.slant) sh.slant = T(+c.slant[0], +c.slant[1]);
           return sh;
         });
       } else if (g.contours.length) {

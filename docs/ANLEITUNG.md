@@ -108,3 +108,7 @@ B7. **Ligatur-Anker**: Glyphe f_f_i anlegen (Glyph › Add Glyphs), Strg+U: top_
 B8. **Akzent an Ligatur hängen**: in einer Glyphe aus Ligatur + acutecomb den Akzent wählen, Rechtsklick › Attach to Anchor › top_2. Glyph › Realign Components lässt ihn dort.
 B9. **Automatische Ausrichtung**: Komponente wählen, Rechtsklick › Disable Automatic Alignment; danach bleibt sie beim Realign stehen.
 B10. **Wo wird eine Glyphe benutzt?** Rechtsklick auf acutecomb (Übersicht oder Komponente in der Edit-Ansicht) › Show all glyphs using this glyph as component: ein neuer Reiter zeigt alle Glyphen mit diesem Teil.
+B11. **Komponente im Info-Feld:** neben Drehung gibt es jetzt Schrägstellung (⫽, in Grad) und darunter Bezugspunkt, Position (X/Y) und Größe (W/H) der Komponente. Ins Namensfeld klicken öffnet eine Suchliste mit Vorschau und Unicode, Enter oder Klick tauscht die Komponente.
+B12. **Seitenleiste „Component“** (bei gewählter Komponente): Mask schneidet die Komponente aus den übrigen Formen aus, Reverse kehrt ihre Richtung um (z. B. für eine Punze). Bei mehreren Mastern bekommen auch Komponenten eine eigene Tönung und Nummer.
+B13. **Rechtsklick auf eine Komponente** wie in Glyphs: Make First, Decompose, Disable Automatic Alignment, Lock Component, … Show Glyph in Font View. Gesperrte Komponenten lassen sich nicht mehr anklicken; Rechtsklick › Unlock Components.
+B14. **Anker anklicken** (z. B. „top“ im o): alle Akzente, die an diesen Anker passen, erscheinen grau darüber.
