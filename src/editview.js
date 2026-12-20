@@ -1,6 +1,7 @@
 // Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
+import { drawGhostHints } from './hinting.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
@@ -247,7 +248,8 @@ function drawActive(it, T) {
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
   // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)
-  for (const h of (L.hints || []).filter((x) => !x.raw)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
+  if (app.settings.showHints !== false) drawGhostHints(ctx, L, T, LF.width);
+  for (const h of (L.hints || []).filter((x) => !x.raw && !x.ghost && app.settings.showHints !== false)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
     ctx.fillStyle = 'rgba(214,137,16,0.13)'; ctx.strokeStyle = 'rgba(214,137,16,0.8)'; ctx.lineWidth = 1;
     if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
     else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
