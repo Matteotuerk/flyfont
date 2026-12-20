@@ -23,7 +23,7 @@ import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
-import { initParts } from './parts.js';
+import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
 
@@ -340,7 +340,7 @@ function renderSidebar() {
     '<div class="tIcons">' + T('pathUnion', sv('<path d="M3 3 H12 V8 H17 V17 H8 V12 H3 Z" fill="currentColor" opacity=".85"/>'), 'Union (merge selected paths, or all)') +
     T('pathSubtract', sv('<path d="M3 3 H12 V8 H8 V12 H3 Z" fill="currentColor" opacity=".85"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/>'), 'Subtract the selected paths from the others') +
     T('pathIntersect', sv('<rect x="3" y="3" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="4" height="4" fill="currentColor"/>'), 'Intersect the selected paths with the others') + '</div>';
-  const L = g && app.font.layer(name, app.master);
+  const L = g && (activeLayer() || app.font.layer(name, app.master));
   const anchors = (L && L.anchors.length ? L.anchors.map((a, k) => '<div class="layerRow' + (app.sel.has('a:' + k) ? ' on' : '') + '" data-anchor="' + k + '"><span class="dot" style="background:#e0573b"></span><span>' + esc(a.name) + '</span><span class="k">' + fmt(a.x) + ', ' + fmt(a.y) + '</span></div>').join('') : '<div class="muted" style="padding:2px 0 6px">No anchors.</div>') +
     '<div class="prow"><button class="pbtn" data-cmd="addAnchor">Add…</button><button class="pbtn" data-cmd="autoAnchors" title="Set typical anchors (top, bottom …)">Automatic</button></div>';
   // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
@@ -359,10 +359,10 @@ function renderSidebar() {
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
-  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
 // =============== Vorschau unten ===============
@@ -849,6 +849,14 @@ function registerCommands() {
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
   cmd('connectNodes', 'Path', 'Connect Nodes', '', connectNodes, { enabled: () => S() && openEnds().length === 2 });
   cmd('closePaths', 'Path', 'Close Open Paths', '', closePaths, { enabled: () => E() && activeLayer().paths.some((P) => !P.closed) });
+  // Flyfont-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
+  const openTargets = (L) => { const sel = new Set(selNodes().map(([ci]) => ci)); const all = L.paths.map((P, ci) => ci).filter((ci) => !L.paths[ci].closed && L.paths[ci].pts.length > 1); const s2 = all.filter((ci) => sel.has(ci)); return s2.length ? s2 : all; };
+  cmd('closePathSmooth', 'Path', 'Close Path Smoothly', '', () => editLayer('Close Path', (L) => { for (const ci of openTargets(L)) { const P = L.paths[ci]; const F = P.pts[0], Ln = P.pts[P.pts.length - 1];
+      if (len(sub(F.a, Ln.a)) < 0.5) { F.l = Ln.l.slice(); P.pts.pop(); P.closed = true; F.smooth = !same(F.l, F.a) && !same(F.r, F.a); continue; }
+      if (!same(F.r, F.a)) { F.l = sub(F.a, sub(F.r, F.a)).map((v) => Math.round(v * 10) / 10); F.smooth = true; }
+      if (!same(Ln.l, Ln.a)) { Ln.r = sub(Ln.a, sub(Ln.l, Ln.a)).map((v) => Math.round(v * 10) / 10); Ln.smooth = true; }
+      P.closed = true; } }), { enabled: () => E() && activeLayer().paths.some((P) => !P.closed), syn: 'close path smooth mirror handles illustrator join' });
+  hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && activeLayer() && activeLayer().paths.some((P) => !P.closed) ? ids.concat(['-', 'closePathSmooth']) : ids));
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
@@ -1268,7 +1276,7 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };

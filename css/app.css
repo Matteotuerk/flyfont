@@ -507,6 +507,12 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .stkSeg { flex: 1; height: 24px; border: 0; background: #fff; font: 11px var(--font); color: var(--ink); cursor: pointer; }
 .stkSeg + .stkSeg { border-left: 1px solid var(--line2); }
 .stkSeg.on { background: #e3edfc; color: #1f4fae; }
+
+/* Spiegel-Symbole größer (juju) */
+.tFlip { gap: 8px; align-items: center; }
+.tFlip button { width: 44px !important; height: 44px !important; }
+.tFlip button svg { width: 32px; height: 32px; }
+.fitDots .fitPm { font-size: 13px; color: var(--mut); width: 10px; text-align: center; user-select: none; }
 /* Farbebenen und Paletten */
 .clRow { gap: 6px; } .clRow.off { opacity: .55; }
 .clRow .clN { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clRow .clN em { color: var(--mut); font-style: normal; font-size: 11px; }

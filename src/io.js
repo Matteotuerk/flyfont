@@ -22,7 +22,7 @@ export function setFont(f, fileName, handle) {
   app.tabs = [{ type: 'font' }]; app.tab = 0; clearUndo();
   remember(fileName);
   changed('font'); window.dispatchEvent(new CustomEvent('ff-fontloaded'));
-  const w = (f.warnings || []).filter((x) => !/Glyphs-4-Format gelesen|übernommen/.test(x));
+  const w = (f.warnings || []).filter((x) => !/Glyphs-4-Format gelesen|übernommen|Zusatz-Ebene/.test(x));
   if (w.length) toast(w.length + ' note(s) while opening: ' + enWarn(w[0]), 'warn', 8000);
 }
 function remember(name) { const r = app.settings.recent.filter((x) => x !== name); r.unshift(name); app.settings.recent = r.slice(0, 8); saveSettings(); }

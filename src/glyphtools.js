@@ -1,0 +1,180 @@
+// Flyfont – Glyphen: Add Glyphs mit Rezepten (a+b=c, @Anker, Bereiche A:Z), Batch Rename, Glyph-Info-Fenster, eigene GlyphData
+import { app, editFont, toast, saveSettings, changed } from './app.js';
+import { dialog, addGlyphsFrom, renameGlyph } from './main.js';
+import { pathsBounds } from './model.js';
+import * as GW from '../engine/fontbuilder.js';
+import { GD_ROWS, GD_CATS, GD_SUBS, GD_CASES, GD_SCRIPTS } from '../engine/glyphdata.js';
+import { setCustomGlyphData, customGlyphCount } from '../engine/names.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const wide = (on) => { const b = $('.dlgBox'); if (b) b.classList.toggle('wide', !!on); };
+
+// ================= Rezepte =================
+// "a+acutecomb=aacute", "a+ogonekcomb@ogonek=aogonek", "f+f+i=f_f_i", "exclam=exclamdown", Bereiche "A:Z" / "uni0410:uni042F"
+export function parseRecipe(tok) {
+  const m = /^([^=]+)=([A-Za-z_.][\w.\-]*)$/.exec(tok); if (!m) return null;
+  const parts = m[1].split('+').map((x) => { const [ref, anchor] = x.split('@'); return { ref: ref.trim(), anchor: anchor ? anchor.trim() : null }; }).filter((x) => x.ref);
+  return parts.length ? { target: m[2], parts } : null;
+}
+export function expandRange(tok) {
+  const m = /^(.+):(.+)$/.exec(tok); if (!m || tok.includes('=')) return null;
+  const cp = (s) => { if ([...s].length === 1) return s.codePointAt(0); const c = GW.charFromName(s); return c ? c.codePointAt(0) : null; };
+  const a = cp(m[1]), b = cp(m[2]); if (a == null || b == null || b < a || b - a > 2000) return null;
+  const out = []; for (let c = a; c <= b; c++) { const ch = String.fromCodePoint(c); if (/\p{Cn}|\p{Cc}/u.test(ch)) continue; out.push(app.font.glyphForChar(ch)); } return out;
+}
+// Glyphe aus Komponenten bauen (alle Master). Marken setzen sich auf passende Anker; ohne Anker: nebeneinander (Ligatur) bzw. mittig darüber
+export function buildRecipe(f, rec) {
+  const miss = rec.parts.filter((p) => !f.glyph(p.ref)).map((p) => p.ref); if (miss.length) return miss;
+  if (!f.glyph(rec.target)) f.addGlyph(rec.target);
+  const info = GW.glyphInfo(rec.target) || {};
+  const isMark = (n) => { const i = GW.glyphInfo(n) || {}; return i.category === 'Mark'; };
+  const liga = rec.parts.length > 1 && (info.subCategory === 'Ligature' || rec.parts.every((p) => !isMark(p.ref)));
+  for (const m of f.masters) {
+    const L = f.layer(rec.target, m); L.paths = []; L.components = []; L.anchors = []; let x0 = 0;
+    rec.parts.forEach((p, k) => {
+      const C = f.layer(p.ref, m); let x = 0, y = 0, placed = k === 0;
+      if (k > 0 && liga && !isMark(p.ref)) { x = x0; placed = true; }
+      if (!placed) {
+        const want = p.anchor ? [p.anchor] : C.anchors.filter((a) => a.name[0] === '_').map((a) => a.name.slice(1));
+        for (const an of want) { const ma = C.anchors.find((a) => a.name === '_' + an) || { x: 0, y: 0 };
+          for (let j = k - 1; j >= 0 && !placed; j--) { const H = f.layer(rec.parts[j].ref, m); const ha = H.anchors.find((q) => q.name === an); if (ha) { x = ha.x + L.components[j].x - ma.x; y = ha.y + L.components[j].y - ma.y; placed = true; } }
+          if (placed) break; }
+      }
+      if (!placed) { const bb = f.bounds(rec.parts[0].ref, m), cb = pathsBounds(C.paths); if (bb && cb) x = (bb.xMin + bb.xMax) / 2 - (cb.xMin + cb.xMax) / 2; }
+      L.components.push({ ref: p.ref, x: Math.round(x), y: Math.round(y) }); if (k === 0 || (liga && !isMark(p.ref))) x0 = k === 0 ? C.width : x0 + C.width;
+    });
+    L.width = liga ? x0 : f.layer(rec.parts[0].ref, m).width;
+  }
+  return [];
+}
+// Text aus dem Add-Glyphs-Feld: Rezepte und Bereiche selbst, alles andere wie bisher
+export function addGlyphsText(txt) {
+  const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [];
+  for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; } plain.push(t); }
+  if (plain.length) addGlyphsFrom(plain.join(' '));
+  if (!recs.length) return;
+  const bad = [], made = [];
+  editFont('Add Glyphs', (f) => { for (const r of recs) { const miss = buildRecipe(f, r); if (miss.length) bad.push(r.target + ' (missing: ' + miss.join(', ') + ')'); else made.push(r.target); } });
+  if (made.length) { app.fontSel = new Set([...(plain.length ? app.fontSel : []), ...made]); changed('font'); }
+  toast((made.length ? made.length + ' glyph(s) built from recipes: ' + made.slice(0, 5).join(', ') + (made.length > 5 ? ' …' : '') : '') + (bad.length ? (made.length ? ' · ' : '') + 'Not built: ' + bad.slice(0, 3).join('; ') : ''), bad.length ? 'warn' : 'ok', 5000);
+}
+export async function addGlyphsDlg() {
+  const r = await dialog('Add Glyphs', '<p>Characters, glyph names or recipes, separated by spaces.</p><textarea id="dlgAdd" rows="4" placeholder="ä ö ü ß a.sc A:Z f+f+i=f_f_i"></textarea>' +
+    '<div class="hint agHelp"><b>ä ö ü</b> characters · <b>a.ss01 f_i</b> names · <b>A:Z</b> a range · <b>a+acutecomb=aacute</b> build from components · <b>a+ogonekcomb@ogonek=aogonek</b> on a certain anchor · <b>exclam=exclamdown</b> one component</div>', [{ label: 'Cancel' }, { label: 'Generate', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; addGlyphsText($('#dlgAdd') ? $('#dlgAdd').value : '');
+}
+
+// ================= Batch Rename =================
+export function batchPlan(names, mode, a, b) {
+  const out = []; let err = null;
+  if (mode === 'find') { if (!a) return { list: [] }; let re; try { re = b === true ? new RegExp(a, 'g') : null; } catch (e) { return { err: 'Invalid regular expression: ' + e.message, list: [] }; } }
+  for (const n of names || []) {
+    let m = n;
+    if (mode === 'addSuffix') { const s = String(a || '').replace(/^\.?/, '.'); if (s === '.') continue; m = n + s; }
+    else if (mode === 'removeSuffix') { const s = String(a || '').replace(/^\.?/, '.'); if (s === '.') continue; if (!n.endsWith(s)) continue; m = n.slice(0, -s.length); }
+    else if (mode === 'replaceSuffix') { const s1 = String(a || '').replace(/^\.?/, '.'), s2 = String(b || '').replace(/^\.?/, '.'); if (!n.endsWith(s1)) continue; m = n.slice(0, -s1.length) + (s2 === '.' ? '' : s2); }
+    if (m !== n && m) out.push([n, m]);
+  }
+  if (mode === 'list') { for (const line of String(a || '').split(/\n|,/)) { const mm = /^\s*([^\s=]+)\s*=\s*([^\s=]+)\s*$/.exec(line); if (mm && app.font.glyph(mm[1])) out.push([mm[1], mm[2]]); else if (line.trim()) err = err || 'Not understood or not in the font: “' + line.trim() + '”'; } }
+  return { list: out, err };
+}
+// Viele Glyphen in einem Schritt umbenennen (ein Rückgängig-Schritt); Komponenten, Kerning, Features, Metrik-Schlüssel und Reiter folgen.
+// Über Zwischennamen, damit auch Tausche (a=b, b=a) gehen.
+export function applyRenames(list) {
+  const sources = new Set(list.map((x) => x[0])); const bad = [];
+  for (const [, n] of list) { if (!/^[A-Za-z_.][\w.\-]*$/.test(n)) bad.push(n + ' (invalid)'); else if (app.font.glyph(n) && !sources.has(n)) bad.push(n); }
+  if (new Set(list.map((x) => x[1])).size !== list.length) bad.push('two glyphs would get the same name');
+  if (bad.length) return { ok: 0, bad };
+  const map = new Map(list); const ren = (n) => (map.has(n) ? map.get(n) : n);
+  const B = "[\\s\\[\\]()',;]"; const feaRe = list.length ? new RegExp('(^|' + B + ')(' + list.map(([o]) => o.replace(/[.*+?^${}()|[\]\\\-]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|') + ')(?=' + B + '|$)', 'g') : null;
+  editFont('Batch Rename', (f) => {
+    for (const g of f.glyphs) { if (map.has(g.name)) { g.name = map.get(g.name); const info = GW.glyphInfo(g.name); if (info && info.unicode != null && g.unicode == null && !f.glyphs.some((x) => x.unicode === info.unicode)) g.unicode = info.unicode; } }
+    for (const g of f.glyphs) { for (const m in g.layers) for (const c of g.layers[m].components) c.ref = ren(c.ref); for (const k of ['lsb', 'rsb', 'width']) if (g.keys && g.keys[k]) g.keys[k] = g.keys[k].replace(/^(=\|?)([A-Za-z_.][\w.\-]*)/, (m0, a, n) => a + ren(n)); }
+    for (const k of f.project.kerning || []) { k.left = ren(k.left); k.right = ren(k.right); }
+    if (f.project.features && feaRe) f.project.features = f.project.features.replace(feaRe, (m0, a, n) => a + ren(n));
+    f.reindex();
+  });
+  for (const t of app.tabs) if (t.text) t.text = t.text.map(ren);
+  app.fontSel = new Set([...app.fontSel].map(ren));
+  return { ok: list.length, bad: [], targets: list.map((x) => x[1]) };
+}
+export async function batchRenameDlg() {
+  const sel = [...app.fontSel].filter((n) => app.font.glyph(n)); const scope = sel.length ? sel : app.font.glyphs.map((g) => g.name);
+  const body = '<div class="seg brSeg"><button class="segB on" data-br="addSuffix">Add Suffix</button><button class="segB" data-br="removeSuffix">Remove Suffix</button><button class="segB" data-br="replaceSuffix">Replace Suffix</button><button class="segB" data-br="list">Rename List</button></div>' +
+    '<p class="muted">' + (sel.length ? sel.length + ' selected glyph(s)' : 'All glyphs (nothing selected)') + '. Components, kerning, features and metrics keys follow the new names.</p>' +
+    '<div id="brFields"></div><div class="hint" id="brPrev"></div>';
+  let mode = 'addSuffix';
+  const fields = () => { $('#brFields').innerHTML = mode === 'list' ? '<textarea id="brA" rows="5" placeholder="a=a.ss01\na.ss01=a" spellcheck="false"></textarea><div class="hint">One rename per line: old=new. Swaps work too.</div>' : mode === 'replaceSuffix' ? '<div class="brRow"><input id="brA" placeholder=".alt" spellcheck="false"><span>→</span><input id="brB" placeholder=".ss01" spellcheck="false"></div>' : '<input id="brA" placeholder="' + (mode === 'addSuffix' ? '.sc' : '.alt') + '" spellcheck="false">'; preview(); const f = $('#brA'); if (f) f.focus(); };
+  const plan = () => batchPlan(mode === 'list' ? null : scope, mode, ($('#brA') || {}).value, ($('#brB') || {}).value);
+  const preview = () => { const pv = plan(); $('#brPrev').textContent = pv.err ? pv.err : pv.list.length ? pv.list.slice(0, 5).map(([a, b]) => a + ' → ' + b).join(',  ') + (pv.list.length > 5 ? '  … (' + pv.list.length + ')' : '') : 'Nothing to rename.'; };
+  const pr = dialog('Batch Rename', body, [{ label: 'Cancel' }, { label: 'Rename', primary: true, value: 'ok' }], { onInput: () => preview() });
+  $('.brSeg').onclick = (e) => { const b = e.target.closest('[data-br]'); if (!b) return; mode = b.dataset.br; document.querySelectorAll('[data-br]').forEach((x) => x.classList.toggle('on', x === b)); fields(); };
+  fields();
+  if ((await pr) !== 'ok') return; const pv = plan(); if (!pv.list.length) { toast(pv.err || 'Nothing to rename.', 'warn'); return; }
+  const r = applyRenames(pv.list);
+  if (r.bad.length) toast('Not renamed – these names exist already: ' + r.bad.slice(0, 6).join(' '), 'warn', 6000);
+  else { if (sel.length) app.fontSel = new Set(r.targets); changed('font'); toast(r.ok + ' glyph(s) renamed.', 'ok'); }
+}
+
+// ================= Glyph-Info-Fenster (Window › Glyph Info) =================
+let gdCache = null;
+function gdRows() {
+  if (gdCache) return gdCache;
+  gdCache = GD_ROWS.map((r) => ({ name: r[0], u: r[1] || '', cat: GD_CATS[r[2] - 1] || '', sub: GD_SUBS[r[3] - 1] || '', cs: GD_CASES[r[4] - 1] || '', sc: GD_SCRIPTS[r[5] - 1] || '' }));
+  return gdCache;
+}
+function customRows() { return (app.settings.customGlyphData || []).map((r) => ({ name: r.name, u: r.unicode || '', cat: r.category || '', sub: r.subCategory || '', cs: r.case || '', sc: r.script || '', custom: true })); }
+export function searchGlyphData(q, limit = 200) {
+  q = String(q || '').trim(); const all = customRows().concat(gdRows()); if (!q) return all.slice(0, limit);
+  const lq = q.toLowerCase(); const hex = /^(u\+|uni|0x)?[0-9a-f]{4,6}$/i.test(q) ? q.replace(/^(u\+|uni|0x)/i, '').toUpperCase().padStart(4, '0') : null;
+  const ch = [...q].length === 1 ? q.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : null;
+  const exact = [], starts = [], has = [];
+  for (const r of all) {
+    if ((ch && r.u === ch) || (hex && r.u === hex) || r.name.toLowerCase() === lq) exact.push(r);
+    else if (r.name.toLowerCase().startsWith(lq)) starts.push(r);
+    else if (lq.length > 1 && (r.name.toLowerCase().includes(lq) || r.sc === lq || r.cat.toLowerCase() === lq)) has.push(r);
+    if (exact.length + starts.length > limit) break;
+  }
+  return exact.concat(starts, has).slice(0, limit);
+}
+export async function glyphInfoWin() {
+  const pick = new Set();
+  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span><span>Char</span><span>Name</span><span>Unicode</span><span>Category</span><span>Subcategory</span><span>Case</span><span>Script</span><span></span></div><div class="gwList" id="gwList"></div>' +
+    '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted">' + customGlyphCount() + '</span></button><span class="spacer"></span><span class="muted" id="gwSel"></span></div>';
+  const render = () => {
+    const rows = searchGlyphData($('#gwQ').value);
+    $('#gwList').innerHTML = rows.map((r) => { const inF = !!app.font.glyph(r.name); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
+      return '<label class="gwRow' + (inF ? ' in' : '') + '"><input type="checkbox" data-gw="' + esc(r.name) + '"' + (pick.has(r.name) ? ' checked' : '') + (inF ? ' disabled' : '') + '><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></label>'; }).join('') || '<div class="muted" style="padding:10px">No glyph found.</div>';
+    $('#gwN').textContent = rows.length >= 200 ? 'first 200 matches' : rows.length + ' match(es)'; $('#gwSel').textContent = pick.size ? pick.size + ' selected' : '';
+  };
+  const pr = dialog('Glyph Info', body, [{ label: 'Close' }, { label: 'Add to Font', primary: true, value: 'ok' }], { onInput: (e) => { const t = e.target; if (t.id === 'gwQ') render(); else if (t.dataset && t.dataset.gw) { if (t.checked) pick.add(t.dataset.gw); else pick.delete(t.dataset.gw); $('#gwSel').textContent = pick.size ? pick.size + ' selected' : ''; } } });
+  wide(true); render();
+  $('#gwCustom').onclick = () => { $('#dialog').hidden = true; customGlyphDataDlg(); };
+  const r = await pr; wide(false);
+  if (r !== 'ok') return; if (!pick.size) return; addGlyphsFrom([...pick].join(' '));
+}
+
+// ================= Eigene GlyphData =================
+export function parseGlyphDataXML(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('The file is not valid XML.');
+  const out = []; for (const el of doc.querySelectorAll('glyph')) { const r = {}; for (const k of ['name', 'unicode', 'category', 'subCategory', 'case', 'script', 'production', 'altNames', 'description', 'decompose']) { const v = el.getAttribute(k); if (v) r[k] = v; } if (r.name) out.push(r); }
+  if (!out.length) throw new Error('No <glyph name="…"> entries found.'); return out;
+}
+export function applyCustomGlyphData() { setCustomGlyphData(app.settings.customGlyphData || []); }
+export async function customGlyphDataDlg() {
+  const cur = app.settings.customGlyphData || [];
+  const body = '<p>Your own glyph data, like a GlyphData.xml in Glyphs. Entries here win over the built-in data: names, Unicodes, categories, case, script, and components (decompose).</p>' +
+    '<p><b>' + cur.length + '</b> custom entr' + (cur.length === 1 ? 'y' : 'ies') + (cur.length ? ': ' + esc(cur.slice(0, 8).map((r) => r.name).join(', ')) + (cur.length > 8 ? ' …' : '') : '') + '</p>' +
+    '<div class="brRow"><button class="pbtn" id="gdImport">Import GlyphData.xml…</button><button class="pbtn" id="gdClear"' + (cur.length ? '' : ' disabled') + '>Remove all</button></div>' +
+    '<p class="exLbl">Or type entries (one per line)</p><textarea id="gdText" rows="4" spellcheck="false" placeholder="name=Abreveacute.alt unicode=E000 category=Letter case=upper"></textarea>' +
+    '<div class="hint">Format per line: name=… unicode=… category=… subCategory=… case=… script=… decompose=A,brevecomb</div>';
+  const pr = dialog('Custom GlyphData', body, [{ label: 'Close' }, { label: 'Add Typed Entries', primary: true, value: 'ok' }]);
+  $('#gdImport').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xml'; inp.onchange = async () => { try { const rows = parseGlyphDataXML(await inp.files[0].text()); setRows(mergeRows(cur, rows)); toast(rows.length + ' glyph data entries imported.', 'ok'); $('#dialog').hidden = true; } catch (e) { toast('GlyphData: ' + e.message, 'err'); } }; inp.click(); };
+  $('#gdClear').onclick = () => { setRows([]); toast('Custom glyph data removed.', 'ok'); $('#dialog').hidden = true; };
+  const r = await pr; if (r !== 'ok') return;
+  const rows = String($('#gdText') ? $('#gdText').value : '').split('\n').map((l) => { const o = {}; for (const m of l.matchAll(/(\w+)=("[^"]*"|\S+)/g)) o[m[1]] = m[2].replace(/^"|"$/g, ''); return o; }).filter((o) => o.name);
+  if (rows.length) { setRows(mergeRows(cur, rows)); toast(rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + ' added.', 'ok'); }
+}
+export function mergeRows(cur, add) { const m = new Map(cur.map((r) => [r.name, r])); for (const r of add) m.set(r.name, Object.assign({}, m.get(r.name) || {}, r)); return [...m.values()]; }
+export function setRows(rows) { app.settings.customGlyphData = rows; saveSettings(); applyCustomGlyphData(); app.font.reindex && app.font.reindex(); changed('font'); }
