@@ -2,7 +2,7 @@
 // Zwischen-Ebenen („Intermediate“, Brace {500}), Wechsel-Ebenen („Alternate“, Bracket [600‹]) und Sicherungen (Backup).
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
-import { clone, newLayer } from './model.js';
+import { clone, newLayer, partsHook } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { sourceWeights, locsOf } from '../engine/varmodel.js';
 import { dialog } from './main.js';
@@ -62,13 +62,15 @@ function sourcesOf(g, target, opts = {}) {
 export function interpolateGlyph(name, target, opts = {}) {
   const g = app.font.glyph(name); if (!g) return null;
   const src = sourcesOf(g, target, opts); if (!src.length) return null;
-  const exact = src.find((s) => s.locs.join() === target.join()); if (exact) return { layer: g.layers[exact.key], exact: true };
-  const st = layerStruct(g.layers[src[0].key]); const ok = src.filter((s) => layerStruct(g.layers[s.key]) === st);
-  const nearest = () => { let b = src[0], d0 = Infinity; for (const s of src) { const d = s.locs.reduce((a, v, i) => a + Math.abs(v - target[i]), 0); if (d < d0) { d0 = d; b = s; } } return { layer: g.layers[b.key], incompatible: true }; };
+  // opts.parts: Bauteile (Ecken, Pinsel …) vorher anwenden – für Vorschau und Export-Ansicht
+  const LY = (k) => { const L = g.layers[k]; return opts.parts && L.parts && L.parts.length && partsHook.apply ? { ...L, paths: partsHook.apply(app.font, name, k, L), parts: undefined } : L; };
+  const exact = src.find((s) => s.locs.join() === target.join()); if (exact) return { layer: LY(exact.key), exact: true };
+  const st = layerStruct(LY(src[0].key)); const ok = src.filter((s) => layerStruct(LY(s.key)) === st);
+  const nearest = () => { let b = src[0], d0 = Infinity; for (const s of src) { const d = s.locs.reduce((a, v, i) => a + Math.abs(v - target[i]), 0); if (d < d0) { d0 = d; b = s; } } return { layer: LY(b.key), incompatible: true }; };
   if (ok.length < src.length) return nearest();
-  const w = sourceWeights(ok.map((s) => s.locs), target, 0); const vs = ok.map((s) => numsOf(g.layers[s.key]));
+  const w = sourceWeights(ok.map((s) => s.locs), target, 0); const vs = ok.map((s) => numsOf(LY(s.key)));
   const out = vs[0].map((_, i) => vs.reduce((a, v, j) => a + (w[j] ? v[i] * w[j] : 0), 0));
-  return { layer: fromNums(g.layers[ok[0].key], out) };
+  return { layer: fromNums(LY(ok[0].key), out) };
 }
 
 // ---- Bearbeiten der Ebenen (mit Rückgängig) ----

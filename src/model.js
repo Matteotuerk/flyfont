@@ -134,7 +134,8 @@ export class Font {
       const raw = { name: g.name, layers: {} };
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        raw.layers[m] = { contours: withStrokes(L.paths).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        const PP = L.parts && L.parts.length && partsHook.apply ? partsHook.apply(this, g.name, m, { ...L, paths: withStrokes(L.paths) }) : withStrokes(L.paths); // Bauteile angewendet (Export)
+        raw.layers[m] = { contours: PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
         if (L.components.length) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
         const b = this.bounds(g.name, m);
         const compOnly = L.components.length && !L.paths.length;
