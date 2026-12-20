@@ -35,9 +35,11 @@ export function onChange(f) { app.listeners.add(f); }
 
 export function curTab() { return app.tabs[app.tab]; }
 export function activeGlyphName() { const t = curTab(); if (!t || t.type !== 'edit') return null; const n = t.text[t.active]; return n && n !== '\n' ? n : null; }
+// Zusatz-Ebene (z. B. Farbebene) der aktiven Glyphe bearbeiten: app.subLayer = { name, master, i } → L.assoc[i]
+export function subLayerOf(n, L) { const s = app.subLayer; if (!s || s.name !== n || s.master !== app.master || !L || !L.assoc) return null; const S = L.assoc[s.i]; return S && S.editable ? S : null; }
 export function activeLayer() {
   const n = activeGlyphName(); if (!n || !app.font.glyph(n)) return null; const L = app.font.layer(n, app.master);
-  if (!app.bgEdit) return L;
+  if (!app.bgEdit) { const S = subLayerOf(n, L); return S || L; }
   if (!L.background) L.background = { paths: [], components: [], anchors: [] };
   return L.background;
 }
@@ -51,7 +53,7 @@ export function snapshotLayer(name, master) { const L = app.font.layer(name, mas
 export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
 export let propagating = false;
 export const hooks = { afterLayer: null, palettes: [] };
-function otherMasters() { return app.settings.allMasters && !app.bgEdit ? app.font.masters.filter((m) => m !== app.master) : []; }
+function otherMasters() { return app.settings.allMasters && !app.bgEdit && !app.subLayer ? app.font.masters.filter((m) => m !== app.master) : []; }
 const dxy = (o, b, a) => { o[0] += a[0] - b[0]; o[1] += a[1] - b[1]; };
 // Änderung als Verschiebung übertragen: jeder Punkt bekommt dieselbe Bewegung wie im aktiven Master
 function propagateDelta(B, A, M) {

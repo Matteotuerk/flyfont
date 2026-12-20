@@ -51,5 +51,6 @@ F5. **Filter › Glyph as Image…:** speichert die Glyphe als PNG oder SVG.
 F6. **Path › Harmonize** (am Ende des Menüs): glatte Punkte zwischen zwei Kurven werden so verschoben, dass die Krümmung auf beiden Seiten gleich ist. Die Griffe bleiben stehen.
 F7. **Path › Cursivy…:** schrägt wie Slant, dreht Rundungen aber leicht mit, damit sie geschrieben wirken. Vorschau beim Tippen.
 F8. **Monoline (Palette „Stroke“ rechts):** mit dem Zeichenstift einen offenen Pfad zeichnen, dann in der Palette „Add Stroke“. Breite, Höhe, Lage (Left/Center/Right) und runde oder eckige Enden einstellen. Die Punkte bleiben bearbeitbar, die Fläche folgt sofort. „Expand“ macht echte Umrisse daraus.
+F9. **Farbschrift (Palette „Color Layers“ rechts):** „Palettes…“ öffnen, Farben wählen (mit Deckkraft), OK. Dann „+ Color Layer“: die Ebene kopiert die Umrisse des Masters und bekommt die nächste Palettenfarbe. Ebene anklicken und bearbeiten, alle Farbebenen sind dabei farbig zu sehen. Mit dem Auswahlfeld wechselst du die Farbe, ↓ ändert die Reihenfolge. Export als OTF ergibt eine COLR/CPAL-Farbschrift. Auch Window › Color Palettes….
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.

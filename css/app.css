@@ -507,3 +507,15 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .stkSeg { flex: 1; height: 24px; border: 0; background: #fff; font: 11px var(--font); color: var(--ink); cursor: pointer; }
 .stkSeg + .stkSeg { border-left: 1px solid var(--line2); }
 .stkSeg.on { background: #e3edfc; color: #1f4fae; }
+/* Farbebenen und Paletten */
+.clRow { gap: 6px; } .clRow.off { opacity: .55; }
+.clRow .clN { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .clRow .clN em { color: var(--mut); font-style: normal; font-size: 11px; }
+.clRow select { height: 22px; max-width: 74px; border: 1px solid var(--line2); border-radius: 5px; font: 11px var(--font); background: #fff; }
+.clRow button { width: 20px; height: 20px; border: 0; background: transparent; color: var(--mut); cursor: pointer; border-radius: 4px; padding: 0; } .clRow button:hover { background: #e3edfc; color: var(--ink); }
+.clSw { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(0,0,0,.12); }
+.clSw.fg { background: #1f2937; } .clSw.master { background: #fff; border-color: var(--acc); } .clSw.none { background: repeating-linear-gradient(45deg, #fff 0 2px, #d7e0ee 2px 4px); }
+.cpBox { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; }
+.cpRow { display: flex; gap: 6px; align-items: center; } .cpN { width: 64px; font-size: 12px; color: var(--mut); flex: none; }
+.cpCell { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--mut); }
+.cpCell input[type=color] { width: 34px; height: 26px; border: 1px solid var(--line2); border-radius: 6px; padding: 1px; background: #fff; }
+.cpCell input[type=number] { width: 42px; height: 20px; border: 1px solid var(--line2); border-radius: 5px; font: 11px var(--font); text-align: center; }

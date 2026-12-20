@@ -1264,22 +1264,24 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   let colorTables = null, colorTables_svg = null;
   if (project.colorFont) {
     const palette = [], baseRecs = [], layerRecs = [], layerGlyphs = []; let needV1 = false; const v1Bases = [];
+    // feste Paletten aus Flyfont (Farbebenen mit Paletten-Index): Einträge 0…NP−1, frei gewählte Farben dahinter
+    const NP = project.cpalPalettes && project.cpalPalettes.length ? Math.max(...project.cpalPalettes.map((x) => x.length)) : 0;
     const colorIdx = (hex) => { let i = palette.indexOf(hex); if (i < 0) { palette.push(hex); i = palette.length - 1; } return i; };
     const svgDocs = [];
     exported.forEach((g, gi) => {
       const groups = [];
       // aufeinanderfolgende Umrisse mit gleicher Füllung bilden eine Ebene (Stapelreihenfolge bleibt erhalten)
-      for (const c of g.contours) { const col = (c.color || '#000000').toLowerCase(); const key = col + '|' + (c.alpha == null ? 1 : c.alpha) + '|' + (c.gradient ? JSON.stringify(c.gradient) : ''); let grp = groups[groups.length - 1]; if (!grp || grp.key !== key) groups.push((grp = { key, col, alpha: c.alpha, gradient: c.gradient, cs: [] })); grp.cs.push(c); }
+      for (const c of g.contours) { const col = (c.color || '#000000').toLowerCase(); const key = (c.pal != null ? 'p' + c.pal + '|' : '') + col + '|' + (c.alpha == null ? 1 : c.alpha) + '|' + (c.gradient ? JSON.stringify(c.gradient) : ''); let grp = groups[groups.length - 1]; if (!grp || grp.key !== key) groups.push((grp = { key, col, pal: c.pal, alpha: c.alpha, gradient: c.gradient, cs: [] })); grp.cs.push(c); }
       if (!groups.length) return;
       // nur Schwarz ohne Transparenz/Verlauf: normale Glyphe in Textfarbe, kein Farbeintrag
-      if (groups.every((x) => x.col === '#000000' && !x.gradient && (x.alpha == null || x.alpha >= 1))) return;
+      if (groups.every((x) => x.pal == null && x.col === '#000000' && !x.gradient && (x.alpha == null || x.alpha >= 1))) return;
       if (groups.some((x) => x.gradient || (x.alpha != null && x.alpha < 1))) needV1 = true;
       v1Bases.push({ gi, groups, dx: metrics[g.name].dx });
       const first = layerRecs.length;
       groups.forEach((grp, k) => {
         layerGlyphs.push(new opentype.Glyph({ name: g.name + '.color' + k, advanceWidth: metrics[g.name].advance, path: contoursToPath(correctPathDirection(grp.cs), metrics[g.name].dx) }));
         grp.gid = otGlyphs.length + layerGlyphs.length - 1;
-        layerRecs.push({ glyphID: grp.gid, paletteIndex: colorIdx(grp.col) });
+        layerRecs.push({ glyphID: grp.gid, paletteIndex: grp.pal != null ? (grp.pal === '*' || grp.pal === 0xFFFF ? 0xFFFF : +grp.pal) : NP + colorIdx(grp.col) });
       });
       baseRecs.push({ glyphID: gi + 1, firstLayerIndex: first, numLayers: groups.length });
       if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + grp.col + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
@@ -1287,7 +1289,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (baseRecs.length) {
       otGlyphs.push(...layerGlyphs);
       if (svgDocs.length) colorTables_svg = svgDocs;
-      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
+      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: NP ? (() => { const n = NP + palette.length; const recs = []; const idx = []; for (const P of project.cpalPalettes) { idx.push(recs.length); for (let k = 0; k < NP; k++) recs.push(hexToRGBA(P[k] || P[0] || '#000000')); for (const h of palette) recs.push(hexToRGBA(h)); } return { version: 0, numPaletteEntries: n, colorRecords: recs, colorRecordIndices: idx }; })() : { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
       if (needV1) {
         // COLRv1: Palette mit Alpha, Verläufe in Schriftkoordinaten (um dx verschoben wie die Umrisse)
         const pal = []; const pidx = (hex, a) => { const h = (hex || '#000000').replace('#', ''); const c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * (a == null ? 1 : a))]; let i = pal.findIndex((x) => x.join() === c.join()); if (i < 0) { pal.push(c); i = pal.length - 1; } return i; };
