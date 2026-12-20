@@ -41,4 +41,14 @@
 26. **Zwei Punkte eines Stamms wählen › Rechtsklick › Add Vertical Hint** (bzw. Horizontal). Ein oranges Band zeigt den Hint. Path › Other › Remove Hints entfernt ihn.
 27. **Zeichnen-Werkzeug:** Kurvenpunkt ziehen, dabei Alt drücken: nur der ausgehende Griff bewegt sich weiter, der andere bleibt (Ecke).
 
+### Filter und Pfad-Extras
+
+F1. **Filter › Round Corners…:** Glyphe öffnen, Radius eintippen, die Vorschau zeigt es sofort. Positiver Radius rundet die äußeren Ecken, negativer die inneren. Sind Punkte gewählt, werden nur diese Ecken rund. „Visual Corrections“ lässt spitze und stumpfe Ecken gleich rund wirken. Cancel stellt alles wieder her.
+F2. **Filter › Roughen…, Hatch Outline…, Extrude…, Rounded Font…:** gleiche Bedienung mit Vorschau. Strg+R wiederholt den letzten Filter mit denselben Werten.
+F3. **In der Übersicht** mehrere Glyphen wählen und einen Filter aufrufen: er wirkt auf alle gewählten Glyphen im aktuellen Master.
+F4. **Filter › Shape Order…** (bei mehreren Mastern): alle Formen aller Master nebeneinander. Zwei Formen eines Masters anklicken tauscht sie. „Match First Master“ ordnet automatisch.
+F5. **Filter › Glyph as Image…:** speichert die Glyphe als PNG oder SVG.
+F6. **Path › Harmonize** (am Ende des Menüs): glatte Punkte zwischen zwei Kurven werden so verschoben, dass die Krümmung auf beiden Seiten gleich ist. Die Griffe bleiben stehen.
+F7. **Path › Cursivy…:** schrägt wie Slant, dreht Rundungen aber leicht mit, damit sie geschrieben wirken. Vorschau beim Tippen.
+
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
