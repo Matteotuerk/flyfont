@@ -623,6 +623,7 @@ function penDown(e, p0) {
     if (!cur) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; } // vorhandener Punkt: nur wählen (Doppelklick schaltet Ecke ↔ rund)
   }
   // Auf einer Kurve: Punkt einfügen
+  if (!cur && h && h.type === 'seg' && e.altKey && !e.ctrlKey && isLine(segOf(L.paths[h.ci], h.i))) { altSegClick(h, e.shiftKey); changed('layer'); return; } // Alt+Klick auf Gerade auch im Zeichenwerkzeug: zur Kurve
   if (!cur && h && h.type === 'seg' && e.shiftKey) { const ts = specialTs(segOf(L.paths[h.ci], h.i)); if (ts.length) h.t = ts.reduce((b, t) => (Math.abs(t - h.t) < Math.abs(b - h.t) ? t : b)); } // Umschalt: an Extrem-/Wendepunkt
   if (!cur && h && h.type === 'seg') { const others = insertOthers(name, before, h); const ni = insertNode(L.paths[h.ci], h.i, h.t); fixSel(h.ci, ni, 1); app.sel.clear(); app.sel.add('n:' + h.ci + ':' + ni); ui.drag = { kind: 'insert', name, master: app.master, before, others, label: 'Insert Point' }; changed('layer'); return; }
   let pt = p;
