@@ -36,7 +36,7 @@ rows = [
 ("Pfade","Union / Subtract / Intersect, Ausrichten, Spiegeln, Drehen, Schrägstellen","Transformations",1,""),
 ("Pfade","Fit Curve-Palette (Kurvenspannung, Ausgleichen/Balance)","Drawing good paths",1,"Seitenleiste, Strg+Alt+1…8"),
 ("Pfade","Rounded corners (Filter Round Corners)","Rounded corners",1,"Radius, Visual Corrections, negativ = Innenecken, gewählte Ecken, Live-Vorschau, Übersicht = alle gewählten Glyphen; Export-Filter-Parameter fehlt"),
-("Pfade","Filter: Offset Curve, Roughen, Hatch Outline, Extrude…","Monoline / Complex outlines",1,"auch Rounded Font, Shape Order (alle Master, tauschen, automatisch), Glyph as Image (PNG/SVG), Offset Curve mit Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible und Live-Vorschau; Filter › Rerun Last Filter (Strg+R); Filter als Export-Parameter fehlt"),
+("Pfade","Filter: Offset Curve, Roughen, Hatch Outline, Extrude…","Monoline / Complex outlines",1,"auch Rounded Font, Shape Order (alle Master, tauschen, automatisch), Glyph as Image (PNG/SVG), Offset Curve mit Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible und Live-Vorschau; Filter › Rerun Last Filter (Strg+R); Filter als Export-Parameter „Filter“/„PreFilter“ (RoundCorner, RoundCornerInverted, Roughenizer, OffsetCurve, HatchOutlineFilter, Extrude, RoundedFont, include/exclude) in Schrift und Instanz"),
 ("Pfade","Harmonisieren (Harmonization)","Harmonization",1,"Path › Harmonize (G2 an glatten Punkten, Griffe bleiben), eigene Ergänzung"),
 ("Pfade","Change Case-Palette in der Seitenleiste (Uppercase/Lowercase/Title, ganze Textzeile)","Edit view",1,""),
 ("Pfade","Easy oblique (Slant, Cursivy)","Easy oblique",1,"Slant + Path › Cursivy… (Kurvenkorrektur, Ursprung halbe x-Höhe, Vorschau)"),

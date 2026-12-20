@@ -8,6 +8,7 @@ import { deflate } from './deflate.js';
 import { eraseOpenCorners } from './opencorners.js';
 import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
+import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
 import { makePrivateDict, setPrivateDict, findStems, stemOps } from './pshint.js';
 export { removeOverlap };
@@ -1227,6 +1228,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const p = new opentype.Path(), w = project.unitsPerEm * 0.5, h = +project.capHeight;
     p.moveTo(50, 0); p.lineTo(w - 50, 0); p.lineTo(w - 50, h); p.lineTo(50, h); p.close();
     p.moveTo(100, 50); p.lineTo(100, h - 50); p.lineTo(w - 100, h - 50); p.lineTo(w - 100, 50); p.close(); return p; })();
+  // Export-Filter (Parameter „PreFilter“ / „Filter“ in Schrift oder Instanz)
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings);
   // offene Ecken entfernen wie Glyphs beim Export (Metriken bleiben unverändert)
   if (project.eraseOpenCorners !== false) {
     for (const g of exported) { if (!g.keepOpenCorners && g.contours.length) g.contours = g.contours.map((c) => eraseOpenCorners(c).contour); }
@@ -1235,6 +1238,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (opts.removeOverlap && project.removeOverlap !== false && !project.colorFont) {
     for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Überlappung in „' + g.name + '“ konnte nicht entfernt werden.'); } } }
   }
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings);
   UNI_OF = {}; for (const n in project.glyphSettings || {}) { const u = project.glyphSettings[n].unicode; if (u) { const v = parseInt(String(u).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) UNI_OF[normalizeName(n)] = v; } }
   let warned0 = false; const usedU = new Map(), dupU = [], explicitU = new Map();
   for (const g of exported) if (g.settings.unicode) for (const u of String(g.settings.unicode).split(/[ ,]+/)) { const v = parseInt(u.replace(/^U\+/i, ''), 16); if (!isNaN(v) && !explicitU.has(v)) explicitU.set(v, g.name); }
