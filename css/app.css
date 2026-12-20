@@ -480,3 +480,11 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 input, select, textarea { background-color: #fff; color: var(--ink); color-scheme: light; }
 input:disabled, input[readonly] { background-color: #eef3fc; }
 .tNum.off input { background: #eef3fc; color: var(--mut); }
+
+/* Offset Curve */
+.ocGrid { display: grid; grid-template-columns: 90px 1fr; gap: 8px 10px; align-items: center; min-width: 300px; }
+.ocGrid > label { font-size: 12px; color: var(--mut); text-align: right; }
+.ocGrid input[type=number] { height: 26px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 12px var(--font); }
+.ocGrid .ocChk { text-align: left; color: var(--ink); display: flex; gap: 6px; align-items: center; }
+.ocPos { display: flex; gap: 8px; align-items: center; } .ocPos input { flex: 1; accent-color: var(--acc); } .ocPos output { font-size: 12px; width: 42px; text-align: right; color: var(--mut); }
+.ocHint { font-size: 12px; color: var(--mut); margin-top: 10px; }

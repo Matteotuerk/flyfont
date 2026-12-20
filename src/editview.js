@@ -105,7 +105,7 @@ export function draw() {
   const lineY = act ? act.y : 0;
   const mlines = metricLines();
   ctx.lineWidth = 1;
-  for (const m of mlines) {
+  for (const m of preview ? [] : mlines) { // Leertaste: Vorschau ohne Linien
     const y = Math.round(v.oy - (m.y + lineY) * v.s) + 0.5;
     // like Glyphs: lines and zones only across the active glyph (whole line when there is no active glyph)
     const x0 = act && !preview ? Math.round(v.ox + act.x * v.s) : 0, x1 = act && !preview ? Math.round(v.ox + (act.x + act.w) * v.s) : W;
@@ -399,7 +399,7 @@ function onMove(e) {
   const p = local(e);
   if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
   if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
-  if (d.kind === 'move') { moveDrag(d, p, e.shiftKey); return; }
+  if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
 }
 function onUp(e) {
@@ -469,6 +469,7 @@ function selectDown(e, p, sp) {
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
+  if (h.type === 'node' && !ca && (mode === null || mode === 'slide' || mode === 'noHandles')) ui.drag.altNode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles'; // Alt auch während des Ziehens
   if (mode === 'dup') ui.drag.label = 'Duplicate';
   changed('sel');
 }
@@ -512,6 +513,7 @@ function moveDrag(d, p, shift) {
   d.moved = true;
   if (shift) { dv = Math.abs(dv[0]) >= Math.abs(dv[1]) ? [dv[0], 0] : [0, dv[1]]; } // Umschalt: nur waagrecht oder senkrecht (90°), wie Glyphs
   const L = activeLayer();
+  if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
   moveSelection(L, d.orig, dv, true); changed('layer');
 }

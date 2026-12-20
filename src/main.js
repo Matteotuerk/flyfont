@@ -17,6 +17,8 @@ import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
 import { openKerning, adjustKern, setKern } from './kerning.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
+import { strokeContour, offsetContour } from '../engine/stroke.js';
+import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -855,8 +857,9 @@ function registerCommands() {
   cmd('alignRight', 'Path', 'Align Right', '', () => align('right'), { enabled: S });
   cmd('alignCenterY', 'Path', 'Align Vertical Centers', '', () => align('cy'), { enabled: S });
   // Filter
-  todo('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R');
-  for (const [id, l] of [['fShapeOrder', 'Shape Order'], ['fExtrude', 'Extrude'], ['fGlyphImage', 'Glyph as Image'], ['fOffset', 'Offset Curve'], ['fRoughen', 'Roughen'], ['fRoundCorners', 'Round Corners'], ['fHatch', 'Hatch Outline'], ['fRoundedFont', 'Rounded Font']]) todo(id, 'Filter', l);
+  cmd('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
+  cmd('fOffset', 'Filter', 'Offset Curve…', '', () => offsetCurveDlg(), { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
+  for (const [id, l] of [['fShapeOrder', 'Shape Order'], ['fExtrude', 'Extrude'], ['fGlyphImage', 'Glyph as Image'], ['fRoughen', 'Roughen'], ['fRoundCorners', 'Round Corners'], ['fHatch', 'Hatch Outline'], ['fRoundedFont', 'Rounded Font']]) todo(id, 'Filter', l);
   // View
   cmd('zoomIn', 'View', 'Zoom In', 'Ctrl+Plus,Ctrl+=', () => zoomBy(1.5), { enabled: isEdit });
   cmd('zoomOut', 'View', 'Zoom Out', 'Ctrl+Minus', () => zoomBy(1 / 1.5), { enabled: isEdit });
@@ -1026,6 +1029,51 @@ function createComposite() {
   toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
 }
 // Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
+// ---- Filter › Offset Curve (wie Glyphs: Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible) ----
+let lastFilter = null;
+function smoothFlags(P) { P.pts.forEach((q) => { const a = sub(q.l, q.a), b = sub(q.r, q.a); const la = len(a), lb = len(b); q.smooth = la > 0.01 && lb > 0.01 && Math.abs(a[0] * b[1] - a[1] * b[0]) / (la * lb) < 0.02 && (a[0] * b[0] + a[1] * b[1]) < 0; }); return P; }
+export function offsetLayerPaths(L, o, only) {
+  const h = +o.h || 0, v = o.v === '' || o.v == null ? h : +o.v || 0; const out = []; let skipped = 0;
+  L.paths.forEach((P, ci) => {
+    if (only && !only.has(ci)) { out.push(P); return; }
+    const pts = P.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice() }));
+    if (o.stroke || !P.closed) {
+      if (!(h > 0)) { out.push(P); skipped++; return; }
+      const pos = Math.max(-1, Math.min(1, (50 - (+o.pos || 50)) / 50));
+      let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0 });
+      if (o.auto && res.length) { // Auto Stroke: senkrechte Ausdehnung des Pfads beibehalten
+        const ys = P.pts.map((q) => q.a[1]), y0 = Math.min(...ys), y1 = Math.max(...ys); const ry = res.flatMap((c) => c.pts.map((q) => q.a[1])); const r0 = Math.min(...ry), r1 = Math.max(...ry);
+        if (r1 - r0 > 1 && y1 - y0 > 1) { const k = (y1 - y0) / (r1 - r0); const m = (y) => y0 + (y - r0) * k; res.forEach((c) => c.pts.forEach((q) => { q.a[1] = m(q.a[1]); q.l[1] = m(q.l[1]); q.r[1] = m(q.r[1]); })); } }
+      if (res.length) res = engRemoveOverlap(res);
+      res.forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
+    } else {
+      const c0 = offsetContour(pts, h, v); engRemoveOverlap([c0]).forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
+    }
+  });
+  L.paths = out; return skipped;
+}
+const rnd = (x) => Math.round(x * 10) / 10;
+async function offsetCurveDlg() {
+  const L0 = activeLayer(); if (!L0 || !L0.paths.length) return toast('This layer has no paths to offset.', 'warn');
+  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: true }, app.settings.offsetCurve || {});
+  const only = (() => { const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; })();
+  const before = clone(L0.paths);
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked });
+  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
+  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><input type="number" id="ocV" value="' + st.v + '" placeholder="same">' +
+    '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
+    '<span></span><label class="ocChk"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
+    '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
+    '<span></span><label class="ocChk"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label></div>' +
+    '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';
+  setTimeout(preview, 30);
+  const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { onInput: () => { $('#ocPv').textContent = $('#ocP').value + ' %'; preview(); } });
+  const o = $('#ocH') ? read() : st; L0.paths = before; drawEdit();
+  if (r !== 'ok') return;
+  app.settings.offsetCurve = o; saveSettings();
+  const run = () => { let sk = 0; editLayer('Offset Curve', (L) => { sk += offsetLayerPaths(L, o, only && L === activeLayer() ? only : null); }); if (sk) toast('Some open paths were left as they are: stroking needs a Horizontal value above 0.', 'warn', 3500); };
+  run(); lastFilter = run;
+}
 async function compFromSelDlg() {
   const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
   const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; const guess = '';
