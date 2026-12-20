@@ -20,6 +20,7 @@ import { measureDimensions } from '../engine/stems.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
+import { registerExtras } from './extras.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -932,7 +933,7 @@ function registerCommands() {
   cmd('palette2', 'Help', 'Find Command…', '', palOpen);
 }
 // Menu layout: '-' = separator, { sub, items } = submenu
-const MENU_SPEC = {
+export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
@@ -1115,6 +1116,7 @@ function comboOf(e) {
 }
 function keyMap() { const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
 let KEYS = null;
+export function resetKeyMap() { KEYS = null; }
 function onKey(e) {
   if (!$('#dialog').hidden) return; // Dialog hat eigene Tasten
   if (!$('#palette').hidden) return palKey(e);
@@ -1241,7 +1243,7 @@ function bind() {
   onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
 }
 function init() {
-  registerCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  registerCommands(); registerExtras(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind();
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };

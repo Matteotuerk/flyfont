@@ -1,0 +1,16 @@
+/* Strang Features/Glyphen/Export/Import/Grundlagen – eigene Stile (hell, dezentes Blau) */
+.exSeg { margin-bottom: 10px; } .exSeg .segB { flex: 1; }
+.exLbl { margin: 10px 0 2px; font-weight: 600; font-size: 12px; color: var(--mut); }
+.exInst { max-height: 140px; overflow: auto; }
+.exDest { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.exDest .chk { flex: none; } .exDir { flex: 1; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .exDest .pbtn { padding: 0 10px; }
+.pfList { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.pf { display: grid; grid-template-columns: 62px auto 1fr; gap: 8px; padding: 5px 8px; border-bottom: 1px solid #eef2f8; align-items: baseline; }
+.pf:last-child { border-bottom: 0; } .pf[data-pf-glyph] { cursor: pointer; } .pf[data-pf-glyph]:hover { background: var(--accSoft); }
+.pf b { font-weight: 600; } .pf.err b { color: var(--err); } .pf.warn b { color: var(--warn); } .pf.info b { color: var(--mut); }
+.pfG { font-family: ui-monospace, Consolas, monospace; color: var(--accInk); }
+.pfOK { color: var(--ok); }
+.fiTable.vmet .fiTr { grid-template-columns: 90px repeat(3, 110px); justify-content: start; }
+.fiVm { display: flex; flex-direction: column; gap: 1px; } .fiVm em { font-style: normal; font-size: 11px; color: var(--mut); }
+.fiVm input::placeholder { color: #9aa6b8; }
+.dlgBox.wide { width: min(760px, 94vw); }

@@ -2,6 +2,7 @@
 import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
+import { applyExportParams, effectiveInstance, cpValue } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
@@ -67,18 +68,24 @@ export function download(name, data, type = 'application/octet-stream') {
 // ---- Export ----
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
+  // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
+  if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }
   const insts = opts.instances && opts.instances.length ? opts.instances : [null];
+  const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
   const files = []; const warnings = [];
-  for (const inst of insts) {
+  const post = (b, o) => { try { return applyExportParams(b, project, o); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
+  if (opts.otf || opts.ttf || opts.woff) for (const inst0 of insts) {
+    const inst = effectiveInstance(project, inst0, names);
     const r = GW.buildFont(project, raws, { instance: inst, ttf: opts.ttf || opts.woff, woff: opts.woff, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
     const base = fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, '');
-    if (opts.otf) files.push({ name: base + '.otf', data: r.otf });
-    if (opts.ttf) files.push({ name: base + '.ttf', data: r.ttf });
-    if (opts.woff) files.push({ name: base + '.woff', data: r.woff });
+    if (opts.otf) files.push({ name: base + '.otf', data: post(r.otf) });
+    const ttf = r.ttf ? post(r.ttf) : null;
+    if (opts.ttf) files.push({ name: base + '.ttf', data: ttf });
+    if (opts.woff) files.push({ name: base + '.woff', data: GW.makeWOFF(ttf) });
   }
-  if (opts.variable && project.masters.length > 1) { const vf = GW.buildVariableFont(project, raws, {}); files.push({ name: fam + '-VF.ttf', data: vf.ttf }); warnings.push(...(vf.warnings || [])); }
+  if (opts.variable && project.masters.length > 1) { const vf = GW.buildVariableFont(project, raws, {}); const fn = cpValue(project, 'Variable Font File Name'); files.push({ name: (fn ? String(fn).replace(/\.ttf$/i, '') : fam + '-VF') + '.ttf', data: post(vf.ttf, { variable: true }) }); warnings.push(...(vf.warnings || [])); }
   return { files, warnings };
 }
 

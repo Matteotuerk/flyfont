@@ -20,7 +20,7 @@ export class Font {
   reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) if (g.unicode != null) this.byUni.set(g.unicode, g); }
   glyph(name) { return this.byName.get(name); }
   layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) g.layers[master] = newLayer(this.defaultWidth(g)); return g.layers[master]; }
-  defaultWidth(g) { return g && g.name === 'space' ? 250 : 600; }
+  defaultWidth(g) { if (g && g.name === 'space') return 250; const d = (this.project.customParams || []).find((c) => c && c.name === 'Default Layer Width' && !c.disabled); return d && +d.value > 0 ? +d.value : 600; }
   touch() { this.rev++; }
   glyphForChar(ch) {
     const cp = ch.codePointAt(0); const g = this.byUni.get(cp); if (g) return g.name;
