@@ -17,7 +17,7 @@ export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', 
 export function masterColor(i) { return MASTER_COLORS[i % MASTER_COLORS.length]; }
 const C = {
   bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(40,80,150,0.07)',
-  metric: '#cdd3dd', metricText: '#7c828d', zone: 'rgba(255,196,0,0.10)', glyphBox: 'rgba(47,111,223,0.035)',
+  metric: '#cdd3dd', metricText: '#7c828d', zone: 'rgba(47,111,223,0.07)', glyphBox: 'rgba(47,111,223,0.035)',
   node: '#2f6fdf', nodeSmooth: '#1a9e75', handle: '#8f96a3', handleLine: '#b8bec8', sel: '#2f6fdf', anchor: '#e0573b',
   comp: 'rgba(110,112,125,0.38)', compSel: 'rgba(47,111,223,0.30)', band: 'rgba(47,111,223,0.10)', bandLine: 'rgba(47,111,223,0.6)', caret: '#2f6fdf',
 };
@@ -271,8 +271,8 @@ function drawActive(it, T) {
     for (const m of ML) if (m.over) { const lo = Math.min(m.y, m.y + m.over), hi = Math.max(m.y, m.y + m.over); if (y >= lo - 0.01 && y <= hi + 0.01) return { k: 'zone', m }; }
     return null; };
   L.paths.forEach((Pp) => Pp.pts.forEach((q) => { const mk = lineMark(q); if (!mk) return; const A = T(q.a);
-    if (mk.k === 'line') { const d = 9; ctx.beginPath(); ctx.moveTo(A[0], A[1] - d); ctx.lineTo(A[0] + d, A[1]); ctx.lineTo(A[0], A[1] + d); ctx.lineTo(A[0] - d, A[1]); ctx.closePath(); ctx.fillStyle = 'rgba(26,150,140,0.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(26,150,140,0.9)'; ctx.lineWidth = 1.2; ctx.stroke(); }
-    else { ctx.beginPath(); ctx.arc(A[0], A[1], 9, 0, Math.PI * 2); ctx.fillStyle = 'rgba(224,140,40,0.14)'; ctx.fill(); ctx.strokeStyle = 'rgba(224,140,40,0.9)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    if (mk.k === 'line') { const d = 10; ctx.beginPath(); ctx.moveTo(A[0], A[1] - d); ctx.lineTo(A[0] + d, A[1]); ctx.lineTo(A[0], A[1] + d); ctx.lineTo(A[0] - d, A[1]); ctx.closePath(); ctx.fillStyle = 'rgba(47,111,223,0.36)'; ctx.fill(); }
+    else { ctx.beginPath(); ctx.arc(A[0], A[1], 9, 0, Math.PI * 2); ctx.fillStyle = 'rgba(47,111,223,0.16)'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.75)'; ctx.lineWidth = 1.2; ctx.stroke(); }
   }));
   // Knoten
   L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {

@@ -1,5 +1,5 @@
 /* Flyfont – eigenes, ruhiges Erscheinungsbild: hell, eine Akzentfarbe, klare Felder */
-:root {
+:root { color-scheme: light;
   --bg: #eff4fb; --panel: #f5f8fd; --line: #d8dee8; --line2: #c8ced9; --ink: #1d1d20; --mut: #626770; --mut2: #828893;
   --acc: #2f6fdf; --accSoft: #e6eefc; --accInk: #1f4fa8; --field: #ffffff; --warn: #b4690e; --err: #c0392b; --ok: #1a8a5a;
   --r: 7px; --font: system-ui, "Segoe UI", -apple-system, sans-serif;
@@ -475,3 +475,8 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .giPop { position: fixed; z-index: 80; width: 250px; background: #fff; border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 8px 24px rgba(20,30,60,.12); padding: 10px 12px; font-size: 12px; }
 .giPop .giHead { font-weight: 600; font-size: 13px; margin-bottom: 6px; } .giPop .giHead em { font-style: normal; color: var(--mut); margin-left: 4px; }
 .giPop .giRow { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid var(--line); } .giPop .giRow span { color: var(--mut); } .giPop .giRow b { font-weight: 500; text-align: right; }
+
+/* Felder immer hell (auch wenn Windows im dunklen Modus ist) */
+input, select, textarea { background-color: #fff; color: var(--ink); color-scheme: light; }
+input:disabled, input[readonly] { background-color: #eef3fc; }
+.tNum.off input { background: #eef3fc; color: var(--mut); }
