@@ -145,3 +145,7 @@
 .cfMenu button:hover:not(:disabled) { background: var(--accSoft); }
 .cfMenu button:disabled { opacity: .4; }
 .cfMenu hr { border: 0; border-top: 1px solid var(--line2); margin: 4px 0; }
+.fiHelp{width:22px;height:22px;border-radius:50%;border:1px solid #b9cbe8;background:#fff;color:#2f6fdf;font-weight:600;font-size:12px;line-height:20px;padding:0;margin:0 8px;cursor:pointer;flex:none}
+.fiHelp:hover{background:#eaf1fd}
+.fiHelpTxt p{margin:0 0 10px;line-height:1.45;max-width:460px}
+.fiCount{margin-left:auto;font-size:11px;color:#6a7a94;align-self:center;padding-right:4px}
