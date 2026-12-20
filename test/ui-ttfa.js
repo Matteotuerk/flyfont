@@ -49,6 +49,8 @@ const PY = '/tmp/ttfa/v/bin/python'; const HAVE = fs.existsSync(PY);
     chk(calls > c0 && wt.includes('fpgm'), 'WOFF ebenfalls gehintet ' + wt.join(','));
     const c1 = calls; await p.evaluate(() => { window.__ff.openEdit(['a', 'n'], false); window.__ff.runCmd('hintingPreview'); }); await sleep(2500);
     chk(calls > c1 && (await p.$$eval('#hpA .hpLine', (x) => x.length)) === 13, 'Hinting Preview nutzt ttfautohint'); await p.screenshot({ path: '/tmp/ffshots/ttfa-preview.png' }); await p.click('#dlgBtns [data-i="0"]');
+    await p.evaluate(() => { window.__ff.app.settings.ttView = { on: false, ppem: 16, mode: 'gray' }; window.__ff.openEdit(['n'], false); window.__ff.runCmd('ttView'); }); await sleep(3000); await p.evaluate(() => window.__ff.changed('view')); await sleep(400);
+    chk(/ttfautohint/.test(await p.$eval('#ttWater .ttwH', (e) => e.textContent)), 'TrueType-Pixel aus der gehinteten Schrift');
   }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
