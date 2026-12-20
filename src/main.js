@@ -25,6 +25,7 @@ import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
 import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
+import { initAnchors } from './anchors.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
 
@@ -721,9 +722,9 @@ function realignComponents(onlyUsersOf) {
     for (const g of f.glyphs) for (const m of f.masters) { const L = g.layers[m]; if (!L || L.components.length < 2) continue;
       if (onlyUsersOf && !L.components.some((c) => c.ref === onlyUsersOf)) continue;
       for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; const C = f.glyph(c.ref)?.layers[m]; if (!C) continue;
-        for (const a of C.anchors) { if (a.name[0] !== '_') continue; let host = null;
-          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
-          if (!host) { const ha = L.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = ha; }
+        for (const a of C.anchors) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
+          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === want); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
+          if (!host) { const ha = L.anchors.find((x) => x.name === want); if (ha) host = ha; }
           if (host) { const nx = Math.round(host.x - a.x), ny = Math.round(host.y - a.y); if (nx !== +c.x || ny !== +c.y) { c.x = nx; c.y = ny; moved++; } break; } } } }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
@@ -1270,7 +1271,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }
