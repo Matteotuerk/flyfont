@@ -24,7 +24,7 @@ export class Font {
   touch() { this.rev++; }
   glyphForChar(ch) {
     const cp = ch.codePointAt(0); const g = this.byUni.get(cp); if (g) return g.name;
-    return GW.glyphNameFor(ch) || 'uni' + cp.toString(16).toUpperCase().padStart(4, '0');
+    return GW.normalizeName(ch) || GW.glyphNameFor(ch) || 'uni' + cp.toString(16).toUpperCase().padStart(4, '0');
   }
   addGlyph(name, at) {
     if (this.byName.has(name)) return this.byName.get(name);

@@ -31,14 +31,16 @@
     <section id="fontView" class="view">
       <aside id="fontSide">
         <div id="fontCats"></div>
+        <div id="fontInfo" hidden></div>
       </aside>
       <div class="fontMain">
         <div id="fontGrid"><canvas id="fontCanvas"></canvas><div id="fontSpacer"></div></div>
         <footer class="bottombar">
           <button class="iconBtn" data-cmd="addGlyphs" title="Add glyphs (Ctrl+Shift+G)"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+          <button class="iconBtn" data-cmd="deleteGlyphs" title="Remove selected glyphs (Ctrl+Delete)"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
           <span id="fontCount" class="muted"></span>
           <div class="spacer"></div>
-          <label class="search"><svg viewBox="0 0 16 16" width="12" height="12"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="fontSearch" placeholder="Glyphe suchen" spellcheck="false"></label>
+          <label class="search"><svg viewBox="0 0 16 16" width="12" height="12"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5 L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><input id="fontSearch" placeholder="Search" spellcheck="false"></label>
           <input type="range" id="cellSize" min="48" max="200" step="4" title="Cell size">
         </footer>
       </div>

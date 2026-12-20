@@ -2,7 +2,9 @@ rows = [
 # (Bereich, Funktion, Tutorial-Stichwort, Status 1/0.5/0, Notiz)
 ("Grundlagen","Font view: Raster, Abschnitte, Suche, Kategorien","Edit view / Adding glyphs",1,""),
 ("Grundlagen","Font view: Listenansicht (Tabelle mit LSB/RSB/Gruppen, sortierbar)","Spacing / Kerning",0,""),
-("Grundlagen","Font view: eigene Seitenleisten-Einträge (Filter, Listen)","Custom sidebar entries",0,""),
+("Grundlagen","Font view: eigene Seitenleisten-Einträge (Filter, Listen)","Custom sidebar entries",0.5,"feste Filter mit Zählern: Exporting, Incompatible Masters, Mac Roman, Windows 1252; eigene Filter/Listen fehlen"),
+("Grundlagen","Font view: Glyph-Info unten links (Name, Unicode, LSB/Breite/RSB, Gruppen, Export, Farbe, Notiz), Farbmarkierungen","Video",1,""),
+("Grundlagen","Font view: fehlende Zeichen eines Zeichensatzes als leere Zellen, Doppelklick legt an","Adding glyphs",1,""),
 ("Grundlagen","Glyphenreihenfolge ändern (glyphOrder)","Alter the glyph order",0.5,"wird gelesen/gespeichert, keine Bedienung"),
 ("Grundlagen","Edit view: Textzeile, Tabs, Text tool, /Name","Edit view",1,""),
 ("Grundlagen","Pos1/Ende: nächste/vorige Glyphe, Umschalt = nur im Font-view-Filter","Edit view",1,""),
