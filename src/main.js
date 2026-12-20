@@ -51,7 +51,7 @@ const TOOLS = [
   { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
 function renderTools() {
-  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
+  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + (t.id === 'shape' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
 }
 export function setTool(id) {
   toolReset();
@@ -119,7 +119,7 @@ function menuHTML(items) {
     let h = '';
     if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
     else if (it.sub) { const list = typeof it.items === 'function' ? it.items() : it.items; h = '<div class="mi sub"><span class="ck"></span><span class="lb">' + esc(it.sub) + '</span><span class="k">›</span><div class="subPop">' + menuHTML(list) + '</div></div>'; }
-    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck"></span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
+    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked ? '✓' : '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
     if (pendingSep) { html += '<div class="msep"></div>'; pendingSep = false; } html += h;
   }
   return html;
@@ -142,7 +142,7 @@ window.addEventListener('ff-context', (e) => {
   else ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
-  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: (g0 && g0.export === false ? '' : '✓ ') + 'Export', run: () => runCmd('toggleExport') }); }
+  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
@@ -294,7 +294,7 @@ function renderSidebar() {
   const name = activeGlyphName(); const g = name && app.font.glyph(name);
   const layers = app.font.masters.map((m, i) => { const L = g && g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; return '<div class="layerRow' + (m === app.master ? ' on' : '') + '" data-master="' + esc(m) + '"><span class="dot"></span><span>' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>'; }).join('');
   const T = (cmdId, svg, tip) => '<button data-cmd="' + cmdId + '" data-tip="' + tip + '" data-key="' + keyOf(cmdId) + '">' + svg + '</button>';
-  const sv = (d) => '<svg viewBox="0 0 20 20" width="16" height="16">' + d + '</svg>';
+  const sv = (d) => '<svg viewBox="0 0 20 20" width="20" height="20">' + d + '</svg>';
   const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
   const org = app.settings.tOrigin || 'c'; const lock = app.settings.tLock !== false;
   const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + '"></button>').join('') + '</div>';
@@ -302,7 +302,7 @@ function renderSidebar() {
   const transform =
     '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' +
     numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
-    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + (lock ? '🔒' : '🔓') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
+    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
     numRow(T('slantLeft', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 10, '°', T('slantRight', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant right')) +
     numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
@@ -321,8 +321,16 @@ function renderSidebar() {
   // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
   const M = app.font.project.masters.find((x) => x.name === app.master) || {}; const dm = M.dims || {};
   const DIM_TIP = { HV: 'H: vertical stem', HH: 'H: crossbar', OV: 'O: thickest vertical part (sides)', OH: 'O: horizontal part (top/bottom)', nV: 'n: vertical stem', nd: 'Diagonal stem (v, w)', oV: 'o: sides', oH: 'o: top/bottom', tH: 't: crossbar' };
-  const df = (k) => '<label class="dimF" title="' + DIM_TIP[k] + '"><span>' + k.slice(1) + '</span><input data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–"></label>';
-  const dims = '<div class="dimGrid"><b>H</b>' + df('HV') + df('HH') + '<b>O</b>' + df('OV') + df('OH') + '<b>n</b>' + df('nV') + df('nd') + '<b>o</b>' + df('oV') + df('oH') + '<b>t</b>' + df('tH') + '</div>' +
+  // like Glyphs: large light letters “HO / no t”, the values sit right on the stems they describe
+  const POS = { HV: [13, 47], HH: [38, 33], OV: [92, 33], OH: [118, 9], nV: [14, 108], nd: [44, 91], oV: [76, 103], oH: [96, 79], tH: [170, 86] };
+  const df = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–" title="' + DIM_TIP[k] + '" style="left:' + (POS[k][0] - 17) + 'px;top:' + (POS[k][1] - 9) + 'px">';
+  const art = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#ebe8e0">' +
+    '<rect x="4" y="6" width="16" height="56"/><rect x="54" y="6" width="16" height="56"/><rect x="20" y="28" width="34" height="10"/>' +
+    '<path fill-rule="evenodd" d="M118 4a30 30 0 1 0 0.01 0zM118 15a17 19 0 1 1 -0.01 0z"/>' +
+    '<rect x="6" y="80" width="14" height="44"/><path d="M20 92c4-9 12-13 22-13c14 0 20 8 20 22v23h-14v-21c0-8-3-12-10-12c-8 0-12 5-18 12z"/>' +
+    '<path fill-rule="evenodd" d="M96 78a23 23.5 0 1 0 0.01 0zM96 89a11 12.5 0 1 1 -0.01 0z"/>' +
+    '<rect x="148" y="68" width="14" height="56"/><rect x="138" y="80" width="38" height="10"/></g></svg>';
+  const dims = '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
@@ -1114,7 +1122,9 @@ function renderStatus() {
   const n = activeGlyphName(); const L = activeLayer();
   $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
-  $('#masterSwitch').innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
+  const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
+  if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
   $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); $('#zoomLabel').textContent = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : '';
@@ -1132,13 +1142,18 @@ function bind() {
   $('#palette').addEventListener('mousedown', (e) => { if (e.target.id === 'palette') $('#palette').hidden = true; });
   $('#cmdSearchBtn').onclick = palOpen;
   $('#tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+  { let lp = null; $('#tools').addEventListener('mousedown', (e) => { const b = e.target.closest('.tool.hasMenu'); if (!b || e.button !== 0) return; lp = setTimeout(() => { lp = null; b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY })); }, 450); });
+    for (const ev of ['mouseup', 'mouseleave']) $('#tools').addEventListener(ev, () => { if (lp) { clearTimeout(lp); lp = null; } }); }
   $('#tools').addEventListener('contextmenu', (e) => { const b = e.target.closest('[data-tool="shape"]'); if (!b) return; e.preventDefault(); const pick = (k) => () => { app.settings.shapeKind = k; saveSettings(); setTool('shape'); };
-    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML([{ label: (app.settings.shapeKind !== 'oval' ? '✓ ' : '') + 'Rectangle', run: pick('rect') }, { label: (app.settings.shapeKind === 'oval' ? '✓ ' : '') + 'Oval', run: pick('oval') }]); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; });
+    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML([{ label: 'Rectangle', checked: app.settings.shapeKind !== 'oval', run: pick('rect') }, { label: 'Oval', checked: app.settings.shapeKind === 'oval', run: pick('oval') }]); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; });
   $('#tabs').addEventListener('click', (e) => { const x = e.target.closest('[data-close]'); if (x) { closeTab(+x.dataset.close); return; } if (e.target.closest('[data-newtab]')) { runCmd('newTab'); return; } const b = e.target.closest('[data-tab]'); if (b) showTab(+b.dataset.tab); });
   $('#tabs').addEventListener('auxclick', (e) => { const b = e.target.closest('[data-tab]'); if (b && e.button === 1) closeTab(+b.dataset.tab); });
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b && !b.closest('.pop')) runCmd(b.dataset.cmd); });
   $('#previewModes').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; app.settings.previewMode = b.dataset.pm; saveSettings(); drawPreview(); });
-  $('#masterSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-mi]'); if (b) setMaster(+b.dataset.mi); });
+  $('#masterSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-mi]'); if (b) return setMaster(+b.dataset.mi);
+    const d = e.target.closest('.msDrop'); if (!d) return; e.stopPropagation(); const gA = activeGlyphName() && app.font.glyph(activeGlyphName());
+    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
+    pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
   $('#sidebar').addEventListener('click', (e) => {
     const h = e.target.closest('.palH'); if (h) { const p = h.parentNode; const id = p.dataset.pal; const o = app.settings.palOpen || {}; o[id] = p.classList.contains('closed'); app.settings.palOpen = o; saveSettings(); p.classList.toggle('closed'); return; }
     const m = e.target.closest('[data-master]'); if (m) { app.master = m.dataset.master; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); return; }
