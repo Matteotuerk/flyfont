@@ -53,4 +53,18 @@ F7. **Path › Cursivy…:** schrägt wie Slant, dreht Rundungen aber leicht mit
 F8. **Monoline (Palette „Stroke“ rechts):** mit dem Zeichenstift einen offenen Pfad zeichnen, dann in der Palette „Add Stroke“. Breite, Höhe, Lage (Left/Center/Right) und runde oder eckige Enden einstellen. Die Punkte bleiben bearbeitbar, die Fläche folgt sofort. „Expand“ macht echte Umrisse daraus.
 F9. **Farbschrift (Palette „Color Layers“ rechts):** „Palettes…“ öffnen, Farben wählen (mit Deckkraft), OK. Dann „+ Color Layer“: die Ebene kopiert die Umrisse des Masters und bekommt die nächste Palettenfarbe. Ebene anklicken und bearbeiten, alle Farbebenen sind dabei farbig zu sehen. Mit dem Auswahlfeld wechselst du die Farbe, ↓ ändert die Reihenfolge. Export als OTF ergibt eine COLR/CPAL-Farbschrift. Auch Window › Color Palettes….
 
+### Features, Glyphen, Export, Import, Einstellungen
+
+E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Flyfont merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
+E2. **Schriftinfo › Masters:** neuer Abschnitt **Vertical Metrics** (typo/hhea/win). „Fill in“ setzt sinnvolle Werte, „Reset“ leert sie wieder.
+E3. **Schriftinfo › Features:** links eine Gruppe **Automatic** mit den automatisch erzeugten Features (Code nur zum Lesen). **Update** erzeugt sie neu. Darunter: Namen für Stylistic Sets, Tokens und ein kleines Formular für **Kontext-Kerning** (z. B. f T o, −40).
+E4. **Türkisch/Katalanisch:** Glyphe „i.loclTRK“ anlegen, dann **Update**. Das locl-Feature entsteht von selbst.
+E5. **Glyph › Add Glyphs… (Strg+Umschalt+G):** Rezepte wie „a+acutecomb=aacute“ oder „f+f+i=f_f_i“ bauen die Glyphe gleich aus Komponenten.
+E6. **Glyph › Glyph Info…:** Zeichen suchen (Name, Unicode oder das Zeichen selbst), abhaken, „Add to Font“. **Glyph › Custom GlyphData…:** eigene Namen und Unicodes eintragen oder eine GlyphData.xml laden.
+E7. **Glyph › Batch Rename…:** z. B. Endung „.sc“ anfügen oder ersetzen. Komponenten, Kerning, Features und Metrik-Schlüssel werden mit umbenannt.
+E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Flyfont mit Strg+V einfügen.
+E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte), Shortcuts (auf ein Kürzel klicken und die neue Taste drücken), Appearance (Größe, Akzentfarbe) und Glyph Data.
+E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
+E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
+
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
