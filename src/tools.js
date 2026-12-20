@@ -1,0 +1,186 @@
+// Flyfont – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
+import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast } from './app.js';
+import { clone, bezPt, pathsBounds } from './model.js';
+import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
+
+const round = (x, g) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
+const grid = () => +app.font.project.gridSpacing || 0;
+const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
+
+let D = null; // current drag
+
+// ---------- shared helpers ----------
+function selNodeSet() { const s = new Set(); for (const k of app.sel) { const a = k.split(':'); if (a[0] === 'n') s.add(a[1] + ':' + a[2]); } return s; }
+function selCenter(L) {
+  const ns = selNodeSet(); const pts = [];
+  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (!ns.size || ns.has(ci + ':' + i)) pts.push(q.a); }));
+  if (!pts.length) return null;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+function transformFrom(L, orig, fn) {
+  const ns = selNodeSet(); const all = !ns.size;
+  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (all || ns.has(ci + ':' + i)) { const o = orig.paths[ci].pts[i]; q.a = snapP(fn(o.a)); q.l = snapP(fn(o.l)); q.r = snapP(fn(o.r)); } }));
+  if (all) { L.anchors.forEach((a, k) => { const o = orig.anchors[k]; const p = fn([o.x, o.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); }); L.components.forEach((c, k) => { const o = orig.components[k]; const p = fn([+o.x || 0, +o.y || 0]); c.x = Math.round(p[0]); c.y = Math.round(p[1]); }); }
+}
+function begin(label, extra) { const name = activeGlyphName(); if (!name) return null; const L = activeLayer(); return Object.assign({ label, name, master: app.master, before: snapshotLayer(name, app.master), orig: clone(L) }, extra); }
+function commit() { if (D && D.before) recordLayer(D.label, D.name, D.master, D.before); D = null; changed('layer'); }
+
+// ---------- line × outline intersections (for Knife and Measurement) ----------
+function lineHits(P, a, b) {
+  const out = []; const n = P.pts.length; const segs = P.closed ? n : n - 1;
+  const d = sub(b, a); const L2 = d[0] * d[0] + d[1] * d[1]; if (!L2) return out;
+  const side = (p) => (p[0] - a[0]) * d[1] - (p[1] - a[1]) * d[0];
+  const along = (p) => ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2;
+  for (let i = 0; i < segs; i++) {
+    let s = segOf(P, i); if (isLine(s)) s = [s[0], add(s[0], mul(sub(s[3], s[0]), 1 / 3)), add(s[0], mul(sub(s[3], s[0]), 2 / 3)), s[3]]; // linear t for straight lines (matches insertNode)
+    const N = 60; let pt = bezPt(...s, 0), ps = side(pt);
+    for (let k = 1; k <= N; k++) {
+      const t1 = k / N, p1 = bezPt(...s, t1), s1 = side(p1);
+      if ((ps < 0 && s1 > 0) || (ps > 0 && s1 < 0) || s1 === 0) {
+        let lo = (k - 1) / N, hi = t1, slo = ps;
+        for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2, sm = side(bezPt(...s, m)); if ((slo <= 0) === (sm <= 0)) { lo = m; slo = sm; } else hi = m; }
+        const t = (lo + hi) / 2, p = bezPt(...s, t), u = along(p);
+        if (u >= 0 && u <= 1 && !(t > 0.9999 && i < segs - 1)) out.push({ seg: i, t, p, u });
+      }
+      ps = s1;
+    }
+  }
+  return out;
+}
+
+// ---------- Knife: cut paths along a line ----------
+// Like Glyphs: open paths are split at every crossing; closed paths (including counters, e.g. the O) are cut
+// into new closed shapes. Crossings are paired in order along the knife line; each pair becomes a straight cut edge.
+function splitAtHits(P, hits) {
+  const Q = clone(P); const bySeg = new Map(); for (const h of hits) { if (!bySeg.has(h.seg)) bySeg.set(h.seg, []); bySeg.get(h.seg).push(h); }
+  const idx = []; // [index of new node, hit]
+  for (const seg of [...bySeg.keys()].sort((x, y) => y - x)) {
+    const hs = bySeg.get(seg).sort((x, y) => y.t - x.t); let tEnd = 1;
+    for (const h of hs) { insertNode(Q, seg, h.t / tEnd); tEnd = h.t; }
+    for (const e of idx) e[0] += hs.length;
+    hs.slice().reverse().forEach((h, k) => idx.push([seg + 1 + k, h]));
+  }
+  idx.sort((x, y) => x[0] - y[0]); for (const [k] of idx) { const q = Q.pts[k]; q.smooth = false; const d = sub(snapP(q.a), q.a); q.a = add(q.a, d); q.l = add(q.l, d); q.r = add(q.r, d); }
+  return { Q, idx };
+}
+function knife(L, a, b) {
+  const out = []; const cut = []; let cuts = 0; const ends = []; // ends: {pi, k, u}
+  L.paths.forEach((P, pi) => {
+    const hits = lineHits(P, a, b).filter((h) => h.t > 1e-4 && h.t < 1 - 1e-4);
+    if (!hits.length) { out.push(P); return; }
+    const { Q, idx } = splitAtHits(P, hits);
+    if (!P.closed) { let start = 0; for (const [k] of idx) { out.push({ closed: false, pts: clone(Q.pts.slice(start, k + 1)) }); start = k; } out.push({ closed: false, pts: clone(Q.pts.slice(start)) }); cuts += idx.length; return; }
+    cut.push({ pi, Q, idx: idx.map((e) => e[0]) }); for (const [k, h] of idx) ends.push({ c: cut.length - 1, k, u: h.u });
+  });
+  if (ends.length % 2) { for (const c of cut) out.push(L.paths[c.pi]); }
+  else if (ends.length) {
+    ends.sort((x, y) => x.u - y.u); const key = (e) => e.c + ':' + e.k; const partner = new Map();
+    for (let i = 0; i < ends.length; i += 2) { partner.set(key(ends[i]), ends[i + 1]); partner.set(key(ends[i + 1]), ends[i]); }
+    // arcs: from each cut node to the next one along its path
+    const arcFrom = new Map();
+    cut.forEach((C, ci) => C.idx.forEach((k, j) => { const k2 = C.idx[(j + 1) % C.idx.length]; const n = C.Q.pts.length; const pts = []; let i = k; for (;;) { pts.push(C.Q.pts[i]); if (i === k2 && pts.length > 1) break; i = (i + 1) % n; if (pts.length > n + 1) break; } arcFrom.set(ci + ':' + k, { pts, end: { c: ci, k: k2 } }); }));
+    const used = new Set();
+    for (const [start] of arcFrom) {
+      if (used.has(start)) continue; const loop = []; let cur = start, guard = 0;
+      while (!used.has(cur) && guard++ < 1000) {
+        used.add(cur); const arc = arcFrom.get(cur); if (!arc) break; const seg = clone(arc.pts);
+        seg[0].l = seg[0].a.slice(); seg[seg.length - 1].r = seg[seg.length - 1].a.slice(); loop.push(...seg);
+        const pe = partner.get(arc.end.c + ':' + arc.end.k); if (!pe) break; cur = pe.c + ':' + pe.k;
+      }
+      if (loop.length > 2) out.push({ closed: true, pts: loop });
+    }
+    cuts += ends.length / 2;
+  }
+  L.paths = out;
+  return cuts;
+}
+
+// ---------- Pencil: freehand stroke → smooth curve with few points ----------
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts.slice(); const [a, b] = [pts[0], pts[pts.length - 1]]; const d = sub(b, a); const l = len(d) || 1;
+  let mi = 0, md = 0; for (let i = 1; i < pts.length - 1; i++) { const dist = Math.abs((pts[i][0] - a[0]) * d[1] - (pts[i][1] - a[1]) * d[0]) / l; if (dist > md) { md = dist; mi = i; } }
+  if (md <= eps) return [a, b]; return rdp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(rdp(pts.slice(mi), eps));
+}
+function pencilPath(raw, closed, scale) {
+  const eps = Math.max(2, 3 / scale); let pts = rdp(raw, eps); if (closed && pts.length > 2) pts.pop();
+  const n = pts.length; const P = { closed, pts: pts.map((p) => ({ a: snapP(p), l: snapP(p), r: snapP(p), smooth: true })) };
+  for (let i = 0; i < n; i++) {
+    const prev = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], next = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    const tan = mul(sub(next, prev), 1 / 6); if (!closed && (i === 0 || i === n - 1)) { P.pts[i].smooth = false; }
+    if (closed || i > 0) P.pts[i].l = snapP(sub(pts[i], tan)); if (closed || i < n - 1) P.pts[i].r = snapP(add(pts[i], tan));
+  }
+  if (!closed) { P.pts[0].l = P.pts[0].a.slice(); P.pts[n - 1].r = P.pts[n - 1].a.slice(); }
+  return P;
+}
+
+// ---------- Primitives ----------
+function shapePath(a, b, oval, fromCenter, square) {
+  let w = b[0] - a[0], h = b[1] - a[1]; if (square) { const m = Math.max(Math.abs(w), Math.abs(h)); w = Math.sign(w || 1) * m; h = Math.sign(h || 1) * m; }
+  let x0 = a[0], y0 = a[1], x1 = a[0] + w, y1 = a[1] + h; if (fromCenter) { x0 = a[0] - w; y0 = a[1] - h; }
+  const [l, r, bo, t] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+  const N = (p) => ({ a: snapP(p), l: snapP(p), r: snapP(p), smooth: false });
+  if (!oval) return { closed: true, pts: [N([l, bo]), N([r, bo]), N([r, t]), N([l, t])].reverse() };
+  const cx = (l + r) / 2, cy = (bo + t) / 2, rx = (r - l) / 2, ry = (t - bo) / 2, k = 0.5523;
+  const S = (p, hl, hr) => ({ a: snapP(p), l: snapP(hl), r: snapP(hr), smooth: true });
+  // counter-clockwise like outer contours in PostScript order reversed → clockwise for outer (TrueType-style handled on export)
+  return { closed: true, pts: [S([cx, t], [cx + rx * k, t], [cx - rx * k, t]), S([l, cy], [l, cy + ry * k], [l, cy - ry * k]), S([cx, bo], [cx - rx * k, bo], [cx + rx * k, bo]), S([r, cy], [r, cy - ry * k], [r, cy + ry * k])] };
+}
+
+// ---------- public: pointer handlers ----------
+export const EXTRA_TOOLS = new Set(['pencil', 'shape', 'rotate', 'scale', 'knife', 'measure', 'annotate']);
+export function toolDown(e, p, scale) {
+  const tool = app.tool; const L = activeLayer(); if (!L) return;
+  if (tool === 'annotate') { toast('Annotations come in a later Flyfont version.', 'info', 2000); return; }
+  if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
+  if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
+  if (tool === 'rotate' || tool === 'scale') { const c = selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p }); return; }
+  if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
+}
+export function toolMove(e, p) {
+  if (!D) return false; const L = activeLayer(); if (!L) return false;
+  if (app.tool === 'pencil') { D.pts.push(p); return true; }
+  if (app.tool === 'shape') { D.b = snapP(p); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if (app.tool === 'rotate') {
+    let ang = Math.atan2(p[1] - D.c[1], p[0] - D.c[0]) - Math.atan2(D.start[1] - D.c[1], D.start[0] - D.c[0]);
+    if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12); D.angle = ang;
+    const co = Math.cos(ang), si = Math.sin(ang); transformFrom(L, D.orig, (q) => [D.c[0] + (q[0] - D.c[0]) * co - (q[1] - D.c[1]) * si, D.c[1] + (q[0] - D.c[0]) * si + (q[1] - D.c[1]) * co]); changed('layer'); return true;
+  }
+  if (app.tool === 'scale') {
+    const dx0 = D.start[0] - D.c[0], dy0 = D.start[1] - D.c[1]; let sx = Math.abs(dx0) > 2 ? (p[0] - D.c[0]) / dx0 : 1, sy = Math.abs(dy0) > 2 ? (p[1] - D.c[1]) / dy0 : 1;
+    if (e.shiftKey) { const m = len(sub(p, D.c)) / (len(sub(D.start, D.c)) || 1); sx = sy = m; } D.sx = sx; D.sy = sy;
+    transformFrom(L, D.orig, (q) => [D.c[0] + (q[0] - D.c[0]) * sx, D.c[1] + (q[1] - D.c[1]) * sy]); changed('layer'); return true;
+  }
+  if (D.kind === 'knife' || D.kind === 'measure') { D.b = e.shiftKey ? constrain(D.a, p) : p; changed('view'); return true; }
+  return false;
+}
+function constrain(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l]; }
+export function toolUp(e, p, scale) {
+  if (!D) return false; const L = activeLayer();
+  if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
+  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) L.paths.splice(D.ci, 1); commit(); return true; }
+  if (app.tool === 'rotate' || app.tool === 'scale') { commit(); return true; }
+  if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
+  if (D.kind === 'measure') { D.keep = true; return true; }
+  return false;
+}
+// ---------- overlay ----------
+export function drawToolOverlay(ctx, T, scale) {
+  if (!D) return; const font = '11px system-ui, "Segoe UI", sans-serif';
+  if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
+  if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
+    const lbl = app.tool === 'rotate' ? (Math.round((D.angle || 0) * 1800 / Math.PI) / 10) + '°' : Math.round((D.sx ?? 1) * 100) + ' % × ' + Math.round((D.sy ?? 1) * 100) + ' %'; pill(ctx, lbl, c[0] + 10, c[1] - 24, font); }
+  if (D.kind === 'knife' || D.kind === 'measure') {
+    const a = T(D.a), b = T(D.b); ctx.strokeStyle = D.kind === 'knife' ? '#e0573b' : '#1a9e75'; ctx.lineWidth = 1.2; ctx.setLineDash(D.kind === 'knife' ? [5, 3] : []); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+    if (D.kind === 'measure') {
+      const L = activeLayer(); const hits = []; if (L) for (const P of L.paths) hits.push(...lineHits(P, D.a, D.b)); hits.sort((x, y) => x.u - y.u);
+      const pts = [D.a, ...hits.map((h) => h.p), D.b];
+      for (const h of hits) { const s = T(h.p); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
+      for (let i = 0; i < pts.length - 1; i++) { const m = T([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]); const d = len(sub(pts[i + 1], pts[i])); if (d * scale > 24) pill(ctx, String(Math.round(d * 10) / 10), m[0] - 12, m[1] - 20, font); }
+      const d = sub(D.b, D.a); pill(ctx, 'Δx ' + Math.round(d[0]) + '  Δy ' + Math.round(d[1]) + '  ↔ ' + Math.round(len(d) * 10) / 10, b[0] + 10, b[1] + 6, font);
+    }
+  }
+}
+function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText(txt).width + 10; ctx.fillStyle = 'rgba(23,23,26,0.82)'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9); }
+export function toolReset() { D = null; }
+export { knife, pencilPath, shapePath };

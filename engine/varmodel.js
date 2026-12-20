@@ -1,0 +1,119 @@
+// Interpolation über mehrere Achsen (Gewicht, Breite, …) nach dem Verfahren von OpenType-Variationen
+// (Regionen + Delta-Gewichte wie fontTools.varLib.models.VariationModel). Mit einer Achse ergibt das
+// genau die stückweise lineare Interpolation zwischen den Nachbar-Mastern.
+
+export function locsOf(m) {
+  if (!m) return null;
+  if (Array.isArray(m)) return m.map(Number);
+  if (Array.isArray(m.locs) && m.locs.length) return m.locs.map(Number);
+  return m.loc == null ? null : [+m.loc];
+}
+export function isMultiAxis(project) { return !!(project && project.axes && project.axes.length > 1); }
+
+function supportScalar(loc, support) {
+  let s = 1;
+  for (const ax in support) {
+    const [lo, pk, hi] = support[ax]; if (pk === 0) continue;
+    const v = loc[ax] || 0;
+    if (v === pk) continue;
+    if (v <= lo || hi <= v) return 0;
+    s *= v < pk ? (v - lo) / (pk - lo) : (v - hi) / (pk - hi);
+  }
+  return s;
+}
+
+// Achsen normalisieren: Standard = 0, kleinster Wert = -1, größter = +1
+export function makeNormalizer(sourceLocs, defLoc) {
+  const n = defLoc.length, mins = [], maxs = [];
+  for (let a = 0; a < n; a++) { const vs = sourceLocs.map((l) => +(l[a] !== undefined ? l[a] : defLoc[a])); mins.push(Math.min(...vs)); maxs.push(Math.max(...vs)); }
+  return (loc) => {
+    const o = {};
+    for (let a = 0; a < n; a++) {
+      let v = +(loc[a] !== undefined ? loc[a] : defLoc[a]); const d = +defLoc[a];
+      v = Math.max(mins[a], Math.min(maxs[a], v));
+      const r = v === d ? 0 : v < d ? (v - d) / ((d - mins[a]) || 1) : (v - d) / ((maxs[a] - d) || 1);
+      if (r) o[a] = Math.max(-1, Math.min(1, r));
+    }
+    return o;
+  };
+}
+
+export class VariationModel {
+  // locations: normalisierte Orte als {achsIndex: wert} (0-Werte weggelassen); einer muss {} sein
+  constructor(locations) {
+    const key = (l) => JSON.stringify(Object.keys(l).sort().map((k) => [k, l[k]]));
+    const seen = new Set();
+    for (const l of locations) { const k = key(l); if (seen.has(k)) throw new Error('Doppelter Ort im Variationsmodell'); seen.add(k); }
+    const axisPoints = {};
+    for (const l of locations) { const ks = Object.keys(l); if (ks.length !== 1) continue; (axisPoints[ks[0]] = axisPoints[ks[0]] || new Set([0])).add(l[ks[0]]); }
+    const sign = (v) => (v < 0 ? -1 : v > 0 ? 1 : 0);
+    const sortKey = (l) => {
+      const ks = Object.keys(l).sort((a, b) => a - b);
+      const onPt = ks.filter((a) => axisPoints[a] && axisPoints[a].has(l[a])).length;
+      return [ks.length, -onPt, ...ks.map(Number), ...ks.map((a) => sign(l[a])), ...ks.map((a) => Math.abs(l[a]))];
+    };
+    const cmp = (x, y) => { const a = sortKey(x), b = sortKey(y); for (let i = 0; i < Math.max(a.length, b.length); i++) { const u = a[i] === undefined ? -Infinity : a[i], v = b[i] === undefined ? -Infinity : b[i]; if (u !== v) return u < v ? -1 : 1; } return 0; };
+    const order = locations.map((l, i) => i).sort((i, j) => cmp(locations[i], locations[j]));
+    this.order = order; // sortierter Index -> ursprünglicher Index
+    this.locations = order.map((i) => locations[i]);
+    // Regionen
+    const minV = {}, maxV = {};
+    for (const l of this.locations) for (const a in l) { minV[a] = Math.min(l[a], minV[a] ?? l[a]); maxV[a] = Math.max(l[a], maxV[a] ?? l[a]); }
+    const regions = this.locations.map((l) => { const r = {}; for (const a in l) r[a] = l[a] > 0 ? [0, l[a], maxV[a]] : [minV[a], l[a], 0]; return r; });
+    this.supports = [];
+    regions.forEach((region, i) => {
+      const axes = Object.keys(region).sort().join();
+      for (const prev of regions.slice(0, i)) {
+        if (Object.keys(prev).sort().join() !== axes) continue;
+        let relevant = true;
+        for (const a in region) { const [lo, pk, hi] = region[a]; const pv = prev[a][1]; if (!(pv === pk || (lo < pv && pv < hi))) { relevant = false; break; } }
+        if (!relevant) continue;
+        let best = {}, bestRatio = -1;
+        for (const a in prev) {
+          const val = prev[a][1]; const [lo, pk, hi] = region[a]; let nl = lo, nu = hi, ratio;
+          if (val < pk) { nl = val; ratio = (val - pk) / (lo - pk); } else if (pk < val) { nu = val; ratio = (val - pk) / (hi - pk); } else continue;
+          if (ratio > bestRatio) { best = {}; bestRatio = ratio; }
+          if (ratio === bestRatio) best[a] = [nl, pk, nu];
+        }
+        for (const a in best) region[a] = best[a];
+      }
+      this.supports.push(region);
+    });
+    this.deltaWeights = this.locations.map((l, i) => { const w = {}; for (let j = 0; j < i; j++) { const s = supportScalar(l, this.supports[j]); if (s) w[j] = s; } return w; });
+  }
+  // Gewicht jedes (ursprünglichen) Masters an einem normalisierten Ort
+  masterScalars(loc) {
+    const out = this.supports.map((s) => supportScalar(loc, s));
+    for (let i = this.deltaWeights.length - 1; i >= 0; i--) for (const j in this.deltaWeights[i]) out[j] -= out[i] * this.deltaWeights[i][j];
+    const res = new Array(out.length); this.order.forEach((orig, sortedIdx) => { res[orig] = out[sortedIdx]; });
+    return res;
+  }
+  // Deltas je Region (sortierte Reihenfolge) aus Master-Werten (ursprüngliche Reihenfolge)
+  deltas(values, add = (a, b, f) => a + b * f) {
+    const vals = this.order.map((i) => values[i]); const out = [];
+    vals.forEach((v, i) => { let d = v; for (const j in this.deltaWeights[i]) d = add(d, out[j], -this.deltaWeights[i][j]); out.push(d); });
+    return out;
+  }
+}
+
+const cache = new Map();
+// Gewichte der Quellen (je [werte…]) für den Zielort; Quelle defIdx ist der Ursprung
+export function sourceWeights(srcLocs, target, defIdx = 0) {
+  const def = srcLocs[defIdx];
+  const k = JSON.stringify([srcLocs, target, defIdx]);
+  if (cache.has(k)) return cache.get(k);
+  const nz = makeNormalizer(srcLocs, def);
+  const locs = srcLocs.map(nz);
+  // doppelte Orte zusammenfassen (erste gewinnt)
+  const uniq = [], map = [];
+  const key = (l) => JSON.stringify(Object.keys(l).sort().map((a) => [a, l[a]]));
+  const seen = new Map();
+  locs.forEach((l, i) => { const kk = key(l); if (seen.has(kk)) map.push(-1); else { seen.set(kk, uniq.length); map.push(uniq.length); uniq.push(l); } });
+  if (!seen.has('[]')) { uniq.push({}); } // sollte nicht vorkommen
+  const model = new VariationModel(uniq);
+  const sc = model.masterScalars(nz(target));
+  const w = map.map((u) => (u < 0 ? 0 : sc[u] || 0));
+  if (cache.size > 5000) cache.clear();
+  cache.set(k, w);
+  return w;
+}

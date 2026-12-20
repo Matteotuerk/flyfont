@@ -1,0 +1,149 @@
+// Flyfont – zentraler Zustand, Rückgängig, Befehle
+import { Font, clone } from './model.js';
+
+export const app = {
+  font: Font.create(),
+  fileName: 'Untitled.glyphs',
+  fileHandle: null,
+  savedRev: 0,
+  tabs: [{ type: 'font' }],
+  tab: 0,
+  tool: 'select',
+  master: 'Regular',
+  sel: new Set(),
+  bgEdit: false, // Hintergrund bearbeiten (Strg+B) // Auswahl in der aktiven Glyphe: "n:c:i" Knoten, "h:c:i:l|r" Griff, "a:i" Anker, "k:i" Komponente
+  fontSel: new Set(), // Auswahl in der Schriftübersicht (Glyphennamen)
+  listeners: new Set(),
+  settings: loadSettings(),
+};
+
+export function loadSettings() {
+  try { return Object.assign(defaults(), JSON.parse(localStorage.getItem('flyfont-settings') || '{}')); } catch (e) { return defaults(); }
+}
+function defaults() { return { showHandles: true, showMetricNames: true, showAnchors: true, showGuides: true, showBackground: true, fillPreview: true, keepSelSync: true, showBBox: false, showGrid: true, infoBox: true, sidebar: true, preview: false, fontCellSize: 84, category: 'all', showMetrics: true, nodeLabels: false, recent: [] }; }
+export function saveSettings() { try { localStorage.setItem('flyfont-settings', JSON.stringify(app.settings)); } catch (e) { /* voll */ } }
+
+// ---- Benachrichtigung: alles neu zeichnen ----
+let pending = false;
+let muted = false;
+export function changed(what = 'all') {
+  app.lastChange = what;
+  if (pending) return; pending = true;
+  requestAnimationFrame(() => { pending = false; for (const f of app.listeners) try { f(what); } catch (e) { console.error(e); } });
+}
+export function onChange(f) { app.listeners.add(f); }
+
+export function curTab() { return app.tabs[app.tab]; }
+export function activeGlyphName() { const t = curTab(); if (!t || t.type !== 'edit') return null; const n = t.text[t.active]; return n && n !== '\n' ? n : null; }
+export function activeLayer() {
+  const n = activeGlyphName(); if (!n || !app.font.glyph(n)) return null; const L = app.font.layer(n, app.master);
+  if (!app.bgEdit) return L;
+  if (!L.background) L.background = { paths: [], components: [], anchors: [] };
+  return L.background;
+}
+
+// ---- Rückgängig / Wiederholen ----
+// Jeder Eintrag merkt sich Zustände vorher/nachher; Glyphen-Ebenen oder ganze Schrift.
+const undoStack = [], redoStack = [];
+export function snapshotLayer(name, master) { const L = app.font.layer(name, master); return L ? clone(L) : null; }
+// ---- Alle Master gleichzeitig (Einstellung allMasters) ----
+// Aufbau einer Ebene: Pfade (offen/zu + Punktzahl), Komponenten, Anker – gleich = kompatibel
+export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
+export let propagating = false;
+export const hooks = { afterLayer: null };
+function otherMasters() { return app.settings.allMasters && !app.bgEdit ? app.font.masters.filter((m) => m !== app.master) : []; }
+const dxy = (o, b, a) => { o[0] += a[0] - b[0]; o[1] += a[1] - b[1]; };
+// Änderung als Verschiebung übertragen: jeder Punkt bekommt dieselbe Bewegung wie im aktiven Master
+function propagateDelta(B, A, M) {
+  const sB = layerStruct(B), sA = layerStruct(A), sM = layerStruct(M);
+  if (sM !== sB) return false;
+  M.width += (A.width || 0) - (B.width || 0);
+  if (sA === sB) {
+    B.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const a = A.paths[ci].pts[i], m = M.paths[ci].pts[i]; dxy(m.a, q.a, a.a); dxy(m.l, q.l, a.l); dxy(m.r, q.r, a.r); m.smooth = a.smooth; }));
+    B.components.forEach((c, k) => { const a = A.components[k], m = M.components[k]; m.x += a.x - c.x; m.y += a.y - c.y; for (const f of ['sx', 'sy', 'angle']) if (a[f] !== c[f]) m[f] = a[f]; });
+    B.anchors.forEach((c, k) => { const a = A.anchors[k], m = M.anchors[k]; m.x += a.x - c.x; m.y += a.y - c.y; });
+    return true;
+  }
+  // Zeichenstift: Punkte am Ende eines Pfades, neue Pfade/Komponenten/Anker am Ende – in alle Master übernehmen
+  if (A.paths.length < B.paths.length || A.components.length < B.components.length || A.anchors.length < B.anchors.length) return false;
+  for (let ci = 0; ci < B.paths.length; ci++) if (A.paths[ci].pts.length < B.paths[ci].pts.length) return false;
+  B.paths.forEach((P, ci) => { const PA = A.paths[ci], PM = M.paths[ci];
+    P.pts.forEach((q, i) => { const a = PA.pts[i], m = PM.pts[i]; dxy(m.a, q.a, a.a); dxy(m.l, q.l, a.l); dxy(m.r, q.r, a.r); m.smooth = a.smooth; });
+    for (let i = P.pts.length; i < PA.pts.length; i++) PM.pts.push(clone(PA.pts[i])); PM.closed = PA.closed; });
+  for (let i = B.paths.length; i < A.paths.length; i++) M.paths.push(clone(A.paths[i]));
+  B.components.forEach((c, k) => { const a = A.components[k], m = M.components[k]; m.x += a.x - c.x; m.y += a.y - c.y; });
+  for (let i = B.components.length; i < A.components.length; i++) M.components.push(clone(A.components[i]));
+  B.anchors.forEach((c, k) => { const a = A.anchors[k], m = M.anchors[k]; m.x += a.x - c.x; m.y += a.y - c.y; });
+  for (let i = B.anchors.length; i < A.anchors.length; i++) M.anchors.push(clone(A.anchors[i]));
+  return true;
+}
+let warnedAt = 0;
+function warnStruct(n) { if (Date.now() - warnedAt < 4000) return; warnedAt = Date.now(); toast('Changed only in “' + app.master + '”: ' + n + ' other master(s) no longer match (point structure).', 'warn', 5000); }
+export function recordLayer(label, name, master, before, others) {
+  const after = snapshotLayer(name, master);
+  const multi = {}; let bad = 0;
+  if (!propagating && master === app.master) for (const M of otherMasters()) {
+    const g = app.font.glyph(name); if (!g || !g.layers[M]) continue;
+    const LM = g.layers[M]; const bM = others && others[M] ? others[M] : clone(LM);
+    if (others && others[M]) { if (JSON.stringify(bM) !== JSON.stringify(LM)) { multi[M] = { before: bM, after: clone(LM) }; continue; } }
+    if (propagateDelta(before, after, LM)) { if (JSON.stringify(bM) !== JSON.stringify(LM)) multi[M] = { before: bM, after: clone(LM) }; } else if (JSON.stringify(before) !== JSON.stringify(after)) bad++;
+  }
+  if (bad) warnStruct(bad);
+  if (JSON.stringify(after) === JSON.stringify(before) && !Object.keys(multi).length) return;
+  multi[master] = { before, after };
+  if (hooks.afterLayer) try { hooks.afterLayer(name, before, after); } catch (e) { console.error(e); }
+  undoStack.push({ label, kind: 'layers', name, master, layers: multi, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
+  app.font.touch(); changed('layer');
+}
+// Befehle, die pro Master neu gerechnet werden (statt Verschiebung übertragen)
+const PER_MASTER_RERUN = new Set(['Break Path', 'Open Corners', 'Reconnect Nodes', 'Sharpen Corner', 'Connect Nodes', 'Close Open Paths', 'Toggle Corner / Smooth', 'Set Start Point', 'Reverse Contours', 'Delete', 'Remove Overlap', 'Decompose Components', 'Direction', 'Align', 'Flip', 'Rotate', 'Scale', 'Set Anchors', 'Correct Path Direction', 'Tidy up Paths', 'Add Extremes', 'Round Coordinates', 'Reset Anchors']);
+// Änderung an der aktiven Ebene mit Rückgängig
+export function editLayer(label, fn) {
+  const name = activeGlyphName(); if (!name) return false;
+  const before = snapshotLayer(name, app.master); const L = activeLayer();
+  const sel0 = [...app.sel]; const r = fn(L); const sel1 = [...app.sel];
+  let others = null;
+  const oms = otherMasters();
+  if (oms.length && PER_MASTER_RERUN.has(label)) {
+    others = {}; const keep = app.master, g = app.font.glyph(name); propagating = true; muted = true;
+    try {
+      for (const M of oms) { const LM = g.layers[M]; if (!LM) continue; if (layerStruct(LM) !== layerStruct(before)) continue; others[M] = clone(LM); app.master = M; app.sel = new Set(sel0); try { fn(LM); } catch (e) { console.error(e); } }
+    } finally { app.master = keep; propagating = false; muted = false; app.sel = new Set(sel1); }
+  }
+  recordLayer(label, name, app.master, before, others); return r;
+}
+// Änderung an mehreren Glyphen/Schrift: ganzer Glyphen-Stand + Projekt
+export function snapshotFont() { return { glyphs: clone(app.font.glyphs), project: clone(app.font.project) }; }
+export function recordFont(label, before) {
+  const after = snapshotFont(); undoStack.push({ label, kind: 'font', before, after }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
+  app.font.reindex(); app.font.touch(); changed('font');
+}
+export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font); recordFont(label, before); return r; }
+function apply(e, state, which) {
+  if (e.kind === 'layers') { const g = app.font.glyph(e.name); if (g) for (const M in e.layers) g.layers[M] = clone(e.layers[M][which]); app.master = e.master; return; }
+  if (e.kind === 'layer') { const g = app.font.glyph(e.name); if (g) g.layers[e.master] = clone(state); app.master = e.master; }
+  else { app.font.glyphs = clone(state.glyphs); app.font.project = clone(state.project); app.font.reindex(); }
+}
+export function undo() { const e = undoStack.pop(); if (!e) return null; apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
+export function redo() { const e = redoStack.pop(); if (!e) return null; apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+export function canUndo() { return undoStack.length ? undoStack[undoStack.length - 1].label : null; }
+export function canRedo() { return redoStack.length ? redoStack[redoStack.length - 1].label : null; }
+export function clearUndo() { undoStack.length = 0; redoStack.length = 0; }
+
+// ---- Befehle: eine Liste für Menü, Tastenkürzel, Befehlssuche und Rechtsklick ----
+export const commands = [];
+export const cmdById = new Map();
+// keys: "Ctrl+Shift+O", mehrere mit Komma; when: 'edit' | 'font' | undefined (überall)
+export function cmd(id, menu, label, keys, run, opts = {}) {
+  const c = { id, menu, label, keys: keys || '', run, ...opts }; commands.push(c); cmdById.set(id, c); return c;
+}
+export function runCmd(id, ...args) { const c = cmdById.get(id); if (!c) return; if (c.enabled && !c.enabled()) { toast(c.disabledMsg || ((typeof c.label === 'function' ? c.label() : c.label) + ' is not available right now.'), 'warn'); return; } return c.run(...args); }
+
+// ---- Meldungen ----
+export function toast(msg, kind = 'info', ms) {
+  if (muted) return;
+  const box = document.getElementById('toasts'); if (!box) { console.log(msg); return; }
+  const el = document.createElement('div'); el.className = 'toast ' + kind; el.textContent = msg; box.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, ms || (kind === 'err' ? 7000 : 3200));
+}
+export const isDirty = () => app.font.rev !== app.savedRev;

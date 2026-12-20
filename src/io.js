@@ -1,0 +1,110 @@
+// Flyfont – Öffnen, Speichern, Exportieren, automatisch sichern
+import { app, changed, toast, clearUndo, saveSettings } from './app.js';
+import { Font } from './model.js';
+import * as GW from '../engine/fontbuilder.js';
+import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
+
+const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
+
+export function loadFontFromText(text, fileName) {
+  const lower = fileName.toLowerCase();
+  if (!lower.endsWith('.glyphs')) throw new Error('Flyfont cannot open this format yet. Open a .glyphs file instead (versions 2, 3 or 4).');
+  const d = GW.parsePlist(text);
+  const res = GW.parseGlyphsFile(d);
+  const f = Font.fromEngine(res);
+  try { readLayers(d, f); readBackgrounds(d, f); readZones(d, f); readDims(d, f); } catch (e) { console.warn('Ebenen lesen', e); }
+  return f;
+}
+export function setFont(f, fileName, handle) {
+  app.font = f; app.fileName = fileName; app.fileHandle = handle || null; app.savedRev = f.rev;
+  app.master = f.masters[0]; app.sel.clear(); app.fontSel.clear();
+  app.tabs = [{ type: 'font' }]; app.tab = 0; clearUndo();
+  remember(fileName);
+  changed('font'); window.dispatchEvent(new CustomEvent('ff-fontloaded'));
+  const w = (f.warnings || []).filter((x) => !/Glyphs-4-Format gelesen|übernommen/.test(x));
+  if (w.length) toast(w.length + ' note(s) while opening: ' + enWarn(w[0]), 'warn', 8000);
+}
+function remember(name) { const r = app.settings.recent.filter((x) => x !== name); r.unshift(name); app.settings.recent = r.slice(0, 8); saveSettings(); }
+
+export async function openDialog() {
+  if (FS) {
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Glyphs file', accept: { 'application/octet-stream': ['.glyphs'] } }] });
+      const file = await h.getFile(); openText(await file.text(), file.name, h); return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const inp = document.getElementById('fileInput'); inp.value = ''; inp.click();
+}
+export function openText(text, name, handle) {
+  try { const t0 = performance.now(); const f = loadFontFromText(text, name); setFont(f, name, handle); toast('Opened “' + name + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s) (' + Math.round(performance.now() - t0) + ' ms).', 'ok'); }
+  catch (e) { console.error(e); toast('Could not open: ' + e.message, 'err'); }
+}
+export function initDropAndInput() {
+  const inp = document.getElementById('fileInput');
+  inp.addEventListener('change', async () => { const f = inp.files[0]; if (f) openText(await f.text(), f.name); });
+  window.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('dropping'); });
+  window.addEventListener('dragleave', (e) => { if (e.target === document.documentElement || !e.relatedTarget) document.body.classList.remove('dropping'); });
+  window.addEventListener('drop', async (e) => { e.preventDefault(); document.body.classList.remove('dropping'); const f = e.dataTransfer.files[0]; if (f) openText(await f.text(), f.name); });
+}
+
+export function glyphsText() { return buildGlyphsText(app.font); }
+export async function save(as) {
+  let text; try { text = glyphsText(); } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'err'); return false; }
+  let name = app.fileName.replace(/\.[^.]+$/, '') + '.glyphs';
+  if (FS && (as || !app.fileHandle)) {
+    try { app.fileHandle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Glyphs file', accept: { 'application/octet-stream': ['.glyphs'] } }] }); name = app.fileHandle.name; }
+    catch (e) { if (e.name === 'AbortError') return false; app.fileHandle = null; }
+  }
+  if (app.fileHandle) { const w = await app.fileHandle.createWritable(); await w.write(text); await w.close(); }
+  else download(name, text, 'text/plain');
+  app.fileName = name; app.savedRev = app.font.rev; remember(name); changed('saved'); toast('Saved: ' + name, 'ok');
+  return true;
+}
+export function download(name, data, type = 'application/octet-stream') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
+// ---- Export ----
+export function exportFonts(opts) {
+  const { project, raws } = app.font.toEngine();
+  const insts = opts.instances && opts.instances.length ? opts.instances : [null];
+  const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
+  const files = []; const warnings = [];
+  for (const inst of insts) {
+    const r = GW.buildFont(project, raws, { instance: inst, ttf: opts.ttf || opts.woff, woff: opts.woff, removeOverlap: opts.removeOverlap !== false });
+    warnings.push(...(r.warnings || []));
+    const base = fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, '');
+    if (opts.otf) files.push({ name: base + '.otf', data: r.otf });
+    if (opts.ttf) files.push({ name: base + '.ttf', data: r.ttf });
+    if (opts.woff) files.push({ name: base + '.woff', data: r.woff });
+  }
+  if (opts.variable && project.masters.length > 1) { const vf = GW.buildVariableFont(project, raws, {}); files.push({ name: fam + '-VF.ttf', data: vf.ttf }); warnings.push(...(vf.warnings || [])); }
+  return { files, warnings };
+}
+
+// ---- Autosave (IndexedDB) ----
+let db = null;
+function idb() { return db || (db = new Promise((res, rej) => { const r = indexedDB.open('flyfont', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); }
+async function put(k, v) { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+export async function getAutosave() { try { const d = await idb(); return await new Promise((res) => { const tx = d.transaction('kv'); const r = tx.objectStore('kv').get('autosave'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+let lastSaved = -1;
+export function startAutosave() {
+  setInterval(async () => {
+    if (app.font.rev === lastSaved || app.font.rev === app.savedRev && lastSaved === -1) return;
+    lastSaved = app.font.rev;
+    try { const data = app.font.toEngine(); await put('autosave', { fileName: app.fileName, time: Date.now(), data, tabs: app.tabs.map((t) => (t.type === 'edit' ? { type: 'edit', text: t.text, active: t.active } : t)) }); document.getElementById('saveState').textContent = 'Autosaved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { console.warn('Autosave', e); }
+  }, 4000);
+}
+export function restoreAutosave(a) {
+  const f = Font.fromEngine({ project: a.data.project, raws: a.data.raws, masters: a.data.project.masters.map((m) => m.name), warnings: [] });
+  setFont(f, a.fileName); app.savedRev = -1; f.rev = 1;
+  if (a.tabs) { app.tabs = [{ type: 'font' }, ...a.tabs.filter((t) => t.type === 'edit').map((t) => ({ ...t, cursor: t.text.length }))]; }
+  changed('font'); toast('Wiederhergestellt: Stand von ' + new Date(a.time).toLocaleString('de-AT'), 'ok');
+}
+
+// Engine notes are written in German; show the common ones in English
+function enWarn(t) {
+  const M = [[/Datei im Glyphs-2-Format: wird so gut wie möglich gelesen\. Am besten in Glyphs 3 einmal neu speichern\./, 'Version 2 file: read as well as possible. Best re-saved once in version 3.'], [/Überlappung in „(.+)“ konnte nicht entfernt werden\./, 'Could not remove overlap in “$1”.']];
+  for (const [r, e] of M) if (r.test(t)) return t.replace(r, e); return t;
+}

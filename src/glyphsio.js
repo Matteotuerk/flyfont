@@ -1,0 +1,172 @@
+// Flyfont – .glyphs genau lesen und schreiben
+// Die Engine liefert die Schrift-Ebene (Master, Achsen, Exporte, Features, Kerning …). Die Glyphen-Ebenen
+// (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Flyfont direkt aus seinem Modell – so geht nichts verloren.
+import * as GW from '../engine/fontbuilder.js';
+import { plistTuple as T } from '../engine/glyphsfile.js';
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const same = (a, b) => Math.abs(a[0] - b[0]) < 0.001 && Math.abs(a[1] - b[1]) < 0.001;
+
+// ---- Knoten → Pfad ----
+function nodeList(sh) {
+  return (sh.nodes || []).map((nd) => {
+    if (typeof nd === 'string') { const q = nd.trim().split(/\s+/); const V2 = { LINE: 'l', CURVE: 'c', OFFCURVE: 'o', QCURVE: 'q' }; return { x: +q[0], y: +q[1], t: (V2[q[2]] || 'l') + (q[3] === 'SMOOTH' ? 's' : '') }; }
+    return { x: +nd[0], y: +nd[1], t: String(nd[2] || 'l') };
+  });
+}
+export function shapeToPath(sh) {
+  const closed = !(sh.closed === 0 || sh.closed === false || sh.closed === '0');
+  const nodes = nodeList(sh); const pts = []; let off = [], lead = null;
+  for (const n of nodes) {
+    if (n.t[0] === 'o') { off.push([n.x, n.y]); continue; }
+    const p = { a: [n.x, n.y], l: [n.x, n.y], r: [n.x, n.y], smooth: n.t.endsWith('s') };
+    if (off.length >= 2) { if (pts.length) { pts[pts.length - 1].r = off[0]; p.l = off[off.length - 1]; } else { lead = off; p.l = off[off.length - 1]; } }
+    else if (off.length === 1) { const prev = pts[pts.length - 1]; if (prev) { prev.r = [prev.a[0] + (off[0][0] - prev.a[0]) * 2 / 3, prev.a[1] + (off[0][1] - prev.a[1]) * 2 / 3]; p.l = [p.a[0] + (off[0][0] - p.a[0]) * 2 / 3, p.a[1] + (off[0][1] - p.a[1]) * 2 / 3]; } }
+    pts.push(p); off = [];
+  }
+  if (closed && pts.length) {
+    if (lead) pts[pts.length - 1].r = lead[0];
+    if (off.length >= 2) { pts[pts.length - 1].r = off[0]; pts[0].l = off[off.length - 1]; }
+    pts.unshift(pts.pop()); // Glyphs: letzter Knoten = Startpunkt
+  }
+  return { closed, pts };
+}
+// ---- Pfad → Knoten ----
+export function pathToShape(P) {
+  const pts = P.pts, n = pts.length, nodes = [];
+  const kind = (p, curve) => (curve ? 'c' : 'l') + (p.smooth ? 's' : '');
+  if (P.closed) {
+    for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
+    return { closed: 1, nodes };
+  }
+  if (!n) return { closed: 0, nodes };
+  nodes.push(T(r3(pts[0].a[0]), r3(pts[0].a[1]), 'l'));
+  for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
+  return { closed: 0, nodes };
+}
+function compToShape(c) {
+  const sh = { ref: c.ref };
+  if (c.angle) sh.angle = +c.angle;
+  if ((+c.x || 0) || (+c.y || 0)) sh.pos = T(r3(+c.x || 0), r3(+c.y || 0));
+  const sx = c.sx != null ? +c.sx : c.scale ? +c.scale[0] : 1, sy = c.sy != null ? +c.sy : c.scale ? +c.scale[1] : 1;
+  if (sx !== 1 || sy !== 1) sh.scale = T(sx, sy);
+  if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
+  if (c.alignment != null) sh.alignment = c.alignment;
+  return sh;
+}
+function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
+function anchorsOf(L) { return L.anchors.map((a) => ({ name: a.name, pos: T(r3(a.x), r3(a.y)) })); }
+
+// Umrisse, Anker und Breite der Master-Ebenen genau so übernehmen, wie sie in der Datei stehen
+// (die Engine überspringt offene Pfade und rechnet Breiten nach; Konturen mit Strich-Attributen bleiben von der Engine)
+export function readLayers(d, font) {
+  const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
+  for (const gd of d.glyphs || []) {
+    const g = font.glyph(gd.glyphname); if (!g) continue;
+    for (const [k, a, b] of [['lsb', 'metricLeft', 'leftMetricsKey'], ['rsb', 'metricRight', 'rightMetricsKey'], ['width', 'metricWidth', 'widthMetricsKey']]) { const v = gd[a] != null ? gd[a] : gd[b]; if (v != null && v !== '') g.keys[k] = String(v).startsWith('=') ? String(v) : '=' + v; }
+    for (const L of gd.layers || []) {
+      if (L.associatedMasterId) continue; const m = names[ids.indexOf(L.layerId)]; const FL = m && g.layers[m]; if (!FL) continue;
+      const shapes = L.shapes || (L.paths || []);
+      if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length)) continue;
+      FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath);
+      const comps = (L.shapes ? L.shapes.filter((sh) => sh.ref) : (L.components || [])).map(shapeToComp);
+      if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
+      if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); return { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; });
+      if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
+      const gl = L.guides || L.guideLines; // Hilfslinien: v3 pos/angle, v2 position "{x, y}"
+      if (gl && gl.length) FL.guides = gl.map((g) => { const pos = g.pos || (typeof g.position === 'string' ? g.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { x: +pos[0] || 0, y: +pos[1] || 0, angle: +g.angle || 0 }; if (g.name) o.name = g.name; if (g.locked) o.locked = true; return o; });
+    }
+  }
+}
+function shapeToComp(sh) {
+  const c = { ref: sh.ref || sh.name, x: 0, y: 0 };
+  if (sh.pos) { c.x = +sh.pos[0] || 0; c.y = +sh.pos[1] || 0; }
+  if (sh.scale) { c.sx = +sh.scale[0]; c.sy = +sh.scale[1]; }
+  if (sh.angle) c.angle = +sh.angle;
+  if (sh.transform) { const t = String(sh.transform).replace(/[{}]/g, '').split(',').map(Number); if (t.length === 6) { c.x = t[4]; c.y = t[5]; const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]); if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) { c.sx = sx * (t[0] * t[3] - t[1] * t[2] < 0 ? -1 : 1); c.sy = sy; } const ang = Math.atan2(t[1], t[0]) * 180 / Math.PI; if (Math.abs(ang) > 1e-6) c.angle = Math.round(ang * 1000) / 1000; } }
+  if (sh.piece) c.piece = { ...sh.piece };
+  if (sh.alignment != null) c.alignment = sh.alignment;
+  return c;
+}
+// Hintergründe aus der Datei holen (die Engine liest sie nicht)
+export function readBackgrounds(d, font) {
+  const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
+  for (const gd of d.glyphs || []) {
+    const g = font.glyph(gd.glyphname); if (!g) continue;
+    for (const L of gd.layers || []) {
+      if (L.associatedMasterId || !L.background) continue; const mi = ids.indexOf(L.layerId); const m = names[mi]; if (!m || !g.layers[m]) continue;
+      const bg = L.background; const shapes = bg.shapes || (bg.paths || []).concat(bg.components || []);
+      const paths = shapes.filter((s) => s.nodes).map(shapeToPath);
+      const comps = shapes.filter((s) => s.ref || s.name).map((s) => ({ ref: s.ref || s.name, x: s.pos ? +s.pos[0] : 0, y: s.pos ? +s.pos[1] : 0 }));
+      if (paths.length || comps.length) g.layers[m].background = { paths, components: comps, anchors: [] };
+    }
+  }
+}
+// Dokument erzeugen: Schrift-Ebene von der Engine, Glyphen-Ebenen direkt
+
+// ---- Overshoots (alignment zones) per master ----
+export const ZONE_KEYS = [['ascender', 'ascender'], ['capHeight', 'cap height'], ['xHeight', 'x-height'], ['baseline', 'baseline'], ['descender', 'descender']];
+export function zonesOf(project, master) {
+  const m = (project.masters || []).find((x) => x.name === master) || {}; const ov = +project.overshoot || 0;
+  const def = { ascender: ov, capHeight: ov, xHeight: ov, baseline: -ov, descender: -ov };
+  return Object.assign(def, m.zones || {});
+}
+export function readZones(d, font) {
+  const ms = d.fontMaster || []; const P = font.project;
+  ms.forEach((fm, i) => { const m = P.masters[i]; if (!m) return; const z = {};
+    if (d.metrics && fm.metricValues) { d.metrics.forEach((mt, k) => { if (mt.filter || mt.name) return; const e = ZONE_KEYS.find((x) => x[1] === (mt.type || '')); if (!e) return; const mv = fm.metricValues[k] || {}; z[e[0]] = +mv.over || 0; }); }
+    else if (fm.alignmentZones) { const pos = { ascender: +fm.ascender, capHeight: +fm.capHeight, xHeight: +fm.xHeight, baseline: 0, descender: +fm.descender };
+      for (const az of fm.alignmentZones) { const [a, b] = String(az).replace(/[{}"]/g, '').split(',').map(Number); for (const k in pos) if (pos[k] === a && z[k] == null) z[k] = b; }
+      for (const k in pos) if (z[k] == null) z[k] = 0; }
+    if (Object.keys(z).length) { m.zones = z; if (z.xHeight) m.overshoot = Math.abs(z.xHeight); }
+  });
+}
+// Dimensions palette (stem widths per master), stored like Glyphs: userData › GSDimensionPlugin.Dimensions › masterId › {HV, HH, …}
+export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH'];
+export function readDims(d, font) {
+  const all = (d.userData || {})['GSDimensionPlugin.Dimensions']; if (!all) return;
+  (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; const v = all[fm.id]; if (!m || !v) return; m.dims = {}; for (const k of DIM_KEYS) if (v[k] != null && v[k] !== '') m.dims[k] = +v[k]; });
+}
+function writeDims(d, font) {
+  const all = {}; (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && m.dims && Object.keys(m.dims).length) all[fm.id] = Object.fromEntries(Object.entries(m.dims).map(([k, v]) => [k, String(v)])); });
+  if (Object.keys(all).length) { d.userData = d.userData || {}; d.userData['GSDimensionPlugin.Dimensions'] = all; }
+}
+function writeZones(d, font) {
+  if (!d.metrics || !d.fontMaster) return;
+  d.fontMaster.forEach((fm, i) => { const m = font.project.masters[i]; if (!m || !m.zones) return; fm.metricValues = fm.metricValues || [];
+    d.metrics.forEach((mt, k) => { if (mt.filter || mt.name) return; const e = ZONE_KEYS.find((x) => x[1] === (mt.type || '')); if (!e || m.zones[e[0]] == null) return; const mv = fm.metricValues[k] || (fm.metricValues[k] = {}); if (+m.zones[e[0]]) mv.over = +m.zones[e[0]]; else delete mv.over; });
+    for (let k = 0; k < fm.metricValues.length; k++) if (!fm.metricValues[k]) fm.metricValues[k] = {};
+  });
+}
+export function buildGlyphsText(font) {
+  const { project, raws } = font.toEngine();
+  const d = GW.parsePlist(GW.buildGlyphsFile(project, raws).text);
+  const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
+  const byName = new Map((d.glyphs || []).map((gd) => [gd.glyphname, gd]));
+  const out = [];
+  for (const g of font.glyphs) {
+    let gd = byName.get(g.name);
+    if (!gd) { // Glyphe fehlt im Engine-Dokument: selbst anlegen
+      gd = { glyphname: g.name, layers: ids.map((id) => ({ layerId: id, width: 600 })) };
+      if (g.unicode != null) gd.unicode = g.unicode;
+      if (g.export === false) gd.export = 0;
+      if (g.leftGroup) gd.kernLeft = g.leftGroup; if (g.rightGroup) gd.kernRight = g.rightGroup;
+    }
+    out.push(gd);
+    for (const L of gd.layers || []) {
+      if (L.associatedMasterId) continue; const m = names[ids.indexOf(L.layerId)]; const FL = m && g.layers[m]; if (!FL) continue;
+      L.width = r3(FL.width);
+      const sh = shapesOf(FL); if (sh.length) L.shapes = sh; else delete L.shapes;
+      if (FL.anchors.length) L.anchors = anchorsOf(FL); else delete L.anchors;
+      delete L.guides; delete L.guideLines;
+      if (FL.guides && FL.guides.length) { const v3 = +d['.formatVersion'] >= 3; const gk = v3 ? 'guides' : 'guideLines'; L[gk] = FL.guides.map((g) => { const o = {}; if (g.angle) o.angle = +g.angle; if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }); }
+      if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
+      delete L.metricLeft; delete L.metricRight; delete L.metricWidth;
+    }
+    // Metrik-Schlüssel wie in Glyphs auf Glyphen-Ebene
+    for (const [k, gk] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = g.keys[k]; if (v) gd[gk] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; else delete gd[gk]; }
+  }
+  d.glyphs = out;
+  writeZones(d, font); writeDims(d, font);
+  return GW.stringifyPlist(d);
+}

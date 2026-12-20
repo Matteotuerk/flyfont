@@ -1,0 +1,1095 @@
+// Flyfont – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
+import { Font, clone, pathsBounds, kernValue } from './model.js';
+import { peMove } from '../engine/pointedit.js';
+import { masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames } from './fontview.js';
+import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
+import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
+import { evalMetric } from './metrics.js';
+import * as GW from '../engine/fontbuilder.js';
+import { openFontInfo } from './fontinfo.js';
+import { subtractContours, intersectContours } from '../engine/overlap.js';
+import { toolReset } from './tools.js';
+import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
+import { openKerning, adjustKern, setKern } from './kerning.js';
+import { fitCurve, balanceHandles } from '../engine/curvetools.js';
+import { measureDimensions } from '../engine/stems.js';
+import { DIM_KEYS } from './glyphsio.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const isEdit = () => curTab().type === 'edit';
+const isFont = () => curTab().type === 'font';
+const hasGlyph = () => !!activeGlyphName() && !!app.font.glyph(activeGlyphName());
+
+// =============== Werkzeuge ===============
+const ICON = {
+  pencil: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 16 L5 12 L13.5 3.5 L16.5 6.5 L8 15 Z M12 5 L15 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  shape: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="3" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12.5" cy="12.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  rotate: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M15.5 10 A5.5 5.5 0 1 1 10 4.5 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11.5 2 L14 4.5 L11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  scale: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="9" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 3 H17 V11 M11 9 L17 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  knife: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3 17 L13 4 C16 3 17 6 15 8 L6.5 15.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  annotate: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3.5 4.5 H16.5 V13 H9 L5.5 16.5 V13 H3.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  measure: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="2.5" y="7" width="15" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 7 V10 M9 7 V9 M12 7 V10 M15 7 V9" stroke="currentColor" stroke-width="1.3"/></svg>',
+  select: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M5 2.5 L5 16 L8.6 12.6 L11 17.5 L13 16.6 L10.7 11.8 L15.5 11.6 Z" fill="currentColor"/></svg>',
+  draw: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M10 2 L14.5 9.5 L12 17 H8 L5.5 9.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10.3" r="1.4" fill="currentColor"/><path d="M10 2 V8.8" stroke="currentColor" stroke-width="1.2"/></svg>',
+  text: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 4.5 H16 M10 4.5 V16.5 M7.5 16.5 H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
+  hand: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M6.5 10 V5.2 a1.2 1.2 0 0 1 2.4 0 V9 V3.8 a1.2 1.2 0 0 1 2.4 0 V9 V4.6 a1.2 1.2 0 0 1 2.4 0 V9.6 V7 a1.2 1.2 0 0 1 2.4 0 V12 c0 3.2-2.2 5.5-5.3 5.5 c-2.2 0-3.4-1-4.6-2.8 L3.6 11.2 a1.3 1.3 0 0 1 2.1-1.4 Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  zoom: '<svg viewBox="0 0 20 20" width="17" height="17"><circle cx="8.5" cy="8.5" r="5.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12.5 12.5 L17 17 M6 8.5 H11 M8.5 6 V11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  info: '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="7.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 9 V14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="6.3" r="1.1" fill="currentColor"/></svg>',
+  side: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12.5 4 V16" stroke="currentColor" stroke-width="1.5"/></svg>',
+  preview: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11.5 H17" stroke="currentColor" stroke-width="1.5"/></svg>',
+};
+const TOOLS = [
+  { id: 'select', label: 'Select', key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: 'Pencil (freehand, smoothed)', key: 'B' },
+  { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
+  { id: 'rotate', label: 'Rotate (Shift = 15° steps)', key: 'R' }, { id: 'scale', label: 'Scale (Shift = proportional)', key: 'S' }, { id: 'knife', label: 'Knife (drag a line across a path)', key: 'E' },
+  { id: 'annotate', label: 'Annotation (soon)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
+  { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
+];
+function renderTools() {
+  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
+}
+export function setTool(id) {
+  toolReset();
+  // In der Übersicht: Text-Werkzeug öffnet einen Reiter mit den gewählten Glyphen und die Schreibmarke steht am Ende
+  if (isFont() && id === 'text') { openEdit([...app.fontSel], true); const t2 = curTab(); app.tool = 'text'; t2.cursor = t2.text.length; renderTools(); updateHint(); changed('tool'); return; }
+  if (app.tool === 'draw' && id !== 'draw') penFinish();
+  app.tool = id; const t = curTab();
+  if (id === 'text' && t.type === 'edit' && t.cursor == null) { t.cursor = Math.min(t.text.length, t.active + 1); }
+  renderTools(); updateHint(); changed('tool');
+}
+function updateHint() {
+  const h = { select: 'Click selects · Drag moves · Alt+click on a curve adds a point · Double-click a point: corner ↔ smooth', draw: 'Click = corner · Drag = curve · Click the start point to close · Esc finishes', text: 'Type to write · /name for glyphs · Esc back to Select', hand: 'Drag to move the view', zoom: 'Click zooms in · Alt+click zooms out',
+    pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Annotations come in a later version', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
+  $('#editHint').textContent = isEdit() ? h : '';
+}
+
+// =============== Reiter ===============
+function renderTabs() {
+  const html = app.tabs.map((t, i) => {
+    if (t.type === 'font') return '<button class="tab font' + (i === app.tab ? ' on' : '') + '" data-tab="' + i + '" title="Font overview (Ctrl+Shift+F)"><span class="tx">' + esc(app.font.project.familyName || 'Font') + '</span></button>';
+    const label = t.text.filter((n) => n !== '\n').slice(0, 14).map((n) => { const g = app.font.glyph(n); return g && g.unicode != null && g.unicode > 32 ? String.fromCodePoint(g.unicode) : '/' + n; }).join('') || 'Leer';
+    return '<button class="tab' + (i === app.tab ? ' on' : '') + '" data-tab="' + i + '" title="Ctrl+Shift+W closes"><span class="tx">' + esc(label) + '</span><span class="x" data-close="' + i + '" title="Close tab (Ctrl+Shift+W)">×</span></button>';
+  }).join('') + '<button class="tab add" data-newtab title="New tab (Ctrl+T)">+</button>';
+  $('#tabs').innerHTML = html;
+}
+function showTab(i) {
+  app.tab = Math.max(0, Math.min(app.tabs.length - 1, i)); const t = curTab();
+  $('#fontView').hidden = t.type !== 'font'; $('#editView').hidden = t.type !== 'edit';
+  if (t.type === 'font' && app.tool !== 'select') app.tool = 'select';
+  app.sel.clear(); renderTabs(); renderTools(); updateHint(); renderViewBtns();
+  if (t.type === 'font') { refreshFont(); } else { if (!t.view) requestAnimationFrame(() => { fitView(t); drawEdit(); }); }
+  changed('tab');
+}
+export function openEdit(names, newTab) {
+  let t = app.tabs.find((x, i) => i === app.tab && x.type === 'edit');
+  if (!t || newTab) { const last = [...app.tabs].reverse().find((x) => x.type === 'edit'); t = !newTab && last ? last : null; }
+  if (!t) { t = { type: 'edit', text: [], active: 0, cursor: null, view: null }; app.tabs.push(t); }
+  t.text = names.slice(); t.active = 0; t.cursor = names.length; t.view = null;
+  if (app.tool === 'text') app.tool = 'select';
+  showTab(app.tabs.indexOf(t));
+}
+window.addEventListener('ff-open', (e) => openEdit(e.detail.names, e.detail.newTab));
+
+// =============== Ansicht-Knöpfe ===============
+function renderViewBtns() {
+  const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
+  $('#viewBtns').innerHTML = isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
+  $('#sidebar').hidden = !app.settings.sidebar; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
+}
+const keyOf = (id) => { const c = cmdById.get(id); return c ? c.keys.split(',')[0] : ''; };
+
+// =============== Menu bar ===============
+const MENUS = ['File', 'Edit', 'Glyph', 'Path', 'Filter', 'View', 'Script', 'Window', 'Help'];
+function renderMenus() { $('#menus').innerHTML = MENUS.map((m) => '<button class="menuBtn" data-menu="' + m + '">' + m + '</button>').join(''); }
+let openMenu = null;
+function miHTML(c) {
+  const dis = c.enabled && !c.enabled(); const lbl = typeof c.label === 'function' ? c.label() : c.label;
+  return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
+}
+function menuHTML(items) {
+  let html = ''; let pendingSep = false;
+  for (const it of items) {
+    if (it === '-') { pendingSep = !!html; continue; }
+    let h = '';
+    if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
+    else if (it.sub) { const list = typeof it.items === 'function' ? it.items() : it.items; h = '<div class="mi sub"><span class="ck"></span><span class="lb">' + esc(it.sub) + '</span><span class="k">›</span><div class="subPop">' + menuHTML(list) + '</div></div>'; }
+    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck"></span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
+    if (pendingSep) { html += '<div class="msep"></div>'; pendingSep = false; } html += h;
+  }
+  return html;
+}
+let fnItems = [];
+function showMenu(name, btn) {
+  const pop = $('#menuPop'); fnItems = [];
+  pop.innerHTML = menuHTML(MENU_SPEC[name] || []); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
+  document.querySelectorAll('.menuBtn').forEach((b) => b.classList.toggle('open', b === btn)); openMenu = name;
+}
+function closePops() { $('#menuPop').hidden = true; $('#ctxMenu').hidden = true; openMenu = null; document.querySelectorAll('.menuBtn').forEach((b) => b.classList.remove('open')); }
+const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace/g, '⌫').replace(/PageDown/g, 'PgDn').replace(/PageUp/g, 'PgUp').replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/Escape/g, 'Esc').replace(/Enter/g, 'Enter').replace(/Plus/g, '+').replace(/Minus/g, '−');
+
+// =============== Kontextmenü (Rechtsklick überall) ===============
+window.addEventListener('ff-context', (e) => {
+  const d = e.detail; let ids;
+  if (d.where === 'font') ids = d.glyph ? ['openGlyph', 'openGlyphNewTab', '-', 'renameGlyph', 'duplicateGlyph', 'toggleExport', 'deleteGlyphs', '-', 'updateGlyphInfo', 'createComposite', '-', 'copyNames', 'addGlyphs'] : ['addGlyphs', 'selectAll'];
+  else if (app.sel.size && [...app.sel].every((k) => k[0] === 'g')) ids = ['delete', '-', 'addGuide'];
+  else if (app.sel.size) ids = ['cut', 'copy', 'paste', 'duplicate', 'delete', '-', 'toggleSmooth', 'setStart', 'reverse', '-', 'connectNodes', 'closePaths', 'reconnectNodes', 'openCorner', 'sharpenCorner', '-', 'flipH', 'flipV', '-', 'addAnchor', 'addGuide', 'compFromSel'];
+  else ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
+  const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
+  pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
+});
+
+// =============== Befehlssuche (Strg+K) ===============
+const SYN = { overlap: 'überlappung', richtung: 'direction pfadrichtung', anker: 'anchor', export: 'exportieren otf ttf', speichern: 'save', öffnen: 'open laden', kerning: 'unterschneidung', komponente: 'component baustein', löschen: 'entfernen delete', rund: 'glatt smooth', ecke: 'corner', spiegeln: 'flip', drehen: 'rotate', metrik: 'abstand spacing breite lsb rsb' };
+function palOpen() {
+  const p = $('#palette'), inp = $('#palInput'); p.hidden = false; inp.value = ''; inp.focus(); palRender();
+}
+function palItems(q) {
+  q = q.trim().toLowerCase(); const all = commands.filter((c) => c.menu && (!c.enabled || c.enabled()));
+  if (!q) { const rec = (app.settings.recentCmds || []).map((id) => cmdById.get(id)).filter(Boolean); return { rec, list: all.slice(0, 40) }; }
+  const words = q.split(/\s+/);
+  const score = (c) => { const hay = ((typeof c.label === 'function' ? c.label() : c.label) + ' ' + c.menu + ' ' + (c.syn || '') + ' ' + Object.entries(SYN).filter(([k]) => (c.label + ' ' + (c.syn || '')).toLowerCase().includes(k)).map(([, v]) => v).join(' ')).toLowerCase(); let s = 0; for (const w of words) { if (!hay.includes(w)) return -1; s += hay.startsWith(w) ? 3 : hay.includes(' ' + w) ? 2 : 1; } return s; };
+  return { rec: [], list: all.map((c) => [c, score(c)]).filter((x) => x[1] >= 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]) };
+}
+let palSel = 0;
+function palRender() {
+  const { rec, list } = palItems($('#palInput').value); const row = (c, i) => '<li data-run="' + c.id + '" class="' + (i === palSel ? 'on' : '') + '"><span>' + esc(typeof c.label === 'function' ? c.label() : c.label) + '</span><span class="where">' + c.menu + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></li>';
+  let html = '', i = 0;
+  if (rec.length) { html += '<li class="h">Zuletzt benutzt</li>'; for (const c of rec) html += row(c, i++); html += '<li class="h">All commands</li>'; }
+  for (const c of list) html += row(c, i++);
+  $('#palList').innerHTML = html || '<li class="h">Nothing found. Try another word.</li>';
+}
+function palRun(id) { $('#palette').hidden = true; const r = (app.settings.recentCmds || []).filter((x) => x !== id); r.unshift(id); app.settings.recentCmds = r.slice(0, 5); saveSettings(); runCmd(id); }
+
+// =============== Dialog ===============
+export function dialog(title, bodyHTML, buttons) {
+  return new Promise((res) => {
+    $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false;
+    $('#dlgBtns').innerHTML = buttons.map((b, i) => '<button class="btn' + (b.primary ? ' primary' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('');
+    const done = (i) => { $('#dialog').hidden = true; document.removeEventListener('keydown', key, true); res(i == null ? null : buttons[i].value !== undefined ? buttons[i].value : i); };
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA' && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); const p = buttons.findIndex((b) => b.primary); done(p >= 0 ? p : 0); } };
+    document.addEventListener('keydown', key, true);
+    $('#dlgBtns').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) done(+b.dataset.i); };
+    const f = $('#dlgBody').querySelector('input,textarea'); if (f) setTimeout(() => { f.focus(); f.select && f.select(); }, 20);
+  });
+}
+
+// =============== Info-Feld (wie ⓘ) ===============
+function renderInfo() {
+  const box = $('#infoBox'); if (box.hidden) return; const name = activeGlyphName(); const g = name && app.font.glyph(name);
+  if (!g) { box.innerHTML = '<div class="muted" style="padding:4px">No active glyph. Double-click a glyph in the line or in the font overview.</div>'; return; }
+  if (box.contains(document.activeElement)) return; // do not overwrite while typing
+  const L = app.font.layer(name, app.master); const b = app.font.bounds(name, app.master);
+  const f = (id, label, val, opts = {}) => '<label class="ib-f' + (opts.wide ? ' wide' : '') + (opts.off ? ' off' : '') + '" title="' + esc(opts.title || label) + '"><span>' + label + '</span><input id="' + id + '" value="' + esc(val == null ? '' : val) + '"' + (opts.off ? ' disabled' : '') + (opts.key ? ' class="key"' : '') + ' spellcheck="false" placeholder="–"></label>';
+  const si = selectionInfo(); const nSel = app.sel.size;
+  // Layout like the classic glyph info panel: name on top, kerning | LSB ⌖ RSB | kerning, group | width | group
+  const t = curTab(); const ai = t.active; const prevN = t.text[ai - 1], nextN = t.text[ai + 1];
+  const okN = (n) => n && n !== '\n' && app.font.glyph(n);
+  const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
+  const mv = (k, val) => (g.keys[k] ? g.keys[k] : val);
+  const sub2 = (k, val) => (g.keys[k] && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
+  const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
+  let html = '<div class="ib-g3 ib-top"><span></span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"></div>';
+  html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
+    '<span class="ib-mx"><input id="ib_lsb" class="' + (g.keys.lsb ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
+    '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
+    '<span class="ib-mx"><input id="ib_rsb" class="' + (g.keys.rsb ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
+    '<input id="ib_kr" class="ib-k" value="' + (kR == null ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
+  html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
+    '<span class="ib-mx wide"><input id="ib_width" class="' + (g.keys.width ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
+    '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
+  // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
+  let sp = '';
+  if (si) {
+    const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
+    sp += '<div class="ib-head"><span>' + (nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span></div><div class="ib-row c2">' +
+      f('ib_x', 'X', fmt(sgl ? sgl[0] : si.x0), { title: sgl ? 'X position' : 'X position (left edge of the selection)' }) + f('ib_y', 'Y', fmt(sgl ? sgl[1] : si.y0), { title: sgl ? 'Y position' : 'Y position (bottom edge of the selection)' });
+    const hk = nSel === 1 && [...app.sel][0].startsWith('h:') ? [...app.sel][0].split(':') : null;
+    const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
+    if (q) { // a single handle: offset from its node, length and angle (snaps to the grid, real values shown afterwards)
+      const d = sub(q[hk[3]], q.a); const ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
+      sp += ro('ΔX', fmt(d[0]), 'Horizontal distance from its node') + ro('ΔY', fmt(d[1]), 'Vertical distance from its node') +
+        f('ib_len', 'L', fmt(Math.round(len(d) * 10) / 10), { title: 'Handle length in units. Snaps to the grid.' }) + f('ib_ang', '∠', fmt(Math.round(ang * 10) / 10) + '°', { title: 'Handle angle in degrees (0 = right, 90 = up). Snaps to the grid, so the result may differ slightly.' });
+    } else if (!sgl) {
+      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
+    }
+    sp += '</div>';
+  }
+  html = '<div class="ib-glyph">' + html + '</div>' + (sp ? '<div class="ib-selp">' + sp + '</div>' : '');
+  box.classList.toggle('withSel', !!sp);
+  box.innerHTML = html;
+}
+function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'Handle', a: 'Anchor ' + (activeLayer().anchors[+k.split(':')[1]] || {}).name, k: 'Component ' + (activeLayer().components[+k.split(':')[1]] || {}).ref }[k[0]] || ''; }
+function infoChange(e) {
+  const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
+  if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
+  if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
+  if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = t.text[t.active + (id === 'ib_kl' ? -1 : 1)]; const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
+  if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
+  if (id === 'ib_ang' || id === 'ib_len') {
+    const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
+    const g = +app.font.project.gridSpacing || 0; const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
+    editLayer('Handle Angle/Length', (L) => { const q = L.paths[+hk[1]].pts[+hk[2]]; const s0 = hk[3], o = s0 === 'l' ? 'r' : 'l'; const d = sub(q[s0], q.a);
+      let ang = Math.atan2(d[1], d[0]), ln = len(d); if (id === 'ib_ang') ang = num * Math.PI / 180; else ln = Math.max(0, num);
+      q[s0] = [rd(q.a[0] + Math.cos(ang) * ln), rd(q.a[1] + Math.sin(ang) * ln)];
+      if (q.smooth && !same(q[o], q.a)) { const lo = len(sub(q[o], q.a)); q[o] = [rd(q.a[0] - Math.cos(ang) * lo), rd(q.a[1] - Math.sin(ang) * lo)]; } });
+    e.target.blur(); renderInfo(); return;
+  }
+  if (['ib_x', 'ib_y', 'ib_w', 'ib_h'].includes(id)) {
+    const si = selectionInfo(); if (!si) return; const num = +v; if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
+    editLayer('Move Selection', (L) => {
+      const orig = clone(L);
+      if (id === 'ib_x' || id === 'ib_y') { const cur = si.single ? (id === 'ib_x' ? si.single[0] : si.single[1]) : (id === 'ib_x' ? si.x0 : si.y0); moveSelection(L, orig, id === 'ib_x' ? [num - cur, 0] : [0, num - cur], false); }
+      else { const sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; scaleSelection(L, sx, sy, [si.x0, si.y0]); }
+    });
+  }
+}
+
+// =============== Seitenleiste ===============
+function renderSidebar() {
+  const sb = $('#sidebar'); if (sb.hidden || !isEdit()) return;
+  const open = app.settings.palOpen || { layers: true, transform: true, anchors: true };
+  const pal = (id, title, body) => '<section class="pal' + (open[id] === false ? ' closed' : '') + '" data-pal="' + id + '"><button class="palH">' + title + '</button><div class="palB">' + body + '</div></section>';
+  const name = activeGlyphName(); const g = name && app.font.glyph(name);
+  const layers = app.font.masters.map((m, i) => { const L = g && g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; return '<div class="layerRow' + (m === app.master ? ' on' : '') + '" data-master="' + esc(m) + '"><span class="dot"></span><span>' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>'; }).join('');
+  const T = (cmdId, svg, tip) => '<button data-cmd="' + cmdId + '" data-tip="' + tip + '" data-key="' + keyOf(cmdId) + '">' + svg + '</button>';
+  const sv = (d) => '<svg viewBox="0 0 20 20" width="16" height="16">' + d + '</svg>';
+  const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
+  const org = app.settings.tOrigin || 'c'; const lock = app.settings.tLock !== false;
+  const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + '"></button>').join('') + '</div>';
+  const numRow = (left, id, val, unit, right) => '<div class="tRow">' + left + '<span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em></span>' + right + '</div>';
+  const transform =
+    '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' +
+    numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
+    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + (lock ? '🔒' : '🔓') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
+    numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
+    numRow(T('slantLeft', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 10, '°', T('slantRight', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant right')) +
+    numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
+    '<div class="tIcons">' + T('alignLeft', sv('<path d="M4 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="9" height="3" fill="currentColor"/><rect x="6" y="11" width="6" height="3" fill="currentColor"/>'), 'Align left') +
+    T('alignCenterX', sv('<path d="M10 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="10" height="3" fill="currentColor"/><rect x="7" y="11" width="6" height="3" fill="currentColor"/>'), 'Align horizontal centers') +
+    T('alignRight', sv('<path d="M16 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="9" height="3" fill="currentColor"/><rect x="8" y="11" width="6" height="3" fill="currentColor"/>'), 'Align right') +
+    T('alignTop', sv('<path d="M3 4H17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="6" width="3" height="9" fill="currentColor"/><rect x="11" y="6" width="3" height="6" fill="currentColor"/>'), 'Align top') +
+    T('alignCenterY', sv('<path d="M3 10H17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="3" height="10" fill="currentColor"/><rect x="11" y="7" width="3" height="6" fill="currentColor"/>'), 'Align vertical centers') +
+    T('alignBottom', sv('<path d="M3 16H17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="3" height="9" fill="currentColor"/><rect x="11" y="8" width="3" height="6" fill="currentColor"/>'), 'Align bottom') + '</div>' +
+    '<div class="tIcons">' + T('pathUnion', sv('<path d="M3 3 H12 V8 H17 V17 H8 V12 H3 Z" fill="currentColor" opacity=".85"/>'), 'Union (merge selected paths, or all)') +
+    T('pathSubtract', sv('<path d="M3 3 H12 V8 H8 V12 H3 Z" fill="currentColor" opacity=".85"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/>'), 'Subtract the selected paths from the others') +
+    T('pathIntersect', sv('<rect x="3" y="3" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="9" height="9" ' + st + ' stroke-dasharray="2 2"/><rect x="8" y="8" width="4" height="4" fill="currentColor"/>'), 'Intersect the selected paths with the others') + '</div>';
+  const L = g && app.font.layer(name, app.master);
+  const anchors = (L && L.anchors.length ? L.anchors.map((a, k) => '<div class="layerRow' + (app.sel.has('a:' + k) ? ' on' : '') + '" data-anchor="' + k + '"><span class="dot" style="background:#e0573b"></span><span>' + esc(a.name) + '</span><span class="k">' + fmt(a.x) + ', ' + fmt(a.y) + '</span></div>').join('') : '<div class="muted" style="padding:2px 0 6px">No anchors.</div>') +
+    '<div class="prow"><button class="pbtn" data-cmd="addAnchor">Add…</button><button class="pbtn" data-cmd="autoAnchors" title="Set typical anchors (top, bottom …)">Automatic</button></div>';
+  // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
+  const M = app.font.project.masters.find((x) => x.name === app.master) || {}; const dm = M.dims || {};
+  const DIM_TIP = { HV: 'H: vertical stem', HH: 'H: crossbar', OV: 'O: thickest vertical part (sides)', OH: 'O: horizontal part (top/bottom)', nV: 'n: vertical stem', nd: 'Diagonal stem (v, w)', oV: 'o: sides', oH: 'o: top/bottom', tH: 't: crossbar' };
+  const df = (k) => '<label class="dimF" title="' + DIM_TIP[k] + '"><span>' + k.slice(1) + '</span><input data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–"></label>';
+  const dims = '<div class="dimGrid"><b>H</b>' + df('HV') + df('HH') + '<b>O</b>' + df('OV') + df('OH') + '<b>n</b>' + df('nV') + df('nd') + '<b>o</b>' + df('oV') + df('oH') + '<b>t</b>' + df('tH') + '</div>' +
+    '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
+  // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
+  const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
+  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+    '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
+  sb.innerHTML = pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+}
+
+// =============== Vorschau unten ===============
+function drawPreview() {
+  if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  const mode = app.settings.previewMode || 'line';
+  $('#previewModes').innerHTML = PREVIEW_MODES.map(([k, l]) => '<button class="' + (k === mode ? 'on' : '') + '" data-pm="' + k + '">' + l + '</button>').join('');
+  const t = curTab(); const p = app.font.project; const act = activeGlyphName();
+  const lineNames = layout(t).filter((it) => !it.nl && it.y === 0 && !it.missing).map((it) => it.name);
+  const names = proofNames(app.font, act, app.master, mode, lineNames);
+  const items = proofLayout(app.font, names, app.master);
+  const s = (h * 0.5) / (p.ascender - p.descender); const left = 110, room = w - left - 16;
+  // nur ganze Wörter zeigen, die in die Zeile passen
+  let cut = items.length; for (let k = 0; k < items.length; k++) if ((items[k].x + items[k].w) * s > room) { const wd = items[k].word; cut = items.findIndex((it) => it.word === wd); if (cut <= 0) cut = k; break; }
+  items.splice(cut); const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
+  const ox = left + Math.max(0, (room - total) / 2), oy = h * 0.25 + p.ascender * s;
+  ctx.beginPath(); for (const it of items) { for (const P of app.font.flatPaths(it.name, app.master)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = '#17171a'; ctx.fill('nonzero');
+  // aktuelle Glyphe in den Wörtern hervorheben
+  if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of app.font.flatPaths(it.name, app.master)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = '#2f6fdf'; ctx.fill('nonzero'); }
+}
+
+// =============== Bearbeiten-Befehle ===============
+function selNodes() { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') out.push([+s[1], +s[2]]); } return out; }
+function selPathIdx() { const set = new Set(); for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n' || s[0] === 'h') set.add(+s[1]); } return [...set]; }
+function nudge(dx, dy) { editLayer('Move', (L) => { moveSelection(L, clone(L), [dx, dy], false); }); }
+function deleteSel() {
+  editLayer('Delete', (L) => {
+    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
+    const removePaths = [];
+    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
+    // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
+    for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { const q = L.paths[+s[1]].pts[+s[2]]; q[s[3]] = q.a.slice(); q.smooth = false; } }
+    removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
+    const an = [...app.sel].filter((k) => k[0] === 'a').map((k) => +k.split(':')[1]).sort((a, b) => b - a); an.forEach((k) => L.anchors.splice(k, 1));
+    const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
+    const gu = [...app.sel].filter((k) => k[0] === 'g').map((k) => +k.split(':')[1]).sort((a, b) => b - a); gu.forEach((k) => L.guides.splice(k, 1)); if (L.guides && !L.guides.length) delete L.guides;
+    app.sel.clear();
+  });
+}
+let clip = null;
+function copySel(cut, silent) {
+  const L = activeLayer(); if (!L) return;
+  const paths = selPathIdx().filter((ci) => L.paths[ci].pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))).map((ci) => clone(L.paths[ci]));
+  const all = !app.sel.size; const data = { paths: all ? clone(L.paths) : paths, components: all ? clone(L.components) : [...app.sel].filter((k) => k[0] === 'k').map((k) => clone(L.components[+k.split(':')[1]])), anchors: all ? clone(L.anchors) : [...app.sel].filter((k) => k[0] === 'a').map((k) => clone(L.anchors[+k.split(':')[1]])) };
+  clip = data; try { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify({ flyfont: 1, ...data })); } catch (e) { /* */ }
+  if (!silent) toast((data.paths.length + data.components.length + data.anchors.length) + ' Element(e) kopiert.', 'ok', 1500);
+  if (cut) { if (all) editLayer('Cut', (L2) => { L2.paths = []; L2.components = []; L2.anchors = []; }); else deleteSel(); }
+}
+async function paste() {
+  let data = clip; try { const t = navigator.clipboard && await navigator.clipboard.readText(); const j = t && JSON.parse(t); if (j && j.flyfont) data = j; } catch (e) { /* */ }
+  if (!data || !hasGlyph()) { toast('Nothing to paste.', 'warn'); return; }
+  editLayer('Paste', (L) => {
+    app.sel.clear(); for (const P of data.paths || []) { L.paths.push(clone(P)); const ci = L.paths.length - 1; P.pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i)); }
+    for (const c of data.components || []) { L.components.push(clone(c)); app.sel.add('k:' + (L.components.length - 1)); }
+    for (const a of data.anchors || []) { if (!L.anchors.some((x) => x.name === a.name)) { L.anchors.push(clone(a)); app.sel.add('a:' + (L.anchors.length - 1)); } }
+  });
+}
+function selectAllEdit() { const L = activeLayer(); if (!L) return; app.sel.clear(); L.paths.forEach((P, ci) => P.pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i))); L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); changed('sel'); }
+// Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren
+function transformSel(label, fn) {
+  editLayer(label, (L) => {
+    const whole = !app.sel.size; const si = whole ? null : selectionInfo();
+    const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }; if (!b) return;
+    const c = originOf(b);
+    const nodeSel = new Set(selNodes().map((x) => x.join(':')));
+    const tp = (p) => fn(p, c, b);
+    L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (whole || nodeSel.has(ci + ':' + i)) { q.a = tp(q.a); q.l = tp(q.l); q.r = tp(q.r); } else { for (const s of ['l', 'r']) if (app.sel.has('h:' + ci + ':' + i + ':' + s)) q[s] = tp(q[s]); } }));
+    L.anchors.forEach((a, k) => { if (whole || app.sel.has('a:' + k)) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); } });
+    L.components.forEach((co, k) => { if (whole || app.sel.has('k:' + k)) { const p = tp([+co.x || 0, +co.y || 0]); co.x = Math.round(p[0]); co.y = Math.round(p[1]); } });
+    for (const P of L.paths) for (const q of P.pts) for (const s of ['a', 'l', 'r']) q[s] = [Math.round(q[s][0] * 100) / 100, Math.round(q[s][1] * 100) / 100];
+  });
+}
+function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
+function flipDir(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
+function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
+function align(mode) {
+  const L = activeLayer(); if (!L) return; const si = selectionInfo();
+  if (!si) return toast('Please select something first.', 'warn');
+  // Mehrere Pfade: Pfade untereinander ausrichten; sonst Punkte aneinander
+  editLayer('Align', (L2) => {
+    const orig = clone(L2); const target = mode === 'left' ? si.x0 : mode === 'right' ? si.x1 : mode === 'cx' ? (si.x0 + si.x1) / 2 : mode === 'top' ? si.y1 : mode === 'bottom' ? si.y0 : (si.y0 + si.y1) / 2;
+    const keep = new Set(app.sel);
+    for (const k of keep) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = L2.paths[+s[1]].pts[+s[2]], o = orig.paths[+s[1]].pts[+s[2]]; const d = mode === 'cy' || mode === 'top' || mode === 'bottom' ? [0, target - o.a[1]] : [target - o.a[0], 0]; q.a = add(o.a, d); q.l = add(o.l, d); q.r = add(o.r, d); }
+  });
+}
+function toggleSmooth() { editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const P = L.paths[ci]; const q = P.pts[i]; q.smooth = !q.smooth; if (!q.smooth) continue;
+  const n = P.pts.length; const prev = P.closed || i > 0 ? P.pts[(i - 1 + n) % n] : null, next = P.closed || i < n - 1 ? P.pts[(i + 1) % n] : null;
+  const hasL = !same(q.l, q.a), hasR = !same(q.r, q.a);
+  if (hasL && hasR) { const d = sub(q.r, q.l); const l = len(d) || 1; const u = mul(d, 1 / l); q.r = add(q.a, mul(u, len(sub(q.r, q.a)))); q.l = sub(q.a, mul(u, len(sub(q.l, q.a)))); }
+  else if (!hasL && !hasR && prev && next) { // Ecke zwischen zwei Geraden → Rundung: Griffe entlang der Tangente
+    const d = sub(next.a, prev.a); const l = len(d) || 1; const u = mul(d, 1 / l); q.l = sub(q.a, mul(u, len(sub(q.a, prev.a)) * 0.4)); q.r = add(q.a, mul(u, len(sub(next.a, q.a)) * 0.4)); }
+  else if (hasL !== hasR) { const h = hasL ? q.l : q.r; const other = hasL ? next : prev; if (!other) continue; const d = sub(q.a, h); const l = len(d) || 1; const k = len(sub(other.a, q.a)) * 0.4; const np = add(q.a, mul(d, k / l)); if (hasL) q.r = np; else q.l = np; }
+} }); }
+function setStart() { editLayer('Set Start Point', (L) => { const s = selNodes(); if (!s.length) return; const [ci, i] = s[0]; const P = L.paths[ci]; if (!P.closed) return; P.pts = P.pts.slice(i).concat(P.pts.slice(0, i)); app.sel.clear(); app.sel.add('n:' + ci + ':0'); }); }
+// ---- Pfade verbinden/schließen/Ecken öffnen (Kontextmenü wie Glyphs) ----
+function openEnds() { const L = activeLayer(); if (!L) return []; return selNodes().filter(([ci, i]) => { const P = L.paths[ci]; return P && !P.closed && P.pts.length > 0 && (i === 0 || i === P.pts.length - 1); }); }
+const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.5;
+function mergeEnds(P) { // gleicher Anfangs- und Endpunkt nach dem Schließen: zu einem Knoten machen
+  const n = P.pts.length; if (n > 1 && near(P.pts[0].a, P.pts[n - 1].a)) { const last = P.pts.pop(); P.pts[0].l = last.l; }
+}
+function revPath(P) { P.pts.reverse(); for (const q of P.pts) { const t = q.l; q.l = q.r; q.r = t; } }
+function connectNodes() {
+  const ends = openEnds(); if (ends.length !== 2) return;
+  editLayer('Connect Nodes', (L) => {
+    const [[c1, i1], [c2, i2]] = ends;
+    if (c1 === c2) { const P = L.paths[c1]; P.closed = true; mergeEnds(P); app.sel.clear(); app.sel.add('n:' + c1 + ':0'); return; }
+    const A = L.paths[c1], B = L.paths[c2]; if (i1 === 0 && A.pts.length > 1) revPath(A); if (i2 !== 0) revPath(B);
+    const a = A.pts[A.pts.length - 1], b = B.pts[0]; let pts = A.pts.concat(B.pts);
+    if (near(a.a, b.a)) { a.r = b.r; pts = A.pts.concat(B.pts.slice(1)); }
+    A.pts = pts; L.paths.splice(c2, 1); const ci = c2 < c1 ? c1 - 1 : c1; app.sel.clear(); app.sel.add('n:' + ci + ':' + (A.pts.length - B.pts.length + (near(a.a, b.a) ? 0 : 0)));
+  });
+}
+function closePaths() {
+  editLayer('Close Open Paths', (L) => { const only = new Set(selPathIdx()); L.paths.forEach((P, ci) => { if (P.closed || (only.size && !only.has(ci)) || P.pts.length < 2) return; P.closed = true; mergeEnds(P); }); app.sel.clear(); });
+}
+const unit = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };
+function tangents(P, i) { // Richtung hinein und heraus am Knoten i
+  const n = P.pts.length, q = P.pts[i], pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
+  const inFrom = !near(q.l, q.a) ? q.l : !near(pv.r, q.a) ? pv.r : pv.a; const outTo = !near(q.r, q.a) ? q.r : !near(nx.l, q.a) ? nx.l : nx.a;
+  return { din: unit([q.a[0] - inFrom[0], q.a[1] - inFrom[1]]), dout: unit([outTo[0] - q.a[0], outTo[1] - q.a[1]]) };
+}
+function openCorner() {
+  editLayer('Open Corner', (L) => {
+    const d = Math.max(10, Math.round((+app.font.project.upm || 1000) * 0.03)); const todo = selNodes().filter(([ci, i]) => L.paths[ci] && L.paths[ci].closed && !L.paths[ci].pts[i].smooth).sort((x, y) => y[0] - x[0] || y[1] - x[1]);
+    app.sel.clear();
+    for (const [ci, i] of todo) {
+      const P = L.paths[ci], q = P.pts[i], { din, dout } = tangents(P, i); const sh = (p, v, k) => [Math.round(p[0] + v[0] * k), Math.round(p[1] + v[1] * k)];
+      const A = { a: sh(q.a, din, d), l: sh(q.l, din, d), r: null, smooth: false }; A.r = A.a.slice();
+      const B = { a: sh(q.a, dout, -d), l: null, r: sh(q.r, dout, -d), smooth: false }; B.l = B.a.slice();
+      P.pts.splice(i, 1, A, B); app.sel.add('n:' + ci + ':' + i); app.sel.add('n:' + ci + ':' + (i + 1));
+    }
+  });
+}
+function reconnectNodes(label) {
+  editLayer(typeof label === 'string' ? label : 'Reconnect Nodes', (L) => {
+    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
+    app.sel.clear();
+    for (const [ci, idx] of byPath) {
+      const P = L.paths[ci]; const n = P.pts.length; const set = new Set(idx); const pairs = [];
+      for (const i of [...set].sort((a, b) => b - a)) { const j = (i + 1) % n; if (set.has(j) && (P.closed || j > i)) pairs.push(i); }
+      for (const i of pairs.sort((a, b) => b - a)) {
+        const j = (i + 1) % P.pts.length, A = P.pts[i], B = P.pts[j]; const din = tangents(P, i).din, dout = tangents(P, j).dout;
+        const den = din[0] * dout[1] - din[1] * dout[0]; if (Math.abs(den) < 1e-6) continue;
+        const t = ((B.a[0] - A.a[0]) * dout[1] - (B.a[1] - A.a[1]) * dout[0]) / den; const X = [Math.round(A.a[0] + din[0] * t), Math.round(A.a[1] + din[1] * t)];
+        const N = { a: X, l: [A.l[0] + X[0] - A.a[0], A.l[1] + X[1] - A.a[1]], r: [B.r[0] + X[0] - B.a[0], B.r[1] + X[1] - B.a[1]], smooth: false };
+        if (near(A.l, A.a)) N.l = X.slice(); if (near(B.r, B.a)) N.r = X.slice();
+        if (j === 0) { P.pts.splice(i, 1, N); P.pts.shift(); app.sel.add('n:' + ci + ':' + (i - 1)); } else { P.pts.splice(i, 2, N); app.sel.add('n:' + ci + ':' + i); }
+      }
+    }
+  });
+}
+// ---- Hilfslinien ----
+function addGuide() {
+  editLayer('Add Guide', (L) => {
+    const s = selNodes().map(([ci, i]) => L.paths[ci] && L.paths[ci].pts[i]).filter(Boolean); let g;
+    if (s.length >= 2) { const a = s[0].a, b = s[s.length - 1].a; g = { x: Math.round((a[0] + b[0]) / 2), y: Math.round((a[1] + b[1]) / 2), angle: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI * 1000) / 1000 }; }
+    else if (s.length === 1) g = { x: Math.round(s[0].a[0]), y: Math.round(s[0].a[1]), angle: 0 };
+    else { const p = ctxPoint() || [Math.round(L.width / 2), Math.round((+app.font.project.xHeight || 500) / 2)]; g = { x: Math.round(p[0]), y: Math.round(p[1]), angle: 0 }; }
+    if (g.angle < 0) g.angle += 180; if (g.angle >= 180) g.angle -= 180;
+    (L.guides = L.guides || []).push(g); app.sel.clear(); app.sel.add('g:' + (L.guides.length - 1));
+  });
+}
+window.addEventListener('ff-guide-edit', async (e) => {
+  const L = activeLayer(); const gd = L && L.guides && L.guides[e.detail.k]; if (!gd) return;
+  const r = await dialog('Guide', '<div class="dlgGrid"><label>X <input type="number" id="gdX" value="' + gd.x + '"></label><label>Y <input type="number" id="gdY" value="' + gd.y + '"></label><label>Angle <input type="number" id="gdA" value="' + (gd.angle || 0) + '"></label><label>Name <input type="text" id="gdN" value="' + esc(gd.name || '') + '"></label></div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const x = +$('#gdX').value, y = +$('#gdY').value, a = +$('#gdA').value, nm = $('#gdN').value.trim();
+  editLayer('Edit Guide', (L2) => { const g2 = L2.guides[e.detail.k]; if (!isNaN(x)) g2.x = x; if (!isNaN(y)) g2.y = y; if (!isNaN(a)) g2.angle = ((a % 180) + 180) % 180; if (nm) g2.name = nm; else delete g2.name; });
+});
+// ---- Pfeiltasten wie Glyphs (⌘ = Strg, ⌥ = Alt, ⌃ = Alt) ----
+// ohne Auswahl: Alt = LSB, Strg = RSB, Strg+Alt = Umriss in der Breite verschieben (Textwerkzeug: Kerning am Cursor)
+// mit Auswahl: Strg = 100er-Schritte, Strg+Alt = Nudge (Nachbargriffe passen sich an), Alt = Griffe in ihrer Richtung / Punkte ohne Griffe
+function arrowKey(e) {
+  const k = e.key, H = k === 'ArrowLeft' || k === 'ArrowRight', dir = k === 'ArrowLeft' ? -1 : k === 'ArrowRight' ? 1 : 0, vdir = k === 'ArrowUp' ? 1 : k === 'ArrowDown' ? -1 : 0;
+  const step = e.shiftKey ? (+app.font.project.shiftStep || 10) : 1; const hasSel = app.sel.size > 0 && app.tool !== 'text';
+  if (hasSel) {
+    if (e.ctrlKey && e.altKey) { nudgeSel(dir * step, vdir * step, 'nudge'); return true; }
+    if (e.altKey && !e.ctrlKey) { nudgeSel(dir * step, vdir * step, 'alt'); return true; }
+    return false; // Strg allein: 100er-Schritte (unten)
+  }
+  if (!H || !hasGlyph()) return false;
+  const name = activeGlyphName(); if (!name) return false;
+  if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = t.text[c - 1], b = t.text[c]; if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
+  const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
+  if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
+  if (!bb) { if (e.ctrlKey) { editLayer('Width', (L2) => { L2.width = Math.max(0, L2.width + dir * step); }); return true; } return false; }
+  if (e.altKey) { editLayer('Left Sidebearing', () => applyMetricValue(app.font, name, app.master, 'lsb', bb.xMin - dir * step)); return true; }
+  if (e.ctrlKey) { editLayer('Right Sidebearing', () => applyMetricValue(app.font, name, app.master, 'rsb', L.width - bb.xMax + dir * step)); return true; }
+  return false;
+}
+function nudgeSel(dx, dy, mode) {
+  editLayer(mode === 'nudge' ? 'Nudge' : 'Move', (L) => {
+    if (mode === 'nudge') {
+      const paths = L.paths.map((P, ci) => ({ closed: P.closed, pts: P.pts.map((q, i) => { const n = app.sel.has('n:' + ci + ':' + i), hl = app.sel.has('h:' + ci + ':' + i + ':l'), hr = app.sel.has('h:' + ci + ':' + i + ':r'); return { a: q.a.slice(), l: q.l.slice(), r: q.r.slice(), smooth: q.smooth, sel: n ? 'a' : hl && hr ? 'lr' : hl ? 'l' : hr ? 'r' : '' }; }) }));
+      const res = peMove(paths, { dx, dy, mode: 'nudge', grid: +app.font.project.gridSpacing || 0 });
+      res.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const o = L.paths[ci].pts[i]; o.a = q.a; o.l = q.l; o.r = q.r; }));
+      const rest = new Set([...app.sel].filter((k) => k[0] !== 'n' && k[0] !== 'h')); if (rest.size) { const keep = app.sel; app.sel = rest; moveSelection(L, clone(L), [dx, dy], false); app.sel = keep; }
+      return;
+    }
+    // Alt: Griffe nur länger/kürzer in ihrer Richtung, Punkte ohne ihre Griffe
+    for (const key of app.sel) { const s2 = key.split(':'); const P = L.paths[+s2[1]]; if (!P) continue; const q = P.pts[+s2[2]]; if (!q) continue;
+      if (s2[0] === 'h') { const h = s2[3]; let v = [q[h][0] - q.a[0], q[h][1] - q.a[1]], len = Math.hypot(v[0], v[1]);
+        if (len < 1e-6) { const o = h === 'l' ? 'r' : 'l'; const w = [q.a[0] - q[o][0], q.a[1] - q[o][1]]; const lw = Math.hypot(w[0], w[1]); if (lw < 1e-6) { q[h] = [q[h][0] + dx, q[h][1] + dy]; continue; } v = w; len = 0; const u = [w[0] / lw, w[1] / lw]; const sp = dx * u[0] + dy * u[1]; q[h] = [q.a[0] + u[0] * Math.max(0, sp), q.a[1] + u[1] * Math.max(0, sp)]; continue; }
+        const u = [v[0] / len, v[1] / len]; const sp = dx * u[0] + dy * u[1]; const nl = Math.max(0, len + sp); q[h] = [q.a[0] + u[0] * nl, q.a[1] + u[1] * nl]; }
+      else if (s2[0] === 'n') { q.a = [q.a[0] + dx, q.a[1] + dy]; } }
+  });
+}
+function allM(fn) { const k = app.settings.allMasters; app.settings.allMasters = true; try { fn(); } finally { app.settings.allMasters = k; } }
+// Umschalt+Entf wie Glyphs: Punkte samt angrenzenden Segmenten entfernen, Pfad wird geöffnet/geteilt
+function breakSel() {
+  editLayer('Break Path', (L) => {
+    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, new Set()); byPath.get(ci).add(i); }
+    const out = [];
+    L.paths.forEach((P, ci) => {
+      const del = byPath.get(ci); if (!del) { out.push(P); return; }
+      const n = P.pts.length; const runs = []; let cur = [];
+      const order = P.closed ? (() => { let s0 = 0; while (s0 < n && !del.has(s0)) s0++; return Array.from({ length: n }, (_, k) => (s0 + 1 + k) % n); })() : Array.from({ length: n }, (_, k) => k);
+      for (const i of order) { if (del.has(i)) { if (cur.length) runs.push(cur); cur = []; } else cur.push(i); }
+      if (cur.length) runs.push(cur);
+      for (const r of runs) { if (r.length < 2) continue; const pts = r.map((i) => clone(P.pts[i])); pts[0].l = pts[0].a.slice(); pts[pts.length - 1].r = pts[pts.length - 1].a.slice(); out.push({ closed: false, pts }); }
+    });
+    L.paths = out; app.sel.clear();
+  });
+}
+function pathCmd(label, c) {
+  editLayer(label, (L) => {
+    const paths = L.paths.map((P, ci) => ({ closed: P.closed, pts: P.pts.map((q, i) => ({ a: q.a, l: q.l, r: q.r, smooth: q.smooth, sel: app.sel.has('n:' + ci + ':' + i) ? 'a' : '' })) }));
+    const r = GW.pathCommand(paths, c); L.paths = r.paths.map((P) => ({ closed: P.closed !== false, pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: !!q.smooth })) }));
+    app.sel.clear(); if (r.info) toast(r.info, 'ok', 2200);
+  });
+}
+// Transform origin (3×3 grid in the Transformations palette)
+function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const y = o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
+const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
+function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
+function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
+function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
+function pathOp(kind) {
+  const L = activeLayer(); if (!L) return; const sel = selPathIdx().filter((i) => L.paths[i] && L.paths[i].closed);
+  if (kind !== 'union' && (!sel.length || sel.length === L.paths.length)) return toast('Select the path(s) to ' + (kind === 'subtract' ? 'cut away' : 'intersect with') + ' first – the other paths are the base.', 'warn', 3500);
+  editLayer(kind === 'union' ? 'Union' : kind === 'subtract' ? 'Subtract' : 'Intersect', (L2) => {
+    const conv = (P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) });
+    const back = (c) => ({ closed: true, pts: c.pts.map((q) => { const o = { a: q.a.map((v) => Math.round(v * 100) / 100), l: (q.l || q.a).map((v) => Math.round(v * 100) / 100), r: (q.r || q.a).map((v) => Math.round(v * 100) / 100), smooth: false }; o.smooth = isSmoothNode(o); return o; }) });
+    const masks = sel.map((i) => L2.paths[i]), rest = L2.paths.filter((P, i) => !sel.includes(i));
+    let res;
+    if (kind === 'union') { const src = sel.length > 1 ? masks : L2.paths.filter((P) => P.closed); const keep = sel.length > 1 ? rest : L2.paths.filter((P) => !P.closed); res = GW.removeOverlap(src.map(conv)).map(back).concat(keep); }
+    else { const base = rest.filter((P) => P.closed), open = rest.filter((P) => !P.closed); const fn = kind === 'subtract' ? subtractContours : intersectContours; res = fn(base.map(conv), masks.map(conv)).map(back).concat(open); }
+    L2.paths = res; app.sel.clear();
+  });
+}
+function removeOverlap() {
+  editLayer('Remove Overlap', (L) => {
+    const closed = L.paths.filter((P) => P.closed), open = L.paths.filter((P) => !P.closed);
+    const res = GW.removeOverlap(closed.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })));
+    L.paths = res.map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map((v) => Math.round(v * 100) / 100), l: (q.l || q.a).map((v) => Math.round(v * 100) / 100), r: (q.r || q.a).map((v) => Math.round(v * 100) / 100), smooth: false })) })).concat(open);
+    for (const P of L.paths) for (const q of P.pts) q.smooth = isSmoothNode(q);
+    app.sel.clear();
+  });
+}
+function isSmoothNode(q) { const d1 = sub(q.a, q.l), d2 = sub(q.r, q.a); const l1 = len(d1), l2 = len(d2); if (l1 < 0.01 || l2 < 0.01) return false; return Math.abs(d1[0] * d2[1] - d1[1] * d2[0]) / (l1 * l2) < 0.02 && d1[0] * d2[0] + d1[1] * d2[1] > 0; }
+function decompose() {
+  editLayer('Decompose Components', (L) => { const name = activeGlyphName(); const sel = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]); const which = sel.length ? sel : L.components.map((_, k) => k); for (const k of which.sort((a, b) => b - a)) { const c = L.components[k]; for (const P of compPaths(c)) L.paths.push(clone(P)); L.components.splice(k, 1); } app.sel.clear(); });
+}
+
+// =============== Glyphen-Befehle ===============
+async function addGlyphsDlg() {
+  const r = await dialog('Add Glyphs', '<p>Characters or glyph names, separated by spaces. Examples: <b>ä ö ü ß</b>, <b>a.ss01 f_i</b>, <b>Euro</b></p><textarea id="dlgAdd" rows="3" placeholder="ä ö ü ß a.sc"></textarea><div class="hint">Characters without spaces between them (e.g. “äöü”) are added one by one.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const txt = $('#dlgAdd') ? $('#dlgAdd').value : ''; addGlyphsFrom(txt);
+}
+export function addGlyphsFrom(txt) {
+  const names = []; for (const tok of txt.split(/\s+/).filter(Boolean)) { if ([...tok].length === 1) names.push(app.font.glyphForChar(tok)); else if (GW.GLYPH_DB[tok] || /[._]/.test(tok) || /^[A-Za-z][\w.\-]*$/.test(tok) && !/[^\x00-\x7f]/.test(tok)) names.push(tok); else for (const ch of tok) names.push(app.font.glyphForChar(ch)); }
+  const fresh = names.filter((n, i) => !app.font.glyph(n) && names.indexOf(n) === i);
+  if (!fresh.length) { toast(names.length ? 'All these glyphs exist already.' : 'Nichts eingegeben.', 'warn'); return; }
+  editFont('Add Glyphs', (f) => { for (const n of fresh) f.addGlyph(n); });
+  app.fontSel = new Set(fresh); toast(fresh.length + ' glyph(s) added: ' + fresh.slice(0, 6).join(', ') + (fresh.length > 6 ? ' …' : ''), 'ok');
+}
+// Sicheres Umbenennen: Komponenten, Kerning, Features, Reiter-Texte werden mitgeändert
+export function renameGlyph(oldN, newN) {
+  newN = newN.trim(); if (!/^[A-Za-z_.][\w.\-]*$/.test(newN)) { toast('„' + newN + '” is not a valid glyph name (only A–Z, a–z, 0–9, period, underscore, hyphen).', 'warn'); return false; }
+  if (app.font.glyph(newN)) { toast('A glyph “' + newN + '” exists already.', 'warn'); return false; }
+  let nComp = 0, nKern = 0, nFea = 0;
+  editFont('Rename', (f) => {
+    const g = f.glyph(oldN); g.name = newN; const info = GW.glyphInfo(newN); if (info && info.unicode != null && g.unicode == null) g.unicode = info.unicode;
+    for (const x of f.glyphs) for (const m in x.layers) for (const c of x.layers[m].components) if (c.ref === oldN) { c.ref = newN; nComp++; }
+    for (const k of f.project.kerning || []) { if (k.left === oldN) { k.left = newN; nKern++; } if (k.right === oldN) { k.right = newN; nKern++; } }
+    const B = "[\\s\\[\\]()',;]"; const re = new RegExp('(^|' + B + ')' + oldN.replace(/[.\-]/g, '\\$&') + '(?=' + B + '|$)', 'g');
+    if (f.project.features) f.project.features = f.project.features.replace(re, (m, a) => { nFea++; return a + newN; });
+    for (const x of f.glyphs) for (const k of ['lsb', 'rsb', 'width']) if (x.keys[k]) x.keys[k] = x.keys[k].replace(new RegExp('^(=\\|?)' + oldN.replace(/[.\-]/g, '\\$&') + '\\b'), '$1' + newN);
+    f.reindex();
+  });
+  for (const t of app.tabs) if (t.text) t.text = t.text.map((n) => (n === oldN ? newN : n));
+  if (app.fontSel.has(oldN)) { app.fontSel.delete(oldN); app.fontSel.add(newN); }
+  toast('Renamed to “' + newN + '“' + (nComp + nKern + nFea ? ' – angepasst: ' + [nComp && nComp + ' component(s)', nKern && nKern + ' Kerning-Paar(e)', nFea && nFea + '× in Features'].filter(Boolean).join(', ') : '') + '.', 'ok');
+  changed('font'); return true;
+}
+async function renameDlg() {
+  const name = isEdit() ? activeGlyphName() : [...app.fontSel][0]; if (!name) return;
+  const r = await dialog('Rename Glyph', '<input type="text" id="dlgName" value="' + esc(name) + '" spellcheck="false"><div class="hint">Components, kerning pairs, features and metrics keys are renamed too.</div>', [{ label: 'Cancel' }, { label: 'Rename', primary: true, value: 'ok' }]);
+  if (r === 'ok') renameGlyph(name, $('#dlgName').value);
+}
+async function deleteGlyphs() {
+  const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
+  const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
+  if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing.</p>', [{ label: 'Cancel' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok') return; }
+  editFont('Remove Glyphs', (f) => { for (const n of names) f.removeGlyph(n); });
+  app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
+}
+function stepGlyph(d, filtered) {
+  const t = curTab(); if (t.type !== 'edit') return; const name = activeGlyphName();
+  // Umschalt: nur durch die Glyphen, die in der Schriftübersicht gerade gezeigt (gefiltert) bzw. ausgewählt sind
+  let names = app.font.glyphs.map((g) => g.name); if (filtered) { const vis = visibleNames(); const sel = vis.filter((n) => app.fontSel.has(n)); names = sel.length > 1 ? sel : vis.length ? vis : names; }
+  const i = names.indexOf(name); const nn = names[(i + d + names.length) % names.length]; const n = nn && app.font.glyph(nn); if (!n) return; t.text[t.active] = n.name; app.sel.clear(); changed('active'); ensureVisible();
+}
+async function addAnchorDlg() {
+  if (!hasGlyph()) return; const r = await dialog('Add Anchor', '<input type="text" id="dlgAnchor" value="top" spellcheck="false"><div class="hint">Common names: top, bottom, center, ogonek, _top (for marks).</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const nm = $('#dlgAnchor').value.trim(); if (!nm) return;
+  editLayer('Add Anchor', (L) => { const b = app.font.bounds(activeGlyphName(), app.master) || { xMin: 0, xMax: L.width, yMin: 0, yMax: app.font.project.xHeight }; const p = app.font.project; const y = /bottom|ogonek/.test(nm) ? 0 : /center/.test(nm) ? Math.round((b.yMin + b.yMax) / 2) : Math.round(Math.max(b.yMax, p.xHeight)); L.anchors.push({ name: nm, x: Math.round((b.xMin + b.xMax) / 2), y }); app.sel.clear(); app.sel.add('a:' + (L.anchors.length - 1)); });
+}
+function autoAnchors() {
+  editLayer('Set Anchors', (L) => { const name = activeGlyphName(); const b = app.font.bounds(name, app.master); if (!b) return toast('The glyph is empty.', 'warn'); const info = GW.glyphInfo(name) || {}; const cx = Math.round((b.xMin + b.xMax) / 2); const want = info.category === 'Mark' ? [['_top', cx, app.font.project.xHeight]] : [['top', cx, Math.round(b.yMax)], ['bottom', cx, 0]]; let n = 0; for (const [nm, x, y] of want) if (!L.anchors.some((a) => a.name === nm)) { L.anchors.push({ name: nm, x, y }); n++; } toast(n ? n + ' anchor(s) set.' : 'Anchors are already there.', 'ok'); });
+}
+async function addComponentDlg() {
+  if (!hasGlyph()) return; const r = await dialog('Add Component', '<input type="text" id="dlgComp" placeholder="Glyph name, e.g. dieresiscomb" spellcheck="false" list="dlgCompList"><datalist id="dlgCompList">' + app.font.glyphs.slice(0, 2000).map((g) => '<option value="' + esc(g.name) + '">').join('') + '</datalist><div class="hint">If both glyphs have matching anchors (top / _top), the component is aligned to them.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const ref = $('#dlgComp').value.trim(); if (!app.font.glyph(ref)) return toast('Glyph “' + ref + '” does not exist.', 'warn'); if (ref === activeGlyphName()) return toast('A glyph cannot contain itself.', 'warn');
+  editLayer('Add Component', (L) => {
+    const C = app.font.layer(ref, app.master); let x = 0, y = 0;
+    for (const a of C.anchors) if (a.name[0] === '_') { const base = (L.anchors.find((b) => b.name === a.name.slice(1)) || app.font.flatAnchors?.(activeGlyphName(), app.master, a.name.slice(1))); const host = base || findAnchorInComps(L, a.name.slice(1)); if (host) { x = host.x - a.x; y = host.y - a.y; break; } }
+    L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (!L.paths.length && L.components.length === 1) L.width = C.width; app.sel.clear(); app.sel.add('k:' + (L.components.length - 1));
+  });
+}
+// ---- Stabile Anker: wer benutzt die Anker dieser Glyphe? ----
+// Glyphen, in denen diese Glyphe Basis-Komponente ist und eine weitere Komponente am Anker hängt
+function anchorUsers(base, anchorNames) {
+  const out = []; const want = new Set(anchorNames.map((a) => '_' + a));
+  for (const g of app.font.glyphs) { const L = g.layers[app.master]; if (!L || !L.components.length) continue; const ci = L.components.findIndex((c) => c.ref === base); if (ci < 0) continue;
+    if (L.components.some((c, k) => k !== ci && (app.font.glyph(c.ref)?.layers[app.master]?.anchors || []).some((a) => want.has(a.name)))) out.push(g.name); }
+  return out;
+}
+hooks.afterLayer = (name, B, A) => {
+  if (app.bgEdit) return; const key = (x) => x.name + '@' + Math.round(x.x) + ',' + Math.round(x.y);
+  const bs = new Map(B.anchors.map((a) => [a.name, key(a)])), as = new Map(A.anchors.map((a) => [a.name, key(a)]));
+  const changedNames = [...bs.keys()].filter((n) => bs.get(n) !== as.get(n)); if (!changedNames.length || changedNames[0][0] === '_') return;
+  const users = anchorUsers(name, changedNames); if (!users.length) return;
+  const gone = changedNames.filter((n) => !as.has(n));
+  toast((gone.length ? 'Anchor “' + gone.join('”, “') + '” removed/renamed' : 'Anchor “' + changedNames.join('”, “') + '” moved') + ': ' + users.length + ' glyph(s) depend on it (' + users.slice(0, 6).join(' ') + (users.length > 6 ? ' …' : '') + '). Glyph › Realign Components to Anchors (Ctrl+Alt+Shift+A) makes them follow.', gone.length ? 'warn' : 'info', 7000);
+};
+// Zusammengesetzte Glyphen an den Ankern neu ausrichten (alle Master); nur auf Befehl
+function realignComponents(onlyUsersOf) {
+  let moved = 0;
+  editFont('Realign Components', (f) => {
+    for (const g of f.glyphs) for (const m of f.masters) { const L = g.layers[m]; if (!L || L.components.length < 2) continue;
+      if (onlyUsersOf && !L.components.some((c) => c.ref === onlyUsersOf)) continue;
+      for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; const C = f.glyph(c.ref)?.layers[m]; if (!C) continue;
+        for (const a of C.anchors) { if (a.name[0] !== '_') continue; let host = null;
+          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
+          if (!host) { const ha = L.anchors.find((x) => x.name === a.name.slice(1)); if (ha) host = ha; }
+          if (host) { const nx = Math.round(host.x - a.x), ny = Math.round(host.y - a.y); if (nx !== +c.x || ny !== +c.y) { c.x = nx; c.y = ny; moved++; } break; } } } }
+  });
+  toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
+}
+function findAnchorInComps(L, name) { for (const c of L.components) { const A = app.font.layer(c.ref, app.master); const a = A && A.anchors.find((x) => x.name === name); if (a) return { x: a.x + (+c.x || 0), y: a.y + (+c.y || 0) }; } return null; }
+function updateMetrics(all) {
+  const names = all ? app.font.glyphs.map((g) => g.name) : [activeGlyphName()].filter(Boolean); let n = 0;
+  editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) if (g.keys[k]) { const r = evalMetric(f, nm, m, k, g.keys[k]); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
+  toast(n ? n + ' value(s) updated from metrics keys.' : 'No metrics keys found (e.g. =n in the LSB field).', n ? 'ok' : 'info');
+}
+async function newFontDlg() {
+  if (isDirty()) { const r = await dialog('New Font', '<p>The current font has unsaved changes. It stays in the autosave until you change something new.</p>', [{ label: 'Cancel' }, { label: 'Save first', value: 'save' }, { label: 'New Font', primary: true, value: 'ok' }]); if (r === 'save') { if (!(await save())) return; } else if (r !== 'ok') return; }
+  const r2 = await dialog('New Font', '<input type="text" id="dlgFam" value="Untitled" spellcheck="false"><div class="hint">Family name. Glyphs for A–Z, a–z, figures and punctuation are created.</div>', [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]);
+  if (r2 !== 'ok') return; const fam = $('#dlgFam').value.trim() || 'New Font'; setFont(Font.create(fam), fam + '.glyphs');
+}
+async function exportDlg() {
+  const p = app.font.project; const inst = p.instances || [];
+  const body = '<p>Format</p><label class="chk"><input type="checkbox" id="exO" checked> OpenType/CFF (.otf)</label><label class="chk"><input type="checkbox" id="exT"> TrueType (.ttf)</label><label class="chk"><input type="checkbox" id="exW"> Web (.woff)</label>' +
+    (app.font.masters.length > 1 ? '<label class="chk"><input type="checkbox" id="exV"> Variable font (.ttf)</label>' : '') +
+    (inst.length ? '<p style="margin-top:10px">Schnitte</p>' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '" checked> ' + esc(x.name) + '</label>').join('') : '') +
+    '<label class="chk" style="margin-top:8px"><input type="checkbox" id="exR" checked> Remove overlaps</label><div class="hint">The files go to your Downloads folder.</div>';
+  const r = await dialog('Exportieren', body, [{ label: 'Cancel' }, { label: 'Exportieren', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const chosen = inst.filter((_, i) => { const c = document.querySelector('[data-inst="' + i + '"]'); return !c || c.checked; });
+  const opts = { otf: $('#exO').checked, ttf: $('#exT').checked, woff: $('#exW').checked, variable: $('#exV') && $('#exV').checked, removeOverlap: $('#exR').checked, instances: inst.length ? chosen : null };
+  toast('Exportiere …', 'info', 1200);
+  setTimeout(() => {
+    try { const { files, warnings } = exportFonts(opts); for (const f of files) download(f.name, f.data); toast(files.length + ' file(s) exported' + (warnings.length ? ' – ' + warnings.length + ' note(s), e.g.: ' + warnings[0] : '.'), warnings.length ? 'warn' : 'ok', 8000); }
+    catch (e) { console.error(e); toast('Export fehlgeschlagen: ' + e.message, 'err'); }
+  }, 30);
+}
+function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
+
+// =============== Commands ===============
+// Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
+const SOON = 'Coming in a later Flyfont version.';
+function todo(id, menu, label, keys) { return cmd(id, menu, label, keys || '', () => toast(SOON, 'info', 2000), { todo: true, enabled: () => false, disabledMsg: SOON }); }
+function toggle(id, menu, label, keys, key, after, opts = {}) { return cmd(id, menu, label, keys, () => { app.settings[key] = !app.settings[key]; saveSettings(); if (after) after(); changed('view'); }, { checked: () => !!app.settings[key], ...opts }); }
+function registerCommands() {
+  const E = () => isEdit() && hasGlyph(), S = () => isEdit() && hasGlyph() && app.sel.size > 0;
+  const G = () => (isFont() ? app.fontSel.size > 0 : hasGlyph());
+  // File
+  cmd('new', 'File', 'New', 'Ctrl+N', newFontDlg, { syn: 'new font create' });
+  cmd('newFromSets', 'File', 'New from Glyph Sets…', '', newFromSetsDlg, { syn: 'character set latin' });
+  todo('newProject', 'File', 'New Project');
+  cmd('open', 'File', 'Open…', 'Ctrl+O', openDialog);
+  cmd('close', 'File', 'Close', 'Ctrl+W', closeFont);
+  cmd('save', 'File', 'Save', 'Ctrl+S', () => save(false));
+  cmd('saveAs', 'File', 'Save As…', 'Ctrl+Shift+S', () => save(true));
+  cmd('saveAll', 'File', 'Save All', '', () => save(false));
+  cmd('revert', 'File', 'Revert', '', revertFont, { enabled: () => !!app.fileHandle && isDirty() });
+  cmd('fontInfo', 'File', 'Font Info…', 'Ctrl+I', () => openFontInfo(), { syn: 'masters axes instances exports features family name upm' });
+  cmd('importFea', 'File', 'Features…', '', () => openFontInfo('features'), { syn: 'opentype code fea' });
+  cmd('export', 'File', 'Export…', 'Ctrl+E', () => exportDlg(), { syn: 'otf ttf woff generate' });
+  cmd('generateInstances', 'File', 'Generate Instances', '', () => exportDlg(true));
+  todo('pageSetup', 'File', 'Page Setup…', 'Ctrl+Shift+P');
+  cmd('print', 'File', 'Print…', 'Ctrl+P', () => window.print());
+  // Edit
+  cmd('undo', 'Edit', () => 'Undo' + (canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
+  cmd('redo', 'Edit', () => 'Redo' + (canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => redo());
+  cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: E });
+  cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: E });
+  cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: E });
+  cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? deleteGlyphs() : deleteSel()));
+  cmd('deleteAllM', '', 'Delete in All Masters', 'Alt+Delete,Alt+Backspace', () => allM(deleteSel), { enabled: () => isEdit() && app.sel.size > 0 });
+  cmd('breakSel', '', 'Delete and Break Path', 'Shift+Delete,Shift+Backspace', breakSel, { enabled: () => isEdit() && app.sel.size > 0 });
+  cmd('breakSelAllM', '', 'Delete and Break Path in All Masters', 'Alt+Shift+Delete,Alt+Shift+Backspace', () => allM(breakSel), { enabled: () => isEdit() && app.sel.size > 0 });
+  cmd('selectAll', 'Edit', 'Select All', 'Ctrl+A', () => (isFont() ? fontSelectAll() : selectAllEdit()));
+  cmd('deselect', 'Edit', 'Deselect All', 'Ctrl+Alt+A,Escape', () => { if (isEdit()) { if (app.tool === 'draw') penFinish(); app.sel.clear(); changed('sel'); } else { app.fontSel.clear(); drawFont(); } });
+  cmd('invertSel', 'Edit', 'Invert Selection', 'Ctrl+Alt+Shift+I', invertSelection);
+  toggle('keepSelSync', 'Edit', 'Keep Layer Selections in Sync', '', 'keepSelSync');
+  cmd('find', 'Edit', 'Find…', 'Ctrl+F', findCmd, { syn: 'search glyph' });
+  cmd('palette', 'Edit', 'Find Command…', 'Ctrl+K', palOpen, { syn: 'search commands' });
+  cmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', sampleTextDlg, { syn: 'text proof words' });
+  todo('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P');
+  todo('showAllMasters', 'Edit', 'Show all Masters');
+  cmd('infoSel', 'Edit', 'Info for Selection', 'Ctrl+Alt+I', () => { app.settings.infoBox = true; saveSettings(); renderViewBtns(); renderInfo(); const f = document.querySelector('#infoBox input'); if (f) f.focus(); }, { enabled: isEdit });
+  cmd('duplicate', 'Edit', 'Duplicate', '', () => { copySel(false, true); paste(); }, { enabled: S });
+  cmd('welcome', 'Edit', 'Start Window', '', showWelcome);
+  cmd('validate', 'Edit', 'Validate Font…', '', validateFont, { syn: 'check problems errors' });
+  todo('compareFonts', 'Edit', 'Compare Fonts…');
+  todo('compareFamily', 'Edit', 'Compare Family…');
+  toggle('allMasters', 'Edit', 'Edit All Masters at Once', 'Ctrl+Alt+Shift+M', 'allMasters', () => toast(app.settings.allMasters ? 'Edits now apply to all masters.' : 'Edits apply to the active master only.'), { syn: 'masters together sync' });
+  // Glyph
+  cmd('addGlyphs', 'Glyph', 'Add Glyphs…', 'Ctrl+Shift+G', addGlyphsDlg, { syn: 'new create characters' });
+  cmd('newGlyph', 'Glyph', 'New Glyph', 'Ctrl+Alt+Shift+N', newGlyphDlg);
+  cmd('deleteGlyphs', 'Glyph', 'Remove Glyph', 'Ctrl+Backspace,Ctrl+Delete', deleteGlyphs, { enabled: G });
+  cmd('duplicateGlyph', 'Glyph', 'Duplicate Glyph', 'Ctrl+D', () => (isEdit() && app.sel.size ? runCmd('duplicate') : duplicateGlyphs()), { enabled: G });
+  cmd('updateGlyphInfo', 'Glyph', 'Update Glyph Info', '', updateGlyphInfo, { enabled: G, syn: 'unicode name' });
+  cmd('updateMetrics', 'Glyph', 'Update Metrics', 'Ctrl+Alt+M', () => updateMetrics(false), { enabled: E, syn: 'metrics keys =n' });
+  todo('transformMetrics', 'Glyph', 'Transform Metrics');
+  cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
+  cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
+  cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
+  todo('compFromSel', 'Glyph', 'Component from Selection');
+  todo('addImage', 'Glyph', 'Add Image…');
+  cmd('autoAnchors', 'Glyph', 'Set Anchors', 'Ctrl+U', autoAnchors, { enabled: E });
+  cmd('resetAnchors', 'Glyph', 'Reset Anchors', 'Ctrl+Shift+U', resetAnchors, { enabled: E });
+  cmd('renameGlyph', 'Glyph', 'Rename Glyph…', 'F2', renameDlg, { enabled: () => (isFont() ? app.fontSel.size === 1 : hasGlyph()) });
+  cmd('toggleExport', 'Glyph', 'Export On/Off', '', () => { const ns = isFont() ? [...app.fontSel] : [activeGlyphName()]; editFont('Export On/Off', (f) => { for (const n of ns) { const g = f.glyph(n); if (g) g.export = g.export === false ? undefined : false; } }); }, { enabled: G });
+  cmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => { const s = [...app.fontSel].map((n) => '/' + n).join(''); navigator.clipboard && navigator.clipboard.writeText(s); toast('Copied: ' + s.slice(0, 60), 'ok'); }, { enabled: () => isFont() && app.fontSel.size > 0 });
+  cmd('addAnchor', 'Glyph', 'Add Anchor…', '', addAnchorDlg, { enabled: E });
+  cmd('realignComps', 'Glyph', 'Realign Components to Anchors', 'Ctrl+Alt+Shift+A', () => realignComponents(null), { syn: 'anchors accents follow' });
+  cmd('updateMetricsAll', 'Glyph', 'Update Metrics of All Glyphs', '', () => updateMetrics(true));
+  // Path
+  cmd('reverse', 'Path', 'Reverse Contours', 'Ctrl+Alt+Shift+R', () => editLayer('Reverse Contours', (L) => { const ids = app.sel.size ? selPathIdx() : L.paths.map((_, i) => i); for (const ci of ids) L.paths[ci] = reverseP(L.paths[ci]); app.sel.clear(); }), { enabled: E });
+  cmd('correctDirection', 'Path', 'Correct Path Direction', 'Ctrl+Shift+R', () => pathCmd('Correct Path Direction', 'direction'), { enabled: E });
+  cmd('roundCoords', 'Path', 'Round Coordinates', '', roundCoords, { enabled: E });
+  cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
+  cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
+  cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
+  cmd('transformations', 'Path', 'Transformations', '', () => { app.settings.sidebar = true; saveSettings(); renderViewBtns(); renderSidebar(); const el = document.querySelector('[data-pal="transform"]'); if (el) el.scrollIntoView(); }, { enabled: E, syn: 'scale rotate flip' });
+  cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
+  cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
+  cmd('bgCopy', 'Path', 'Selection to Background', 'Ctrl+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : L.paths; L.background = { paths: clone(src).concat(app.sel.size ? [] : app.font.flatPaths(activeGlyphName(), app.master).slice(L.paths.length)), components: [], anchors: [] }; }); app.bgEdit = was; toast('Copied to background.', 'ok', 1500); }, { enabled: E });
+  todo('assignBg', 'Path', 'Assign Background…');
+  cmd('bgSwap', 'Path', 'Swap with Background', 'Ctrl+Alt+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Swap with Background', (L) => { const b = L.background || { paths: [], components: [], anchors: [] }; L.background = { paths: L.paths, components: L.components, anchors: [] }; L.paths = b.paths; L.components = b.components || []; }); app.bgEdit = was; app.sel.clear(); }, { enabled: E });
+  todo('interpolateBg', 'Path', 'Interpolate with Background');
+  const fg = () => app.font.layer(activeGlyphName(), app.master);
+  cmd('bgClear', 'Path', 'Clear Background', '', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Clear Background', (L) => { delete L.background; }); app.bgEdit = was; app.sel.clear(); }, { enabled: () => E() && !!(fg() && fg().background) });
+  cmd('toggleSmooth', 'Path', 'Toggle Corner / Smooth', 'Enter', toggleSmooth, { enabled: S, when: 'edit' });
+  cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
+  cmd('connectNodes', 'Path', 'Connect Nodes', '', connectNodes, { enabled: () => S() && openEnds().length === 2 });
+  cmd('closePaths', 'Path', 'Close Open Paths', '', closePaths, { enabled: () => E() && activeLayer().paths.some((P) => !P.closed) });
+  cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
+  cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
+  cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
+  cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => reconnectNodes('Sharpen Corner'), { enabled: () => S() && selNodes().length >= 2 });
+  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); todo('addHHint', 'Path', 'Add Horizontal Hint'); todo('addVHint', 'Path', 'Add Vertical Hint');
+  cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
+  cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
+  cmd('rotL', 'Path', 'Rotate 90° Left', '', () => rotate(90), { enabled: E });
+  cmd('rotR', 'Path', 'Rotate 90° Right', '', () => rotate(-90), { enabled: E });
+  cmd('scaleSel', 'Path', 'Scale…', '', () => { const v = +($('#scalePct') || {}).value || 100; app.settings.scalePct = v; saveSettings(); transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * v / 100, c[1] + (p[1] - c[1]) * v / 100]); }, { enabled: E });
+  cmd('rotateSel', 'Path', 'Rotate…', '', () => { const v = +($('#rotDeg') || {}).value || 0; app.settings.rotDeg = v; saveSettings(); rotate(v); }, { enabled: E });
+  cmd('scaleDown', 'Path', 'Scale Down', '', () => scaleBy(false), { enabled: E }); cmd('scaleUp', 'Path', 'Scale Up', '', () => scaleBy(true), { enabled: E });
+  cmd('rotCcw', 'Path', 'Rotate Counterclockwise', '', () => rotateBy(1), { enabled: E }); cmd('rotCw', 'Path', 'Rotate Clockwise', '', () => rotateBy(-1), { enabled: E });
+  cmd('slantLeft', 'Path', 'Slant Left', '', () => slantBy('x', -1), { enabled: E }); cmd('slantRight', 'Path', 'Slant Right', '', () => slantBy('x', 1), { enabled: E, syn: 'italic skew oblique' });
+  cmd('slantDown', 'Path', 'Slant Vertically Down', '', () => slantBy('y', -1), { enabled: E }); cmd('slantUp', 'Path', 'Slant Vertically Up', '', () => slantBy('y', 1), { enabled: E });
+  cmd('alignTop', 'Path', 'Align Top', '', () => align('top'), { enabled: S }); cmd('alignBottom', 'Path', 'Align Bottom', '', () => align('bottom'), { enabled: S });
+  cmd('pathUnion', 'Path', 'Union', '', () => pathOp('union'), { enabled: E, syn: 'merge combine pathfinder' }); cmd('pathSubtract', 'Path', 'Subtract', '', () => pathOp('subtract'), { enabled: E, syn: 'minus cut pathfinder' }); cmd('pathIntersect', 'Path', 'Intersect', '', () => pathOp('intersect'), { enabled: E, syn: 'pathfinder' });
+  cmd('alignLeft', 'Path', 'Align Left', '', () => align('left'), { enabled: S });
+  cmd('alignCenterX', 'Path', 'Align Horizontal Centers', '', () => align('cx'), { enabled: S });
+  cmd('alignRight', 'Path', 'Align Right', '', () => align('right'), { enabled: S });
+  cmd('alignCenterY', 'Path', 'Align Vertical Centers', '', () => align('cy'), { enabled: S });
+  // Filter
+  todo('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R');
+  for (const [id, l] of [['fShapeOrder', 'Shape Order'], ['fExtrude', 'Extrude'], ['fGlyphImage', 'Glyph as Image'], ['fOffset', 'Offset Curve'], ['fRoughen', 'Roughen'], ['fRoundCorners', 'Round Corners'], ['fHatch', 'Hatch Outline'], ['fRoundedFont', 'Rounded Font']]) todo(id, 'Filter', l);
+  // View
+  cmd('zoomIn', 'View', 'Zoom In', 'Ctrl+Plus,Ctrl+=', () => zoomBy(1.5), { enabled: isEdit });
+  cmd('zoomOut', 'View', 'Zoom Out', 'Ctrl+Minus', () => zoomBy(1 / 1.5), { enabled: isEdit });
+  // Fit Curve palette + Balance + Dimensions
+  const curveSel = (L) => { const by = new Map(); for (const [ci, i] of selNodes()) { if (!by.has(ci)) by.set(ci, []); by.get(ci).push(i); } if (!by.size) L.paths.forEach((P, ci) => by.set(ci, null)); return by; };
+  const applyCurve = (label, fn) => { let n = 0; editLayer(label, (L) => { for (const [ci, idx] of curveSel(L)) { const P = L.paths[ci]; if (!P) continue; const r = fn(P.pts, P.closed, idx); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } }); if (!n) toast('Select curve segments (both of their nodes) first.', 'info', 2500); };
+  for (let i = 1; i <= 8; i++) cmd('fitCurve' + i, 'Path', 'Fit Curve ' + i, 'Ctrl+Alt+' + i, () => { const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75; const pc = lo + (hi - lo) * (i - 1) / 7; applyCurve('Fit Curve', (pts, cl, sel) => fitCurve(pts, cl, sel, pc)); }, { enabled: E, syn: 'tension handles curve' });
+  cmd('balanceHandles', 'Path', 'Balance Handles', '', () => applyCurve('Balance Handles', (pts, cl, sel) => balanceHandles(pts, cl, sel)), { enabled: E, syn: 'tunni harmonize equalize' });
+  cmd('measureDims', 'Glyph', 'Measure Dimensions', '', () => { const r = measureDimensions((n) => app.font.glyph(n) ? app.font.flatPaths(n, app.master).filter((P) => P.closed !== false) : null, Object.assign({}, app.font.project, app.font.project.masters.find((x) => x.name === app.master))); if (!Object.keys(r).length) { toast('Draw H, O, n, o or t first – the values are measured from them.', 'info', 3000); return; } editFont('Measure Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); M.dims = Object.assign(M.dims || {}, r); }); changed('font'); renderSidebar(); toast('Measured: ' + Object.entries(r).map(([k, v]) => k + ' ' + v).join(', '), 'ok', 3000); }, { enabled: isEdit, syn: 'stems stem width dimensions' });
+  cmd('zoomFit', 'View', 'Zoom to Active Layer', 'Ctrl+0', () => { fitView(curTab()); drawEdit(); }, { enabled: isEdit });
+  cmd('zoomActual', 'View', 'Zoom to Actual Size', 'Ctrl+Alt+0', () => { const t = curTab(); if (t.view) { zoomBy(app.font.project.unitsPerEm / 1000 / t.view.s * 0.1); } }, { enabled: isEdit });
+  cmd('newTab', 'View', 'New Tab', 'Ctrl+T', () => { const n = isFont() && app.fontSel.size ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; openEdit(n, true); setTool('text'); });
+  cmd('closeTab', 'View', 'Close Tab', 'Ctrl+Shift+W', () => closeTab(app.tab), { enabled: isEdit });
+  cmd('fontTab', 'View', 'Show Font Overview', 'Ctrl+Shift+F', () => showTab(0));
+  cmd('nextGlyph', 'View', 'Show Next Glyph', 'End,PageDown', () => stepGlyph(1), { enabled: isEdit });
+  cmd('prevGlyph', 'View', 'Show Previous Glyph', 'Home,PageUp', () => stepGlyph(-1), { enabled: isEdit });
+  cmd('nextGlyphF', '', 'Show Next Glyph in Font View Selection', 'Shift+End', () => stepGlyph(1, true), { enabled: isEdit });
+  cmd('prevGlyphF', '', 'Show Previous Glyph in Font View Selection', 'Shift+Home', () => stepGlyph(-1, true), { enabled: isEdit });
+  cmd('nextInLine', 'View', 'Next Glyph in Line', '', () => { const t = curTab(); let i = t.active + 1; while (i < t.text.length && t.text[i] === '\n') i++; if (i < t.text.length) { t.active = i; app.sel.clear(); changed('active'); ensureVisible(); } }, { enabled: () => isEdit() && app.tool !== 'text' });
+  cmd('prevInLine', 'View', 'Previous Glyph in Line', '', () => { const t = curTab(); let i = t.active - 1; while (i >= 0 && t.text[i] === '\n') i--; if (i >= 0) { t.active = i; app.sel.clear(); changed('active'); ensureVisible(); } }, { enabled: () => isEdit() && app.tool !== 'text' });
+  for (let i = 0; i < 9; i++) cmd('master' + (i + 1), 'View', () => 'Master ' + (i + 1) + (app.font.masters[i] ? ': ' + app.font.masters[i] : ''), 'Ctrl+' + (i + 1), () => setMaster(i), { enabled: () => !!app.font.masters[i], hideDisabled: true });
+  toggle('nodeLabels', 'View', 'Show Coordinates', '', 'nodeLabels');
+  toggle('showHandles', 'View', 'Show Handles', '', 'showHandles');
+  toggle('toggleMetrics', 'View', 'Show Metrics', 'Ctrl+Shift+M', 'showMetrics');
+  toggle('showMetricNames', 'View', 'Show Metrics Names', '', 'showMetricNames');
+  todo('showHints', 'View', 'Show Hints');
+  toggle('showAnchors', 'View', 'Show Anchors', '', 'showAnchors');
+  toggle('toggleInfo', 'View', 'Show Info', 'Ctrl+Shift+I', 'infoBox', () => { renderViewBtns(); renderInfo(); });
+  toggle('showBackground', 'View', 'Show Background', 'Ctrl+Alt+B', 'showBackground');
+  todo('showImage', 'View', 'Show Image');
+  toggle('showGuides', 'View', 'Show Guides', 'Ctrl+Shift+L', 'showGuides');
+  todo('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L');
+  todo('showAnnotations', 'View', 'Show Annotations');
+  toggle('showBBox', 'View', 'Show Bounding Box', 'Ctrl+Alt+Shift+B', 'showBBox');
+  toggle('fillPreview', 'View', 'Fill Preview', '', 'fillPreview');
+  toggle('showGrid', 'View', 'Show Grid (when zoomed in)', '', 'showGrid', null, { syn: 'raster grid spacing' });
+  cmd('gridSettings', 'View', 'Grid Spacing…', '', () => openFontInfo('other'), { syn: 'raster grid units upm' });
+  toggle('showMasters', 'View', 'Show Master Compatibility', 'Ctrl+Alt+N', 'showMasters', null, { syn: 'masters compare overlay interpolation' });
+  todo('showPixel', 'View', 'Show Pixel Preview');
+  todo('showGroups', 'View', 'Show Group Members');
+  todo('showSpeedPunk', 'View', 'Show Curvature');
+  toggle('showStems', 'View', 'Show Stem Thickness', 'Alt+S', 'showStems');
+  cmd('fullscreen', 'View', 'Enter Full Screen', 'F11', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); });
+  // Script
+  todo('installPython', 'Script', 'Install Python Runtime');
+  todo('runLastScript', 'Script', 'Run Last Script', 'Ctrl+Alt+R');
+  todo('scriptsFolder', 'Script', 'Open Scripts Folder', 'Ctrl+Alt+Shift+Y');
+  // Window
+  todo('glyphInfoWin', 'Window', 'Glyph Info');
+  todo('macroPanel', 'Window', 'Macro Panel');
+  toggle('toggleSidebar', 'Window', 'Palette', 'Ctrl+Alt+P', 'sidebar', () => { renderViewBtns(); renderSidebar(); });
+  cmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', openKerning, { syn: 'pairs spacing' });
+  cmd('welcome2', 'Window', 'Start Window', '', showWelcome);
+  todo('glyphPanel', 'Window', 'Glyph Panel');
+  todo('pluginManager', 'Window', 'Plugin Manager');
+  toggle('togglePreview', 'Window', 'Preview Panel', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
+  todo('textPreview', 'Window', 'Text Preview');
+  // Kerning at the text cursor (no menu, but shortcuts + command search)
+  const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = t.text[c - 1], b = t.text[c]; return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
+  const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair();
+  for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowLeft', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowRight', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowLeft', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowRight', 10]])
+    cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
+  cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
+  cmd('openGlyphNewTab', 'Glyph', 'Open in New Tab', 'Ctrl+Enter', () => openSelected(true), { enabled: () => isFont() && app.fontSel.size > 0 });
+  for (const t of TOOLS) cmd('tool_' + t.id, 'Tool', typeof t.label === 'function' ? t.label() : t.label, t.key, () => setTool(t.id), { enabled: () => isEdit() || t.id === 'text', tool: true });
+  // Help
+  cmd('shortcuts', 'Help', 'Keyboard Shortcuts', 'F1', showShortcuts);
+  cmd('palette2', 'Help', 'Find Command…', '', palOpen);
+}
+// Menu layout: '-' = separator, { sub, items } = submenu
+const MENU_SPEC = {
+  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
+  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
+  Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
+  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }],
+  Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont'],
+  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings'],
+  Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
+  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview'],
+  Help: ['shortcuts', 'palette2'],
+};
+function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => toast('Open “' + n + '” again with File › Open… (the browser version cannot reopen files by itself).', 'info', 4000) })) : [{ label: 'No recent files', disabled: true }]; }
+// ---- File ----
+async function closeFont() {
+  if (isDirty()) { const r = await dialog('Close', '<p>The font has unsaved changes.</p>', [{ label: 'Cancel' }, { label: 'Save', value: 'save' }, { label: 'Don’t Save', value: 'ok', primary: true }]); if (r === 'save') { if (!(await save())) return; } else if (r !== 'ok') return; }
+  setFont(Font.create('Untitled'), 'Untitled.glyphs'); app.font.rev = app.savedRev; showWelcome();
+}
+async function revertFont() {
+  const h = app.fileHandle; if (!h) return; const r = await dialog('Revert', '<p>Discard all changes since the last save?</p>', [{ label: 'Cancel' }, { label: 'Revert', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  try { const f = await h.getFile(); openText(await f.text(), app.fileName); app.fileHandle = h; } catch (e) { toast('Could not read the file again: ' + e.message, 'err'); }
+}
+const SET_LABELS = { 'Großbuchstaben': 'Uppercase A–Z', 'Kleinbuchstaben': 'Lowercase a–z', 'Ziffern': 'Figures 0–9', 'Satzzeichen': 'Punctuation', 'Symbole': 'Symbols', 'Deutsch': 'German', 'Westeuropa': 'Western European', 'Mitteleuropa': 'Central European (Latin Extended-A)' };
+async function newFromSetsDlg() {
+  const sets = Object.entries(GW.CHAR_SETS).filter(([, v]) => v);
+  const body = '<input type="text" id="dlgFam" value="Untitled" spellcheck="false"><p style="margin-top:10px">Glyph sets</p>' + sets.map(([k, v], i) => '<label class="chk"><input type="checkbox" data-set="' + esc(k) + '"' + (i < 4 ? ' checked' : '') + '> ' + esc(SET_LABELS[k] || k) + ' <span class="muted">(' + [...v].length + ')</span></label>').join('');
+  const r = await dialog('New from Glyph Sets', body, [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const fam = $('#dlgFam').value.trim() || 'Untitled'; let chars = 'ˇ'.slice(1);
+  document.querySelectorAll('[data-set]').forEach((c) => { if (c.checked) chars += GW.CHAR_SETS[c.dataset.set]; });
+  const f = Font.create(fam); for (const g of [...f.glyphs]) if (g.name !== 'space') f.removeGlyph ? f.removeGlyph(g.name) : null;
+  f.addGlyph('space'); for (const ch of new Set([...chars])) { if (ch === ' ') continue; f.addGlyph(f.glyphForChar(ch)); }
+  f.rev = 0; setFont(f, fam + '.glyphs');
+}
+// ---- Edit ----
+function invertSelection() {
+  if (isFont()) { const all = visibleNames(); app.fontSel = new Set(all.filter((n) => !app.fontSel.has(n))); drawFont(); return; }
+  const L = activeLayer(); if (!L) return; const out = new Set();
+  L.paths.forEach((P, ci) => P.pts.forEach((_, i) => { const k = 'n:' + ci + ':' + i; if (!app.sel.has(k)) out.add(k); }));
+  L.anchors.forEach((_, k) => { if (!app.sel.has('a:' + k)) out.add('a:' + k); }); L.components.forEach((_, k) => { if (!app.sel.has('k:' + k)) out.add('k:' + k); });
+  app.sel = out; changed('sel');
+}
+function findCmd() { if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
+const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
+async function sampleTextDlg() {
+  const r = await dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const own = $('#dlgSmp').value; const txt = own || SAMPLES[+(document.querySelector('[name="smp"]:checked') || { value: 0 }).value];
+  const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
+  if (isEdit()) { const t = curTab(); t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true);
+}
+function validateFont() {
+  const issues = [];
+  for (const g of app.font.glyphs) for (const m of app.font.masters) {
+    const L = g.layers[m]; if (!L) continue;
+    for (const c of L.components) if (!app.font.glyph(c.ref)) issues.push(g.name + ' (' + m + '): component “' + c.ref + '” does not exist');
+    for (const P of L.paths) if (!P.closed && P.pts.length) issues.push(g.name + ' (' + m + '): open path');
+  }
+  for (const g of app.font.glyphs) { const st = app.font.masters.map((m) => layerStruct(g.layers[m])); if (new Set(st).size > 1) issues.push(g.name + ': masters are not compatible (different points or shapes)'); }
+  const seen = new Map(); for (const g of app.font.glyphs) if (g.unicode != null) { if (seen.has(g.unicode)) issues.push(g.name + ': same Unicode as ' + seen.get(g.unicode)); else seen.set(g.unicode, g.name); }
+  dialog('Validate Font', issues.length ? '<p>' + issues.length + ' issue(s):</p><div style="max-height:50vh;overflow:auto;font-size:12px">' + issues.slice(0, 400).map((x) => '<div>' + esc(x) + '</div>').join('') + '</div>' : '<p>No problems found.</p>', [{ label: 'OK', primary: true }]);
+}
+// ---- Glyph ----
+async function newGlyphDlg() {
+  const r = await dialog('New Glyph', '<input type="text" id="dlgNG" value="newGlyph" spellcheck="false">', [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  let n = $('#dlgNG').value.trim() || 'newGlyph'; while (app.font.glyph(n)) n += '.001';
+  editFont('New Glyph', (f) => { f.addGlyph(n); }); app.fontSel = new Set([n]); if (isFont()) refreshFont(); else openEdit([n], false);
+}
+function duplicateGlyphs() {
+  const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; const made = [];
+  editFont('Duplicate Glyph', (f) => { for (const n of names) { const g = f.glyph(n); if (!g) continue; let k = 1, nn; do { nn = n + '.' + String(k++).padStart(3, '0'); } while (f.glyph(nn)); const c = clone(g); c.name = nn; c.unicode = null; f.glyphs.splice(f.glyphs.indexOf(g) + 1, 0, c); made.push(nn); } });
+  app.fontSel = new Set(made); if (isFont()) refreshFont(); toast(made.length + ' glyph(s) duplicated.', 'ok', 1500);
+}
+function updateGlyphInfo() {
+  const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0;
+  editFont('Update Glyph Info', (f) => { for (const nm of names) { const g = f.glyph(nm); const info = GW.glyphInfo(nm) || {}; const u = info.unicode != null ? info.unicode : null; if (u !== g.unicode) { g.unicode = u; n++; } } });
+  toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
+}
+function createComposite() {
+  const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set();
+  editFont('Create Composite', (f) => { for (const nm of names) { const info = GW.glyphInfo(nm) || {}; const rec = info.recipe; if (!rec || !rec.length) continue; if (rec.some((r) => !f.glyph(r))) { rec.filter((r) => !f.glyph(r)).forEach((r) => miss.add(r)); continue; }
+    for (const m of f.masters) { const L = f.layer(nm, m); L.paths = []; L.components = []; let x0 = 0;
+      rec.forEach((ref, k) => { let x = 0, y = 0; const C = f.layer(ref, m);
+        if (k > 0) for (const a of C.anchors) if (a.name[0] === '_') { let host = null; for (let j = k - 1; j >= 0 && !host; j--) { const H = f.layer(rec[j], m); const ha = H.anchors.find((q) => q.name === a.name.slice(1)); if (ha) host = { x: ha.x + L.components[j].x, y: ha.y + L.components[j].y }; } if (host) { x = host.x - a.x; y = host.y - a.y; break; } }
+        if (k > 0 && info.category === 'Letter' && info.subCategory === 'Ligature') { x = x0; }
+        L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (k === 0 || info.subCategory === 'Ligature') x0 += C.width; });
+      L.width = info.subCategory === 'Ligature' ? x0 : f.layer(rec[0], m).width; } n++; } });
+  toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
+}
+function resetAnchors() { editLayer('Reset Anchors', (L) => { L.anchors = []; }); autoAnchors(); }
+// ---- Path ----
+function roundCoords() { editLayer('Round Coordinates', (L) => { for (const P of L.paths) for (const q of P.pts) for (const k of ['a', 'l', 'r']) q[k] = [Math.round(q[k][0]), Math.round(q[k][1])]; for (const a of L.anchors) { a.x = Math.round(a.x); a.y = Math.round(a.y); } }); }
+function alignSelection() { const si = selectionInfo(); if (!si) return; align(si.x1 - si.x0 < si.y1 - si.y0 ? 'cx' : 'cy'); }
+function closeTab(i) { if (app.tabs[i].type === 'font') return; app.tabs.splice(i, 1); showTab(Math.min(i, app.tabs.length - 1) === 0 && app.tabs.length > 1 ? Math.min(i, app.tabs.length - 1) : Math.max(0, i - 1)); }
+async function showShortcuts() {
+  const rows = commands.filter((c) => c.keys && c.menu).map((c) => '<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>' + esc(typeof c.label === 'function' ? c.label() : c.label) + '</span><span class="muted">' + esc(c.keys.split(',').map(prettyKeys).join(' / ')) + '</span></div>').join('');
+  await dialog('Keyboard Shortcuts', '<div style="max-height:60vh;overflow:auto;font-size:12px">' + rows + '<div class="hint" style="margin-top:10px">Arrow keys move by 1 unit, with Shift by 10, with Ctrl by 100. Tab selects the next point. Hold Space: preview and move the view.</div></div>', [{ label: 'Close', primary: true }]);
+}
+
+// =============== Tastatur ===============
+function comboOf(e) {
+  let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k.length === 1) k = k.toUpperCase();
+  if (e.code && /^Digit\d$/.test(e.code) && e.ctrlKey) k = e.code.slice(5);
+  return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
+}
+function keyMap() { const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
+let KEYS = null;
+function onKey(e) {
+  if (!$('#dialog').hidden) return; // Dialog hat eigene Tasten
+  if (!$('#palette').hidden) return palKey(e);
+  if (!$('#welcome').hidden) { if (e.key === 'Escape') hideWelcome(); return; }
+  const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); if (!(e.ctrlKey && /^[ksoe]$/i.test(e.key))) return; }
+  if (!$('#menuPop').hidden || !$('#ctxMenu').hidden) { if (e.key === 'Escape') { closePops(); e.preventDefault(); return; } }
+  const combo = comboOf(e);
+  if (isEdit() && /^Arrow/.test(e.key) && (e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph') && !e.ctrlKey) && arrowKey(e)) { e.preventDefault(); return; }
+  // Text-Werkzeug: Tippen geht vor
+  const altGr = e.getModifierState && e.getModifierState('AltGraph');
+  if (isEdit() && app.tool === 'text' && (!e.ctrlKey || altGr) && !e.metaKey) {
+    if (e.key === 'Escape') { setTool('select'); e.preventDefault(); return; }
+    if (textKey(e)) { e.preventDefault(); return; }
+  }
+  if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
+  if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
+  if (isEdit() && !e.ctrlKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = e.shiftKey ? 10 : 1; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
+  if (isEdit() && e.ctrlKey && !e.altKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = 100; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
+  if (isEdit() && e.key === 'Tab') { e.preventDefault(); tabNode(e.shiftKey ? -1 : 1); return; }
+  KEYS = KEYS || keyMap(); const list = KEYS.get(combo); if (!list) return;
+  const c = list.find((x) => (!x.tool || isEdit()) && (!x.when || (x.when === 'edit' ? isEdit() : isFont())) && (!x.enabled || x.enabled())) || null;
+  if (!c) { if (list.some((x) => x.id === 'toggleSmooth') && isFont()) { e.preventDefault(); openSelected(false); } return; }
+  if (c.tool && (e.ctrlKey || e.altKey)) return;
+  e.preventDefault(); runCmd(c.id);
+}
+function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
+function tabNode(d) {
+  const L = activeLayer(); if (!L) return; const all = []; L.paths.forEach((P, ci) => P.pts.forEach((_, i) => all.push('n:' + ci + ':' + i))); if (!all.length) return;
+  const cur = [...app.sel].find((k) => k[0] === 'n'); let i = cur ? all.indexOf(cur) : -1; i = (i + d + all.length) % all.length; app.sel = new Set([all[i]]); changed('sel');
+}
+function palKey(e) {
+  const lis = [...document.querySelectorAll('#palList li[data-run]')];
+  if (e.key === 'Escape') { $('#palette').hidden = true; e.preventDefault(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palSel = (palSel + (e.key === 'ArrowDown' ? 1 : -1) + lis.length) % Math.max(1, lis.length); lis.forEach((l, i) => l.classList.toggle('on', i === palSel)); lis[palSel] && lis[palSel].scrollIntoView({ block: 'nearest' }); return; }
+  if (e.key === 'Enter') { e.preventDefault(); const l = lis[palSel]; if (l) palRun(l.dataset.run); }
+}
+
+// =============== Startfenster ===============
+async function showWelcome() {
+  const auto = await getAutosave(); const w = $('#welcome');
+  const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
+  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M5 20 L11 4 h3 l-5 13 h7 l-1 3 z" fill="currentColor"/><circle cx="18" cy="6" r="2.2" fill="currentColor"/></svg>Flyfont</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
+    (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' automatisch gesichert</span></button>' : '') +
+    '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
+    '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
+    '</div><div class="wcKeys"><div><span>Find command</span><kbd>Ctrl K</kbd></div><div><span>Select / Draw / Text</span><span><kbd>V</kbd> <kbd>P</kbd> <kbd>T</kbd></span></div><div><span>Preview (hold)</span><kbd>Space</kbd></div><div><span>Info panel</span><kbd>Ctrl Shift I</kbd></div><div><span>Open glyph</span><span>Double-click / <kbd>Enter</kbd></span></div><div><span>All shortcuts</span><kbd>F1</kbd></div></div>' +
+    '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p></div>';
+  w.hidden = false;
+  w.onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return; e.preventDefault(); const a = b.dataset.w; hideWelcome(); if (a === 'restore') restoreAutosave(auto); if (a === 'new') newFontDlg(); if (a === 'open') openDialog(); };
+}
+function hideWelcome() { $('#welcome').hidden = true; }
+
+// =============== Tooltips ===============
+function tips() {
+  let tip = null, timer = null;
+  document.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('[data-tip]'); clearTimeout(timer); if (tip) { tip.remove(); tip = null; } if (!el) return;
+    timer = setTimeout(() => { tip = document.createElement('div'); tip.className = 'tip'; tip.innerHTML = esc(el.dataset.tip) + (el.dataset.key ? '<kbd>' + esc(prettyKeys(el.dataset.key)) + '</kbd>' : ''); document.body.appendChild(tip); const r = el.getBoundingClientRect(); tip.style.left = Math.min(innerWidth - tip.offsetWidth - 6, r.left) + 'px'; tip.style.top = (r.bottom + 6) + 'px'; }, 450);
+  });
+  document.addEventListener('mousedown', () => { clearTimeout(timer); if (tip) { tip.remove(); tip = null; } });
+}
+
+// =============== Status ===============
+function renderStatus() {
+  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Flyfont';
+  const n = activeGlyphName(); const L = activeLayer();
+  $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
+  const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
+  $('#masterSwitch').innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
+  $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
+  const t = curTab(); $('#zoomLabel').textContent = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : '';
+}
+
+// =============== Start ===============
+function bind() {
+  document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKeyUp); window.addEventListener('blur', () => setSpace(false));
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('.pop') && !e.target.closest('.menuBtn')) closePops(); });
+  $('#menus').addEventListener('mousedown', (e) => { const b = e.target.closest('[data-menu]'); if (!b) return; e.preventDefault(); if (openMenu === b.dataset.menu) closePops(); else showMenu(b.dataset.menu, b); });
+  $('#menus').addEventListener('mouseover', (e) => { const b = e.target.closest('[data-menu]'); if (b && openMenu && openMenu !== b.dataset.menu) showMenu(b.dataset.menu, b); });
+  for (const id of ['#menuPop', '#ctxMenu']) $(id).addEventListener('click', (e) => { const f = e.target.closest('[data-fn]'); if (f && !f.disabled) { closePops(); fnItems[+f.dataset.fn](); return; } const b = e.target.closest('[data-run]'); if (!b || b.disabled) return; closePops(); runCmd(b.dataset.run); });
+  $('#palList').addEventListener('click', (e) => { const l = e.target.closest('[data-run]'); if (l) palRun(l.dataset.run); });
+  $('#palInput').addEventListener('input', () => { palSel = 0; palRender(); });
+  $('#palette').addEventListener('mousedown', (e) => { if (e.target.id === 'palette') $('#palette').hidden = true; });
+  $('#cmdSearchBtn').onclick = palOpen;
+  $('#tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
+  $('#tools').addEventListener('contextmenu', (e) => { const b = e.target.closest('[data-tool="shape"]'); if (!b) return; e.preventDefault(); const pick = (k) => () => { app.settings.shapeKind = k; saveSettings(); setTool('shape'); };
+    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML([{ label: (app.settings.shapeKind !== 'oval' ? '✓ ' : '') + 'Rectangle', run: pick('rect') }, { label: (app.settings.shapeKind === 'oval' ? '✓ ' : '') + 'Oval', run: pick('oval') }]); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; });
+  $('#tabs').addEventListener('click', (e) => { const x = e.target.closest('[data-close]'); if (x) { closeTab(+x.dataset.close); return; } if (e.target.closest('[data-newtab]')) { runCmd('newTab'); return; } const b = e.target.closest('[data-tab]'); if (b) showTab(+b.dataset.tab); });
+  $('#tabs').addEventListener('auxclick', (e) => { const b = e.target.closest('[data-tab]'); if (b && e.button === 1) closeTab(+b.dataset.tab); });
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b && !b.closest('.pop')) runCmd(b.dataset.cmd); });
+  $('#previewModes').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; app.settings.previewMode = b.dataset.pm; saveSettings(); drawPreview(); });
+  $('#masterSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-mi]'); if (b) setMaster(+b.dataset.mi); });
+  $('#sidebar').addEventListener('click', (e) => {
+    const h = e.target.closest('.palH'); if (h) { const p = h.parentNode; const id = p.dataset.pal; const o = app.settings.palOpen || {}; o[id] = p.classList.contains('closed'); app.settings.palOpen = o; saveSettings(); p.classList.toggle('closed'); return; }
+    const m = e.target.closest('[data-master]'); if (m) { app.master = m.dataset.master; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); return; }
+    const o = e.target.closest('[data-origin]'); if (o) { app.settings.tOrigin = o.dataset.origin; saveSettings(); renderSidebar(); return; }
+    if (e.target.closest('[data-tlock]')) { app.settings.tScaleX = tNum('tScaleX', 110); app.settings.tLock = app.settings.tLock === false; saveSettings(); renderSidebar(); return; }
+    const a = e.target.closest('[data-anchor]'); if (a) { app.sel = new Set(['a:' + a.dataset.anchor]); changed('sel'); }
+  });
+  $('#sidebar').addEventListener('change', (e) => {
+    const d = e.target.dataset && e.target.dataset.dim;
+    if (d) { const v = e.target.value.trim(); editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v); }); changed('font'); renderSidebar(); return; }
+    if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { app.settings[e.target.id] = Math.max(0, Math.min(150, v)); saveSettings(); } renderSidebar(); }
+  });
+  $('#infoBox').addEventListener('change', infoChange);
+  $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
+  $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
+  let ibFresh = null; // like Glyphs: clicking into a field selects its whole value
+  $('#infoBox').addEventListener('focusin', (e) => { if (e.target.tagName === 'INPUT') { e.target.select(); ibFresh = e.target; } });
+  $('#infoBox').addEventListener('mouseup', (e) => { if (ibFresh === e.target) { e.preventDefault(); ibFresh = null; } });
+  window.addEventListener('ff-fontsel', renderStatus);
+  window.addEventListener('ff-fontloaded', () => { renderTabs(); showTab(0); });
+  window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+  onChange((w) => { renderTabs(); renderStatus(); renderInfo(); renderSidebar(); drawPreview(); if (w === 'font' || w === 'undo') refreshFont(); });
+}
+function init() {
+  registerCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
+  initEditView(); initFontView(); initDropAndInput(); bind();
+  app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
+  window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
+}
+init();

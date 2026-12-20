@@ -1,0 +1,22 @@
+{
+  "name": "flyfont",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flyfont – Schriftgestaltung für Windows und Web",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "pack": "node scripts/build.mjs && python3 scripts/pack.py",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "fonteditor-core": "^2.6.3",
+    "opentype.js": "^2.0.2",
+    "pako": "^3.0.3",
+    "paper": "^0.17.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^26.3.0"
+  }
+}

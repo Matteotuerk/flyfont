@@ -1,0 +1,99 @@
+import { ZONE_KEYS, zonesOf } from './glyphsio.js';
+// Flyfont – Schriftinfo (Strg+I): Schrift, Master, Exporte, Features, Sonstiges
+import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.js';
+import { clone } from './model.js';
+import { compileFeatures } from '../engine/otlayout.js';
+import * as GW from '../engine/fontbuilder.js';
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let page = 'font', before = null, root = null;
+const PAGES = [['font', 'Font'], ['masters', 'Masters'], ['instances', 'Exports'], ['features', 'Features'], ['other', 'Other']];
+
+export function openFontInfo(p) {
+  root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p;
+  root.hidden = false; render();
+  root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') close(); if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); close(); } };
+  root.querySelector('.shClose').focus();
+}
+function close() {
+  // alle Änderungen als ein Rückgängig-Schritt
+  if (JSON.stringify(before.project) !== JSON.stringify(app.font.project) || JSON.stringify(before.glyphs) !== JSON.stringify(app.font.glyphs)) recordFont('Font Info', before);
+  root.hidden = true; changed('font');
+}
+const P = () => app.font.project;
+function field(label, key, val, opts = {}) {
+  return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
+}
+function render() {
+  const p = P(); let body = '';
+  if (page === 'font') {
+    body = '<h3>Font</h3><div class="fiGrid">' + field('Family Name', 'familyName', p.familyName, { wide: true }) + field('Version', 'version', p.version) + field('Units per Em', 'unitsPerEm', p.unitsPerEm, { num: true, hint: 'Usually 1000 (OTF) or 2048 (TTF)' }) +
+      field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
+  } else if (page === 'masters') {
+    const ax = p.axes || [];
+    body = '<h3>Axes</h3><div class="fiList">' + ax.map((a, i) => '<div class="fiRow"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" class="sm" maxlength="4"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div><button class="pbtn add" data-add-ax>+ Axis</button>' +
+      '<h3>Masters</h3><div class="fiCards">' + p.masters.map((m, i) => '<div class="fiCard"><div class="fiGrid">' + mf(i, 'Name', 'name', m.name, true) + ax.map((a, k) => mf(i, a.name + ' (position)', 'loc' + k, (m.locs || [m.loc])[k] ?? m.loc)).join('') + mf(i, 'Ascender', 'ascender', m.ascender ?? p.ascender) + mf(i, 'Cap Height', 'capHeight', m.capHeight ?? p.capHeight) + mf(i, 'x-Height', 'xHeight', m.xHeight ?? p.xHeight) + mf(i, 'Descender', 'descender', m.descender ?? p.descender) + '<div class="fiSub wide">Overshoots (alignment zones)</div>' + ZONE_KEYS.map(([k]) => mf(i, ZL[k], 'z_' + k, zonesOf(p, m.name)[k])).join('') + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div><div class="fiActs"><button class="pbtn" data-dup-m="' + i + '">Duplicate</button><button class="pbtn" data-del-m="' + i + '" ' + (p.masters.length < 2 ? 'disabled' : '') + '>Remove</button></div></div>').join('') + '</div>' +
+      '<div class="hint">“Duplicate” adds a new master with the same outlines – for example as a start for a bold weight.</div>';
+  } else if (page === 'instances') {
+    const ax = p.axes || [];
+    body = '<h3>Exports (Instances)</h3><div class="fiCards">' + (p.instances || []).map((x, i) => '<div class="fiCard"><div class="fiGrid">' + inf(i, 'Name', 'name', x.name, true) + ax.map((a, k) => inf(i, a.name, 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + inf(i, 'Weight Class', 'weightClass', x.weightClass ?? 400) + '</div><div class="fiActs"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="italic"' + (x.italic ? ' checked' : '') + '> Italic</label><button class="pbtn" data-del-i="' + i + '">Remove</button></div></div>').join('') + '</div><button class="pbtn add" data-add-i>+ Instance</button>';
+  } else if (page === 'features') {
+    body = '<h3>OpenType-Features</h3><div class="hint" style="margin-bottom:8px">Automatic features (liga, kern, mark …) are generated by Flyfont. Add your own code here.</div><label class="chk"><input type="checkbox" data-k="autoFeatures"' + (p.autoFeatures !== false ? ' checked' : '') + '> Generate automatic features</label>' +
+      '<div class="feaWrap"><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(p.features || '') + '</textarea></div><div class="fiActs"><button class="btn primary" id="feaCheck">Compile</button><span id="feaOut" class="muted"></span></div><ul id="feaErr" class="feaErr"></ul>';
+  } else if (page === 'other') {
+    body = '<h3>Other</h3><div class="fiGrid">' + field('Grid Spacing', 'gridSpacing', p.gridSpacing ?? 1, { num: true, hint: '1 = whole units; 0 = no grid. The grid shows when you zoom in.' }) + field('Default Overshoot', 'overshoot', p.overshoot ?? '', { num: true, hint: 'Used where a master has no own overshoots (Masters tab)' }) + field('Italic Angle', 'italicAngle', p.italicAngle ?? 0, { num: true }) + '</div>' +
+      '<label class="chk"><input type="checkbox" data-k="removeOverlap"' + (p.removeOverlap !== false ? ' checked' : '') + '> Remove overlaps on export</label>' +
+      '<label class="chk"><input type="checkbox" data-k="psHinting"' + (p.psHinting !== false ? ' checked' : '') + '> PostScript hinting on export</label>';
+  }
+  root.innerHTML = '<div class="shBox"><nav class="shNav"><div class="shTitle">Font Info</div>' + PAGES.map(([id, l]) => '<button data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="shBody">' + body + '</div><button class="shClose" title="Close (Esc)">Done</button></div>';
+  bind();
+  if (page === 'features') { syncNums(); }
+}
+const ZL = { ascender: 'Ascender', capHeight: 'Cap Height', xHeight: 'x-Height', baseline: 'Baseline', descender: 'Descender' };
+const mf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-m="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
+const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-inst="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
+const NUMK = new Set(['unitsPerEm', 'gridSpacing', 'overshoot', 'italicAngle']);
+function bind() {
+  root.querySelector('.shClose').onclick = close;
+  root.querySelector('.shNav').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) { page = b.dataset.page; render(); } };
+  root.onclick = (e) => { if (e.target === root) close(); const t = e.target; const p = P();
+    if (t.dataset.addAx != null) { p.axes.push({ name: 'Width', tag: 'wdth' }); for (const m of p.masters) { m.locs = (m.locs || [m.loc]).concat([100]); } for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([100]); render(); }
+    if (t.dataset.delAx != null) { const k = +t.dataset.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l; m.loc = l[0]; } render(); }
+    if (t.dataset.dupM != null) { const i = +t.dataset.dupM; const m = clone(p.masters[i]); let n = m.name + ' Copy', k = 2; while (p.masters.some((x) => x.name === n)) n = m.name + ' Copy ' + k++; m.name = n; m.loc = (+m.loc || 0) + 100; if (m.locs) m.locs[0] = m.loc; p.masters.splice(i + 1, 0, m); for (const g of app.font.glyphs) if (g.layers[p.masters[i].name]) g.layers[n] = clone(g.layers[p.masters[i].name]); for (const k2 of p.kerning || []) if (k2.mv && k2.mv[p.masters[i].name] != null) k2.mv[n] = k2.mv[p.masters[i].name]; toast('Master “' + n + '” added.', 'ok'); render(); }
+    if (t.dataset.delM != null) { const i = +t.dataset.delM; const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; render(); }
+    if (t.dataset.addI != null) { (p.instances = p.instances || []).push({ name: 'Neu', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); render(); }
+    if (t.dataset.delI != null) { p.instances.splice(+t.dataset.delI, 1); render(); }
+    if (t.id === 'feaCheck') checkFea();
+  };
+  root.oninput = (e) => { const t = e.target; const p = P();
+    if (t.dataset.k) { let v = t.type === 'checkbox' ? t.checked : t.value; if (NUMK.has(t.dataset.k) && v !== '') v = +v; p[t.dataset.k] = v; if (t.id === 'feaCode') syncNums(); }
+    if (t.dataset.ax != null) p.axes[+t.dataset.ax][t.dataset.f] = t.value;
+    if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
+      if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; }
+      else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = m.locs || [m.loc]; l[k] = +t.value; m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; }
+      else if (f.startsWith('z_')) { m.zones = Object.assign(zonesOf(p, m.name), m.zones || {}); m.zones[f.slice(2)] = +t.value || 0; if (m.zones.xHeight) m.overshoot = Math.abs(m.zones.xHeight); }
+      else m[f] = t.value === '' ? undefined : +t.value; }
+    if (t.dataset.inst != null) { const x = p.instances[+t.dataset.inst], f = t.dataset.f;
+      if (f === 'italic') x.italic = t.checked; else if (f === 'name') x.name = t.value; else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = x.locs || [x.loc]; l[k] = +t.value; x.locs = l.length > 1 ? l : undefined; x.loc = l[0]; } else x[f] = +t.value; }
+  };
+  const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); P().features = ta.value; } }); }
+}
+function syncNums() { const ta = root.querySelector('#feaCode'); const n = (ta.value.match(/\n/g) || []).length + 1; root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
+export function checkFea() {
+  const p = P(); const errors = []; const warnings = [];
+  const names = app.font.glyphs.map((g) => g.name);
+  try { compileFeatures(p.features || '', { glyphNames: names, normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+  // Häufigster Fehler zuerst klar benennen: Regel ohne Semikolon
+  const lines = (p.features || '').split('\n');
+  lines.forEach((l, i) => { const t = l.replace(/#.*/, '').trim(); if (/^(sub|substitute|pos|position|ignore|rsub|enum)\b/.test(t) && !/;\s*$/.test(t)) errors.unshift({ line: i + 1, msg: 'Missing semicolon “;” at the end of the rule' }); });
+  for (let i = errors.length - 1; i >= 0; i--) if (/gibt es nicht/.test(errors[i].msg) && /„[{}\[\];]“/.test(errors[i].msg)) errors.splice(i, 1);
+  for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
+  errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
+  const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr');
+  if (!errors.length && !warnings.length) { out.textContent = 'Alles in Ordnung.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
+  out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
+  const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));
+  ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + '</li>').join('');
+  ul.onclick = (ev) => { const li = ev.target.closest('[data-line]'); if (!li) return; const ta = root.querySelector('#feaCode'); const ln = +li.dataset.line; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); };
+  return errors;
+}

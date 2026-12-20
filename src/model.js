@@ -1,0 +1,211 @@
+// Flyfont – Datenmodell
+// Eine Schrift = Projekt-Einstellungen (wie die Engine sie kennt) + Glyphen mit Ebenen pro Master.
+// Koordinaten sind absolut wie in Glyphs: x = 0 ist der linke Rand der Dickte, LSB = linke Kante der Umrisse.
+// Pfad: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] }  (l/r = Griffe; ohne Griff gleich a)
+import * as GW from '../engine/fontbuilder.js';
+
+export const clone = (o) => JSON.parse(JSON.stringify(o));
+const r2 = (v) => Math.round(v * 100) / 100;
+
+export function newLayer(width = 600) { return { width, paths: [], components: [], anchors: [] }; }
+
+export class Font {
+  constructor(project, glyphs) {
+    this.project = project;
+    this.glyphs = glyphs; // [{ name, unicode, layers:{ master:{width,paths,components,anchors} }, keys:{lsb,rsb}, leftGroup, rightGroup, export }]
+    this.rev = 0; // steigt bei jeder Änderung (für Neuzeichnen, Autosave)
+    this.reindex();
+  }
+  get masters() { return this.project.masters.map((m) => m.name); }
+  reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) if (g.unicode != null) this.byUni.set(g.unicode, g); }
+  glyph(name) { return this.byName.get(name); }
+  layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) g.layers[master] = newLayer(this.defaultWidth(g)); return g.layers[master]; }
+  defaultWidth(g) { return g && g.name === 'space' ? 250 : 600; }
+  touch() { this.rev++; }
+  glyphForChar(ch) {
+    const cp = ch.codePointAt(0); const g = this.byUni.get(cp); if (g) return g.name;
+    return GW.glyphNameFor(ch) || 'uni' + cp.toString(16).toUpperCase().padStart(4, '0');
+  }
+  addGlyph(name, at) {
+    if (this.byName.has(name)) return this.byName.get(name);
+    const info = GW.glyphInfo(name) || {};
+    const g = { name, unicode: info.unicode != null ? info.unicode : null, layers: {}, keys: {}, leftGroup: '', rightGroup: '' };
+    for (const m of this.masters) g.layers[m] = newLayer(this.defaultWidth(g));
+    if (at == null) this.glyphs.push(g); else this.glyphs.splice(at, 0, g);
+    this.reindex(); this.touch(); return g;
+  }
+  removeGlyph(name) { const i = this.glyphs.findIndex((g) => g.name === name); if (i >= 0) { this.glyphs.splice(i, 1); this.reindex(); this.touch(); } return i; }
+
+  // ---- Geometrie inkl. Komponenten ----
+  // Liefert alle Pfade einer Ebene, Komponenten aufgelöst (für Zeichnen, Maße, Export)
+  flatPaths(name, master, depth = 0) {
+    const L = this.layer(name, master); if (!L) return [];
+    const out = L.paths.slice();
+    if (depth < 8) for (const c of L.components) {
+      const sub = this.smartPaths(c, master) || this.flatPaths(c.ref, master, depth + 1); const t = compMatrix(c);
+      for (const P of sub) out.push(transformPath(P, t));
+    }
+    return out;
+  }
+  // Smart-Komponente: Teil-Glyphe mit Pol-Ebenen, Werte je Komponente (c.piece)
+  smartPaths(c, master) {
+    const g = this.byName.get(c.ref); const axes = g && g.extra && g.extra.smartAxes; if (!axes || !axes.length || !g.extraLayers) return null;
+    const L = g.layers[master]; if (!L) return null;
+    const toRaw = (paths) => ({ contours: paths.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })), anchors: [] });
+    const raw = { name: g.name, layers: { [master]: toRaw(L.paths) } };
+    for (const k in g.extraLayers) if (k.startsWith(master + ' #')) raw.layers[k] = { contours: g.extraLayers[k].contours, anchors: [] };
+    try { const geo = GW.smartGeomAt(raw, axes, c.piece || {}, [{ name: master, loc: 0 }], 0); return geo.contours.map((ct, i) => ({ closed: L.paths[i] ? L.paths[i].closed : true, pts: ct.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })); } catch (e) { return null; }
+  }
+  bounds(name, master) { return pathsBounds(this.flatPaths(name, master)); }
+  lsb(name, master) { const b = this.bounds(name, master); return b ? b.xMin : null; }
+  rsb(name, master) { const b = this.bounds(name, master); const L = this.layer(name, master); return b ? L.width - b.xMax : null; }
+
+  // ---- Austausch mit der Engine ----
+  static fromEngine(res) {
+    const project = clone(res.project);
+    if (!project.masters || !project.masters.length) project.masters = [{ name: res.masters && res.masters[0] || 'Regular', loc: 400 }];
+    const masters = project.masters.map((m) => m.name);
+    const rawBy = new Map(res.raws.map((r) => [r.name, r]));
+    const names = []; const seen = new Set();
+    for (const n of (project.glyphOrder && project.glyphOrder.length ? project.glyphOrder : [])) if (!seen.has(n)) { seen.add(n); names.push(n); }
+    for (const r of res.raws) if (!seen.has(r.name)) { seen.add(r.name); names.push(r.name); }
+    for (const n of Object.keys(project.glyphSettings || {})) if (!seen.has(n)) { seen.add(n); names.push(n); }
+    // Dickten über die Engine bestimmen (beachtet Metrik-Schlüssel wie Glyphs)
+    const adv = {};
+    for (const m of project.masters) {
+      try { const b = GW.buildFont({ ...project, removeOverlap: false, autoComposites: false, psHinting: false, psStemHints: false, autoFeatures: false, features: '', kerning: [] }, res.raws, { instance: { name: m.name, loc: m.loc, locs: m.locs } }); adv[m.name] = b.metrics || {}; } catch (e) { adv[m.name] = {}; }
+    }
+    const glyphs = names.map((name) => {
+      const s = (project.glyphSettings || {})[name] || {}; const raw = rawBy.get(name);
+      const info = GW.glyphInfo(name) || {};
+      let uni = info.unicode != null ? info.unicode : null;
+      if (s.unicode) { const v = parseInt(String(s.unicode).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) uni = v; }
+      const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '' };
+      if (s.export === false) g.export = false;
+      for (const k of ['lsb', 'rsb', 'width']) if (typeof s[k] === 'string' && /^=/.test(s[k])) g.keys[k] = s[k];
+      for (const k of Object.keys(raw ? raw.layers : {}).concat(Object.keys(s.components || {}))) if (!masters.includes(k) && !g.extraLayers) g.extraLayers = {};
+      for (const m of masters) {
+        const RL = raw && raw.layers[m];
+        const L = newLayer(600);
+        if (RL) {
+          // Glyphs schreibt den Startpunkt eines geschlossenen Pfades zuletzt – bei Flyfont steht er vorne
+          L.paths = (RL.contours || []).map((c) => { const pts = c.pts.map((p) => ({ a: p.a.slice(), l: (p.l || p.a).slice(), r: (p.r || p.a).slice(), smooth: !!p.smooth || isSmooth(p) })); if (!c.open && pts.length > 1) pts.unshift(pts.pop()); return { closed: !c.open, pts }; });
+          L.anchors = (RL.anchors || []).map((a) => ({ name: a.name, x: +a.x, y: +a.y }));
+        }
+        L.components = ((s.components || {})[m] || []).map((c) => ({ ...c }));
+        const me = adv[m][name]; const mm = (s.masterMetrics || {})[m] || {};
+        L.width = me && me.advance != null ? me.advance : (+mm.width || 600);
+        if (me && me.dx) shiftLayer(L, me.dx);
+        g.layers[m] = L;
+      }
+      // Sonder-Ebenen (Brace/Bracket/Smart) unverändert mitführen
+      if (raw) for (const k of Object.keys(raw.layers)) if (!masters.includes(k)) { (g.extraLayers = g.extraLayers || {})[k] = clone(raw.layers[k]); }
+      if (s.masterMetrics) for (const k in s.masterMetrics) if (!masters.includes(k)) { (g.extraMetrics = g.extraMetrics || {})[k] = clone(s.masterMetrics[k]); }
+      // Übrige Einstellungen (Hints, Farbe, …) behalten
+      const rest = { ...s }; for (const k of ['lsb', 'rsb', 'width', 'masterMetrics', 'components', 'leftGroup', 'rightGroup', 'unicode', 'mode', 'lsbNum', 'rsbNum']) delete rest[k];
+      if (Object.keys(rest).length) g.extra = rest;
+      return g;
+    });
+    project.glyphSettings = {};
+    const f = new Font(project, glyphs);
+    f.warnings = res.warnings || [];
+    return f;
+  }
+
+  toEngine() {
+    const project = clone(this.project);
+    project.glyphSettings = {}; project.glyphOrder = this.glyphs.map((g) => g.name);
+    const raws = [];
+    for (const g of this.glyphs) {
+      const s = { ...(g.extra || {}) };
+      if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
+      const info = GW.glyphInfo(g.name) || {};
+      if (g.unicode != null && g.unicode !== info.unicode) s.unicode = g.unicode.toString(16).toUpperCase().padStart(4, '0');
+      if (g.export === false) s.export = false;
+      s.masterMetrics = {}; const comps = {}; let anyComp = false;
+      const raw = { name: g.name, layers: {} };
+      for (const m of this.masters) {
+        const L = g.layers[m] || newLayer(this.defaultWidth(g));
+        raw.layers[m] = { contours: L.paths.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        if (L.components.length) { comps[m] = L.components.map((c) => ({ ...c })); anyComp = true; }
+        const b = this.bounds(g.name, m);
+        const compOnly = L.components.length && !L.paths.length;
+        s.masterMetrics[m] = b && !compOnly ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
+      }
+      if (g.extraLayers) for (const k in g.extraLayers) raw.layers[k] = clone(g.extraLayers[k]);
+      if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
+      if (anyComp) { s.components = comps; if (!g.layers[this.masters[0]].paths.length) s.mode = 'components'; }
+      const m0 = s.masterMetrics[this.masters[0]] || {};
+      if (m0.lsb !== undefined) { s.lsb = m0.lsb; s.rsb = m0.rsb; } else s.width = m0.width;
+      project.glyphSettings[g.name] = s;
+      raws.push(raw);
+    }
+    return { project, raws };
+  }
+
+  static create(familyName = 'Untitled') {
+    const project = clone(GW.DEFAULT_PROJECT);
+    Object.assign(project, { familyName, masters: [{ name: 'Regular', loc: 400 }], instances: [{ name: 'Regular', loc: 400, weightClass: 400 }], autoComposites: false });
+    const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+      'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+      'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+      'space', 'period', 'comma', 'colon', 'semicolon', 'exclam', 'question', 'hyphen', 'quotesingle', 'quotedbl', 'parenleft', 'parenright'];
+    const f = new Font(project, []);
+    for (const n of names) f.addGlyph(n);
+    f.rev = 0;
+    return f;
+  }
+}
+
+function isSmooth(p) {
+  const d1 = [p.a[0] - p.l[0], p.a[1] - p.l[1]], d2 = [p.r[0] - p.a[0], p.r[1] - p.a[1]];
+  const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2); if (l1 < 0.01 || l2 < 0.01) return false;
+  return Math.abs(d1[0] * d2[1] - d1[1] * d2[0]) / (l1 * l2) < 0.02 && d1[0] * d2[0] + d1[1] * d2[1] > 0;
+}
+function shiftLayer(L, dx) { for (const P of L.paths) for (const p of P.pts) for (const k of ['a', 'l', 'r']) p[k][0] += dx; for (const a of L.anchors) a.x += dx; }
+
+export function compMatrix(c) {
+  // Glyphs: Skalierung, Drehung (Grad), Verschiebung
+  const sx = c.sx != null ? +c.sx : (c.scale ? +c.scale[0] : 1), sy = c.sy != null ? +c.sy : (c.scale ? +c.scale[1] : 1);
+  const ang = (+c.angle || 0) * Math.PI / 180, co = Math.cos(ang), si = Math.sin(ang);
+  return [sx * co, sx * si, -sy * si, sy * co, +c.x || 0, +c.y || 0];
+}
+export function applyM(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
+export function transformPath(P, m) { return { closed: P.closed, pts: P.pts.map((p) => ({ a: applyM(m, p.a), l: applyM(m, p.l), r: applyM(m, p.r), smooth: p.smooth })) }; }
+
+// Genaue Grenzen (Bézier-Extrempunkte)
+export function pathsBounds(paths) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+  for (const P of paths) {
+    const n = P.pts.length;
+    for (let i = 0; i < n; i++) {
+      const p = P.pts[i]; add(p.a[0], p.a[1]);
+      if (!P.closed && i === n - 1) break;
+      const q = P.pts[(i + 1) % n];
+      for (let d = 0; d < 2; d++) for (const t of cubicExtrema(p.a[d], p.r[d], q.l[d], q.a[d])) { const pt = bezPt(p.a, p.r, q.l, q.a, t); add(pt[0], pt[1]); }
+    }
+  }
+  return x0 === Infinity ? null : { xMin: x0, yMin: y0, xMax: x1, yMax: y1 };
+}
+export function bezPt(p0, p1, p2, p3, t) { const u = 1 - t; return [u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]]; }
+function cubicExtrema(a, b, c, d) {
+  const A = -a + 3 * b - 3 * c + d, B = 2 * (a - 2 * b + c), C = b - a; const out = [];
+  if (Math.abs(A) < 1e-12) { if (Math.abs(B) > 1e-12) out.push(-C / B); }
+  else { const disc = B * B - 4 * A * C; if (disc >= 0) { const s = Math.sqrt(disc); out.push((-B + s) / (2 * A), (-B - s) / (2 * A)); } }
+  return out.filter((t) => t > 0 && t < 1);
+}
+
+// Kerning-Wert zwischen zwei Glyphen in einem Master (Gruppen wie Glyphs: @Gruppe)
+export function kernValue(font, left, right, master) {
+  const L = font.glyph(left), R = font.glyph(right); if (!L || !R) return 0;
+  const lk = ['@' + (L.rightGroup || '\u0000'), left], rk = ['@' + (R.leftGroup || '\u0000'), right];
+  let best = null, score = -1;
+  for (const k of font.project.kerning || []) {
+    const li = lk.indexOf(k.left), ri = rk.indexOf(k.right); if (li < 0 || ri < 0) continue;
+    const sc = li + ri; if (sc > score) { score = sc; best = k; }
+  }
+  if (!best) return 0;
+  const v = best.mv && best.mv[master] != null ? best.mv[master] : best.value;
+  return +v || 0;
+}

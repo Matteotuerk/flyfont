@@ -1,0 +1,21 @@
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
+  await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(200);
+  const st = () => p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.master); return { fg: L.paths[0].pts[0].a.join(), bg: L.background && L.background.paths.length ? L.background.paths[0].pts[0].a.join() : null }; });
+  const s0 = await st();
+  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.press('b'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(50);
+  ok((await st()).bg === s0.fg, 'In den Hintergrund kopiert');
+  await p.keyboard.down('Control'); await p.keyboard.press('b'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await p.keyboard.down('Shift'); await p.keyboard.press('ArrowRight'); await p.keyboard.up('Shift'); await sleep(50);
+  await p.screenshot({ path: '/tmp/ffshots/17-bg.png' });
+  await p.keyboard.down('Control'); await p.keyboard.press('b'); await p.keyboard.up('Control'); await sleep(50);
+  const s1 = await st(); ok(s1.fg === s0.fg && s1.bg !== s0.fg, 'Hintergrund verschoben, Vordergrund gleich: ' + JSON.stringify(s1));
+  const s2 = await p.evaluate(() => { const f = window.__ff; f.openText(f.glyphsText(), 'U2.glyphs'); const L = f.app.font.layer('a', f.app.master); return L.background ? L.background.paths.length : 0; });
+  ok(s2 === 1, 'Hintergrund überlebt Speichern + Öffnen');
+  console.log(errs.join('\n') || 'keine Seitenfehler'); console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close();
+})();
