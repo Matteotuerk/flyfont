@@ -44,7 +44,7 @@ rows = [
 ("Bauteile","Corner components, Caps","Corner components",0,"Engine vorhanden"),
 ("Bauteile","Segment components, Brushes","Segment components / Brushes",0,"Engine segments vorhanden"),
 ("Bauteile","Smart components","Smart components",0,"Engine vorhanden"),
-("Bauteile","Component from Selection","Component tricks",0,""),
+("Bauteile","Component from Selection (Namensdialog, alle kompatiblen Master)","Component tricks / Video",1,""),
 ("Bauteile","Recipes / Glyph-Rezepte (Add Glyphs mit =)","Recipes",0.5,"Add Glyphs ja, Rezept-Syntax fehlt"),
 ("Spacing","LSB/RSB/Breite im Info-Feld, Metrik-Schlüssel =n, =|o, Rechnen","Spacing",1,""),
 ("Spacing","Tastenkürzel LSB/RSB ändern, Glyphe in Breite verschieben","Spacing",0,""),
@@ -121,6 +121,12 @@ rows = [
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",0.5,""),
 ("Import","Symbol Template / SF Symbol Export","SF Symbol",0,""),
 ("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
+("Bauteile","Komponenten-Teil im Info-Feld: Name tauschen, X/Y, Skalierung, Drehung (wird gespeichert und exportiert)","Video Building Diacritics",1,""),
+("Grundlagen","Sprachen-Filter (Latin + Untergruppen) mit Zählern, Missing Glyphs › Generate mit automatischen Akzenten (.case)","Video Building Diacritics",1,"nur Latin bisher"),
+("Grundlagen","Find and Replace im Glyphennamen (Vorschau, Regex)","Video Building Diacritics",1,""),
+("Grundlagen","Marks-Untergruppen Combining/Modifier/Legacy","Video Building Diacritics",1,""),
+("Grundlagen","Rechtsklick Edit/Übersicht: Farbmarkierung und Export","Video Building Diacritics",1,""),
+("Grundlagen","Punkt-/Pfad-/Komponentenzähler im Info-Feld","Video Drawing Paths",1,""),
 ]
 w = sum(r[3] for r in rows); n = len(rows)
 areas = []

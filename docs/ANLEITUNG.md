@@ -30,5 +30,10 @@
 15. **Kurvensegment direkt ziehen** formt die Kurve (Griffe passen sich an), mit Alt bleiben die Griffwinkel. Alt-Ziehen an einem ganz gewählten Pfad = Kopie.
 16. **Umschalt+V** schaltet zwischen Rechteck- und Lasso-Auswahl. **Alt+Enter** macht eine Ecke rund, ohne die Griffe zu bewegen.
 17. **Schriftinfo (Strg+I)** ist jetzt ein Fenster mit Reitern oben: Font · Masters · Exports · Features · Other · Notes. Ausprobieren: Achse mit + hinzufügen, Custom Parameter mit + suchen (jede Zeile hat eine Erklärung), Masters links wählen und Overshoots in den Metrik-Zeilen ändern, bei Exports „+ › Add Instance for each Master“, Style Linking (Bold of Regular), unter Other „with Shift“ auf 20 setzen und dann Umschalt+Pfeil probieren, UPM eintippen und „Scale…“ klicken.
+18. **Übersicht wie im Video:** links Filter mit Zählern (z. B. „Exporting Glyphs 9/11“), darunter **Languages › Latin** mit Untergruppen. Auf einen roten Zähler klicken: Liste der fehlenden Zeichen, „Generate“ legt sie an und baut Akzente gleich aus Komponenten (bei Großbuchstaben mit .case-Akzent, wenn vorhanden). Unten links die Glyph-Info mit Name, Unicode, Abständen, Gruppen, Export und Farbe.
+19. **Edit › Find › Find and Replace (Strg+Umschalt+F):** zum Beispiel „.sc“ durch „.smcp“ ersetzen. Die Vorschau zeigt vorher, was umbenannt wird.
+20. **Glyph › Component from Selection:** Teil eines Buchstabens wählen, Befehl aufrufen, Namen eingeben. Der Teil wird eigene Glyphe und als Komponente eingesetzt (in allen passenden Mastern).
+21. **Komponente anklicken:** im Info-Feld unten erscheint rechts der Komponenten-Teil. Name eintippen tauscht die Komponente, dazu X/Y, Breite/Höhe in % und Drehung. Der Pfeil öffnet die Komponente. Links oben im Info-Feld stehen Pfade ◇ Punkte · Komponenten.
+22. **Rechtsklick** in der Edit-Ansicht oder Übersicht: unten Farbpunkte für die Markierung und „Export“ ein/aus.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.

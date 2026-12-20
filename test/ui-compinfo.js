@@ -1,0 +1,40 @@
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
+  await p.evaluate(() => { window.__ff.app.settings.infoBox = true; window.__ff.openEdit(['Adieresis'], false); }); await sleep(250);
+  const hasInfo = await p.evaluate(() => !document.querySelector('#infoBox').hidden); if (!hasInfo) { await p.evaluate(() => window.__ff.runCmd('infoBox')); await sleep(150); }
+  const cntTxt = await p.evaluate(() => (document.querySelector('#infoBox .ib-cnt') || {}).textContent); ok(/0 ◇ 0 · 2 ⊡/.test(cntTxt || ''), 'Info-Feld zählt Pfade/Punkte/Komponenten (' + cntTxt + ')');
+  await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('k:1'); window.__ff.changed('sel'); }); await sleep(150);
+  const ref = await p.evaluate(() => (document.querySelector('#ib_cref') || {}).value); ok(ref === 'dieresis', 'Komponenten-Teil zeigt Namen (' + ref + ')');
+  await p.screenshot({ path: '/tmp/ffshots/compinfo.png' });
+  const setF = async (id, v) => { await p.evaluate((id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, id, v); await sleep(120); };
+  const c = () => p.evaluate(() => window.__ff.app.font.layer('Adieresis', window.__ff.app.master).components[1]);
+  const y0 = (await c()).y; await setF('ib_cy', String(y0 + 20)); ok((await c()).y === y0 + 20, 'Y-Versatz der Komponente ändern');
+  await setF('ib_csx', '50%'); ok((await c()).sx === 0.5 && (await c()).sy === 1, 'Breite 50 % skaliert die Komponente');
+  await setF('ib_cang', '15'); ok((await c()).angle === 15, 'Drehung 15°');
+  const txt = await p.evaluate(() => window.__ff.glyphsText()); ok(/angle = 15;/.test(txt) && /scale = \(0\.5,1\);/.test(txt), '.glyphs speichert angle und scale');
+  const re = await p.evaluate((t) => { window.__ff.openText(t, 'R.glyphs'); const f = window.__ff.app.font; const k = f.layer('Adieresis', f.masters[0]).components[1]; return k && [k.sx, k.sy, k.angle]; }, txt); ok(re && re[0] === 0.5 && re[2] === 15, 'Wieder öffnen behält Skalierung und Drehung (' + re + ')');
+  const ex = await p.evaluate(() => { const r = window.__ff.exportFonts({ otf: true }); return r.files.length; }); ok(ex === 1, 'Export mit gedrehter Komponente');
+  await p.evaluate(() => { window.__ff.openEdit(['Adieresis'], false); const a = window.__ff.app; a.sel.clear(); a.sel.add('k:1'); window.__ff.changed('sel'); }); await sleep(150);
+  await setF('ib_cref', 'xyz'); ok((await c()).ref === 'dieresis', 'Unbekannter Name wird abgelehnt');
+  await setF('ib_cref', 'a'); ok((await c()).ref === 'a', 'Komponente gegen andere Glyphe tauschen');
+  await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(100); ok((await c()).ref === 'dieresis', 'Strg+Z');
+  // Rechtsklick in der Edit-Ansicht: Farbe + Export
+  await p.evaluate(() => { window.__ff.app.sel.clear(); window.__ff.changed('sel'); });
+  const cv = await p.$('#editCanvas') || await p.$('canvas'); const bb = await cv.boundingBox();
+  await p.mouse.click(bb.x + 40, bb.y + 40, { button: 'right' }); await sleep(150);
+  ok(await p.evaluate(() => document.querySelectorAll('#ctxMenu .ctxColors button').length === 13), 'Rechtsklick zeigt Farbmarkierungen');
+  await p.screenshot({ path: '/tmp/ffshots/ctxcolor.png' });
+  await p.click('#ctxMenu [data-ctx-color="blau"]'); await sleep(100); ok(await p.evaluate(() => (window.__ff.app.font.glyph('Adieresis').extra || {}).color === 'blau'), 'Farbe „Dark Blue“ gesetzt');
+  await p.mouse.click(bb.x + 40, bb.y + 40, { button: 'right' }); await sleep(150);
+  const ex1 = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((x) => /Export$/.test(x.textContent.trim()))); 
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu [data-fn],#ctxMenu [data-run]')].find((x) => /Export/.test(x.textContent)).click()); await sleep(100);
+  ok(await p.evaluate(() => window.__ff.app.font.glyph('Adieresis').export === false), 'Rechtsklick › Export schaltet aus');
+  ok(!errs.length, 'Keine Skriptfehler ' + errs.join('\n'));
+  await b.close(); console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
+})();

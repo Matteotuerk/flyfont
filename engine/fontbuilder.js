@@ -1147,13 +1147,16 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
           const sg = smartGeomAt(rawByName[ref.src], sAx, c.piece || {}, masters, instLocs || instLoc, warnings);
           ref = { ...ref, contours: fixDir(c.ref + '#smart', (sg.contours || []).filter((q) => q.pts && q.pts.length >= 2)), anchors: sg.anchors || ref.anchors };
         }
-        contours.push(...ref.contours.map((k) => shiftContour(k, ox, oy)));
-        if (i === 0) anchors.push(...ref.anchors.map((a) => ({ name: a.name, x: a.x + ox, y: a.y + oy })));
+        // Skalierung/Drehung der Komponente wie Glyphs (scale, angle), danach Verschiebung
+        const csx = c.sx != null ? +c.sx : 1, csy = c.sy != null ? +c.sy : 1, cang = (+c.angle || 0) * Math.PI / 180;
+        const ctr = csx !== 1 || csy !== 1 || cang ? (v) => [Math.cos(cang) * csx * v[0] - Math.sin(cang) * csy * v[1] + ox, Math.sin(cang) * csx * v[0] + Math.cos(cang) * csy * v[1] + oy] : null;
+        contours.push(...ref.contours.map((k) => (ctr ? { ...k, pts: mapPts(k.pts, ctr) } : shiftContour(k, ox, oy))));
+        if (i === 0) anchors.push(...ref.anchors.map((a) => { if (!ctr) return { name: a.name, x: a.x + ox, y: a.y + oy }; const q = ctr([a.x, a.y]); return { name: a.name, x: q[0], y: q[1] }; }));
         else if (ref.anchors.some((a) => a.name.startsWith('_'))) {
           // Anker weitergeben wie Glyphs: ein angesetzter Akzent mit eigenem „top“ verschiebt das „top“ der Komponenten-Glyphe nach oben
           for (const a of ref.anchors) { if (a.name.startsWith('_') || /^(entry|exit|caret)/.test(a.name)) continue; const na = { name: a.name, x: a.x + ox, y: a.y + oy }; const k = anchors.findIndex((b) => b.name === a.name); if (k >= 0) anchors[k] = na; else if (ref.anchors.some((b) => b.name === '_' + a.name)) anchors.push(na); }
         }
-        compPos.push({ ref: c.ref, dx: ox, dy: oy, piece: c.piece });
+        compPos.push({ ref: c.ref, dx: ox, dy: oy, piece: c.piece, ...(ctr ? { sx: csx, sy: csy, angle: +c.angle || 0 } : {}) });
       });
       g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
       dirty.add(n);

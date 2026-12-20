@@ -4,6 +4,7 @@ import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
@@ -139,7 +140,14 @@ window.addEventListener('ff-context', (e) => {
   else if (app.sel.size && [...app.sel].every((k) => k[0] === 'g')) ids = ['delete', '-', 'addGuide'];
   else if (app.sel.size) ids = ['cut', 'copy', 'paste', 'duplicate', 'delete', '-', 'toggleSmooth', 'setStart', 'reverse', '-', 'connectNodes', 'closePaths', 'reconnectNodes', 'openCorner', 'sharpenCorner', '-', 'flipH', 'flipV', '-', 'addAnchor', 'addGuide', 'compFromSel'];
   else ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
+  // Glyph part like the classic context menu: export switch and color label for the glyph(s)
+  const gn = d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
+  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: (g0 && g0.export === false ? '' : '✓ ') + 'Export', run: () => runCmd('toggleExport') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
+  if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="ctxColors" title="Color label">';
+    for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
+      h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
+    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
 
@@ -194,7 +202,8 @@ function renderInfo() {
   const mv = (k, val) => (g.keys[k] ? g.keys[k] : val);
   const sub2 = (k, val) => (g.keys[k] && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
-  let html = '<div class="ib-g3 ib-top"><span></span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"></div>';
+  const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
+  let html = '<div class="ib-g3 ib-top"><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + (g.keys.lsb ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
@@ -207,6 +216,16 @@ function renderInfo() {
   let sp = '';
   if (si) {
     const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
+    const kk = nSel === 1 && [...app.sel][0].startsWith('k:') ? +[...app.sel][0].split(':')[1] : null; const cc = kk != null && activeLayer() ? activeLayer().components[kk] : null;
+    if (cc) { // a single component: like the classic panel – name, position (offset), scale and rotation
+      const csx = cc.sx != null ? +cc.sx : 1, csy = cc.sy != null ? +cc.sy : 1;
+      sp = '<div class="ib-head"><span>Component</span><button class="ib-go" id="ib_cgo" title="Open “' + esc(cc.ref) + '” for editing (or double-click the component)">→</button></div><div class="ib-row c2">' +
+        '<label class="ib-f wide" title="Name of the glyph used as component. Type another name to swap it."><span>⊡</span><input id="ib_cref" value="' + esc(cc.ref) + '" spellcheck="false"></label>' +
+        f('ib_cx', 'X', fmt(+cc.x || 0), { title: 'Horizontal offset of the component' }) + f('ib_cy', 'Y', fmt(+cc.y || 0), { title: 'Vertical offset of the component' }) +
+        f('ib_csx', '↔', fmt(Math.round(csx * 1000) / 10) + '%', { title: 'Horizontal scale in percent (negative mirrors)' }) + f('ib_csy', '↕', fmt(Math.round(csy * 1000) / 10) + '%', { title: 'Vertical scale in percent (negative mirrors)' }) +
+        f('ib_cang', '⟲', fmt(+cc.angle || 0) + '°', { title: 'Rotation in degrees (counter-clockwise)' }) + '</div>';
+    }
+    if (!cc) {
     sp += '<div class="ib-head"><span>' + (nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span></div><div class="ib-row c2">' +
       f('ib_x', 'X', fmt(sgl ? sgl[0] : si.x0), { title: sgl ? 'X position' : 'X position (left edge of the selection)' }) + f('ib_y', 'Y', fmt(sgl ? sgl[1] : si.y0), { title: sgl ? 'Y position' : 'Y position (bottom edge of the selection)' });
     const hk = nSel === 1 && [...app.sel][0].startsWith('h:') ? [...app.sel][0].split(':') : null;
@@ -219,6 +238,7 @@ function renderInfo() {
       sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
     }
     sp += '</div>';
+    }
   }
   html = '<div class="ib-glyph">' + html + '</div>' + (sp ? '<div class="ib-selp">' + sp + '</div>' : '');
   box.classList.toggle('withSel', !!sp);
@@ -228,6 +248,15 @@ function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'H
 function infoChange(e) {
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
+  if (/^ib_c(ref|x|y|sx|sy|ang)$/.test(id)) { // component part
+    const k = +[...app.sel][0].split(':')[1]; const key = id.slice(4);
+    if (key === 'ref') { if (!v) return renderInfo(); if (!app.font.glyph(v)) { toast('There is no glyph “' + v + '”.', 'warn'); return renderInfo(); } if (v === name) { toast('A glyph cannot contain itself.', 'warn'); return renderInfo(); } editLayer('Replace Component', (L) => { L.components[k].ref = v; }); return; }
+    const num = parseFloat(v.replace(',', '.').replace(/[%°]/g, '')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return renderInfo(); }
+    editLayer(key === 'ang' ? 'Rotate Component' : key === 'x' || key === 'y' ? 'Move Component' : 'Scale Component', (L) => { const c = L.components[k];
+      if (key === 'x' || key === 'y') c[key] = num; else if (key === 'ang') { if (num) c.angle = num; else delete c.angle; }
+      else { if (c.sx == null) { c.sx = 1; c.sy = 1; } c[key] = num / 100; if (c.sx === 1 && c.sy === 1) { delete c.sx; delete c.sy; } } });
+    return;
+  }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = t.text[t.active + (id === 'ib_kl' ? -1 : 1)]; const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
@@ -1110,6 +1139,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { app.settings[e.target.id] = Math.max(0, Math.min(150, v)); saveSettings(); } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
+  $('#infoBox').addEventListener('click', (e) => { if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
   $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
   let ibFresh = null; // like Glyphs: clicking into a field selects its whole value

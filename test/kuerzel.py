@@ -77,7 +77,7 @@ R = [
 ("Glyph","⌃⌘C","Strg+Alt+C","Create Composite",1,""),
 ("Glyph","⌘⇧G","Strg+Umschalt+G","Add Glyphs",1,""),
 ("Glyph","⌘D","Strg+D","Duplicate Glyph",1,""),
-("Glyph","⌘⇧F","Strg+Umschalt+F","Find and Replace",0,"liegt derzeit auf Show Font Overview – prüfen"),
+("Glyph","⌘⇧F","Strg+Umschalt+F","Find and Replace",1,""),
 ("Datei","⌘I / ⌘E / ⌘S","Strg+I / Strg+E / Strg+S","Font Info / Export / Save",1,""),
 ("Ansicht","⌘⇧I","Strg+Umschalt+I","Show Info",1,""),
 ("Ansicht","⌃⌥⌘N","Strg+Alt+N","Show Master Compatibility",1,""),

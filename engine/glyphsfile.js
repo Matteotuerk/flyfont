@@ -320,7 +320,9 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
           const cm = b.metrics[c.ref] || { dx: 0 };
           const px = dx + c.dx - (cm.dx || 0), py = c.dy;
           const sh = { ref: c.ref }; if (c.piece && Object.keys(c.piece).length) sh.piece = { ...c.piece };
+          if (+c.angle) sh.angle = +c.angle;
           if (Math.abs(px) > 0.001 || Math.abs(py) > 0.001) sh.pos = T(Math.round(px * 1000) / 1000, Math.round(py * 1000) / 1000);
+          if (c.sx != null && (+c.sx !== 1 || +c.sy !== 1)) sh.scale = T(+c.sx, +c.sy);
           return sh;
         });
       } else if (g.contours.length) {
@@ -779,10 +781,10 @@ export function parseGlyphsFile(text, opts = {}) {
     const pureSmartPart = (gg) => masters.every((m) => { const L = layerOf(gg, m.id); return !L || (L.shapes || [].concat(L.paths || [], L.components || [])).every((x) => x.nodes); });
     const smartLive = usesSmart && opts.liveSmart !== false && (g.layers || []).every((l) => (l.shapes || l.components || []).every((x) => { const rn = x.ref || (!x.nodes && x.name); return !rn || !gmap[rn] || !(gmap[rn].partsSettings || []).length || pureSmartPart(gmap[rn]); }));
     const onlyComps = !hasSpecial && (!usesSmart || smartLive) && !hasColorLayers && masters.every((m) => { const L = layerOf(g, m.id); const sh = L ? (L.shapes || [].concat(L.paths || [], L.components || [])) : [];
-      return L && sh.length && sh.every((x) => (x.ref || (x.name && !x.nodes)) && !x.transform && !(+x.angle) && !(x.slant && (+x.slant[0] || +x.slant[1])) && (!x.scale || (+x.scale[0] === 1 && +x.scale[1] === 1)) && gmap[x.ref || x.name]); });
+      return L && sh.length && sh.every((x) => (x.ref || (x.name && !x.nodes)) && !x.transform && !(x.slant && (+x.slant[0] || +x.slant[1])) && gmap[x.ref || x.name]); });
     if (onlyComps) {
       s.components = {};
-      for (const m of masters) { const L = layerOf(g, m.id); s.components[m.name] = (L.shapes || [].concat(L.paths || [], L.components || [])).map((x) => { const c = { ref: x.ref || x.name, x: +((x.pos || [])[0] || 0), y: +((x.pos || [])[1] || 0) }; if (x.piece && Object.keys(x.piece).length) c.piece = Object.fromEntries(Object.entries(x.piece).map(([k, v]) => [k, +v])); return c; }); }
+      for (const m of masters) { const L = layerOf(g, m.id); s.components[m.name] = (L.shapes || [].concat(L.paths || [], L.components || [])).map((x) => { const c = { ref: x.ref || x.name, x: +((x.pos || [])[0] || 0), y: +((x.pos || [])[1] || 0) }; if (x.piece && Object.keys(x.piece).length) c.piece = Object.fromEntries(Object.entries(x.piece).map(([k, v]) => [k, +v])); if (+x.angle) c.angle = +x.angle; if (x.scale && (+x.scale[0] !== 1 || +x.scale[1] !== 1)) { c.sx = +x.scale[0]; c.sy = +x.scale[1]; } return c; }); }
       // Nicht automatisch ausgerichtet (Breite weicht von der Basisglyphe ab oder Basis verschoben): Lage und Breite wie gespeichert
       let manual = false;
       for (const m of masters) { const L = layerOf(g, m.id); const c0 = s.components[m.name][0]; const BL = layerOf(gmap[c0.ref], m.id);

@@ -407,3 +407,14 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .dlgBox label.fl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--mut); margin: 6px 0; }
 .dlgBox label.fl input { height: 30px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 13px var(--font); color: var(--ink); }
 #frPrev { min-height: 16px; margin-top: 6px; word-break: break-all; }
+/* Info-Feld: Zähler und Komponenten-Teil */
+#infoBox .ib-cnt { font-size: 10.5px; color: var(--mut2); align-self: center; white-space: nowrap; }
+#infoBox .ib-head { display: flex; align-items: center; justify-content: space-between; }
+#infoBox .ib-go { border: 0; background: transparent; color: var(--acc); cursor: pointer; font-size: 13px; padding: 0 4px; border-radius: 4px; }
+#infoBox .ib-go:hover { background: var(--accSoft); }
+#infoBox .ib-f.wide { grid-column: 1 / -1; }
+#ctxMenu .ctxColors { display: flex; gap: 5px; padding: 7px 10px 5px; border-top: 1px solid var(--line); margin-top: 4px; flex-wrap: wrap; }
+#ctxMenu .ctxColors button { width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(0,0,0,.12); padding: 0; cursor: pointer; }
+#ctxMenu .ctxColors button.none { background: #fff; position: relative; }
+#ctxMenu .ctxColors button.none::after { content: ''; position: absolute; left: 6px; top: -1px; width: 1px; height: 15px; background: #e5484d; transform: rotate(45deg); }
+#ctxMenu .ctxColors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--acc); }
