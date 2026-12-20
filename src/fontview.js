@@ -55,6 +55,7 @@ function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((c
 const isIncompat = (g) => { const ms = app.font.masters; if (ms.length < 2) return false; const s0 = layerStruct(g.layers[ms[0]]); return ms.some((m) => layerStruct(g.layers[m]) !== s0); };
 const isEmpty = (g) => Object.values(g.layers).every((L) => !L.paths.length && !L.components.length);
 function matches(g, cat) {
+  if (customMatchers.has(cat)) return customMatchers.get(cat)(g);
   if (cat === 'all') return true; if (cat === 'empty') return isEmpty(g); if (cat === 'noexport') return g.export === false;
   if (cat === 'exporting') return g.export !== false; if (cat === 'incompat') return isIncompat(g);
   const c = catOf(g); return c === cat || c.startsWith(cat + '/');
@@ -72,7 +73,9 @@ export function initFontView() {
   onChange((w) => { if (curTab().type === 'font') refresh(); });
   renderCats();
 }
-export function refresh() { renderCats(); computeList(); resize(); renderInfo(true); }
+// Erweiterungen: eigene Seitenleisten-Filter (id -> Prüffunktion), Aufrufe nach jedem Neuaufbau (Listenansicht)
+export const customMatchers = new Map(); export const afterRefresh = [];
+export function refresh() { renderCats(); computeList(); resize(); renderInfo(true); for (const f of afterRefresh) try { f(); } catch (e) { console.error(e); } }
 function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim().toLowerCase();
   const cat = app.settings.category;
