@@ -129,6 +129,14 @@ function peMove(paths, op) {
             var v = peSub(p[hk], p.a), L = peLen(v); if (L < 1e-6) continue;
             var uu = peMul(v, 1 / L), sp = d[0] * uu[0] + d[1] * uu[1];
             p[hk] = peAdd(p.a, peMul(uu, Math.max(0, L + sp)));
+            if (op.grid > 0) { // Raster: den Rasterpunkt nehmen, der am besten auf der Griff-Achse liegt (Winkel bleibt so gut wie möglich)
+              var g = op.grid, T = p[hk], tl = Math.max(0, L + sp), best = null, bs = 1e18, gx, gy;
+              for (gx = Math.round(T[0] / g) - 3; gx <= Math.round(T[0] / g) + 3; gx++) for (gy = Math.round(T[1] / g) - 3; gy <= Math.round(T[1] / g) + 3; gy++) {
+                var c = [gx * g, gy * g], w = peSub(c, p.a), al = w[0] * uu[0] + w[1] * uu[1]; if (al <= 0) continue;
+                var perp = Math.abs(w[0] * uu[1] - w[1] * uu[0]), sc = perp / al * 1000 + Math.abs(al - tl) / g;
+                if (sc < bs) { bs = sc; best = c; } }
+              if (best) { p[hk] = best; p.gridKeep = (p.gridKeep || '') + hk; }
+            }
           } else p[hk] = peAdd(p[hk], d);
           moved++;
         }
@@ -146,8 +154,9 @@ function peRoundSel(P, g) {
   for (var k = 0; k < P.pts.length; k++) {
     var p = P.pts[k]; if (!p.sel) continue;
     p.a = [Math.round(p.a[0] / g) * g, Math.round(p.a[1] / g) * g];
-    p.l = [Math.round(p.l[0] / g) * g, Math.round(p.l[1] / g) * g];
-    p.r = [Math.round(p.r[0] / g) * g, Math.round(p.r[1] / g) * g];
+    if (!(p.gridKeep && p.gridKeep.indexOf('l') >= 0)) p.l = [Math.round(p.l[0] / g) * g, Math.round(p.l[1] / g) * g];
+    if (!(p.gridKeep && p.gridKeep.indexOf('r') >= 0)) p.r = [Math.round(p.r[0] / g) * g, Math.round(p.r[1] / g) * g];
+    delete p.gridKeep;
   }
 }
 // erster ausgewählter Punkt
