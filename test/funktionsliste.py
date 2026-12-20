@@ -123,7 +123,7 @@ rows = [
 ("Farbe/Spezial","CJK Grid, Geviert-Metrik-Box","Hangeul",1,"Parameter CJK Grid (Teilung) und CJK Guide (Mittelquadrat in %) für Schrift oder Master, Geviert-Box in der Edit-Ansicht"),
 ("Skripte","Script-Menü: Open Scripts Folder, Reload, letztes Skript wiederholen","Scripting 3 / Extending",0,""),
 ("Skripte","Plugin Manager","Extending Glyphs",0,""),
-("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",0,"Wasserfall/Pixel-Vorschau gibt es (Hinting Preview), TT-Anweisungen fehlen"),
+("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",0.5,"View › Show TrueType Pixels: Pixelraster über der Glyphe (Schwarzweiß/Graustufen/ClearType), Leiste px ▲▼, Wasserfall 8–40 px, mit ttfautohint gehintet; eigene TT-Anweisungen setzen fehlt"),
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",0.5,""),
 ("Import","Symbol Template / SF Symbol Export","SF Symbol",0,""),
 ("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
