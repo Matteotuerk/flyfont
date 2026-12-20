@@ -1,8 +1,8 @@
 rows = [
 # (Bereich, Funktion, Tutorial-Stichwort, Status 1/0.5/0, Notiz)
 ("Grundlagen","Font view: Raster, Abschnitte, Suche, Kategorien","Edit view / Adding glyphs",1,""),
-("Grundlagen","Font view: Listenansicht (Tabelle mit LSB/RSB/Gruppen, sortierbar)","Spacing / Kerning",1,"Spalten #, Farbe, Zeichen, Name, Unicode, Kategorie, LSB, RSB, Breite, Gruppen, Schlüssel, Export, Notiz; sortierbar, direkt bearbeitbar, Ziehen ändert Reihenfolge"),
-("Grundlagen","Font view: eigene Seitenleisten-Einträge (Filter, Listen)","Custom sidebar entries",1,"+ Filter: Regeln (Name, Kategorie, Schrift, Unicode, Export, Farbe, Komponenten, Gruppe, Notiz; alle/eine) oder Glyphenliste, mit Zähler; Doppelklick bearbeitet"),
+("Grundlagen","Font view: Listenansicht (Tabelle mit LSB/RSB/Gruppen, sortierbar)","Spacing / Kerning",1,"Spalten #, Farbe, Zeichen, Name, Unicode, Kategorie, LSB, RSB, Breite, Gruppen, Schlüssel, Export, Notiz; sortierbar, direkt bearbeitbar, Ziehen ändert Reihenfolge; Spalten Script/Subcategory/Case, Rechtsklick auf Kopf blendet Spalten ein/aus"),
+("Grundlagen","Font view: eigene Seitenleisten-Einträge (Filter, Listen)","Custom sidebar entries",1,"+ Filter: Regeln (Name, Kategorie, Schrift, Unicode, Export, Farbe, Komponenten, Gruppe, Notiz; alle/eine) oder Glyphenliste, mit Zähler; Doppelklick bearbeitet; + Menü: Add Smart Filter/Add List Filter/Add Folder/Remove Filter, Ordner"),
 ("Grundlagen","Font view: Glyph-Info unten links (Name, Unicode, LSB/Breite/RSB, Gruppen, Export, Farbe, Notiz), Farbmarkierungen","Video",1,""),
 ("Grundlagen","Font view: fehlende Zeichen eines Zeichensatzes als leere Zellen, Doppelklick legt an","Adding glyphs",1,""),
 ("Grundlagen","Glyphenreihenfolge ändern (glyphOrder)","Alter the glyph order",1,"Ziehen in der Listenansicht, Glyph › Sort Glyphs (Kategorie, Unicode, Name, Endung, eigene Liste)"),
@@ -79,7 +79,7 @@ rows = [
 ("Glyphen","Batch renaming (Suchen/Ersetzen, Endungen)","Batch renaming",1,"Endung anfügen/entfernen/ersetzen, Liste alt=neu; Komponenten, Kerning, Features, Schlüssel werden mitgeändert"),
 ("Glyphen","Glyph Info-Fenster","Getting glyph names right",1,""),
 ("Glyphen","Eigene GlyphData","Roll your own glyph data",1,"XML-Import oder eigene Einträge"),
-("Schriftinfo","Fenster mit Reitern Font, Masters, Exports, Features, Other, Notes; Listen links","Vertical metrics / Custom parameters",1,"Achsen +/Hidden, UPM skalieren, Datum, Style Linking, Weight/Width Class, Add Instance for each Master, Tasten-Schritte"),
+("Schriftinfo","Fenster mit Reitern Font, Masters, Exports, Features, Other, Notes; Listen links","Vertical metrics / Custom parameters",1,"Achsen +/Hidden, UPM skalieren, Datum, Style Linking, Weight/Width Class, Add Instance for each Master, Tasten-Schritte; Masters + Add Master/Add Other Font/Duplicate, n of m, ? Hilfe je Reiter, Use Custom Naming, Dateiformat"),
 ("Schriftinfo","Vertikale Metriken (typo/hhea/win) richtig","Vertical metrics / Windows",1,"Felder je Master mit Fill in/Reset, Use Typo Metrics"),
 ("Schriftinfo","Custom Parameters (Liste mit Hilfe)","Custom parameters",1,"bearbeitbar mit Suche und Erklärung; Export-Parameter (Namen, Panose, Unicode-/Codepage-Bereiche, Remove/Keep/Rename Glyphs, Dateinamen …) wirken"),
 ("Schriftinfo","Overshoots / Alignment zones","Hinting",1,""),

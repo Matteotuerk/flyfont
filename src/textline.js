@@ -5,4 +5,6 @@ export function gridStep() { const p = app.font.project; const g = +p.gridSpacin
 // Edit › Add Placeholder: the token stands in the text and shows the glyph chosen with the navigation commands or in the font view
 export const PH = '/Placeholder';
 export function phName(t) { const n = (t && t.ph) || app.phGlyph; return n && app.font.glyph(n) ? n : (app.font.glyph('n') ? 'n' : (app.font.glyphs[0] || {}).name); }
-export function nameAt(t, i) { const n = t.text[i]; return n === PH ? phName(t) : n; }
+// Features button: a shaper (feapreview.js) maps text positions to the glyphs shown; null = swallowed by a ligature
+export const shapeHook = { fn: null };
+export function nameAt(t, i) { const n = t.text[i]; if (n !== '\n' && n != null && t.fea && t.fea.length && shapeHook.fn) { const m = shapeHook.fn(t); if (m && i in m) return m[i]; } return n === PH ? phName(t) : n; }

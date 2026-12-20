@@ -1,0 +1,96 @@
+// Flyfont – Features button in the edit view (like the one at the bottom left in Glyphs): apply GSUB features to the text line
+// A small shaper on glyph names: single, alternate (first), ligature, chained context (with nested single/ligature) lookups.
+import { app, changed, curTab } from './app.js';
+import * as GW from '../engine/fontbuilder.js';
+import { compileFeatures } from '../engine/otlayout.js';
+import { shapeHook, PH, phName } from './textline.js';
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const FEA_NAMES = { aalt: 'Access All Alternates', afrc: 'Alternative Fractions', c2sc: 'Small Capitals From Capitals', calt: 'Contextual Alternates', case: 'Case-Sensitive Forms', ccmp: 'Glyph Composition/Decomposition', clig: 'Contextual Ligatures', cpsp: 'Capital Spacing', dlig: 'Discretionary Ligatures', dnom: 'Denominators', frac: 'Fractions', hist: 'Historical Forms', hlig: 'Historical Ligatures', liga: 'Standard Ligatures', lnum: 'Lining Figures', locl: 'Localized Forms', numr: 'Numerators', onum: 'Oldstyle Figures', ordn: 'Ordinals', ornm: 'Ornaments', pnum: 'Proportional Figures', rlig: 'Required Ligatures', salt: 'Stylistic Alternates', sinf: 'Scientific Inferiors', smcp: 'Small Capitals', subs: 'Subscript', sups: 'Superscript', swsh: 'Swash', titl: 'Titling', tnum: 'Tabular Figures', unic: 'Unicase', zero: 'Slashed Zero', curs: 'Cursive Positioning', init: 'Initial Forms', medi: 'Medial Forms', fina: 'Terminal Forms', isol: 'Isolated Forms', rclt: 'Required Contextual Alternates', rvrn: 'Required Variation Alternates' };
+export const feaLabel = (t) => FEA_NAMES[t] || (/^ss\d\d$/.test(t) ? 'Stylistic Set ' + (+t.slice(2)) : /^cv\d\d$/.test(t) ? 'Character Variant ' + (+t.slice(2)) : t);
+
+// ---- compile once per font state ----
+let cache = { key: null, c: null, err: null };
+function fullCode(p, names) {
+  const user = p.features || ''; const auto = p.autoFeatures !== false ? GW.autoFeaCode(names, user) : { code: '', inserts: {} };
+  const body = user.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, b) => (auto.inserts && auto.inserts[tag] && /#\s*automatic code/i.test(b) ? 'feature ' + tag + ' {' + b.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
+  return (auto.code || '') + '\n' + body;
+}
+export function compiled() {
+  const p = app.font.project; const names = app.font.glyphs.map((g) => g.name);
+  const key = names.length + '|' + names.join(' ').length + '|' + (p.features || '') + '|' + (p.autoFeatures !== false);
+  if (cache.key === key) return cache.c;
+  cache.key = key; cache.c = null; cache.err = null;
+  try { const code = fullCode(p, names); cache.c = /\$/.test(code) ? null : compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: [] }); if (/\$/.test(code)) cache.err = 'tokens'; } catch (e) { cache.err = e.message; }
+  return cache.c;
+}
+export function gsubTags() { const c = compiled(); if (!c) return []; return [...new Set(c.feats.filter((f) => f.table === 'GSUB').map((f) => f.tag))].filter((t) => !['aalt', 'ccmp', 'locl', 'rvrn'].includes(t)).sort(); }
+
+// ---- shaping ----
+const inCls = (cls, g) => (Array.isArray(cls) ? cls.includes(g) : cls === g);
+function applyLookup(c, lk, seq) { // seq: [{name, src}] → new seq
+  if (!lk) return seq;
+  const k = lk.kind; const out = []; let i = 0;
+  const single = (lk2, g) => { for (const r of lk2.rules) if (r[0] === g) return lk2.kind === 3 ? (r[1][0] || g) : r[1]; return null; };
+  while (i < seq.length) {
+    const g = seq[i];
+    if (g.name === '\n') { out.push(g); i++; continue; }
+    if (k === 1 || k === 3) { const n = single(lk, g.name); out.push(n ? { ...g, name: n } : g); i++; continue; }
+    if (k === 4) { let best = null; for (const [parts, lig] of lk.rules) { if (!parts || parts.some((x) => !x) || !lig) continue; if (parts.every((x, j) => seq[i + j] && seq[i + j].name === x) && (!best || parts.length > best[0].length)) best = [parts, lig]; }
+      if (best) { out.push({ name: best[1], src: g.src, swallow: seq.slice(i + 1, i + best[0].length).map((x) => x.src).concat(...seq.slice(i, i + best[0].length).map((x) => x.swallow || [])) }); i += best[0].length; continue; }
+      out.push(g); i++; continue; }
+    if (k === 6) { let done = false;
+      for (const r of lk.rules) { const n = r.input.length; if (i + n > seq.length) continue;
+        if (!r.input.every((cls, j) => inCls(cls, seq[i + j].name))) continue;
+        if (r.back.length > out.length || !r.back.every((cls, j) => inCls(cls, out[out.length - r.back.length + j].name))) continue;
+        if (!r.ahead.every((cls, j) => seq[i + n + j] && inCls(cls, seq[i + n + j].name))) continue;
+        let part = seq.slice(i, i + n);
+        for (const [pos, ref] of r.records || []) { const subs = ref.lookup ? [ref.lookup] : ((c.named || {})[ref.name] || []).map((x) => c.L.GSUB[x.idx]);
+          for (const s of subs) { if (!s) continue; const before = part.slice(0, pos), rest = applyLookup(c, s, part.slice(pos)); part = before.concat(rest); } }
+        out.push(...part); i += n; done = true; break; }
+      if (!done) { out.push(g); i++; } continue; }
+    out.push(g); i++; // multiple (2), reverse (8): left as they are in the preview
+  }
+  return out;
+}
+export function shape(names, tags) {
+  const c = compiled(); let seq = names.map((name, src) => ({ name, src })); if (!c || !tags.length) return seq;
+  const want = new Set(['ccmp', 'locl', 'rlig', 'rclt', ...tags]);
+  const idx = new Set(); for (const f of c.feats) if (f.table === 'GSUB' && want.has(f.tag) && (f.script === 'DFLT' || f.script === 'latn' || !f.script) && (f.lang === 'dflt' || !f.lang)) for (const r of f.lookups) idx.add(r.idx);
+  for (const i of [...idx].sort((a, b) => a - b)) seq = applyLookup(c, c.L.GSUB[i], seq);
+  return seq;
+}
+// source index → displayed glyph name (null = part of a ligature shown at an earlier index)
+const memo = new WeakMap();
+shapeHook.fn = (t) => {
+  const tags = t.fea || []; if (!tags.length) return null;
+  const names = t.text.map((n) => (n === PH ? phName(t) : n)); const key = names.join('\u0001') + '|' + tags.join(',') + '|' + cache.key + '|' + (app.font.project.features || '').length;
+  const m = memo.get(t); if (m && m.key === key && cache.key) return m.map;
+  const seq = shape(names, tags); const map = {};
+  for (const g of seq) { map[g.src] = g.name; for (const s of g.swallow || []) map[s] = null; }
+  memo.set(t, { key, map }); return map;
+};
+
+// ---- the button and its popup ----
+export function initFeatureButton() {
+  const sw = document.getElementById('masterSwitch'); if (!sw || document.getElementById('btnFeatures')) return;
+  const b = document.createElement('button'); b.className = 'chip'; b.id = 'btnFeatures'; b.textContent = 'Features'; b.dataset.tip = 'Show the text with OpenType features (stylistic sets, small caps, figures …)';
+  sw.after(b); b.onclick = (e) => { e.stopPropagation(); togglePop(); };
+  document.addEventListener('pointerdown', (e) => { const p = document.getElementById('feaPop'); if (p && !p.hidden && !p.contains(e.target) && e.target !== b) p.hidden = true; });
+}
+export function updateFeatureButton() { const b = document.getElementById('btnFeatures'); if (!b) return; const t = curTab(); const n = t && t.type === 'edit' ? (t.fea || []).length : 0; b.classList.toggle('on', n > 0); b.textContent = n ? 'Features (' + n + ')' : 'Features'; }
+function togglePop() {
+  let pop = document.getElementById('feaPop'); const b = document.getElementById('btnFeatures');
+  if (!pop) { pop = document.createElement('div'); pop.id = 'feaPop'; pop.className = 'feaPop'; document.body.appendChild(pop);
+    pop.addEventListener('change', (e) => { const t = curTab(); if (!t || t.type !== 'edit') return; const tag = e.target.dataset.fea; if (tag === '') t.fea = []; else { const s = new Set(t.fea || []); if (e.target.checked) s.add(tag); else s.delete(tag); t.fea = [...s].sort(); } renderPop(); changed('text'); }); }
+  if (!pop.hidden && pop.innerHTML) { pop.hidden = true; return; }
+  renderPop(); const r = b.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.bottom = (window.innerHeight - r.top + 6) + 'px'; pop.hidden = false;
+}
+function renderPop() {
+  const pop = document.getElementById('feaPop'); const t = curTab(); const on = new Set((t && t.fea) || []); const tags = gsubTags();
+  const ssN = Object.assign({}, app.font.project.ssNames || {}, (compiled() || {}).ssNames || {});
+  pop.innerHTML = '<div class="feaHead">Features in the text line</div>' + (cache.err && cache.err !== 'tokens' ? '<div class="hint warn">Feature code has an error: ' + esc(cache.err) + '</div>' : '') +
+    '<label class="chk"><input type="checkbox" data-fea=""' + (on.size ? '' : ' checked') + '> Default (no extra features)</label>' +
+    (tags.length ? tags.map((tg) => '<label class="chk"><input type="checkbox" data-fea="' + tg + '"' + (on.has(tg) ? ' checked' : '') + '> ' + esc(ssN[tg] || feaLabel(tg)) + ' <span class="muted">' + tg + '</span></label>').join('') : '<div class="hint">This font has no substitution features yet.</div>');
+  updateFeatureButton();
+}

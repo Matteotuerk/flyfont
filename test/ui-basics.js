@@ -53,13 +53,17 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => { const t = window.__ff.glyphsText(); return t.indexOf('glyphname = A;') < t.indexOf('glyphname = C;'); }), 'Reihenfolge wird gespeichert');
   await p.click('[data-fl="grid"]'); await sleep(100); ok(await F(() => document.querySelector('#fontList').hidden && !document.querySelector('#fontGrid').hidden), 'Zurück zur Rasteransicht');
   // Eigene Filter
-  await p.click('#cfAddBtn'); await sleep(100);
+  await p.click('#cfAddBtn'); await sleep(100); ok(await F(() => document.querySelectorAll('#cfMenu [data-cfm]').length === 4), 'Seitenleisten-Menü mit 4 Einträgen'); await p.click('[data-cfm="smart"]'); await sleep(100);
   await F(() => { const n = document.querySelector('#cfName'); n.value = 'Ends with .sc'; n.dispatchEvent(new Event('input', { bubbles: true })); });
   await F(() => window.__ff.addGlyphsFrom('a.sc b.sc')); await F(() => { document.querySelector('[data-r="v"]').dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(60);
   ok(await F(() => /2 glyph/.test(document.querySelector('#cfCount').textContent)), 'Filter-Vorschau zählt 2 Treffer');
   await p.screenshot({ path: '/tmp/ffshots/cf-dialog.png' }); await p.click('#dlgBtns .primary'); await sleep(150);
   ok(await F(() => { const c = document.querySelector('[data-cat="cf:0"]'); return c && /Ends with \.sc/.test(c.textContent) && /2/.test(c.querySelector('b').textContent) && c.classList.contains('on'); }), 'Filter in der Seitenleiste mit Zähler, gewählt');
   ok(await F(() => document.querySelector('#fontCount').textContent.startsWith('2 of')), 'Übersicht zeigt nur die 2 Glyphen');
+  await p.click('#cfAddBtn'); await sleep(100); await p.click('[data-cfm="folder"]'); await sleep(120);
+  await F(() => { const n = document.querySelector('#cfFold'); n.value = 'Smallcaps'; }); await p.click('#dlgBtns .primary'); await sleep(150);
+  ok(await F(() => (window.__ff.app.settings.filterFolders || []).includes('Smallcaps')), 'Add Folder legt Ordner an');
+  ok(await F(() => !!document.querySelector('[data-cat="cfd:Smallcaps"]')), 'Ordner steht in der Seitenleiste');
   await p.screenshot({ path: '/tmp/ffshots/cf-sidebar.png' });
   // Liste (feste Glyphen)
   await F(() => { window.__ff.app.fontSel = new Set(['a', 'e', 'o']); window.__ffx.FL.filterDlg(null, { name: 'Vowels', type: 'list', names: ['a', 'e', 'o'] }); }); await sleep(100); await p.click('#dlgBtns .primary'); await sleep(150);

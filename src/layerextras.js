@@ -41,6 +41,10 @@ export function readLayerExtras(d, font) {
   });
   const mg = {}; (d.fontMaster || []).forEach((fm, i) => { const gl = fm.guides || fm.guideLines; const m = font.masters[i]; if (m && gl && gl.length) mg[m] = gl.map(guideIn); });
   if (Object.keys(mg).length) font.project.masterGuides = mg; else delete font.project.masterGuides;
+  // Variable Font Settings (Exports +): instances with type = variable
+  const vfs = (d.instances || []).filter((it) => it.type === 'variable').map((it) => ({ name: String(it.name || 'Regular'), active: !(it.exports === 0 || it.exports === '0'), customParameters: undefined, customParams: (it.customParameters || []).map((c) => ({ name: c.name, value: c.value, ...(c.disabled ? { disabled: true } : {}) })) }));
+  for (const v of vfs) delete v.customParameters;
+  if (vfs.length) font.project.vfSettings = vfs; else delete font.project.vfSettings;
 }
 export function writeLayerExtras(d, font) {
   const v3 = +d['.formatVersion'] >= 3;
@@ -51,4 +55,6 @@ export function writeLayerExtras(d, font) {
   });
   const mg = font.project.masterGuides || {};
   (d.fontMaster || []).forEach((fm, i) => { const m = font.masters[i]; delete fm.guides; delete fm.guideLines; const gl = mg[m]; if (gl && gl.length) fm[v3 ? 'guides' : 'guideLines'] = gl.map((g) => guideOut(g, v3)); });
+  const vfs = font.project.vfSettings || [];
+  if (vfs.length) { d.instances = (d.instances || []).filter((it) => it.type !== 'variable').concat(vfs.map((v) => { const o = {}; if (v.customParams && v.customParams.length) o.customParameters = v.customParams.map((c) => ({ ...(c.disabled ? { disabled: 1 } : {}), name: c.name, value: c.value })); if (v.active === false) o.exports = 0; o.name = v.name || 'Regular'; o.type = 'variable'; return o; })); }
 }
