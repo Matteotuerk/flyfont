@@ -361,7 +361,7 @@ function renderSidebar() {
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots">' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors);
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
 // =============== Vorschau unten ===============

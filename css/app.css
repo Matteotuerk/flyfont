@@ -499,3 +499,16 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 
 /* Change Case */
 .caseBtns { display: flex; flex-direction: column; gap: 5px; } .caseBtns .btn { width: 100%; height: 26px; padding: 0; }
+/* Palette Stroke */
+.stkGrid { display: grid; grid-template-columns: 62px 1fr; gap: 6px 8px; align-items: center; font-size: 12px; }
+.stkGrid > label { color: var(--mut); text-align: right; }
+.stkGrid input:not([type]), .stkGrid select { height: 24px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 6px; font: 12px var(--font); background: #fff; min-width: 0; }
+.stkSegs { display: flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.stkSeg { flex: 1; height: 24px; border: 0; background: #fff; font: 11px var(--font); color: var(--ink); cursor: pointer; }
+.stkSeg + .stkSeg { border-left: 1px solid var(--line2); }
+.stkSeg.on { background: #e3edfc; color: #1f4fae; }
+
+/* Spiegel-Symbole größer (juju) */
+.tFlip { gap: 8px; align-items: center; }
+.tFlip button { width: 44px !important; height: 44px !important; }
+.tFlip button svg { width: 32px; height: 32px; }

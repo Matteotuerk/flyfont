@@ -58,7 +58,7 @@ export function snapshotLayer(name, master) { const L = app.font.layer(name, rea
 // Aufbau einer Ebene: Pfade (offen/zu + Punktzahl), Komponenten, Anker – gleich = kompatibel
 export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
 export let propagating = false;
-export const hooks = { afterLayer: null, ctx: [] }; // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
+export const hooks = { afterLayer: null, ctx: [], palettes: [] }; // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
 // Mehrere Ebenen einer Glyphe auf einmal (Ebenen anlegen/löschen/umbenennen): map { Schlüssel: { before, after } }, null = nicht vorhanden
 export function recordLayers(label, name, map, tabKeys) {
   if (!Object.keys(map).length) return; const master = app.master;

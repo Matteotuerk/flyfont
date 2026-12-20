@@ -40,7 +40,7 @@ rows = [
 ("Pfade","Harmonisieren (Harmonization)","Harmonization",1,"Path › Harmonize (G2 an glatten Punkten, Griffe bleiben), eigene Ergänzung"),
 ("Pfade","Change Case-Palette in der Seitenleiste (Uppercase/Lowercase/Title, ganze Textzeile)","Edit view",1,""),
 ("Pfade","Easy oblique (Slant, Cursivy)","Easy oblique",1,"Slant + Path › Cursivy… (Kurvenkorrektur, Ursprung halbe x-Höhe, Vorschau)"),
-("Pfade","Monoline: offene Pfade mit Kontur (Strokes)","Monoline",0,"Engine stroke vorhanden"),
+("Pfade","Monoline: offene Pfade mit Kontur (Strokes)","Monoline",1,"Palette Stroke: Breite/Höhe, Position, Enden, Füllen, Expand; live, in Maßen und Export; Glyphs-3-Attribute und Masken bleiben erhalten"),
 ("Bauteile","Komponenten, Add Component, Decompose","Reusing shapes / Diacritics",1,""),
 ("Bauteile","Create Composite, Anker setzen/zurücksetzen","Diacritics",1,""),
 ("Bauteile","Mark attachment / mehrere Anker / top_1… Ligatur-Anker","Mark attachment / Advanced diacritics",0.5,""),
