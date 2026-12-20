@@ -55,14 +55,14 @@ const ICON = {
   preview: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11.5 H17" stroke="currentColor" stroke-width="1.5"/></svg>',
 };
 const TOOLS = [
-  { id: 'select', label: 'Select', key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: 'Pencil (freehand, smoothed)', key: 'B' },
+  { id: 'select', label: 'Select', key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B' },
   { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
   { id: 'rotate', label: 'Rotate (Shift = 15° steps)', key: 'R' }, { id: 'scale', label: 'Scale (Shift = proportional)', key: 'S' }, { id: 'knife', label: 'Knife (drag a line across a path)', key: 'E' },
   { id: 'annotate', label: 'Annotation (soon)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
   { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
 function renderTools() {
-  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + (t.id === 'shape' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
+  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
 }
 export function setTool(id) {
   toolReset();
@@ -142,8 +142,9 @@ function showMenu(name, btn) {
   pop.innerHTML = menuHTML(MENU_SPEC[name] || []); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
   document.querySelectorAll('.menuBtn').forEach((b) => b.classList.toggle('open', b === btn)); openMenu = name;
 }
+export function popMenu(b, items) { const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(items); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; }
 function closePops() { $('#menuPop').hidden = true; $('#ctxMenu').hidden = true; openMenu = null; document.querySelectorAll('.menuBtn').forEach((b) => b.classList.remove('open')); }
-const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace/g, '⌫').replace(/PageDown/g, 'PgDn').replace(/PageUp/g, 'PgUp').replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/Escape/g, 'Esc').replace(/Enter/g, 'Enter').replace(/Plus/g, '+').replace(/Minus/g, '−');
+const prettyKeys = (k) => (k || '').replace(/Delete/g, 'Del').replace(/Backspace/g, '⌫').replace(/PageDown/g, 'PgDn').replace(/PageUp/g, 'PgUp').replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/Escape/g, 'Esc').replace(/Enter/g, 'Enter').replace(/Plus/g, '+').replace(/Minus/g, '−').replace(/Comma/g, ',');
 
 // =============== Kontextmenü (Rechtsklick überall) ===============
 window.addEventListener('ff-context', (e) => {
@@ -450,11 +451,26 @@ function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Mat
 function align(mode) {
   const L = activeLayer(); if (!L) return; const si = selectionInfo();
   if (!si) return toast('Please select something first.', 'warn');
-  // Mehrere Pfade: Pfade untereinander ausrichten; sonst Punkte aneinander
+  // Wie Glyphs: ganze Pfade, Komponenten und Anker werden als Ganzes an die gemeinsame Kante/Mitte geschoben; nur einzelne Punkte (Teilauswahl eines Pfads) richten sich Punkt für Punkt aus
+  const V = mode === 'cy' || mode === 'top' || mode === 'bottom';
+  const target = mode === 'left' ? si.x0 : mode === 'right' ? si.x1 : mode === 'cx' ? (si.x0 + si.x1) / 2 : mode === 'top' ? si.y1 : mode === 'bottom' ? si.y0 : (si.y0 + si.y1) / 2;
+  const ref = (b) => (mode === 'left' ? b.x0 : mode === 'right' ? b.x1 : mode === 'cx' ? (b.x0 + b.x1) / 2 : mode === 'top' ? b.y1 : mode === 'bottom' ? b.y0 : (b.y0 + b.y1) / 2);
+  const bOf = (pts) => { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  const byPath = new Map(); const comps = [], anchors = [];
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') { if (!byPath.has(+s[1])) byPath.set(+s[1], []); byPath.get(+s[1]).push(+s[2]); } else if (s[0] === 'k') comps.push(+s[1]); else if (s[0] === 'a') anchors.push(+s[1]); }
+  const whole = [...byPath].filter(([ci, is]) => L.paths[ci] && is.length === L.paths[ci].pts.length).map(([ci]) => ci);
+  const loose = [...byPath].filter(([ci]) => !whole.includes(ci));
+  const objects = whole.length + comps.length + anchors.length;
   editLayer('Align', (L2) => {
-    const orig = clone(L2); const target = mode === 'left' ? si.x0 : mode === 'right' ? si.x1 : mode === 'cx' ? (si.x0 + si.x1) / 2 : mode === 'top' ? si.y1 : mode === 'bottom' ? si.y0 : (si.y0 + si.y1) / 2;
-    const keep = new Set(app.sel);
-    for (const k of keep) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = L2.paths[+s[1]].pts[+s[2]], o = orig.paths[+s[1]].pts[+s[2]]; const d = mode === 'cy' || mode === 'top' || mode === 'bottom' ? [0, target - o.a[1]] : [target - o.a[0], 0]; q.a = add(o.a, d); q.l = add(o.l, d); q.r = add(o.r, d); }
+    const mv = (q, d) => { q.a = add(q.a, d); q.l = add(q.l, d); q.r = add(q.r, d); };
+    const delta = (b) => { const r = ref(b); return V ? [0, Math.round(target - r)] : [Math.round(target - r), 0]; };
+    if (objects >= 1 && (objects > 1 || loose.length)) {
+      for (const ci of whole) { const P = L2.paths[ci]; const d = delta(pathsBounds([P]) ? (() => { const b = pathsBounds([P]); return { x0: b.xMin, x1: b.xMax, y0: b.yMin, y1: b.yMax }; })() : bOf(P.pts.map((q) => q.a))); P.pts.forEach((q) => mv(q, d)); }
+      for (const ki of comps) { const c = L2.components[ki]; const b = pathsBounds(compPaths(c)); if (!b) continue; const d = delta({ x0: b.xMin, x1: b.xMax, y0: b.yMin, y1: b.yMax }); c.x = (c.x || 0) + d[0]; c.y = (c.y || 0) + d[1]; }
+      for (const ai of anchors) { const a = L2.anchors[ai]; const d = delta({ x0: a.x, x1: a.x, y0: a.y, y1: a.y }); a.x += d[0]; a.y += d[1]; }
+    }
+    for (const [ci, is] of loose) for (const i of is) { const q = L2.paths[ci].pts[i]; const d = V ? [0, target - q.a[1]] : [target - q.a[0], 0]; mv(q, d); }
+    if (objects === 1 && !loose.length) toast('Select at least two objects (paths, components or anchors) to align them.', 'info', 2500);
   });
 }
 function toggleSmooth() { editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const P = L.paths[ci]; const q = P.pts[i]; q.smooth = !q.smooth; if (!q.smooth) continue;
@@ -922,7 +938,6 @@ function registerCommands() {
   toggle('showHandles', 'View', 'Show Handles', '', 'showHandles');
   toggle('toggleMetrics', 'View', 'Show Metrics', 'Ctrl+Shift+M', 'showMetrics');
   toggle('showMetricNames', 'View', 'Show Metrics Names', '', 'showMetricNames');
-  todo('showHints', 'View', 'Show Hints');
   toggle('showAnchors', 'View', 'Show Anchors', '', 'showAnchors');
   cmd('toggleInfo', 'View', 'Show Info', 'Ctrl+Shift+I', () => { if (isFont()) app.settings.fontInfoPanel = app.settings.fontInfoPanel === false; else app.settings.infoBox = !app.settings.infoBox; saveSettings(); renderViewBtns(); renderInfo(); changed('view'); }, { checked: () => (isFont() ? app.settings.fontInfoPanel !== false : !!app.settings.infoBox) });
   toggle('showBackground', 'View', 'Show Background', 'Ctrl+Alt+B', 'showBackground');
@@ -970,14 +985,14 @@ function registerCommands() {
 }
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
-  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print'],
+  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'findReplace', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
-  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy'],
-  Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont'],
+  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint'],
+  Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
-  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes'],
+  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview'],
   Help: ['shortcuts', 'palette2'],
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => toast('Open “' + n + '” again with File › Open… (the browser version cannot reopen files by itself).', 'info', 4000) })) : [{ label: 'No recent files', disabled: true }]; }
@@ -1147,7 +1162,7 @@ async function showShortcuts() {
 
 // =============== Tastatur ===============
 function comboOf(e) {
-  let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k.length === 1) k = k.toUpperCase();
+  let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k === ',') k = 'Comma'; else if (k.length === 1) k = k.toUpperCase();
   if (e.code && /^Digit\d$/.test(e.code) && e.ctrlKey) k = e.code.slice(5);
   return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
 }

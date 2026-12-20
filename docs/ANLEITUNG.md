@@ -52,6 +52,24 @@ F6. **Path › Harmonize** (am Ende des Menüs): glatte Punkte zwischen zwei Kur
 F7. **Path › Cursivy…:** schrägt wie Slant, dreht Rundungen aber leicht mit, damit sie geschrieben wirken. Vorschau beim Tippen.
 F8. **Monoline (Palette „Stroke“ rechts):** mit dem Zeichenstift einen offenen Pfad zeichnen, dann in der Palette „Add Stroke“. Breite, Höhe, Lage (Left/Center/Right) und runde oder eckige Enden einstellen. Die Punkte bleiben bearbeitbar, die Fläche folgt sofort. „Expand“ macht echte Umrisse daraus.
 F9. **Farbschrift (Palette „Color Layers“ rechts):** „Palettes…“ öffnen, Farben wählen (mit Deckkraft), OK. Dann „+ Color Layer“: die Ebene kopiert die Umrisse des Masters und bekommt die nächste Palettenfarbe. Ebene anklicken und bearbeiten, alle Farbebenen sind dabei farbig zu sehen. Mit dem Auswahlfeld wechselst du die Farbe, ↓ ändert die Reihenfolge. Export als OTF ergibt eine COLR/CPAL-Farbschrift. Auch Window › Color Palettes….
+F10. **Hinting:** einen Punkt an der Oberkante einer Form wählen › Rechtsklick › Add Ghost Hint (gestrichelte Linie mit Pfeil). View › Show Hints blendet Hints ein und aus. Window › Hinting Preview zeigt die Schrift klein in vielen Größen und vergrößert als Pixel, links mit, rechts ohne Hints.
+F11. **Pixel-Schrift:** File › Font Info › Other: Grid Spacing z. B. 50. In einer Glyphe Rechtsklick (oder Halten) auf den Bleistift › Pixel. Klicken setzt ein Pixel, Klick auf ein Pixel löscht es, Ziehen malt bzw. löscht weiter. Die Glyphe „pixel“ entsteht von selbst; ändert man ihre Form, ändern sich alle Pixel. Filter › Pixelate… wandelt vorhandene Umrisse in Pixel um.
+F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien wählen (z. B. heart.svg). Jede wird eine Glyphe mit eigenem Code ab U+E000, auf Wunsch als Ligatur (h_e_a_r_t): Tippt man in der fertigen Schrift „heart“, erscheint das Icon. File › Export Icon Webfont… lädt WOFF, CSS und eine HTML-Übersicht aller Icons herunter.
+F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
+
+### Features, Glyphen, Export, Import, Einstellungen
+
+E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Flyfont merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
+E2. **Schriftinfo › Masters:** neuer Abschnitt **Vertical Metrics** (typo/hhea/win). „Fill in“ setzt sinnvolle Werte, „Reset“ leert sie wieder.
+E3. **Schriftinfo › Features:** links eine Gruppe **Automatic** mit den automatisch erzeugten Features (Code nur zum Lesen). **Update** erzeugt sie neu. Darunter: Namen für Stylistic Sets, Tokens und ein kleines Formular für **Kontext-Kerning** (z. B. f T o, −40).
+E4. **Türkisch/Katalanisch:** Glyphe „i.loclTRK“ anlegen, dann **Update**. Das locl-Feature entsteht von selbst.
+E5. **Glyph › Add Glyphs… (Strg+Umschalt+G):** Rezepte wie „a+acutecomb=aacute“ oder „f+f+i=f_f_i“ bauen die Glyphe gleich aus Komponenten.
+E6. **Glyph › Glyph Info…:** Zeichen suchen (Name, Unicode oder das Zeichen selbst), abhaken, „Add to Font“. **Glyph › Custom GlyphData…:** eigene Namen und Unicodes eintragen oder eine GlyphData.xml laden.
+E7. **Glyph › Batch Rename…:** z. B. Endung „.sc“ anfügen oder ersetzen. Komponenten, Kerning, Features und Metrik-Schlüssel werden mit umbenannt.
+E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Flyfont mit Strg+V einfügen.
+E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte), Shortcuts (auf ein Kürzel klicken und die neue Taste drücken), Appearance (Größe, Akzentfarbe) und Glyph Data.
+E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
+E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 

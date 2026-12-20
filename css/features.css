@@ -43,3 +43,35 @@
 .agHelp b { font-family: ui-monospace, Consolas, monospace; font-weight: 500; color: var(--accInk); }
 .dlgBox input:not([type]) { width: 100%; border: 1px solid var(--line2); border-radius: 7px; padding: 8px; font: 13px var(--font); outline: 0; }
 .dlgBox input:not([type]):focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }
+/* Listenansicht der Schriftübersicht */
+#fontList { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #fff; outline: 0; }
+.flHead, .flRow { display: grid; grid-template-columns: var(--flCols); gap: 0; align-items: center; font-size: 12px; }
+.flHead { background: var(--panel); border-bottom: 1px solid var(--line); color: var(--mut); font-size: 11px; position: relative; z-index: 1; }
+.flHead span { padding: 6px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; } .flHead span:hover { color: var(--ink); } .flHead span.on { color: var(--accInk); font-weight: 600; }
+.flBody { flex: 1; overflow: auto; position: relative; } .flRows { position: absolute; inset: 0 0 auto 0; }
+.flRow { position: absolute; left: 0; right: 0; height: 26px; border-bottom: 1px solid #eef2f8; cursor: default; }
+.flRow span { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .flRow .num, .flHead .num { text-align: right; }
+.flRow:hover { background: #f4f8fe; } .flRow.sel { background: var(--accSoft); } .flRow.noex span:not(.flX) { color: #9aa3b2; }
+.flRow input:not([type]) { width: 100%; height: 22px; border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; font: 12px var(--font); text-align: inherit; }
+.flC i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; } .flCh { font-size: 15px; text-align: center; } .flX { text-align: center; }
+.flRow.dropB { box-shadow: inset 0 2px 0 var(--acc); }
+.flSeg { margin-right: 8px; } .flSeg button { padding: 3px 7px; display: grid; place-items: center; }
+/* Eigene Filter */
+.cfAddBtn { margin: 0 8px 6px; border: 1px dashed var(--line2); background: none; border-radius: 6px; padding: 4px 8px; color: var(--mut); cursor: pointer; text-align: left; }
+.cfAddBtn:hover { border-color: var(--acc); color: var(--accInk); }
+.cfSeg { margin: 8px 0; } .cfSeg .segB { flex: 1; }
+.cfRule { display: grid; grid-template-columns: 130px 110px 1fr 30px; gap: 6px; margin: 4px 0; } .cfRule select, .cfAny select { height: 30px; border: 1px solid var(--line2); border-radius: 6px; background: #fff; }
+.cfRule .pbtn { width: 30px; height: 30px; } #cfAdd, #cfSel { padding: 0 10px; margin-top: 4px; } .cfAny { margin: 4px 0; }
+.dlgBox label.fl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--mut); }
+/* Preferences */
+.pfWin { width: min(820px, 94vw); }
+.pfTop { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; } .pfTop input { flex: 1; height: 30px; border: 1px solid var(--line2); border-radius: 7px; padding: 0 10px; } .pfTop .pbtn { padding: 0 10px; }
+.pfRow { display: grid; grid-template-columns: 1fr 190px 28px 28px; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 6px; } .pfRow:hover { background: #f4f8fe; }
+.pfRow.changed .pfKey { color: var(--accInk); border-color: #9fbcf0; font-weight: 600; }
+.pfKey { height: 26px; border: 1px solid var(--line2); background: #fff; border-radius: 6px; cursor: pointer; font: 12px var(--font); text-align: left; padding: 0 8px; } .pfKey i { color: var(--mut2); }
+.pfKey.rec { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); color: var(--accInk); }
+.pfRow .pbtn { width: 28px; height: 26px; } .pfConf { grid-column: 1 / -1; font-style: normal; font-size: 11px; color: var(--warn); padding-left: 8px; }
+.pfLine { display: flex; gap: 10px; align-items: center; margin: 4px 0 8px; } .pfLine input[type=range] { width: 240px; } .pfLine .pbtn { padding: 0 10px; }
+.pfAcc { display: flex; gap: 6px; flex-wrap: wrap; } .pfAcc button { display: flex; gap: 6px; align-items: center; border: 1px solid var(--line2); background: #fff; border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+.pfAcc button.on { border-color: var(--acc); box-shadow: 0 0 0 2px var(--accSoft); } .pfAcc i { width: 12px; height: 12px; border-radius: 50%; }
+#pfSamples { width: 100%; border: 1px solid var(--line2); border-radius: 8px; padding: 8px 10px; font: 13px/1.6 var(--font); }
