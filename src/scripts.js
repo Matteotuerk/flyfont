@@ -1,7 +1,7 @@
 // Flyfont – Schriftsysteme in der Edit-Ansicht: Rechts-nach-links (Arabisch, Hebräisch …) und arabische
 // Positionsformen beim Tippen (beh-ar → beh-ar.init/.medi/.fina, wenn die Glyphen da sind), wie in Glyphs.
 // Die Textzeile speichert Glyphennamen; hier werden die Namen der Formen nach jeder Textänderung angepasst.
-import { app, curTab, changed, onChange, cmd } from './app.js';
+import { app, curTab, changed, onChange, cmd, saveSettings } from './app.js';
 import { glyphInfo } from '../engine/fontbuilder.js';
 
 const FORMS = ['init', 'medi', 'fina', 'isol'];
@@ -50,6 +50,7 @@ function onText() {
 }
 
 export function registerScripts() {
+  registerMarkCloud();
   onChange((what) => { if (what === 'text' || what === 'all' || what === 'tab') onText(); });
   const E = () => curTab() && curTab().type === 'edit';
   cmd('textRTL', 'View', 'Right to Left', '', () => { const t = curTab(); t.rtl = !t.rtl; t.rtlManual = true; changed('text'); }, { enabled: E, checked: () => !!(curTab() && curTab().rtl), syn: 'rtl writing direction arabic hebrew right left schreibrichtung' });
@@ -60,4 +61,47 @@ export function registerScripts() {
 export function mirrorRTL(items) {
   for (const it of items) it.x = -(it.x + it.w);
   items.end = { x: -items.end.x, y: items.end.y }; items.rtl = true; return items;
+}
+
+// ---- Mark Cloud (View › Show Mark Cloud): alle Zeichen, die an den Ankern der aktiven Glyphe hängen können ----
+// Basisglyphe: Marks mit _anker an jedem Anker; Mark-Glyphe: alle Basisglyphen mit passendem Anker (blass dahinter).
+let cloudCache = { key: null, list: [] };
+export function markCloud(name, master) {
+  const f = app.font; const L = f.layer(name, master); if (!L || !L.anchors || !L.anchors.length) return [];
+  const key = name + '|' + master + '|' + f.glyphs.length + '|' + (app.font.version || 0) + '|' + JSON.stringify(L.anchors);
+  if (cloudCache.key === key) return cloudCache.list;
+  const out = []; const MAX = 80;
+  const mine = L.anchors.filter((a) => a.name && !a.name.startsWith('_')), marksOf = L.anchors.filter((a) => a.name && a.name.startsWith('_'));
+  for (const g of f.glyphs) {
+    if (out.length >= MAX) break; if (g.name === name) continue; const GL = g.layers[master]; if (!GL || !GL.anchors || !GL.anchors.length) continue;
+    for (const a of mine) { const m = GL.anchors.find((x) => x.name === '_' + a.name); if (m) out.push({ name: g.name, dx: a.x - m.x, dy: a.y - m.y, anchor: a.name }); }
+    for (const a of marksOf) { const bA = GL.anchors.find((x) => x.name === a.name.slice(1)); if (bA && !GL.anchors.some((x) => x.name === a.name)) out.push({ name: g.name, dx: a.x - bA.x, dy: a.y - bA.y, anchor: a.name, base: true }); }
+  }
+  cloudCache = { key, list: out }; return out;
+}
+export function drawMarkCloud(ctx, name, T, tracePath) {
+  if (!app.settings.markCloud) return; const list = markCloud(name, app.master); if (!list.length) return;
+  ctx.save(); ctx.beginPath();
+  for (const c of list) for (const P of app.font.flatPaths(c.name, app.master)) tracePath(ctx, { closed: P.closed, pts: P.pts.map((q) => ({ a: [q.a[0] + c.dx, q.a[1] + c.dy], l: [q.l[0] + c.dx, q.l[1] + c.dy], r: [q.r[0] + c.dx, q.r[1] + c.dy] })) }, T);
+  ctx.fillStyle = 'rgba(47,111,223,0.07)'; ctx.fill('nonzero'); ctx.strokeStyle = 'rgba(47,111,223,0.28)'; ctx.lineWidth = 0.8; ctx.stroke(); ctx.restore();
+}
+export function registerMarkCloud() {
+  cmd('showMarkCloud', 'View', 'Show Mark Cloud', '', () => { app.settings.markCloud = !app.settings.markCloud; saveSettings(); changed('view'); }, { checked: () => !!app.settings.markCloud, syn: 'mark cloud anchors marks diacritics arabic accents preview' });
+}
+
+// ---- CJK-Raster (Parameter „CJK Grid“ / „CJK Guide“, Font oder Master): Geviert-Box mit Teilung in der Edit-Ansicht ----
+function cpOf(name) {
+  const p = app.font.project; const M = (p.masters || []).find((m) => m.name === app.master);
+  const fromList = (l) => { const x = (l || []).find((c) => c && c.name === name && !c.disabled); return x ? +x.value : undefined; };
+  const mv = M && (fromList(M.customParams) ?? fromList(M.raw && M.raw.customParameters)); return mv !== undefined ? mv : fromList(p.customParams);
+}
+export function cjkGridOf() { const n = cpOf('CJK Grid'), g = cpOf('CJK Guide'); return n > 0 || g > 0 ? { n: n > 0 ? Math.min(64, Math.round(n)) : 0, guide: g > 0 ? g : 0 } : null; }
+export function drawCJKGrid(ctx, width, T) {
+  const c = cjkGridOf(); if (!c) return; const p = app.font.project; const upm = +p.unitsPerEm || 1000;
+  const M = (p.masters || []).find((m) => m.name === app.master) || {}; const desc = M.descender != null ? +M.descender : +p.descender || -Math.round(upm * 0.12);
+  const x0 = (width - upm) / 2, y0 = desc; const A = T([x0, y0 + upm]), B = T([x0 + upm, y0]);
+  ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(A[0], A[1], B[0] - A[0], B[1] - A[1]);
+  if (c.n > 1) { ctx.beginPath(); ctx.strokeStyle = 'rgba(47,111,223,0.18)'; for (let k = 1; k < c.n; k++) { const fx = A[0] + (B[0] - A[0]) * k / c.n, fy = A[1] + (B[1] - A[1]) * k / c.n; ctx.moveTo(fx, A[1]); ctx.lineTo(fx, B[1]); ctx.moveTo(A[0], fy); ctx.lineTo(B[0], fy); } ctx.stroke(); }
+  if (c.guide) { const s = (100 - Math.min(100, c.guide)) / 200; const gx = (B[0] - A[0]) * s, gy = (B[1] - A[1]) * s; ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.strokeRect(A[0] + gx, A[1] + gy, B[0] - A[0] - 2 * gx, B[1] - A[1] - 2 * gy); }
+  ctx.restore();
 }

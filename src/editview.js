@@ -1,5 +1,5 @@
 // Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
-import { mirrorRTL } from './scripts.js';
+import { mirrorRTL, drawMarkCloud, drawCJKGrid } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -239,6 +239,8 @@ function drawActive(it, T) {
     ctx.fillStyle = app.sel.has('k:' + k) ? C.compSel : C.comp; ctx.fill('nonzero');
   });
   if (!app.bgEdit) drawPartsOverlay(ctx, it.name, L, T);
+  if (!app.bgEdit) drawMarkCloud(ctx, it.name, T, tracePath);
+  drawCJKGrid(ctx, LF.width, T);
   // Pfade
   const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
   if (cstack) for (const s of cstack) { ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
