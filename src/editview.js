@@ -13,7 +13,8 @@ import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertN
 import { evalMetric, shownKey } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
-import { drawPartsOverlay } from './parts.js';
+import { drawPartsOverlay, partAt } from './parts.js';
+import { compColor, drawCompPlaceholder, isCircular } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -255,11 +256,12 @@ function drawActive(it, T) {
   }
   // Komponenten (grau gefüllt)
   L.components.forEach((c, k) => {
-    const g = app.font.glyph(c.ref); if (!g) return;
-    ctx.beginPath(); const flat = app.font.flatPaths(it.name, app.master); // nur diese Komponente:
-    const one = compPaths(c); for (const Pp of one) tracePath(ctx, Pp, T);
+    const g = app.font.glyph(c.ref); if (!g) { drawCompPlaceholder(ctx, c, T, 'missing'); return; } // Platzhalter wie Glyphs (compview.js)
+    if (isCircular(it.name, c.ref)) { drawCompPlaceholder(ctx, c, T, 'circular'); return; }
+    ctx.beginPath(); // nur diese Komponente:
+    const one = compPaths(c); if (!one.length) { drawCompPlaceholder(ctx, c, T, 'empty'); return; } for (const Pp of one) tracePath(ctx, Pp, T);
     if (c.attr && +c.attr.mask) { ctx.fillStyle = app.sel.has('k:' + k) ? 'rgba(214,80,80,0.18)' : 'rgba(214,80,80,0.08)'; ctx.fill('nonzero'); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(200,70,70,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); return; } // Maske: schneidet aus
-    ctx.fillStyle = app.sel.has('k:' + k) ? C.compSel : C.comp; ctx.fill('nonzero');
+    ctx.fillStyle = compColor(L, c, app.sel.has('k:' + k)); ctx.fill('nonzero'); // automatisch ausgerichtet grün, Ziffer blau, sonst grau
   });
   if (!app.bgEdit) { drawPartsOverlay(ctx, it.name, L, T); drawMarkPreview(ctx, L, T); }
   if (!app.bgEdit) drawMarkCloud(ctx, it.name, T, tracePath);
@@ -454,6 +456,7 @@ function hit(p, opts = {}) {
   if (best) return best;
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
+  { const pk = partAt(L, p); if (pk >= 0) return { type: 'part', k: pk }; } // Bauteil (Corner/Cap/Segment/Brush) anklicken wie Glyphs (parts.js)
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
   for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
@@ -461,7 +464,7 @@ function hit(p, opts = {}) {
   return null;
 }
 function isIn(pp, pt) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const r = ctx.isPointInPath(pp, pt[0], pt[1]); ctx.restore(); return r; }
-export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : ''; }
+export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : h.type === 'part' ? 'p:' + h.k : ''; }
 function itemAt(e) { const w = world(e); const t = curTab(); const items = layout(t); const p = P(); return items.find((it) => !it.nl && w[0] >= it.x && w[0] <= it.x + it.w && w[1] <= it.y + p.ascender + 100 && w[1] >= it.y + p.descender - 100); }
 
 // ---------- Maus ----------
