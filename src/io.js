@@ -26,12 +26,23 @@ export function setFont(f, fileName, handle) {
   app.font = f; app.fileName = fileName; app.fileHandle = handle || null; app.savedRev = f.rev;
   app.master = f.masters[0]; app.sel.clear(); app.fontSel.clear();
   app.tabs = [{ type: 'font' }]; app.tab = 0; clearUndo();
-  remember(fileName);
+  remember(fileName, handle);
   changed('font'); window.dispatchEvent(new CustomEvent('ff-fontloaded'));
   const w = (f.warnings || []).filter((x) => !/Glyphs-4-Format gelesen|übernommen|Zusatz-Ebene/.test(x));
   if (w.length) toast(w.length + ' note(s) while opening: ' + enWarn(w[0]), 'warn', 8000);
 }
-function remember(name) { const r = app.settings.recent.filter((x) => x !== name); r.unshift(name); app.settings.recent = r.slice(0, 8); saveSettings(); }
+function remember(name, handle) { const r = app.settings.recent.filter((x) => x !== name); r.unshift(name); app.settings.recent = r.slice(0, 8); saveSettings();
+  if (handle) put('recent:' + name, handle).catch(() => {}); /* Datei-Handle merken: Open Recent öffnet wieder direkt */ }
+async function getKV(k) { try { const d = await idb(); return await new Promise((res) => { const tx = d.transaction('kv'); const r = tx.objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+export async function hasRecentHandle(name) { return !!(await getKV('recent:' + name)); }
+export async function openRecent(name) {
+  const h = await getKV('recent:' + name);
+  if (h && h.getFile) {
+    try { let st = h.queryPermission ? await h.queryPermission({ mode: 'readwrite' }) : 'granted'; if (st !== 'granted' && h.requestPermission) st = await h.requestPermission({ mode: 'readwrite' });
+      const file = await h.getFile(); openText(await file.text(), file.name, st === 'granted' ? h : null); return true; } catch (e) { console.warn('Open Recent', e); }
+  }
+  toast('“' + name + '” cannot be reopened directly. Use File › Open… to pick it again.', 'info', 4000); return false;
+}
 
 export async function openDialog() {
   if (FS) {
@@ -71,7 +82,7 @@ export async function save(as, direct) {
   }
   if (app.fileHandle) { const w = await app.fileHandle.createWritable(); await w.write(text); await w.close(); }
   else download(name, text, 'text/plain');
-  app.fileName = name; app.savedRev = app.font.rev; remember(name); changed('saved'); toast('Saved: ' + name, 'ok');
+  app.fileName = name; app.savedRev = app.font.rev; remember(name, app.fileHandle); changed('saved'); toast('Saved: ' + name, 'ok');
   return true;
 }
 export function download(name, data, type = 'application/octet-stream') {

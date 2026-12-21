@@ -2,6 +2,7 @@
 import { app, saveSettings, toast, commands, cmdById, changed } from './app.js';
 import { resetKeyMap, dialog } from './main.js';
 import { customGlyphDataDlg } from './glyphtools.js';
+import { DRAW_COLOR_DEFAULTS } from './editview.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -79,6 +80,7 @@ function appearancePage() {
     '<label class="chk"><input type="checkbox" id="pfList"' + (s.fontListView ? ' checked' : '') + '> Open the font view as a list</label>' +
     '<label class="chk"><input type="checkbox" id="pfUni"' + (s.cellUnicode ? ' checked' : '') + '> Display Unicode value in the cells</label>' +
     '<div class="fiSec"><h3>Edit view</h3></div><div class="pfLine"><span>Node size</span><input type="range" id="pfNode" min="70" max="170" step="10" value="' + (+s.nodeSize || 100) + '"><b id="pfNodeV">' + (+s.nodeSize || 100) + ' %</b></div>' + '<div class="pfLine" title="Long text in the edit view wraps at this width, in thousandths of an em (like Glyphs). 0 = no wrapping."><span>Text width</span><input type="number" id="pfTW" min="0" step="500" value="' + (+s.textWidth || 0) + '" style="width:80px"><b class="muted">/1000 em · 0 = off</b></div>' + [['showGrid', 'Show grid'], ['showMetricNames', 'Show metric names'], ['showHandles', 'Show handles'], ['showAnchors', 'Show anchors'], ['fillPreview', 'Filled preview while holding Space'], ['welcomeOnStart', 'Show the start window on startup']].map(([k, l]) => '<label class="chk"><input type="checkbox" data-set="' + k + '"' + (s[k] !== false ? ' checked' : '') + '> ' + l + '</label>').join('') +
+    '<div class="fiSec"><h3>Colors</h3></div><div class="pfColors">' + [['bg', 'Canvas'], ['ink', 'Outlines'], ['node', 'Corner nodes'], ['nodeSmooth', 'Smooth nodes'], ['anchor', 'Anchors'], ['zone', 'Alignment zones'], ['bgLayer', 'Background layer']].map(([k, l]) => '<label><input type="color" data-dc="' + k + '" value="' + ((s.drawColors || {})[k] || DRAW_COLOR_DEFAULTS[k]) + '"> ' + l + '</label>').join('') + '</div><button class="pbtn" id="pfColReset">Reset Colors</button>' +
     '<div class="hint">The interface stays light. Sizes and colors are stored on this computer.</div>';
 }
 function samplesPage() {
@@ -109,6 +111,7 @@ function render() {
   root.querySelector('.shBody').scrollTop = keepScroll;
   root.querySelector('.shClose').onclick = close;
   root.onclick = (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button') || e.target; const D = t.dataset || {};
+    if (t.id === 'pfColReset') { delete app.settings.drawColors; saveSettings(); changed('view'); render(); return; }
     if (D.pp) { page = D.pp; rec = null; render(); return; }
     if (D.rec) { rec = rec === D.rec ? null : D.rec; render(); root.focus(); return; }
     if (D.clear) { setShortcut(D.clear, ''); render(); return; }
@@ -124,6 +127,7 @@ function render() {
     if (t.id === 'pfSamples') { app.settings.sampleStrings = t.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); return; }
     if (t.id === 'pfScale') { app.settings.uiScale = +t.value; root.querySelector('#pfScaleV').textContent = t.value + ' %'; saveSettings(); }
     if (t.id === 'pfTW') { app.settings.textWidth = Math.max(0, +t.value || 0); saveSettings(); changed('text'); }
+    if (t.dataset && t.dataset.dc) { app.settings.drawColors = Object.assign({}, app.settings.drawColors, { [t.dataset.dc]: t.value }); saveSettings(); changed('view'); }
     if (t.id === 'pfNode') { app.settings.nodeSize = +t.value; root.querySelector('#pfNodeV').textContent = t.value + ' %'; saveSettings(); changed('view'); }
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
     if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
