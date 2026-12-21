@@ -158,7 +158,8 @@ export function fontFromOpenType(bytes, fileName) {
     const g = ot.glyphs.get(i); const name = nameOf(i); if (name === '.notdef' || name === '.null') continue;
     let paths = []; try { paths = commandsToPaths((g.path && g.path.commands) || []); } catch (e) { warnings.push('Could not read outlines of ' + name); }
     const uni = g.unicode != null ? g.unicode : null;
-    glyphs.push({ name, unicode: uni, layers: { [m]: { width: g.advanceWidth || 0, paths, components: [], anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' });
+    const more = (g.unicodes || []).filter((u) => u !== uni); /* mehrere Unicodes je Glyphe behalten */
+    glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: [], anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' });
   }
   if (ot.outlinesFormat === 'truetype' && glyphs.some((g) => /\.\d{3}$/.test(g.name))) warnings.push('Some glyph names were duplicated and got a number.');
   const f = new Font(project, glyphs);

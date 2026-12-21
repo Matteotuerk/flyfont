@@ -1,4 +1,5 @@
 // Ductus – Schriftübersicht: Kategorien links, Glyphen-Raster, Suche
+import { uniText, parseUniText, setUnicodes } from './unicodes.js';
 import { searchMatch, initSearchMenu } from './ovsearch.js';
 import { app, changed, onChange, curTab, saveSettings, editFont, toast } from './app.js';
 import { pathsBounds } from './model.js';
@@ -229,7 +230,7 @@ export function renderInfo(force) {
   const g = gs[0]; const m = app.master; const L = g.layers[m]; const b = app.font.bounds(g.name, m); const fmt = (v) => (v == null ? '' : Math.round(v * 10) / 10);
   const lsb = b ? b.xMin : null, rsb = b && L ? L.width - b.xMax : null; const c = colorOf(g); const kv = (k, v) => { const key = shownKey(app.font, g.name, m, k); return key ? key + ' (' + fmt(v) + ')' : fmt(v); }; // Schlüssel + Ergebnis wie im Glyphs-Video
   const f = (id, label, val, opts = '') => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val) + '" spellcheck="false" ' + opts + '></label>';
-  box.innerHTML = '<div class="giRow">' + f('name', 'Name', g.name, 'class="giName"') + f('unicode', 'Unicode', g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '', 'placeholder="–"') + '</div>' +
+  box.innerHTML = '<div class="giRow">' + f('name', 'Name', g.name, 'class="giName"') + f('unicode', 'Unicode', uniText(g), 'placeholder="–"') + '</div>' +
     '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + '</div>' +
     '<div class="giRow">' + f('leftGroup', 'Left Group', g.leftGroup || '', 'placeholder="–"') + f('rightGroup', 'Right Group', g.rightGroup || '', 'placeholder="–"') + '</div>' +
     '<label class="chk giEx"><input type="checkbox" data-gi-export' + (g.export !== false ? ' checked' : '') + '> Export</label>' + dots(c ? c[0] : '') +
@@ -256,7 +257,7 @@ function bindInfo(box, gs, miss) {
       renderInfo(true); return; }
     const g = gs[0];
     if (k === 'name') { if (v && v !== g.name) { window.__ff.renameGlyph(g.name, v); app.fontSel = new Set([v]); refresh(); } return; }
-    if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u < 0 || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); renderInfo(true); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('U+' + v.toUpperCase() + ' is already used by “' + other.name + '”.', 'err'); renderInfo(true); return; } editFont('Unicode', () => { g.unicode = u; }); refresh(); return; }
+    if (k === 'unicode') { const r = parseUniText(v, app.font, g); if (r.err) { toast(r.err, 'err'); renderInfo(true); return; } editFont('Unicode', () => { setUnicodes(g, r.list); }); refresh(); return; }
     if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { g[k] = v; }); renderInfo(true); return; }
     if (['productionName', 'script', 'category', 'subCategory', 'case'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
