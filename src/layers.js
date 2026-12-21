@@ -1,6 +1,7 @@
 // Ductus – Ebenen einer Glyphe: Master-Ebenen und ihre Zusatz-Ebenen
 // Zwischen-Ebenen („Intermediate“, Brace {500}), Wechsel-Ebenen („Alternate“, Bracket [600‹]) und Sicherungen (Backup).
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
+import { COLORS } from './fontview.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks, saveSettings } from './app.js';
 import { clone, newLayer, partsHook } from './model.js';
 import { tracePath } from './geom.js';
@@ -312,16 +313,18 @@ export function layersPaletteHTML(g) {
   app.font.masters.forEach((m, i) => {
     if (S.lyOnlyCur && m !== akM) return;
     const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
-    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"' + lcStyle(L) + '><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
     for (const k of subLayers(g, m)) {
       const X = g.layers[k]; const kind = X.meta.kind; if (S.lyHideBackup && kind === 'backup' && k !== ak) continue; const bad = isBad(g, k, st);
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
-      h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true" title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
+      h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true"' + lcStyle(X) + ' title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
     }
   });
   h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button><span class="lyFill"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button></div><div class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></div>';
   return h;
 }
+/* Ebenenfarbe (Set Layer Color): farbiger Streifen links in der Zeile */
+function lcStyle(L) { if (!L || L.color == null) return ''; const c = Array.isArray(L.color) ? 'rgba(' + L.color.slice(0, 3).join(',') + ',' + ((L.color[3] ?? 255) / 255) + ')' : (COLORS[+L.color] || [])[2]; return c ? ' data-lcolor="1" style="box-shadow: inset 4px 0 0 ' + c + '"' : ''; }
 function layerMenu(key, x, y) {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
   const m = isMasterKey(key); const kind = layerKind(g, key);

@@ -57,7 +57,7 @@ export function initEditView() {
   window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
   cv.addEventListener('pointerleave', () => { ui.mouse = null; if (app.tool === 'draw') draw(); });
   onChange(() => { if (isVisible()) draw(); });
   setInterval(() => { if (app.tool === 'text' && isVisible()) { ui.caretOn = !ui.caretOn; draw(); } }, 530);
