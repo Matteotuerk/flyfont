@@ -5,6 +5,7 @@ import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { exportFonts } from './io.js';
 import { makeWOFF } from '../engine/fontbuilder.js';
 import { dialog } from './main.js';
+import { sbixPostExport } from './sbix.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -56,7 +57,8 @@ export async function ttfaRun(bytes, opts) {
 }
 
 // Nach dem Export: statische TrueType-Dateien (auch WOFF) hinten
-export async function postExport(res, opts) {
+export async function postExport(res, opts) { return sbixPostExport(await ttfaPost(res, opts), opts); }
+async function ttfaPost(res, opts) {
   const p = app.font.project; if (!p.ttfAutohint || opts.autohint === false || opts.variable || !(opts.ttf || opts.woff)) return res;
   if (!ttfaAvailable()) { (res.warnings = res.warnings || []).push('TrueType autohinting needs the Flyfont Windows app with ttfautohint installed; files were exported without it.'); return res; }
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name));
