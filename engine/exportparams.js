@@ -1,5 +1,5 @@
 // Ductus – Custom Parameters, die beim Export wirken (Schriftinfo › Font › Custom Parameters)
-import { nameRecordsOf } from './propnames.js';
+import { nameRecordsOf, LANGS } from './propnames.js';
 // Vor dem Bauen: Glyphen weglassen/behalten/tauschen. Nach dem Bauen: name- und OS/2-Einträge setzen.
 import { readTables, writeTables } from './fontbuilder.js';
 
@@ -109,6 +109,15 @@ export function applyExportParams(bytes, project, opts = {}) {
     for (const [pn, nid] of [['styleMapFamilyName', 1], ['styleMapStyleName', 2], ['uniqueID', 3], ['postscriptFullName', 4], ['versionString', 5], ['preferredFamilyName', 16], ['preferredSubfamilyName', 17], ['compatibleFullName', 18], ['WWSFamilyName', 21], ['WWSSubfamilyName', 22]]) { let v = P(pn); if (v == null || v === '') continue; if (pn === 'versionString') v = versionText(v, project.version); setNameRec(recs, nid, v); if (nid === 18) setNameRec(recs, 18, v, 1, 0, 0); ch = true; }
     /* Eigenschaften aus der Schriftinfo (weitere Einträge, Übersetzungen) */
     for (const r of nameRecordsOf(project.props)) { let nid = r.nid; if (nid === 1 && recs.some((q) => q.pid === 3 && q.nid === 16)) nid = 16; setNameRec(recs, nid, r.text, 3, 1, r.lid); ch = true; }
+    /* lokalisierte Namenslisten (Glyphs 3): [{language, value}] oder Text */
+    for (const [pn, nid] of [['styleMapFamilyNames', 1], ['styleMapStyleNames', 2], ['preferredFamilyNames', 16], ['preferredSubfamilyNames', 17]]) for (const e of locList(P(pn))) { setNameRec(recs, nid, e.value, 3, 1, e.lid); ch = true; }
+    if (opts.variable) {
+      const st = P('Variable Font Style Name') ?? P('variableStyleName') ?? P('Variable SubfamilyName');
+      const fam1 = (recs.find((r) => r.pid === 3 && r.nid === 16) || recs.find((r) => r.pid === 3 && r.nid === 1));
+      if (st) { const famT = fam1 ? decodeName(fam1) : ''; setNameRec(recs, recs.some((r) => r.nid === 17) ? 17 : 2, String(st)); if (recs.some((r) => r.nid === 17) && !recs.some((r) => r.nid === 2)) setNameRec(recs, 2, String(st)); if (famT) setNameRec(recs, 4, famT + ' ' + st); ch = true; }
+      for (const e of locList(P('variableStyleNames'))) { setNameRec(recs, recs.some((r) => r.nid === 17) ? 17 : 2, e.value, 3, 1, e.lid); ch = true; }
+      const ps = P('variablePostscriptFontName'); if (ps) { setNameRec(recs, 6, String(ps).replace(/[^\x21-\x7e]|[\[\](){}<>\/%]/g, '')); ch = true; }
+    }
     for (const c of (project.customParams || []).filter((x) => x && x.name === 'Name Table Entry' && !x.disabled)) for (const v of [].concat(c.value)) { const e = parseNameEntry(v); if (e) { setNameRec(recs, e.nid, e.text, e.pid, e.eid, e.lid); ch = true; } }
     if (opts.variable) { const fam = P('Variable Font Family Name'); if (fam) { const old = (recs.find((r) => r.pid === 3 && r.nid === 1) || {}); const oldFam = old.bytes ? decodeName(old) : ''; for (const nid of [1, 16]) if (recs.some((r) => r.nid === nid)) setNameRec(recs, nid, fam); for (const nid of [4, 6]) { const r = recs.find((x) => x.pid === 3 && x.nid === nid); if (r && oldFam) { const s = decodeName(r); setNameRec(recs, nid, nid === 6 ? s.replace(oldFam.replace(/\s+/g, ''), fam.replace(/\s+/g, '')) : s.replace(oldFam, fam)); } } ch = true; } }
     if (ch) { tables.name = writeName(recs); touched = true; }
@@ -125,6 +134,8 @@ export function applyExportParams(bytes, project, opts = {}) {
   }
   // OpenType-Layout weglassen („Export OpenType“ aus)
   { const eo = P('Export OpenType'); if (eo !== undefined && !on(eo)) for (const t of ['GSUB', 'GPOS', 'GDEF']) if (tables[t]) { delete tables[t]; touched = true; } }
+  // STAT weglassen („Export STAT Table“ aus)
+  { const es = P('Export STAT Table'); if (es !== undefined && !on(es) && tables.STAT) { delete tables.STAT; touched = true; } }
   // meta-Tabelle (dlng/slng)
   { const mt = metaTable(P('meta Table')); if (mt) { tables.meta = mt; touched = true; } }
   // OS/2: PANOSE, Unicode- und Codepage-Bereiche
@@ -140,6 +151,13 @@ export function applyExportParams(bytes, project, opts = {}) {
     if (ch) { tables['OS/2'] = os2; touched = true; }
   }
   return touched ? writeTables(flavor, tables) : bytes;
+}
+// Liste lokalisierter Werte → [{lid, value}]; Sprache als OT-Tag (DEU), „dflt“ = Englisch
+function locList(v) {
+  if (v == null || v === '') return [];
+  const lidOf = (l) => { const t = String(l || 'dflt').toUpperCase(); if (t === 'DFLT' || t === 'ENG') return 0x409; const x = LANGS.find((q) => q[0] === t); return x ? x[2] : null; };
+  if (typeof v === 'string') return [{ lid: 0x409, value: v }];
+  return [].concat(v).map((e) => (e && typeof e === 'object' ? { lid: lidOf(e.language), value: String(e.value ?? '') } : { lid: 0x409, value: String(e) })).filter((e) => e.lid && e.value);
 }
 const on = (v) => v === true || (v !== false && v !== '' && v != null && !!+v);
 // Wert eines Master-Parameters: Master an der Stelle der Instanz, sonst der erste Master, der ihn hat
@@ -172,4 +190,4 @@ function versionText(v, ver) { const [maj, min] = String(ver || '1.000').split('
 // Glyphs schreibt Codepages als Nummer (1252) oder als Bit; beides wird verstanden
 const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
 // Parameter, die Ductus beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
-export const EXPORT_PARAMS = ['vendorID', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs', 'Prevent Name ID', 'isFixedPitch', 'Post Table Type', 'Remove post names for webfonts', 'Export OpenType', 'meta Table', 'Has WWS Names', 'strikeoutSize', 'strikeoutPosition', 'Export PostScript Hints', 'Export TrueType Hints', 'blueFuzz', 'blueScale', 'blueShift'];
+export const EXPORT_PARAMS = ['vendorID', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs', 'Prevent Name ID', 'isFixedPitch', 'Post Table Type', 'Remove post names for webfonts', 'Export OpenType', 'meta Table', 'Has WWS Names', 'strikeoutSize', 'strikeoutPosition', 'Export PostScript Hints', 'Export TrueType Hints', 'blueFuzz', 'blueScale', 'blueShift', 'styleMapFamilyNames', 'styleMapStyleNames', 'preferredFamilyNames', 'preferredSubfamilyNames', 'Variable Font Style Name', 'variableStyleName', 'Variable SubfamilyName', 'variableStyleNames', 'variablePostscriptFontName', 'Export STAT Table', 'Disable autohinting for glyphs', 'Ignore out of bounds instances', 'Instance Preview'];

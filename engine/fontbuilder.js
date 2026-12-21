@@ -1480,7 +1480,9 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (project.psHinting !== false) for (const og of otGlyphs) if (og.__manHints) withMasks(og, og.__manHints);
   if (project.psHinting !== false && project.psStemHints !== false) {
     const maxStem = (+project.unitsPerEm || 1000) * 0.3; let nh = 0;
-    for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
+    /* „Disable autohinting for glyphs“: diese Glyphen bekommen keine automatischen Stämme (Platzhalter * erlaubt) */
+    const noAH = [].concat(...(project.customParams || []).filter((c) => c && !c.disabled && c.name === 'Disable autohinting for glyphs').map((c) => [].concat(c.value).flatMap((v) => String(v).split(/[\s,]+/)))).filter(Boolean).map((t) => new RegExp('^' + t.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$'));
+    for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints || (noAH.length && noAH.some((re) => re.test(og.name)))) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
   // Produktionsnamen in die Datei (CFF-Charset bzw. post), intern bleiben die lesbaren Namen

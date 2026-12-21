@@ -99,6 +99,9 @@ export function exportFonts(opts) {
       { const dis = String(cpValue(pj, 'Disable Masters') || '').split(/\s*[,;\n]\s*/).map((x) => x.trim()).filter(Boolean); /* Teil-Designraum wie Glyphs: Master weglassen */
         if (dis.length) { const ms = pj.masters.filter((m) => !dis.includes(m.name)); if (ms.length < 2) { warnings.push('Disable Masters: fewer than two masters left, variable font ' + (v ? v.name : '') + ' skipped.'); continue; }
           const lo = Math.min(...ms.map((m) => +m.loc)), hi = Math.max(...ms.map((m) => +m.loc)); pj = { ...pj, masters: ms, instances: (pj.instances || []).filter((it) => +it.loc >= lo && +it.loc <= hi) }; } }
+      { const ob = cpValue(pj, 'Ignore out of bounds instances'); if (ob !== undefined && ob !== false && +ob !== 0) { /* benannte Instanzen außerhalb der Master weglassen */
+        const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
+        pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
       const vf = GW.buildVariableFont(pj, raws, {}); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
