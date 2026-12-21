@@ -144,10 +144,10 @@ areas = []
 for r in rows:
     if r[0] not in areas: areas.append(r[0])
 sym = {1:'✓',0.5:'◐',0:'○'}
-out = ["# Flyfont – Funktionsliste nach glyphsapp.com/learn","",
+out = ["# Ductus – Funktionsliste nach glyphsapp.com/learn","",
 f"**Stand:** {round(100*w/n)} % ({w:g} von {n} Punkten). ✓ fertig = 1, ◐ teilweise = ½, ○ fehlt = 0.","",
 "Quelle: 92 durchgearbeitete Tutorials (von 109) auf glyphsapp.com/learn, nur als Beschreibung genutzt. Gezählt werden Funktionen, die in Glyphs selbst stecken; Plug-ins und Skripte von Dritten sind nicht dabei. Installations- und Mac-Themen (Lizenz, Font-Cache, Abstürze, Glyphs Mini) fallen weg.","",
-"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Flyfont. Diese Punkte gehen schneller.",""]
+"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Ductus. Diese Punkte gehen schneller.",""]
 for a in areas:
     rs=[r for r in rows if r[0]==a]; aw=sum(r[3] for r in rs)
     out += [f"## {a} – {round(100*aw/len(rs))} %","","| | Funktion | Tutorial | Notiz |","|---|---|---|---|"]

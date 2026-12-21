@@ -1,6 +1,6 @@
-// Flyfont – .glyphs genau lesen und schreiben
+// Ductus – .glyphs genau lesen und schreiben
 // Die Engine liefert die Schrift-Ebene (Master, Achsen, Exporte, Features, Kerning …). Die Glyphen-Ebenen
-// (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Flyfont direkt aus seinem Modell – so geht nichts verloren.
+// (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Ductus direkt aus seinem Modell – so geht nichts verloren.
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
@@ -84,11 +84,11 @@ export function readLayers(d, font) {
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
       if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); return { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; });
       if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
-      // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Flyfont (Pfad, Punkt)
+      // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Ductus (Pfad, Punkt)
       FL.hints = [];
       delete FL.parts;
       for (const h of L.hints || []) {
-        // Bauteile (Corner/Cap/Segment/Brush): Bezug auf Flyfont-Punkte umrechnen, damit sie beim Bearbeiten richtig bleiben
+        // Bauteile (Corner/Cap/Segment/Brush): Bezug auf Ductus-Punkte umrechnen, damit sie beim Bearbeiten richtig bleiben
         const pk = String(h.type || '').toLowerCase();
         if (['corner', 'cap', 'segment', 'brush'].includes(pk) && h.name) { const o = h.origin != null ? pairOf(h.origin) : null; const t = h.target != null && h.target !== '' && /^\s*[({]?\s*-?\d/.test(String(Array.isArray(h.target) ? h.target.join(',') : h.target)) ? pairOf(h.target) : null;
           const at = o && o.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, to = at && t && t.length === 2 ? hintRef(shapes, !!L.shapes, t) : null;
@@ -122,14 +122,14 @@ function associatedLayer(g, L, master, font) {
   return FL;
 }
 const pairOf = (v) => (Array.isArray(v) ? v.map(Number) : String(v).replace(/[{}()]/g, '').split(',').map(Number));
-// Glyphs-Hint-Bezug (Form/Pfad, Knotenindex mit Off-Curves) → Flyfont [Pfad, Punkt]
+// Glyphs-Hint-Bezug (Form/Pfad, Knotenindex mit Off-Curves) → Ductus [Pfad, Punkt]
 export function hintRef(shapes, v3, o) {
   const paths = shapes.filter((sh) => sh.nodes); const ci = v3 ? paths.indexOf(shapes[o[0]]) : o[0]; const sh = paths[ci]; if (!sh) return null;
   const nodes = nodeList(sh); if (!nodes[o[1]] || nodes[o[1]].t[0] === 'o') return null; const k = nodes.slice(0, o[1]).filter((n) => n.t[0] !== 'o').length;
   const n = nodes.filter((x) => x.t[0] !== 'o').length; const closed = !(sh.closed === 0 || sh.closed === false || sh.closed === '0');
   return [ci, closed ? (k + 1) % n : k];
 }
-// Flyfont [Pfad, Punkt] → Glyphs (Form, Knotenindex) passend zu pathToShape
+// Ductus [Pfad, Punkt] → Glyphs (Form, Knotenindex) passend zu pathToShape
 export function hintOut(FL, r) {
   const P = FL.paths[r[0]]; if (!P || !P.pts[r[1]]) return null; const n = P.pts.length; const k = P.closed ? (r[1] - 1 + n) % n : r[1];
   const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [r[0], j]; } return null;

@@ -1,4 +1,4 @@
-// Flyfont – Eingaben für LSB/Breite/RSB wie in Glyphs:
+// Ductus – Eingaben für LSB/Breite/RSB wie in Glyphs:
 //  50, -10 → fester Wert        +10 / +-10 → relativ zum jetzigen Wert
 //  =n   → gleicher Wert wie n (gleiche Seite)     =|o → Wert der Gegenseite von o
 //  =n+5, =n*1.1, =40+10 → Rechnung; Schlüssel (=…) werden gemerkt und mit „Metriken aktualisieren“ neu angewendet

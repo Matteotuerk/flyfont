@@ -1,4 +1,4 @@
-// Flyfont – Smart Components: Eigenschaften (Achsen) einer Teil-Glyphe festlegen, Pol-Ebenen anlegen, Regler für eingesetzte Teile
+// Ductus – Smart Components: Eigenschaften (Achsen) einer Teil-Glyphe festlegen, Pol-Ebenen anlegen, Regler für eingesetzte Teile
 import { app, changed, activeGlyphName, activeLayer, activeKey, snapshotLayer, recordLayer, editFont, toast, cmd, hooks } from './app.js';
 import { clone } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -9,12 +9,12 @@ export const smartAxesOf = (g) => (g && g.extra && g.extra.smartAxes) || [];
 const fmtN = (v) => String(Math.round(v * 100) / 100);
 
 // ---- Smart Glyph Settings (an der Teil-Glyphe) ----
-// Eigenschaften mit Minimum/Maximum; zu jeder Eigenschaft gehört je Master eine Pol-Ebene. Fehlende Pol-Ebenen legt Flyfont gleich an.
+// Eigenschaften mit Minimum/Maximum; zu jeder Eigenschaft gehört je Master eine Pol-Ebene. Fehlende Pol-Ebenen legt Ductus gleich an.
 export async function smartGlyphSettings() {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
   let axes = clone(smartAxesOf(g)); if (!axes.length) axes = [{ name: 'Width', bottom: 0, top: 100, masterPole: 'bottom' }];
   const row = (a, i) => '<div class="smartRow sgRow" data-i="' + i + '"><input class="num" data-f="name" value="' + esc(a.name) + '" style="width:100px" title="Property name, for example Width or Height"><span>from <input class="num" data-f="bottom" value="' + fmtN(+a.bottom || 0) + '"> to <input class="num" data-f="top" value="' + fmtN(+a.top || 0) + '"></span><select data-f="masterPole" title="Which end the master drawing stands for"><option value="bottom"' + (a.masterPole !== 'top' ? ' selected' : '') + '>master = min</option><option value="top"' + (a.masterPole === 'top' ? ' selected' : '') + '>master = max</option></select></div>';
-  const body = () => '<p class="dlgHint">A smart component changes its shape with sliders. Each property needs a second drawing per master: the layer for the other end. Flyfont creates those layers for you – they appear in the Layers palette, where you redraw them (same points, other shape).</p><div id="sgRows">' + axes.map(row).join('') + '</div><div class="prow"><button class="pbtn" id="sgAdd" type="button">+ Property</button><button class="pbtn" id="sgDel" type="button">− Last</button></div>';
+  const body = () => '<p class="dlgHint">A smart component changes its shape with sliders. Each property needs a second drawing per master: the layer for the other end. Ductus creates those layers for you – they appear in the Layers palette, where you redraw them (same points, other shape).</p><div id="sgRows">' + axes.map(row).join('') + '</div><div class="prow"><button class="pbtn" id="sgAdd" type="button">+ Property</button><button class="pbtn" id="sgDel" type="button">− Last</button></div>';
   const read = () => [...document.querySelectorAll('#sgRows .sgRow')].map((r) => ({ name: r.querySelector('[data-f=name]').value.trim(), bottom: +r.querySelector('[data-f=bottom]').value || 0, top: +r.querySelector('[data-f=top]').value || 0, masterPole: r.querySelector('[data-f=masterPole]').value }));
   const onClick = (e) => { if (e.target.id === 'sgAdd') { axes = read(); axes.push({ name: 'Height', bottom: 0, top: 100, masterPole: 'bottom' }); document.getElementById('dlgBody').innerHTML = body(); } if (e.target.id === 'sgDel') { axes = read(); axes.pop(); document.getElementById('dlgBody').innerHTML = body(); } };
   document.addEventListener('click', onClick, true);

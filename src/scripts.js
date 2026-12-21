@@ -1,4 +1,4 @@
-// Flyfont – Schriftsysteme in der Edit-Ansicht: Rechts-nach-links (Arabisch, Hebräisch …) und arabische
+// Ductus – Schriftsysteme in der Edit-Ansicht: Rechts-nach-links (Arabisch, Hebräisch …) und arabische
 // Positionsformen beim Tippen (beh-ar → beh-ar.init/.medi/.fina, wenn die Glyphen da sind), wie in Glyphs.
 // Die Textzeile speichert Glyphennamen; hier werden die Namen der Formen nach jeder Textänderung angepasst.
 import { app, curTab, changed, onChange, cmd, saveSettings } from './app.js';

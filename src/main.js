@@ -1,4 +1,4 @@
-// Flyfont – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
+// Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
@@ -353,7 +353,7 @@ function renderSidebar() {
   const L = g && (activeLayer() || app.font.layer(name, app.master));
   const anchors = (L && L.anchors.length ? L.anchors.map((a, k) => '<div class="layerRow' + (app.sel.has('a:' + k) ? ' on' : '') + '" data-anchor="' + k + '"><span class="dot" style="background:#e0573b"></span><span>' + esc(a.name) + '</span><span class="k">' + fmt(a.x) + ', ' + fmt(a.y) + '</span></div>').join('') : '<div class="muted" style="padding:2px 0 6px">No anchors.</div>') +
     '<div class="prow"><button class="pbtn" data-cmd="addAnchor">Add…</button><button class="pbtn" data-cmd="autoAnchors" title="Set typical anchors (top, bottom …)">Automatic</button></div>';
-  // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
+  // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Ductus addition)
   const M = app.font.project.masters.find((x) => x.name === app.master) || {}; const dm = M.dims || {};
   const DIM_TIP = { HV: 'H: vertical stem', HH: 'H: crossbar', OV: 'O: thickest vertical part (sides)', OH: 'O: horizontal part (top/bottom)', nV: 'n: vertical stem', nd: 'Diagonal stem (v, w)', oV: 'o: sides', oH: 'o: top/bottom', tH: 't: crossbar' };
   // like Glyphs: large light letters “HO / no t”, the values sit right on the stems they describe
@@ -783,7 +783,7 @@ function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.maste
 
 // =============== Commands ===============
 // Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
-const SOON = 'Coming in a later Flyfont version.';
+const SOON = 'Coming in a later Ductus version.';
 function todo(id, menu, label, keys) { return cmd(id, menu, label, keys || '', () => toast(SOON, 'info', 2000), { todo: true, enabled: () => false, disabledMsg: SOON }); }
 function toggle(id, menu, label, keys, key, after, opts = {}) { return cmd(id, menu, label, keys, () => { app.settings[key] = !app.settings[key]; saveSettings(); if (after) after(); changed('view'); }, { checked: () => !!app.settings[key], ...opts }); }
 function registerCommands() {
@@ -886,7 +886,7 @@ function registerCommands() {
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
   cmd('connectNodes', 'Path', 'Connect Nodes', '', connectNodes, { enabled: () => S() && openEnds().length === 2 });
   cmd('closePaths', 'Path', 'Close Open Paths', '', closePaths, { enabled: () => E() && activeLayer().paths.some((P) => !P.closed) });
-  // Flyfont-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
+  // Ductus-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
   const openTargets = (L) => { const sel = new Set(selNodes().map(([ci]) => ci)); const all = L.paths.map((P, ci) => ci).filter((ci) => !L.paths[ci].closed && L.paths[ci].pts.length > 1); const s2 = all.filter((ci) => sel.has(ci)); return s2.length ? s2 : all; };
   cmd('closePathSmooth', 'Path', 'Close Path Smoothly', '', () => editLayer('Close Path', (L) => { for (const ci of openTargets(L)) { const P = L.paths[ci]; const F = P.pts[0], Ln = P.pts[P.pts.length - 1];
       if (len(sub(F.a, Ln.a)) < 0.5) { F.l = Ln.l.slice(); P.pts.pop(); P.closed = true; F.smooth = !same(F.l, F.a) && !same(F.r, F.a); continue; }
@@ -1257,7 +1257,7 @@ function palKey(e) {
 async function showWelcome() {
   const auto = await getAutosave(); const w = $('#welcome');
   const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
-  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M5 20 L11 4 h3 l-5 13 h7 l-1 3 z" fill="currentColor"/><circle cx="18" cy="6" r="2.2" fill="currentColor"/></svg>Flyfont</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
+  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
     (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' automatisch gesichert</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
@@ -1280,7 +1280,7 @@ function tips() {
 
 // =============== Status ===============
 function renderStatus() {
-  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Flyfont';
+  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
   const n = activeGlyphName(); const L = activeLayer();
   $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);

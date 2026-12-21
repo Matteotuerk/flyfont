@@ -1,4 +1,4 @@
-// Flyfont – small helpers shared by the edit view: grid step (Grid Spacing ÷ Subdivision) and placeholders in the text line
+// Ductus – small helpers shared by the edit view: grid step (Grid Spacing ÷ Subdivision) and placeholders in the text line
 import { app } from './app.js';
 // Nodes snap to Grid Spacing / Subdivision (like Glyphs: spacing 10, subdivision 2 → 5 units); 0 = no rounding
 export function gridStep() { const p = app.font.project; const g = +p.gridSpacing || 0; const s = Math.max(1, Math.round(+p.gridSubdivision || 1)); return g / s; }

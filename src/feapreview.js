@@ -1,4 +1,4 @@
-// Flyfont – Features button in the edit view (like the one at the bottom left in Glyphs): apply GSUB features to the text line
+// Ductus – Features button in the edit view (like the one at the bottom left in Glyphs): apply GSUB features to the text line
 // A small shaper on glyph names: single, alternate (first), ligature, chained context (with nested single/ligature) lookups.
 import { app, changed, curTab } from './app.js';
 import * as GW from '../engine/fontbuilder.js';

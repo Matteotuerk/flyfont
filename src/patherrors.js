@@ -1,4 +1,4 @@
-// Flyfont – Pfadfehler im Bild markieren (View › Show Path Errors), Edit › Select Glyphs with Outline Errors,
+// Ductus – Pfadfehler im Bild markieren (View › Show Path Errors), Edit › Select Glyphs with Outline Errors,
 // View › Show Curvature (Krümmungskamm an allen Kurven).
 import { app, changed, toast, cmd, cmdById, curTab, saveSettings } from './app.js';
 import { refresh as refreshFontView } from './fontview.js';

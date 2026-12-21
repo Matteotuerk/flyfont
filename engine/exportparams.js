@@ -1,4 +1,4 @@
-// Flyfont – Custom Parameters, die beim Export wirken (Schriftinfo › Font › Custom Parameters)
+// Ductus – Custom Parameters, die beim Export wirken (Schriftinfo › Font › Custom Parameters)
 // Vor dem Bauen: Glyphen weglassen/behalten/tauschen. Nach dem Bauen: name- und OS/2-Einträge setzen.
 import { readTables, writeTables } from './fontbuilder.js';
 
@@ -80,5 +80,5 @@ export function applyExportParams(bytes, project, opts = {}) {
 }
 // Glyphs schreibt Codepages als Nummer (1252) oder als Bit; beides wird verstanden
 const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
-// Parameter, die Flyfont beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
+// Parameter, die Ductus beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
 export const EXPORT_PARAMS = ['openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs'];

@@ -1,5 +1,5 @@
 # Notizen zu glyphsapp.com/learn (nur Beschreibung, eigene Worte)
-F = Funktion in Glyphs (nachbauen) · R = Reibung/Umweg in Glyphs · V = Flyfont-Verbesserung (Idee)
+F = Funktion in Glyphs (nachbauen) · R = Reibung/Umweg in Glyphs · V = Ductus-Verbesserung (Idee)
 
 ## edit-view
 F: Strg+T neuer Tab, Text tool; Esc macht Glyphe rechts vom Cursor bearbeitbar; Pos1/Ende = nächste/vorige Glyphe im Font (Umschalt: nur gefilterte Menge); Sample Strings in Preferences; Edit › Select Sample Text (Strg+Alt+F), Edit › Other › Next/Previous Sample String; Glyphe zweimal tippen + Vorschau.
@@ -43,7 +43,7 @@ V: Kontext-Kerning-Paare im Kerning-Fenster anlegen (Code wird erzeugt), Vorscha
 ## make-your-font-work-in-windows
 F: Export-Parameter DSIG, Rename Glyphs, Update Features, Remove Features, Keep Kerning in one Lookup, Legacy-Encodings-Filter.
 R: Testen nur in Windows-VM; Word-Fallstricke (Namen, Familien RIBBI, Features aus).
-V: Flyfont läuft unter Windows: „Schnell installieren/aktualisieren“ (Test-Install mit Versionsnummer gegen Cache-Probleme), Namens-Check für Word (RIBBI, Länge).
+V: Ductus läuft unter Windows: „Schnell installieren/aktualisieren“ (Test-Install mit Versionsnummer gegen Cache-Probleme), Namens-Check für Word (RIBBI, Länge).
 
 ## easy-oblique
 F: Path › Transformations-Filter (Slant / Cursivy mit Kurvenkorrektur nach Standard-Stämmen, Ursprung halbe x-Höhe), Metrik „Slant Height“, Interpolate with Background (Regler).
@@ -193,7 +193,7 @@ V: Eigene Seitenleisten-Gruppen/Filter direkt in der App anlegen (Liste oder Bed
 ## hinting-manual-postscript-hinting
 F: Rechtsklick › Add Horizontal/Vertical Hint (zwei Extrempunkte), Ghost Hint (ein Punkt), Info-Badge oben/unten umschalten, Make Ghost Hint; Autohint für Glyphen ohne manuelle Hints; Hints im ersten Master.
 R: Ein manueller Hint → alle von Hand; Test nur extern (InDesign).
-V: Hint-Vorschau in kleinen Größen direkt in Flyfont (gerastert), Auto-Hints als Startpunkt übernehmen und anpassen.
+V: Hint-Vorschau in kleinen Größen direkt in Ductus (gerastert), Auto-Hints als Startpunkt übernehmen und anpassen.
 
 ## hinting-postscript-autohinting
 F: Autohint beim Export (OTF), Parameter Autohint je Instanz; Masters: Vertical/Horizontal Stems; Alignment Zones mit „Update“-Knopf (raten); Parameter blueScale/blueShift/blueFuzz/Family Alignment Zones.
@@ -368,7 +368,7 @@ V: Ein Bild hineinziehen → alle Größen automatisch, Breite aus Seitenverhäl
 ## plugins (Entwickler)
 F: Typen File format, Filter (mit/ohne Dialog), General, Palette, Reporter, Select Tool; Bündel mit mehreren Plugins.
 R: Vorlagen mit ____-Platzhaltern umbenennen; Dialoge brauchen Xcode; Python-only.
-V: Flyfont-API in JS (läuft im Browser + Windows), Plugin-Vorlage mit Assistent, Dialoge deklarativ (JSON) statt Xcode.
+V: Ductus-API in JS (läuft im Browser + Windows), Plugin-Vorlage mit Assistent, Dialoge deklarativ (JSON) statt Xcode.
 
 ## extending-glyphs
 F: Window › Plugin Manager (Module/Skripte/Plugins mit einem Klick); Script-Menü spiegelt Unterordner; Reload Scripts Strg+Alt+Umschalt+Y, Open Scripts Folder Strg+Umschalt+Y; Fehler im Macro Panel; Einstellungen › Addons (Python-Version, weitere Paketquellen); Debug-Modus.
@@ -434,7 +434,7 @@ V: Glyphs 3 Switching Shapes (notiert); Parameter für mehrere Instanzen zugleic
 ## system-services
 F: macOS-Dienste Make Nice/Production Glyph Names, Unicodes↔Glyph Names, auf Textauswahl in jeder App.
 R: Nur macOS, Neustart, von Hand aktivieren.
-V: In Flyfont: Text-Umwandler-Fenster (Namen/Unicodes/Produktionsnamen) + Windows-Kontextmenü später.
+V: In Ductus: Text-Umwandler-Fenster (Namen/Unicodes/Produktionsnamen) + Windows-Kontextmenü später.
 
 ## localize-your-font-romanian-and-moldovan
 F: Set Anchors Strg+U / Reset Anchors Strg+Alt+U; Add Glyphs Scommaaccent; Add Component (Strg+Umschalt+C); Features › Update → locl ROM/MOL; Create Composite (Strg+Alt+C) baut Großbuchstaben neu.
@@ -459,4 +459,4 @@ V: Eingebaut: Pfadfehler-Markierung (Rote Pfeile: fehlende Extrempunkte, schräg
 ## localize-your-plug-in
 F: Glyphs.localize({de:…}), .strings je Sprache, 13 UI-Sprachen.
 R: macOS/Xcode-only, IDs fehleranfällig, Neustart.
-V: Flyfont-Oberfläche später Deutsch per Sprachdatei (JSON), Plugin-Texte gleich mitübersetzbar.
+V: Ductus-Oberfläche später Deutsch per Sprachdatei (JSON), Plugin-Texte gleich mitübersetzbar.

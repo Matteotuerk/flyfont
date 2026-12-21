@@ -1,4 +1,4 @@
-// Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
+// Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
 import { mirrorRTL, drawMarkCloud, drawCJKGrid } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
@@ -191,7 +191,7 @@ function drawStem(act) {
   ctx.strokeStyle = '#1a9e75'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   for (const q of [a, b]) { ctx.beginPath(); ctx.arc(q[0], q[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
   const M = (P().masters || []).find((x) => x.name === app.master) || {}; const dims = Object.values(M.dims || {}); const w = Math.round(r.n.w);
-  const hitDim = dims.some((d) => Math.abs(d - w) <= 1); // matches a Dimensions value → highlighted (Flyfont addition)
+  const hitDim = dims.some((d) => Math.abs(d - w) <= 1); // matches a Dimensions value → highlighted (Ductus addition)
   const tx = String(w) + (hitDim ? ' ✓' : ''); ctx.font = '600 12px ' + UI_FONT; const tw = ctx.measureText(tx).width + 10; const mx = (a[0] + b[0]) / 2 + 8, my = (a[1] + b[1]) / 2 - 22;
   ctx.fillStyle = hitDim ? '#d9f2e8' : '#dde8fa'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = hitDim ? '#1a6a45' : '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
 }

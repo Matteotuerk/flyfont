@@ -1,4 +1,4 @@
-// Flyfont – Zeichensätze für Sprachen (eigene Zusammenstellung aus Unicode-Daten)
+// Ductus – Zeichensätze für Sprachen (eigene Zusammenstellung aus Unicode-Daten)
 const R = (a, b) => { let s = ''; for (let c = a; c <= b; c++) s += String.fromCodePoint(c); return s; };
 const up = (s) => s.toUpperCase();
 const basic = R(0x41, 0x5a) + R(0x61, 0x7a);

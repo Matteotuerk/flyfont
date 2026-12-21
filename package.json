@@ -1,8 +1,8 @@
 {
-  "name": "flyfont",
+  "name": "ductus",
   "version": "0.1.0",
   "private": true,
-  "description": "Flyfont – Schriftgestaltung für Windows und Web",
+  "description": "Ductus – Schriftgestaltung für Windows und Web",
   "scripts": {
     "build": "node scripts/build.mjs",
     "pack": "node scripts/build.mjs && python3 scripts/pack.py",

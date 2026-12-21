@@ -1,4 +1,4 @@
-// Flyfont – File › New from Glyph Sets: scripts as tiles, regions per script, accents built from components with their marks
+// Ductus – File › New from Glyph Sets: scripts as tiles, regions per script, accents built from components with their marks
 import { app, toast } from './app.js';
 import { dialog } from './main.js';
 import { Font } from './model.js';

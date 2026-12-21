@@ -1,4 +1,4 @@
-// Flyfont – Schriftübersicht: Kategorien links, Glyphen-Raster, Suche
+// Ductus – Schriftübersicht: Kategorien links, Glyphen-Raster, Suche
 import { app, changed, onChange, curTab, saveSettings, editFont, toast } from './app.js';
 import { pathsBounds } from './model.js';
 import { tracePath } from './geom.js';

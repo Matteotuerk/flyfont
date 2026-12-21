@@ -1,4 +1,4 @@
-// Flyfont – Glyphen: Add Glyphs mit Rezepten (a+b=c, @Anker, Bereiche A:Z), Batch Rename, Glyph-Info-Fenster, eigene GlyphData
+// Ductus – Glyphen: Add Glyphs mit Rezepten (a+b=c, @Anker, Bereiche A:Z), Batch Rename, Glyph-Info-Fenster, eigene GlyphData
 import { app, editFont, toast, saveSettings, changed } from './app.js';
 import { dialog, addGlyphsFrom, renameGlyph } from './main.js';
 import { pathsBounds } from './model.js';
