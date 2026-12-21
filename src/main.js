@@ -583,10 +583,13 @@ function addGuide() {
 }
 window.addEventListener('ff-guide-edit', async (e) => {
   const L = activeLayer(); const gd = L && L.guides && L.guides[e.detail.k]; if (!gd) return;
-  const r = await dialog('Guide', '<div class="dlgGrid"><label>X <input type="number" id="gdX" value="' + gd.x + '"></label><label>Y <input type="number" id="gdY" value="' + gd.y + '"></label><label>Angle <input type="number" id="gdA" value="' + (gd.angle || 0) + '"></label><label>Name <input type="text" id="gdN" value="' + esc(gd.name || '') + '"></label></div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
-  if (r !== 'ok') return; const x = +$('#gdX').value, y = +$('#gdY').value, a = +$('#gdA').value, nm = $('#gdN').value.trim();
-  editLayer('Edit Guide', (L2) => { const g2 = L2.guides[e.detail.k]; if (!isNaN(x)) g2.x = x; if (!isNaN(y)) g2.y = y; if (!isNaN(a)) g2.angle = ((a % 180) + 180) % 180; if (nm) g2.name = nm; else delete g2.name; });
+  const r = await dialog('Guide', '<div class="dlgGrid"><label>X <input type="number" id="gdX" value="' + gd.x + '"></label><label>Y <input type="number" id="gdY" value="' + gd.y + '"></label><label>Angle <input type="number" id="gdA" value="' + (gd.angle || 0) + '"></label><label>Name <input type="text" id="gdN" value="' + esc(gd.name || '') + '"></label><label><input type="checkbox" id="gdL"' + (gd.locked ? ' checked' : '') + '> Locked</label><label><input type="checkbox" id="gdM"' + (gd.measure ? ' checked' : '') + '> Show Measurements</label></div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const x = +$('#gdX').value, y = +$('#gdY').value, a = +$('#gdA').value, nm = $('#gdN').value.trim(), lk = $('#gdL').checked, ms = $('#gdM').checked;
+  editLayer('Edit Guide', (L2) => { const g2 = L2.guides[e.detail.k]; if (!isNaN(x)) g2.x = x; if (!isNaN(y)) g2.y = y; if (!isNaN(a)) g2.angle = ((a % 180) + 180) % 180; if (nm) g2.name = nm; else delete g2.name; if (lk) g2.locked = true; else delete g2.locked; if (ms) g2.measure = true; else delete g2.measure; }); if (lk) { app.sel.delete('g:' + e.detail.k); changed('sel'); }
 });
+window.addEventListener('ff-guide-rot', (e) => { editLayer('Rotate Guide', (L2) => { const g2 = L2.guides && L2.guides[e.detail.k]; if (g2) g2.angle = (((+g2.angle || 0) + 90) % 180 + 180) % 180; }); });
+const selGuide = () => { const k = [...app.sel].find((x) => x.startsWith('g:')); return k ? +k.split(':')[1] : -1; };
+function guideFlag(f, title) { const k = selGuide(); if (k < 0) return; editLayer(title, (L2) => { const g2 = L2.guides[k]; if (!g2) return; if (g2[f]) delete g2[f]; else g2[f] = true; }); if (f === 'locked') { app.sel.delete('g:' + k); changed('sel'); } }
 // ---- Pfeiltasten wie Glyphs (⌘ = Strg, ⌥ = Alt, ⌃ = Alt) ----
 // ohne Auswahl: Alt = LSB, Strg = RSB, Strg+Alt = Umriss in der Breite verschieben (Textwerkzeug: Kerning am Cursor)
 // mit Auswahl: Strg = 100er-Schritte, Strg+Alt = Nudge (Nachbargriffe passen sich an), Alt = Griffe in ihrer Richtung / Punkte ohne Griffe
@@ -928,6 +931,11 @@ function registerCommands() {
       if (!same(Ln.l, Ln.a)) { Ln.r = sub(Ln.a, sub(Ln.l, Ln.a)).map((v) => Math.round(v * 10) / 10); Ln.smooth = true; }
       P.closed = true; } }), { enabled: () => E() && activeLayer().paths.some((P) => !P.closed), syn: 'close path smooth mirror handles illustrator join' });
   hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && activeLayer() && activeLayer().paths.some((P) => !P.closed) ? ids.concat(['-', 'closePathSmooth']) : ids));
+  cmd('guideLock', 'Path', 'Lock Guide', '', () => guideFlag('locked', 'Lock Guide'), { enabled: () => selGuide() >= 0, syn: 'guide lock' });
+  cmd('guideUnlockAll', 'Path', 'Unlock All Guides', '', () => editLayer('Unlock Guides', (L2) => { for (const g of L2.guides || []) delete g.locked; }), { enabled: () => !!(activeLayer() && (activeLayer().guides || []).some((g) => g.locked)) });
+  cmd('guideMeasure', 'Path', () => { const L0 = activeLayer(); const g = L0 && L0.guides && L0.guides[selGuide()]; return g && g.measure ? 'Hide Measurements' : 'Show Measurements'; }, '', () => guideFlag('measure', 'Measurement Guide'), { enabled: () => selGuide() >= 0, syn: 'measurement guide distances' });
+  cmd('guideRotate', 'Path', 'Rotate Guide 90°', '', () => { const k = selGuide(); if (k >= 0) window.dispatchEvent(new CustomEvent('ff-guide-rot', { detail: { k } })); }, { enabled: () => selGuide() >= 0 });
+  hooks.ctx.push((d, ids) => { if (d.where === 'font' || !isEdit()) return ids; const L0 = activeLayer(); if (selGuide() >= 0) return ids.concat(['-', 'guideLock', 'guideMeasure', 'guideRotate']); if (L0 && (L0.guides || []).some((g) => g.locked)) return ids.concat(['-', 'guideUnlockAll']); return ids; });
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
@@ -1306,6 +1314,9 @@ function onKey(e) {
 }
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
 function tabNode(d) {
+  { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && (cur[0][0] === 'a' || cur[0][0] === 'g')) { /* wie Glyphs: Tab/Umschalt+Tab läuft durch Anker bzw. Hilfslinien */
+    if (cur[0][0] === 'a') { const ks = (L0.anchors || []).map((a, i) => 'a:' + i); const i = ks.indexOf(cur[0]); if (ks.length) { app.sel = new Set([ks[(i + d + ks.length) % ks.length]]); changed('sel'); } return; }
+    const ks = (L0.guides || []).map((g, i) => (g.locked ? null : 'g:' + i)).filter(Boolean); const i = ks.indexOf(cur[0]); if (ks.length) { app.sel = new Set([ks[(i + d + ks.length) % ks.length]]); changed('sel'); } return; } }
   { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && cur[0][0] === 'k' && L0.components.length) { const k = +cur[0].split(':')[1]; app.sel = new Set(['k:' + ((k + d + L0.components.length) % L0.components.length)]); changed('sel'); return; } } // Komponente gewählt: Tab wechselt zur nächsten (wie Glyphs)
   // wie Glyphs: Punkte und Griffe in Pfadreihenfolge (auch Null-Griffe an Kurven), Umschalt+Tab rückwärts
   const L = activeLayer(); if (!L) return; const all = []; const eq = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;

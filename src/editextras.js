@@ -322,3 +322,22 @@ export function initEditExtras() {
   initInfoLocks(); annoBar();
 }
 export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo };
+
+// ---------- Messhilfslinien (wie Glyphs „Measurement Guide“): Abstände zwischen allen Schnittpunkten entlang der Hilfslinie ----------
+function guideCrossings(paths, gd) {
+  const a = (+gd.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const R = (q) => { const dx = q[0] - gd.x, dy = q[1] - gd.y; return [dx * c + dy * s, -dx * s + dy * c]; };
+  const rp = paths.map((P) => ({ closed: P.closed, pts: P.pts.map((q) => ({ a: R(q.a), l: R(q.l), r: R(q.r) })) }));
+  return crossings(rp, 0).map((t) => [gd.x + t * c, gd.y + t * s, t]);
+}
+export function drawMeasureGuide(ctx, gd, paths, T) {
+  const xs = guideCrossings(paths, gd); if (xs.length < 2) return;
+  for (let i = 0; i < xs.length - 1; i++) { const A = T(xs[i]), B = T(xs[i + 1]); if (Math.hypot(B[0] - A[0], B[1] - A[1]) < 18) continue; const ink = i % 2 === 0;
+    pill(ctx, fmt(xs[i + 1][2] - xs[i][2]), (A[0] + B[0]) / 2, (A[1] + B[1]) / 2, ink ? '#1a9e75' : 'rgba(221,245,236,0.95)', ink ? '#fff' : '#12634b'); }
+  for (const q of xs) { const P = T(q); ctx.beginPath(); ctx.arc(P[0], P[1], 2.6, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
+}
+evHooks.activeOver.push((ctx, it, T, L) => {
+  if (app.settings.showGuides === false || !L) return; const paths = app.font.flatPaths(it.name, app.master);
+  for (const gd of (L.guides || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
+  for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
+});

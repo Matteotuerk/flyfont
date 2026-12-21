@@ -300,7 +300,7 @@ function drawActive(it, T) {
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)], A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
     const on = app.sel.has('g:' + k); ctx.strokeStyle = on ? C.sel : 'rgba(26,150,140,0.85)'; ctx.lineWidth = on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-    ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke();
+    if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
   const SH = app.settings.showHandles !== false && nodesFg();
@@ -476,7 +476,7 @@ function hit(p, opts = {}) {
   if (opts.noSeg) return null;
   L.paths.forEach((Pp, ci) => { if (pathOff(Pp, ci)) return; for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
   if (best) return best;
-  if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
+  if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { if (gd.locked) return; const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
   { const pk = partAt(L, p); if (pk >= 0) return { type: 'part', k: pk }; } // Bauteil (Corner/Cap/Segment/Brush) anklicken wie Glyphs (parts.js)
   // Komponente / Fläche
@@ -556,7 +556,7 @@ function onDbl(e) {
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
   }
   if (h && h.type === 'comp') { const c = activeLayer().components[h.k]; openGlyphInTab(c.ref, true); return; }
-  if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent('ff-guide-edit', { detail: { k: h.k } })); return; }
+  if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent(e.altKey ? 'ff-guide-edit' : 'ff-guide-rot', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick dreht um 90°, Alt+Doppelklick = Werte */
   if (it && it.i !== t.active) { t.active = it.i; app.sel.clear(); changed('active'); }
 }
 function onWheel(e) {
