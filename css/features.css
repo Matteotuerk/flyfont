@@ -172,3 +172,15 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 /* Glyph-Inspector: aufklappbarer Bereich „More“ (Production Name, Script, Category …) */
 .giMore { margin: 4px 0 2px; } .giMore summary { cursor: pointer; color: #5a6270; font-size: 12px; padding: 2px 0; } .giMore[open] summary { color: #2f6fdf; }
 .psModes .chk, .psParts .chk { display: block; margin: 3px 0; } .psParts .chk.sub { margin-left: 22px; }
+/* Feature-Code-Editor: farbige Ebene hinter durchsichtiger Textarea */
+.feaEd { position: relative; flex: 1; overflow: hidden; background: #fff; }
+.feaEd .feaHl, .feaEd .feaTa { position: absolute; inset: 0; margin: 0; padding: 8px 10px; font: 12px/18px Consolas, "Cascadia Mono", monospace; white-space: pre; tab-size: 4; overflow: auto; box-sizing: border-box; }
+.feaEd .feaHl { color: #1d232c; pointer-events: none; overflow: hidden; }
+.feaEd .feaTa { color: transparent; background: transparent; caret-color: #17171a; z-index: 1; }
+.feaEd .feaTa::selection { background: rgba(47, 111, 223, 0.22); color: transparent; }
+.feaHl .fk { color: #2f6fdf; } .feaHl .fc { color: #8a93a3; font-style: italic; } .feaHl .fl { color: #7a3db8; } .feaHl .fn { color: #b5541c; } .feaHl .fg { color: #0f7a6c; font-weight: 600; } .feaHl .ft { color: #0f8a7a; background: #e7f6f3; border-radius: 3px; } .feaHl .fs { color: #a0522d; }
+.feaHl .feErrLine { display: inline-block; min-width: 100%; background: #fde4e4; } .feaNums .feErrNum { color: #e5484d; font-weight: 700; }
+.feaAc { position: absolute; z-index: 3; min-width: 180px; max-width: 320px; background: #fff; border: 1px solid #d5e2f7; border-radius: 8px; box-shadow: 0 6px 20px rgba(40, 70, 120, 0.14); padding: 3px; font: 12px Consolas, "Cascadia Mono", monospace; }
+.feaAcI { padding: 3px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .feaAcI.on { background: #e3ecfb; color: #1f4fa8; } .feaAcI i { color: #8a93a3; font-size: 10px; font-family: system-ui, "Segoe UI", sans-serif; }
+#feaSnipMenu button { display: block; width: 100%; text-align: left; padding: 4px 10px; border: 0; background: none; border-radius: 5px; cursor: pointer; } #feaSnipMenu button:hover { background: #e3ecfb; }
+.fiSideBar { flex-wrap: wrap; } .fiSideBar .pbtn { white-space: nowrap; height: 26px; }
