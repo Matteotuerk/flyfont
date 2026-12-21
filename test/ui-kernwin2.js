@@ -40,6 +40,17 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.keyboard.press('Escape'); await sleep(150);
   await F(() => window.__ff.runCmd('undo')); await sleep(150);
   ok(await F(() => { const f = window.__ff.app.font; return f.project.kerning.length === 3 && f.glyph('I').rightGroup === 'I'; }), 'Strg+Z nimmt alles inkl. Umbenennen zurück');
+  /* Suchmodi und nur ausgewählte Glyphen */
+  await F(() => { window.__ff.app.font.project.kerning = [{ left: 'A', right: 'h', value: -5, mv: {} }, { left: 'Adieresis', right: 'h', value: -6, mv: {} }, { left: 'h', right: 'A', value: -7, mv: {} }]; window.__ff.runCmd('kerningTable'); }); await sleep(200);
+  const shown = () => F(() => [...document.querySelectorAll('.kwTable tr[data-row]')].map((r) => r.children[1].textContent + '|' + r.children[2].textContent).sort().join(' '));
+  const mode = (m, q) => F((m, q) => { const s = document.getElementById('kwMode'); s.value = m; s.dispatchEvent(new Event('change', { bubbles: true })); const i = document.getElementById('kwL'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); }, m, q);
+  await mode('contains', 'A'); await sleep(80); ok(await shown() === 'Adieresis|h A|h', 'enthält A: ' + await shown());
+  await mode('is', 'A'); await sleep(80); ok(await shown() === 'A|h', 'ist genau A');
+  await mode('ends', 'is'); await sleep(80); ok(await shown() === 'Adieresis|h', 'endet mit is');
+  await mode('not', 'A'); await sleep(80); ok(await shown() === 'h|A', 'enthält nicht A');
+  await mode('contains', ''); await F(() => { window.__ff.app.fontSel = new Set(['Adieresis']); const c = document.getElementById('kwOnlySel'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(80);
+  ok(await shown() === 'Adieresis|h', 'nur ausgewählte Glyphen');
+  await F(() => document.getElementById('sheet').click()); await sleep(100);
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

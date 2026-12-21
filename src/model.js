@@ -19,7 +19,7 @@ export class Font {
     this.reindex();
   }
   get masters() { return this.project.masters.map((m) => m.name); }
-  reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) if (g.unicode != null) this.byUni.set(g.unicode, g); }
+  reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) { if (g.unicode != null) this.byUni.set(g.unicode, g); for (const u of g.moreUnicodes || []) if (!this.byUni.has(u)) this.byUni.set(u, g); } }
   glyph(name) { return this.byName.get(name); }
   layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) { if (!this.masters.includes(master)) return null; g.layers[master] = newLayer(this.defaultWidth(g)); } return g.layers[master]; }
   // Ebenen-Schlüssel: Mastername oder Sonder-Ebene (Brace „{500}“, Bracket „Bold [600‹]“, Smart-Pol „Regular #Breite=oben“, Sicherung „~…“)
@@ -87,8 +87,11 @@ export class Font {
       const s = (project.glyphSettings || {})[name] || {}; const raw = rawBy.get(name);
       const info = GW.glyphInfo(name) || {};
       let uni = info.unicode != null ? info.unicode : null;
-      if (s.unicode) { const v = parseInt(String(s.unicode).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) uni = v; }
+      let moreUni = null;
+      if (s.unicode) { const all = String(s.unicode).split(/[ ,]+/).map((x) => parseInt(x.replace(/^U\+/i, ''), 16)).filter((v) => !isNaN(v)); /* mehrere Unicodes je Glyphe wie Glyphs; der aus dem Namen kommt zuerst */
+        if (all.length && info.unicode != null && !name.includes('.') && !all.includes(info.unicode)) all.unshift(info.unicode); if (all.length) { uni = all[0]; if (all.length > 1) moreUni = all.slice(1); } }
       const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '' };
+      if (moreUni) g.moreUnicodes = moreUni;
       if (s.export === false) g.export = false;
       for (const k of ['lsb', 'rsb', 'width']) if (typeof s[k] === 'string' && /^=/.test(s[k])) g.keys[k] = s[k];
       for (const k of Object.keys(raw ? raw.layers : {}).concat(Object.keys(s.components || {}))) if (!masters.includes(k) && !g.extraLayers) g.extraLayers = {};
@@ -132,7 +135,7 @@ export class Font {
       const s = { ...(g.extra || {}) };
       if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
       const info = GW.glyphInfo(g.name) || {};
-      if (g.unicode != null && g.unicode !== info.unicode) s.unicode = g.unicode.toString(16).toUpperCase().padStart(4, '0');
+      if (g.unicode != null && (g.unicode !== info.unicode || (g.moreUnicodes && g.moreUnicodes.length))) s.unicode = [g.unicode, ...(g.moreUnicodes || [])].map((u) => u.toString(16).toUpperCase().padStart(4, '0')).join(' ');
       if (g.export === false) s.export = false;
       s.masterMetrics = {}; const comps = {}; let anyComp = false;
       const raw = { name: g.name, layers: {} };

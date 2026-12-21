@@ -62,24 +62,47 @@ function readKerning(ot, nameOf, glyphs) {
   for (const g of glyphs) { if (groupL.has(g.name)) g.rightGroup = groupL.get(g.name); if (groupR.has(g.name)) g.leftGroup = groupR.get(g.name); }
   return [...pairs].map(([k, v]) => { const [left, right] = k.split('|'); return { left, right, value: v }; });
 }
-// Einfache GSUB-Regeln (einzeln, Alternativen, Ligaturen) als Feature-Code
+// GSUB als Feature-Code: einzeln, mehrfach, Alternativen, Ligaturen und verkettete Kontext-Regeln (alle drei Formate);
+// Lookups, auf die eine Kontext-Regel verweist, stehen als eigene „lookup IMP_n“-Blöcke im Präfix
+const classGlyphs = (cd, cls) => { if (!cd) return []; if (cd.format === 1) return (cd.classes || []).map((c, i) => (c === cls ? cd.startGlyph + i : -1)).filter((x) => x >= 0); return (cd.ranges || []).filter((r) => r.value === cls || r.classId === cls).flatMap((r) => Array.from({ length: r.end - r.start + 1 }, (_, i) => r.start + i)); };
 function readFeatures(ot, nameOf) {
   const gsub = ot.tables.gsub; if (!gsub || !gsub.lookups) return { code: '', skipped: 0 };
-  let code = ''; let skipped = 0; const byTag = new Map();
+  let skipped = 0; const byTag = new Map(); const standalone = new Map();
   for (const f of gsub.features || []) { if (!byTag.has(f.tag)) byTag.set(f.tag, new Set()); for (const i of f.feature.lookupListIndexes) byTag.get(f.tag).add(i); }
+  const grp = (ids) => (ids.length === 1 ? nameOf(ids[0]) : '[' + ids.map(nameOf).join(' ') + ']');
+  const typeOf = (lk) => (lk.lookupType === 7 ? ((lk.subtables[0] || {}).extension || {}).lookupType || 7 : lk.lookupType);
+  const simple = (i) => { const lk = gsub.lookups[i]; const out = []; if (!lk) return out; const t = typeOf(lk);
+    for (const st of subtablesOf(lk)) { if (!st) continue; const cov = covGlyphs(st.coverage);
+      if (t === 1) cov.forEach((g, ci) => { const to = st.substFormat === 1 ? (g + st.deltaGlyphId) & 0xffff : st.substitute[ci]; if (to != null) out.push('sub ' + nameOf(g) + ' by ' + nameOf(to) + ';'); });
+      else if (t === 2) cov.forEach((g, ci) => { const sq = st.sequences && st.sequences[ci]; if (sq) out.push('sub ' + nameOf(g) + ' by ' + (sq.length ? sq.map(nameOf).join(' ') : 'NULL') + ';'); });
+      else if (t === 3) cov.forEach((g, ci) => { const alts = st.alternateSets && st.alternateSets[ci]; if (alts && alts.length) out.push('sub ' + nameOf(g) + ' from [' + alts.map(nameOf).join(' ') + '];'); });
+      else if (t === 4) cov.forEach((g, ci) => { for (const lg of (st.ligatureSets && st.ligatureSets[ci]) || []) out.push('sub ' + [g, ...lg.components].map(nameOf).join(' ') + ' by ' + nameOf(lg.ligGlyph) + ';'); });
+      else return null; }
+    return out; };
+  const ref = (li) => { if (!standalone.has(li)) { const body = simple(li); standalone.set(li, body && body.length ? body : null); } return standalone.get(li) ? 'IMP_' + li : null; };
+  /* eine Kontext-Regel: back/input/ahead = Listen von Glyphenlisten (back schon in Lesereihenfolge) */
+  const ctxLine = (back, input, ahead, recs) => { if ([...back, ...input, ...ahead].some((x) => !x.length)) return null;
+    const at = new Map(); for (const r of recs || []) { const n = ref(r.lookupListIndex); if (!n) return null; at.set(r.sequenceIndex, (at.get(r.sequenceIndex) || []).concat(n)); }
+    if (!at.size) return 'ignore sub ' + [...back.map(grp), ...input.map((x) => grp(x) + "'"), ...ahead.map(grp)].join(' ') + ';';
+    return 'sub ' + [...back.map(grp), ...input.map((x, k) => grp(x) + "'" + (at.has(k) ? at.get(k).map((n) => ' lookup ' + n).join('') : '')), ...ahead.map(grp)].join(' ') + ';'; };
+  const context = (i) => { const lk = gsub.lookups[i]; const out = []; let bad = 0;
+    for (const st of subtablesOf(lk)) { if (!st) continue; let lines = [];
+      if (st.substFormat === 3) lines.push(ctxLine((st.backtrackCoverage || []).map(covGlyphs).reverse(), (st.inputCoverage || []).map(covGlyphs), (st.lookaheadCoverage || []).map(covGlyphs), st.lookupRecords));
+      else if (st.substFormat === 1) covGlyphs(st.coverage).forEach((g, ci) => { for (const r of (st.chainRuleSets || [])[ci] || []) lines.push(ctxLine(r.backtrack.slice().reverse().map((x) => [x]), [[g], ...r.input.map((x) => [x])], r.lookahead.map((x) => [x]), r.lookupRecords)); });
+      else if (st.substFormat === 2) { const cov = new Set(covGlyphs(st.coverage)); (st.chainClassSet || []).forEach((set, cls) => { if (!set || !set.length) return; const first = classGlyphs(st.inputClassDef, cls).filter((g) => cov.has(g)); if (!first.length) return;
+        for (const r of set) { const C = (cd, list) => list.map((c) => (c === 0 ? [] : classGlyphs(cd, c))); lines.push(ctxLine(C(st.backtrackClassDef, r.backtrack.slice().reverse()), [first, ...C(st.inputClassDef, r.input)], C(st.lookaheadClassDef, r.lookahead), r.lookupRecords)); } }); }
+      for (const l of lines) if (l) out.push(l); else bad++; }
+    return { out, bad }; };
+  let code = '';
   for (const [tag, idx] of byTag) {
     const lines = [];
-    for (const i of idx) { const lk = gsub.lookups[i]; if (!lk) continue; const t = lk.lookupType === 7 ? ((lk.subtables[0] || {}).extension || {}).lookupType || 7 : lk.lookupType;
-      for (const st of subtablesOf(lk)) {
-        if (!st) continue; const cov = covGlyphs(st.coverage);
-        if (t === 1) cov.forEach((g, ci) => { const to = st.substFormat === 1 ? g + st.deltaGlyphId : st.substitute[ci]; if (to != null) lines.push('sub ' + nameOf(g) + ' by ' + nameOf(to) + ';'); });
-        else if (t === 3) cov.forEach((g, ci) => { const alts = st.alternateSets && st.alternateSets[ci]; if (alts && alts.length) lines.push('sub ' + nameOf(g) + ' from [' + alts.map(nameOf).join(' ') + '];'); });
-        else if (t === 4) cov.forEach((g, ci) => { for (const lg of (st.ligatureSets && st.ligatureSets[ci]) || []) lines.push('sub ' + [g, ...lg.components].map(nameOf).join(' ') + ' by ' + nameOf(lg.ligGlyph) + ';'); });
-        else skipped++;
-      } }
+    for (const i of [...idx].sort((a, b) => a - b)) { const lk = gsub.lookups[i]; if (!lk) continue; const t = typeOf(lk);
+      if (t === 6) { const c = context(i); skipped += c.bad ? 1 : 0; if (c.out.length) { lines.push('lookup ' + tag + '_ctx' + i + ' {'); lines.push(...c.out.map((l) => '    ' + l)); lines.push('} ' + tag + '_ctx' + i + ';'); } continue; }
+      const b = simple(i); if (b === null) { skipped++; continue; } lines.push(...b); }
     if (lines.length) code += 'feature ' + tag + ' {\n' + [...new Set(lines)].map((l) => '    ' + l).join('\n') + '\n} ' + tag + ';\n\n';
   }
-  return { code: code.trim(), skipped };
+  const pre = [...standalone].filter(([, b]) => b).map(([li, b]) => 'lookup IMP_' + li + ' {\n' + b.map((l) => '    ' + l).join('\n') + '\n} IMP_' + li + ';').join('\n\n');
+  return { code: ((pre ? pre + '\n\n' : '') + code).trim(), skipped };
 }
 const nm = (ot, id) => { const n = ot.names; const e = (n.windows && n.windows[id]) || (n.macintosh && n.macintosh[id]) || n[id]; return e ? e.en || Object.values(e)[0] : ''; };
 // PostScript-Hinting-Werte aus dem CFF Private DICT: Ausrichtungszonen → Overshoots je Metrik, StdHW/StdVW + StemSnap → Stämme, BlueScale/Shift/Fuzz → Master-Parameter
@@ -135,7 +158,8 @@ export function fontFromOpenType(bytes, fileName) {
     const g = ot.glyphs.get(i); const name = nameOf(i); if (name === '.notdef' || name === '.null') continue;
     let paths = []; try { paths = commandsToPaths((g.path && g.path.commands) || []); } catch (e) { warnings.push('Could not read outlines of ' + name); }
     const uni = g.unicode != null ? g.unicode : null;
-    glyphs.push({ name, unicode: uni, layers: { [m]: { width: g.advanceWidth || 0, paths, components: [], anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' });
+    const more = (g.unicodes || []).filter((u) => u !== uni); /* mehrere Unicodes je Glyphe behalten */
+    glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: [], anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' });
   }
   if (ot.outlinesFormat === 'truetype' && glyphs.some((g) => /\.\d{3}$/.test(g.name))) warnings.push('Some glyph names were duplicated and got a number.');
   const f = new Font(project, glyphs);

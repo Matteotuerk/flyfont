@@ -245,3 +245,10 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .smpWin .smpList { overflow: auto; padding: 4px 0; } .smpWin .smpRow { padding: 4px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .smpWin .smpRow:hover { background: #eef3fc; } .smpWin .smpRow.on { background: #e3ecfb; color: #2f6fdf; } .smpWin .smpGroup { font-weight: 600; margin: 8px 12px 2px; color: #2f4d8a; }
 .smpWin .tpIcon { border: 0; background: #e3ecfb; color: #2f6fdf; padding: 3px 5px; border-radius: 5px; cursor: pointer; display: flex; }
+#feaSnipMenu .snipOwn { display: flex; }
+#feaSnipMenu .snipOwn button:first-child { flex: 1; }
+#feaSnipMenu .snipDel { flex: 0 0 auto; color: var(--mut); }
+#feaSnipMenu .snipSave { display: flex; gap: 4px; padding: 4px 8px; }
+#feaSnipMenu .snipSave input { flex: 1; min-width: 140px; }
+#feaSnipMenu hr { border: 0; border-top: 1px solid var(--line2); margin: 4px 0; }
+#feaSnipMenu { z-index: 95; max-height: 80vh; overflow-y: auto; }

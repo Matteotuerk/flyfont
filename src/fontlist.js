@@ -1,4 +1,5 @@
 // Ductus – Schriftübersicht: Listenansicht (Tabelle, sortierbar, bearbeitbar, Reihenfolge ziehen), eigene Seitenleisten-Filter, Glyphen sortieren
+import { uniText, parseUniText, setUnicodes, groupNameError } from './unicodes.js';
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
 import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat } from './fontview.js';
@@ -28,7 +29,7 @@ const ALL_COLS = [
   { k: 'color', l: '', w: 22 },
   { k: 'char', l: 'Char', w: 44, get: (g) => (g.unicode != null ? String.fromCodePoint(g.unicode) : '') },
   { k: 'name', l: 'Name', w: 170, get: (g) => g.name, edit: 1 },
-  { k: 'unicode', l: 'Unicode', w: 72, get: (g) => (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : ''), edit: 1 },
+  { k: 'unicode', l: 'Unicode', w: 72, get: (g) => uniText(g), edit: 1 },
   { k: 'cat', l: 'Category', w: 96, get: (g) => catOf(g).split('/')[0] },
   { k: 'script', l: 'Script', w: 76, get: (g) => (GWI(g.name).script || '') },
   { k: 'subcat', l: 'Subcategory', w: 100, get: (g) => (GWI(g.name).subCategory || '') },
@@ -126,7 +127,8 @@ function onEdit(e) {
   const t = e.target; const k = t.dataset.fe; const r = t.closest('[data-row]'); if (!k || !r) return; const g = app.font.glyph(r.dataset.row); if (!g) return; const v = t.value != null ? t.value.trim() : '';
   if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; if (t.checked) delete x.export; else x.export = false; } }); build(); return; }
   if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
-  if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
+  if (k === 'unicode') { const r = parseUniText(v, app.font, g); if (r.err) { toast(r.err, 'err'); build(); return; } editFont('Unicode', () => { setUnicodes(g, r.list); }); app.font.reindex(); build(); return; }
+  if ((k === 'leftGroup' || k === 'rightGroup') && groupNameError(v)) { toast(groupNameError(v), 'err'); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
   /* weitere Spalten: Produktionsname, Sortiername, Richtung, Tags (Komma), Komponenten (Namen mit Komma) */
   if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags' }[k]; let val = v;

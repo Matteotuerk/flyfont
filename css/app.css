@@ -604,3 +604,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #findIns li em { font-style: normal; color: var(--mut); font-size: 11px; }
 #findIns li.on { background: var(--accSoft); color: var(--accInk); }
 #findIns .fiFt { padding: 4px 10px 8px; font-size: 11px; }
+.pmFilter { display: flex; gap: 6px; margin: 8px 0; }
+.pmFilter input { flex: 1; }
+.pmRow[hidden], .pmNone[hidden] { display: none; }
