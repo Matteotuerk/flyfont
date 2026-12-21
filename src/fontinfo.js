@@ -146,6 +146,8 @@ const CP = [
   { n: 'Use Extension Kerning', d: 'Writes the GPOS lookups as extension lookups (32-bit offsets), for very large kerning.', t: 'bool' },
   { n: 'Write DisplayStrings', d: 'Off (0): the texts of the Edit tabs are not saved in the file (DisplayStrings).', t: 'bool', fx: 1 },
   { n: 'Ignore custom GlyphData file', d: 'This font uses only the built-in glyph data, not your own GlyphData (Glyph › Custom GlyphData…). Takes effect when the font is opened.', t: 'bool', fx: 1 },
+  { n: 'Fit Curve Panel Settings', d: 'Lowest and highest tension of the Fit Curve palette for this font, e.g. "56;75".', t: 'str', fx: 1 },
+  { n: 'Update Features', d: 'Automatic feature code is always created anew when the file is opened, instead of the code stored in the file.', t: 'bool', fx: 1 },
   { n: 'InterpolationWeightY', d: 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
@@ -174,6 +176,8 @@ const CPM = [
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
+  ['TrueType Keep GlyphOrder', 'Keeps the glyph order of the file; only space moves up behind .notdef. Without it NULL, CR and space come first.', 'bool'],
+  ['Local Interpolation', 'Interpolates some glyphs at another place, e.g. "120; include: a, g, s" (one value per axis, then include: and the glyph names).', 'str'],
   ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
   ['Webfont Only', 'Leaves out glyph names, Mac names and family grouping names in this instance.', 'bool'],
   ['Export vmtx Table', 'Writes (on) or removes (off) vertical metrics in this instance.', 'bool'],

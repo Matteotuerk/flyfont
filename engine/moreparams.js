@@ -1,6 +1,6 @@
 // Ductus – weitere Custom Parameters mit Export-Wirkung (Handbuch-Abgleich G2)
 // prepParams: vor dem Bauen am Projekt; postParams: danach an den fertigen Tabellen.
-import { readTables, writeTables } from './fontbuilder.js';
+import { readTables, writeTables, interpolateRaw } from './fontbuilder.js';
 import * as opentype from 'opentype.js';
 import { charFromName } from './names.js';
 
@@ -40,6 +40,23 @@ export function weightYOf(project, inst) {
   const own = ((inst && inst.customParams) || []).find((c) => c && c.name === 'InterpolationWeightY' && !c.disabled);
   const v = own ? own.value : cp(project, 'InterpolationWeightY');
   return v !== undefined && v !== '' && !isNaN(+v) ? +v : null;
+}
+
+// „Local Interpolation“ (Instanz oder Schrift): "120; include: a, g, s" bzw. je Achse ein Wert ("120; 80; include: …").
+// Die genannten Glyphen werden an diesem Ort interpoliert: alle Master-Ebenen bekommen dafür die Form von dort.
+export function localInterpolationRaws(project, inst, raws, warnings = []) {
+  const own = ((inst && inst.customParams) || []).filter((c) => c && c.name === 'Local Interpolation' && !c.disabled).map((c) => c.value);
+  const all = own.concat((project.customParams || []).filter((c) => c && c.name === 'Local Interpolation' && !c.disabled).map((c) => c.value));
+  if (!all.length) return raws;
+  const ms = (project.masters || []).map((m) => ({ ...m, loc: +m.loc })); if (ms.length < 2) return raws;
+  const multi = (project.axes || []).length > 1; const map = new Map();
+  for (const v of all) { const parts = String(v).split(';').map((x) => x.trim()).filter(Boolean); const k = parts.findIndex((x) => /^include\s*:/i.test(x)); if (k < 1) { warnings.push('Local Interpolation: “' + v + '” not understood (e.g. "120; include: a, g").'); continue; }
+    const nums = parts.slice(0, k).map(Number); if (nums.some(isNaN)) { warnings.push('Local Interpolation: “' + v + '” needs numbers before include:.'); continue; }
+    for (const g of parts[k].replace(/^include\s*:/i, '').split(/[\s,]+/).filter(Boolean)) if (!map.has(g)) map.set(g, multi ? nums : nums[0]); }
+  if (!map.size) return raws;
+  /* Seitenabstände pro Master (masterMetrics) gelten für diese Glyphen nicht: die Form vom lokalen Ort bringt ihre Abstände mit */
+  const gs = Object.assign({}, project.glyphSettings || {}); for (const n of map.keys()) if (gs[n] && gs[n].masterMetrics) { gs[n] = Object.assign({}, gs[n]); delete gs[n].masterMetrics; } project.glyphSettings = gs;
+  return raws.map((r) => { if (!map.has(r.name)) return r; const g = interpolateRaw(r, ms, map.get(r.name), warnings, true); const layers = {}; /* nur Master-Ebenen, alle mit der Form vom lokalen Ort (Zwischen-/Wechsel-Ebenen würden sonst mitmischen) */ for (const m of ms) if (r.layers[m.name]) layers[m.name] = Object.assign({}, r.layers[m.name], g, { masterPair: undefined }); return { ...r, layers }; });
 }
 
 // ---- nach dem Bauen ----
@@ -97,4 +114,4 @@ function filterName(t, keep) {
   return out;
 }
 
-export const MORE_PARAMS = ['DisableAllAutomaticBehaviour', 'Color Layers to SVG', 'InterpolationWeightY', 'Export vmtx Table', 'vheaVertAscender', 'vheaVertDescender', 'vheaVertLineGap', 'Webfont Only', 'Ignore Vertical Hints', 'Use Arabic Presentation Form Unicodes', 'Keep Kerning in one Lookup', 'Use Extension Kerning'];
+export const MORE_PARAMS = ['DisableAllAutomaticBehaviour', 'Color Layers to SVG', 'InterpolationWeightY', 'Export vmtx Table', 'vheaVertAscender', 'vheaVertDescender', 'vheaVertLineGap', 'Webfont Only', 'Ignore Vertical Hints', 'Use Arabic Presentation Form Unicodes', 'Keep Kerning in one Lookup', 'Use Extension Kerning', 'Local Interpolation'];

@@ -1322,6 +1322,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   let exported = glyphs.filter((g) => g.settings.export !== false && g.name !== '.notdef' && !(g.name.startsWith('_') && g.settings.export !== true) && !removed(g.name));
   const order = project.glyphOrder && project.glyphOrder.length ? project.glyphOrder.map(normalizeName) : [];
   if (order.length) exported = exported.slice().sort((a, b) => { const ia = order.indexOf(a.name), ib = order.indexOf(b.name); return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib); });
+  /* wie Glyphs: nach .notdef kommen NULL, CR und space nach vorn; „TrueType Keep GlyphOrder“ lässt die Reihenfolge der Datei stehen (nur space rückt nach vorn) */
+  { const keepGO = (project.customParams || []).some((c) => c && c.name === 'TrueType Keep GlyphOrder' && !c.disabled && c.value !== false && +c.value !== 0 && c.value !== '0');
+    const front = keepGO ? ['space'] : ['NULL', '.null', 'CR', 'space']; const lead = front.map((n) => exported.find((g) => g.name === n)).filter(Boolean);
+    if (lead.length) exported = lead.concat(exported.filter((g) => !lead.includes(g))); }
   const notdefSrc = map['.notdef'];
   const nd = notdefSrc && notdefSrc.contours.length ? contoursToPath(notdefSrc.contours, metrics['.notdef'].dx) : (() => {
     const p = new opentype.Path(), w = project.unitsPerEm * 0.5, h = +project.capHeight;

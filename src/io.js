@@ -3,7 +3,7 @@ import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
-import { prepParams, postParams } from '../engine/moreparams.js';
+import { prepParams, postParams, localInterpolationRaws } from '../engine/moreparams.js';
 import { incompatible } from './compat.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
@@ -109,7 +109,8 @@ export function exportFonts(opts) {
     const pj = prepParams(buildProject(instanceProject(project, inst0)), names); const out = instanceOutput(inst0);
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
-    const r = GW.buildFont(pj, raws, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
+    const pjI = { ...pj }; const rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
+    const r = GW.buildFont(pjI, rawsI, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
     const pst = (b, o) => { try { return postParams(applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)), pj); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));

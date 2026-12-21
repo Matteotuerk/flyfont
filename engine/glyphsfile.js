@@ -982,11 +982,12 @@ export function parseGlyphsFile(text, opts = {}) {
     for (const p of pf) parts.push(p.name && !(pf.length === 1 && /^(Präfix|Prefix)$/.test(p.name)) ? '# Prefix: ' + p.name + '\n' + (p.code || '') : (p.code || '')); }
   for (const c of d.classes || []) if (!c.disabled) parts.push('@' + c.name + ' = [' + (c.code || '') + '];');
   // Automatische Features: den in der Datei gespeicherten Code übernehmen (wie fontmake); fehlende Tags erzeugt die Automatik
-  for (const f of d.features || []) if (!f.disabled && (!f.automatic || (f.code && f.code.trim() && !/^#\s*Automatic Code\s*$/i.test(f.code.trim())))) parts.push('feature ' + (f.tag || f.name) + ' {\n' + (f.code || '') + '\n} ' + (f.tag || f.name) + ';');
+  const updFea = (() => { const v = cp(d.customParameters, 'Update Features'); return v !== undefined && v !== 0 && v !== '0' && v !== false; })(); /* „Update Features“: automatische Features immer neu erzeugen statt den gespeicherten Code zu nehmen */
+  for (const f of d.features || []) if (!f.disabled && !(updFea && f.automatic) && (!f.automatic || (f.code && f.code.trim() && !/^#\s*Automatic Code\s*$/i.test(f.code.trim())))) parts.push('feature ' + (f.tag || f.name) + ' {\n' + (f.code || '') + '\n} ' + (f.tag || f.name) + ';');
   for (const f of d.features || []) if (f.notes && String(f.notes).trim()) { project.featureNotes = project.featureNotes || {}; project.featureNotes[f.tag || f.name] = String(f.notes); }
   for (const f of d.features || []) { const lb = (f.labels || []).find((x) => x.language === 'dflt') || (f.labels || [])[0]; if (lb && /^ss\d\d$/.test(f.tag || '')) { project.ssNames = project.ssNames || {}; project.ssNames[f.tag] = String(lb.value); } }
   project.features = parts.join('\n\n');
-  if ((d.features || []).some((f) => f.automatic)) warnings.push('Automatische Features aus Glyphs: gespeicherter Code übernommen. Wenn du Glyphen ergänzt, lösche das Feature im Features-Tab, dann erzeugt die Automatik es neu.');
+  if (!updFea && (d.features || []).some((f) => f.automatic)) warnings.push('Automatische Features aus Glyphs: gespeicherter Code übernommen. Wenn du Glyphen ergänzt, lösche das Feature im Features-Tab, dann erzeugt die Automatik es neu.');
 
   // Instanzen
   project.instances = (d.instances || []).filter((it) => it.type !== 'variable').map((it) => {
