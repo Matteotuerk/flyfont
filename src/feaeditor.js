@@ -1,6 +1,7 @@
 // Ductus – Feature-Code-Editor: Farben, Fehler in der Zeile, Vorschläge beim Tippen, Bausteine
 // Technik: farbiges <pre> hinter der Textarea (Text der Textarea durchsichtig, Cursor sichtbar).
 const KW = new Set(['feature', 'lookup', 'sub', 'substitute', 'by', 'from', 'pos', 'position', 'enum', 'enumerate', 'ignore', 'rsub', 'reversesub', 'script', 'language', 'languagesystem', 'lookupflag', 'markClass', 'anchor', 'table', 'include', 'useExtension', 'exclude_dflt', 'include_dflt', 'required', 'NULL', 'RightToLeft', 'IgnoreMarks', 'IgnoreBaseGlyphs', 'IgnoreLigatures', 'MarkAttachmentType', 'UseMarkFilteringSet', 'featureNames', 'name', 'sizemenuname', 'parameters', 'cvParameters', 'FeatUILabelNameID', 'FeatUITooltipTextNameID', 'SampleTextNameID', 'ParamUILabelNameID', 'Character', 'condition', 'mark', 'base', 'ligature', 'cursive', 'ligComponent', 'contourpoint', 'device', 'delete', 'standalone']);
+import { tokenAt, tokenValue } from './featokens.js';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 export function highlightFea(code, errLines = new Set()) {
   return code.split('\n').map((line, i) => {
@@ -76,6 +77,8 @@ export function enhanceFeaEditor(ta, ctx) {
     else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); acHide(); }
   }, true);
   ta.addEventListener('blur', () => setTimeout(acHide, 150)); ta.addEventListener('click', acHide);
+  /* Alt-Klick auf ein Token: Wert bzw. passende Glyphen zeigen (wie Option-Klick in Glyphs) */
+  ta.addEventListener('click', (e) => { if (!e.altKey) return; const t = tokenAt(ta.value, ta.selectionStart); if (!t) return; e.preventDefault(); showToken(t.text, e.clientX, e.clientY); });
   pop.addEventListener('mousedown', (e) => { const d = e.target.closest('[data-ac]'); if (d) { e.preventDefault(); acTake(+d.dataset.ac); } });
   // ---- Bausteine ----
   const acts = wrap.parentNode.parentNode && wrap.parentNode.parentNode.querySelector('.fiActs');
@@ -89,3 +92,12 @@ export function enhanceFeaEditor(ta, ctx) {
   }
 }
 export { SNIPPETS };
+
+export function showToken(text, x, y) {
+  let m = document.getElementById('feaTokPop'); if (m) m.remove(); m = document.createElement('div'); m.id = 'feaTokPop'; m.className = 'feaPop'; m.style.left = x + 8 + 'px'; m.style.top = y + 12 + 'px';
+  let body; try { const r = tokenValue(text); body = r.kind === 'number' ? '<div class="feaTokVal">= ' + esc(String(r.value)) + '</div><div class="hint">in master ' + esc(String(window.__ff ? window.__ff.app.master : '')) + '</div>' : '<div class="hint">' + r.list.length + ' glyph' + (r.list.length === 1 ? '' : 's') + '</div><div class="feaTokList">' + (r.list.map(esc).join(' ') || '<i>none</i>') + '</div>'; }
+  catch (err) { body = '<div class="feaTokErr">' + esc(String(err.message || err)) + '</div>'; }
+  m.innerHTML = '<div class="feaHead">' + esc(text) + '</div>' + body; document.body.appendChild(m);
+  setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+  return m;
+}

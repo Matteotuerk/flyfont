@@ -307,6 +307,7 @@ export function compileFeatures(code, opts) {
     // ctx: {feature?, lookupName?, flag, cur: aktuelles Lookup, script, lang}
     while (peek() !== '}' && peek() !== undefined) statement(ctx);
     expect('}');
+    if (peek() === ';') { p++; return; } /* Name am Blockende darf fehlen (} ;) wie in Glyphs */
     const nm = next(); if (endName && nm !== endName) warnings.push('Features: block end “' + nm + '” does not match “' + endName + '”.');
     expect(';');
   }
@@ -402,7 +403,9 @@ export function compileFeatures(code, opts) {
     }
     if (left.length === 1 && right.length >= 1) {
       const lk = targetLookup || useLookup(ctx, 'GSUB', 2);
-      for (const g of left[0]) lk.rules.push([g, right.map((r) => r[0])]);
+      /* Klassen in der Mehrfach-Ersetzung paaren sich der Reihe nach; einzelne Glyphen wiederholen sich (wie Glyphs) */
+      left[0].forEach((g, k) => lk.rules.push([g, right.map((r) => (r.length > 1 ? r[k % r.length] : r[0]))]));
+      if (right.some((r) => r.length > 1 && r.length !== left[0].length)) warnings.push('Features: classes in a multiple substitution must have the same number of glyphs.');
       return lk;
     }
     warnings.push('Feature-Code: Ersetzung nicht verstanden.');
@@ -473,14 +476,15 @@ export function compileFeatures(code, opts) {
     if (t === 'pos' || t === 'position') { next(); return guard(() => posRule(ctx, false)); }
     if (t === 'enum' || t === 'enumerate') { next(); next(); return guard(() => posRule(ctx, false, true)); }
     if (t === 'lookupflag') { next(); return lookupflag(ctx); }
-    if (t === 'script') { next(); ctx.script = next(); ctx.lang = 'dflt'; expect(';'); ctx.cur = null; if (ctx.lookupName && ctx.feature) ctx.ownLang = true; else ctx.flag = 0; return; }
+    if (t === 'script') { next(); ctx.script = next(); ctx.lang = 'dflt'; ctx.moreLangs = []; expect(';'); ctx.cur = null; if (ctx.lookupName && ctx.feature) ctx.ownLang = true; else ctx.flag = 0; return; }
     if (t === 'language') {
       next(); let lang = next(); lang = lang === 'dflt' ? 'dflt' : (lang + '    ').slice(0, 4);
-      let excl = false; while (peek() !== ';') { const o = next(); if (o === 'exclude_dflt' || o === 'excludeDFLT') excl = true; }
+      /* mehrere Sprachen in einer Zeile (language AZE TRK;) wie in Glyphs */
+      let excl = false; const more = []; while (peek() !== ';') { const o = next(); if (o === 'exclude_dflt' || o === 'excludeDFLT') excl = true; else if (o !== 'include_dflt' && o !== 'includeDFLT' && o !== 'required' && /^\w{2,4}$/.test(o)) more.push((o + '    ').slice(0, 4)); }
       next();
-      ctx.lang = lang; ctx.cur = null; if (ctx.lookupName && ctx.feature) ctx.ownLang = true;
+      ctx.lang = lang; ctx.moreLangs = more; ctx.cur = null; if (ctx.lookupName && ctx.feature) ctx.ownLang = true;
       // include_dflt: bisherige Standard-Lookups gelten auch für diese Sprache
-      if (!excl && lang !== 'dflt') for (const f of feats.filter((x) => x.tag === ctx.feature && x.script === ctx.script && x.lang === 'dflt')) {
+      if (!excl) for (const lg of [lang].concat(more)) if (lg !== 'dflt') for (const f of feats.filter((x) => x.tag === ctx.feature && x.script === ctx.script && x.lang === 'dflt')) { const lang = lg;
         let g = feats.find((x) => x.tag === f.tag && x.script === ctx.script && x.lang === lang && x.table === f.table);
         if (!g) { g = { tag: f.tag, table: f.table, script: ctx.script, lang, lookups: [] }; feats.push(g); } f.lookups.forEach((r) => { if (!g.lookups.some((q) => q.idx === r.idx)) g.lookups.push(r); });
       }
@@ -491,9 +495,9 @@ export function compileFeatures(code, opts) {
       if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
       while (peek() !== '{') next();
       next();
-      const sub = { feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, created: [], targets: ctx.targets, mfs: undefined };
+      const sub = { feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
       // script/language im Lookup-Block (wie Glyphs' automatisches locl): das Lookup gilt dann nur für diese Sprache (wie feaLib)
-      { const parentTargets = ctx.targets; sub.targets = () => (sub.ownLang ? [[sub.script, sub.lang]] : parentTargets ? parentTargets() : []); }
+      { const parentTargets = ctx.targets; sub.targets = () => (sub.ownLang ? [sub.lang].concat(sub.moreLangs || []).map((l) => [sub.script, l]) : parentTargets ? parentTargets() : []); }
       if (named[name]) warnings.push('Features: lookup “' + name + '” defined twice.');
       named[name] = [];
       block(sub, name);
@@ -560,7 +564,7 @@ export function compileFeatures(code, opts) {
         next(); const tag = next(); if (peek() === 'useExtension') next(); expect('{');
         featureTagsSeen.add(tag);
         const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [] };
-        ctx.targets = () => (ctx.script ? [[ctx.script, ctx.lang]] : allLangSys());
+        ctx.targets = () => (ctx.script ? [ctx.lang].concat(ctx.moreLangs || []).map((l) => [ctx.script, l]) : allLangSys());
         block(ctx, tag);
         if (ctx.aaltFeatures) aaltFrom.push(ctx.aaltFeatures);
         continue;
