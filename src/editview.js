@@ -534,7 +534,7 @@ function onDown(e) {
   if (!act || (it && it.i !== act.i && !hit(local(e)))) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; }
   const p = local(e);
   if (app.tool === 'draw') return penDown(e, p);
-  if (app.tool === 'select') return selectDown(e, p, sp);
+  if (app.tool === 'select' || (app.tool === 'measure' && (e.ctrlKey || e.metaKey) && !e.altKey)) return selectDown(e, p, sp); /* wie Glyphs: Strg im Messwerkzeug = vorübergehend Auswahl */
   if (app.tool === 'pivot') { const si = selBox(activeLayer()); if (!si) { toast('Select the points, paths or components to rotate first.', 'warn', 2500); return; }
     if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: si }; return; }
     const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: si, piv: pivotOf(si), start: p, startS: sp, clickSet: true, label: 'Rotate' }; return; }

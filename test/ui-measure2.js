@@ -39,6 +39,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate((t) => window.__ff.openText(t, 'R2.glyphs'), txt); await sleep(300);
   G = await p.evaluate(() => { const a = window.__ff.app; return JSON.parse(JSON.stringify(a.font.layer('A', a.master).guides)); });
   chk(G[0].lockAngle && G[1].align === 'right' && G[2].align === 'center', '.glyphs liest lockAngle/alignment');
+  // Strg im Messwerkzeug = vorübergehend Auswahl (Punkt ziehen)
+  await p.evaluate(() => { window.__ff.openEdit(['A'], false); const a = window.__ff.app; const L = a.font.layer('A', a.master); L.guides = []; L.anchors = []; L.components = []; L.paths = [{ closed: true, pts: [[100, 0], [300, 0], [300, 200], [100, 200]].map((q) => ({ a: q, l: q, r: q })) }]; a.sel.clear(); window.__ff.setTool('measure'); window.__ff.changed('layer'); }); await sleep(200);
+  a = await S(300, 200); await p.keyboard.down('Control'); await p.mouse.move(a[0], a[1]); await p.mouse.down(); await p.mouse.move(a[0] + 30, a[1], { steps: 4 }); await p.mouse.up(); await p.keyboard.up('Control'); await sleep(150);
+  const px = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[2].a[0]; });
+  chk(px > 305, 'Strg-Ziehen im Messwerkzeug verschiebt Punkt ' + px);
+  // Strg+Pfeil runter öffnet aus der Übersicht
+  await p.evaluate(() => { window.__ff.runCmd('fontTab'); }); await sleep(200);
+  const nt0 = await p.evaluate(() => window.__ff.app.tabs.length);
+  await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(['a']); window.__ff.changed('sel'); }); await sleep(100);
+  await p.keyboard.down('Control'); await p.keyboard.press('ArrowDown'); await p.keyboard.up('Control'); await sleep(200);
+  chk(await p.evaluate((n) => window.__ff.app.tabs.length === n + 1 && window.__ff.app.tabs[window.__ff.app.tab].type === 'edit', nt0), 'Strg+Pfeil runter öffnet Glyphe in neuem Reiter');
   chk(!errs.length, 'keine Fehler ' + errs.join(' | '));
   console.log(ok ? 'ALLES OK' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();
