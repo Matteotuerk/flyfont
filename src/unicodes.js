@@ -10,3 +10,6 @@ export function parseUniText(v, font, g) {
   return { list };
 }
 export function setUnicodes(g, list) { g.unicode = list.length ? list[0] : null; if (list.length > 1) g.moreUnicodes = list.slice(1); else delete g.moreUnicodes; }
+
+/* Kerning-Gruppennamen wie Glyphs: nur A–Z, a–z, 0–9, _ . - (leer = keine Gruppe) */
+export const groupNameError = (v) => (v && !/^[A-Za-z0-9_.\-]+$/.test(v) ? 'Group names may only use A–Z, a–z, 0–9, _ . and -.' : '');

@@ -1,5 +1,5 @@
 // Ductus – Schriftübersicht: Listenansicht (Tabelle, sortierbar, bearbeitbar, Reihenfolge ziehen), eigene Seitenleisten-Filter, Glyphen sortieren
-import { uniText, parseUniText, setUnicodes } from './unicodes.js';
+import { uniText, parseUniText, setUnicodes, groupNameError } from './unicodes.js';
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
 import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat } from './fontview.js';
@@ -128,6 +128,7 @@ function onEdit(e) {
   if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; if (t.checked) delete x.export; else x.export = false; } }); build(); return; }
   if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
   if (k === 'unicode') { const r = parseUniText(v, app.font, g); if (r.err) { toast(r.err, 'err'); build(); return; } editFont('Unicode', () => { setUnicodes(g, r.list); }); app.font.reindex(); build(); return; }
+  if ((k === 'leftGroup' || k === 'rightGroup') && groupNameError(v)) { toast(groupNameError(v), 'err'); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
   /* weitere Spalten: Produktionsname, Sortiername, Richtung, Tags (Komma), Komponenten (Namen mit Komma) */
   if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags' }[k]; let val = v;

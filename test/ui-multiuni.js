@@ -22,6 +22,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(rt[0] === 0x61 && rt[1] && rt[1][0] === 0xe001, '.glyphs hin und zurück ' + JSON.stringify(rt));
   const im = await F(async (d) => { await window.__ffOpenFile(new File([new Uint8Array(d)], 'mu.otf')); await new Promise((r) => setTimeout(r, 300)); const g = window.__ff.app.font.glyph('a'); return [g.unicode, g.moreUnicodes]; }, d);
   ok(im[0] != null && [im[0], ...(im[1] || [])].sort().join() === [0x61, 0xe001].sort().join(), 'OTF-Import behält beide ' + JSON.stringify(im));
+  /* Gruppennamen werden geprüft */
+  await F(() => { window.__ff.runCmd('fontTab'); window.__ff.app.fontSel = new Set(['b']); window.__ff.changed('sel'); }); await sleep(150);
+  const gset = (v) => F((v) => { const i = document.querySelector('[data-gi="leftGroup"]'); if (!i) return 'kein Feld'; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return 'ok'; }, v);
+  ok(await gset('b grp!') === 'ok' && await F(() => !window.__ff.app.font.glyph('b').leftGroup && /Group names may only use/.test(document.body.textContent)), 'ungültiger Gruppenname abgelehnt');
+  await gset('b_round'); await sleep(80); ok(await F(() => window.__ff.app.font.glyph('b').leftGroup === 'b_round'), 'gültiger Gruppenname gesetzt');
   /* Last Changed wird beim Bearbeiten geschrieben */
   await F(() => { const a = window.__ff.app; const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); a.font.layer('n', a.master).paths = [{ closed: true, pts: [q(0, 0), q(100, 0), q(100, 100)] }]; window.__ff.openEdit('n'); }); await sleep(250);
   const before = await F(() => (window.__ff.app.font.glyph('n').extra || {}).lastChange || null);

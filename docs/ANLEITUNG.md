@@ -152,6 +152,11 @@ E60. **Skript-Beschreibung und Rückverweise**: Steht im Skript `__doc__ = """Te
 E61. **Schriftinfo-Listen**: In Font Info › Masters oder Exports einen Eintrag nach oben/unten ziehen → Reihenfolge ändert sich (erster Master = Standard). Mit Strg/Umschalt mehrere Exporte wählen, „−“ löscht alle. Version: ▲/▼ neben dem Feld oder Pfeiltasten im Feld zählen 1.009 → 1.010.
 E62. **Notiz und Spec je Feature**: Features-Seite, auf liga klicken oder den Cursor in ein Feature setzen → Leiste mit „Spec“ (öffnet die OpenType-Beschreibung) und einem Notizfeld. Die Notiz bleibt beim Speichern als .glyphs erhalten.
 E63. **Viele Umriss-Dateien auf einmal**: In der Übersicht File › Import › Outlines from SVG, PDF or EPS… mehrere Dateien wählen (a.svg, b.eps …) oder hineinziehen → jede landet in der gleichnamigen Glyphe, fehlende werden gemeldet, ein Strg+Z nimmt alles zurück. EPS aus Illustrator oder einfachem PostScript geht auch einzeln in der Edit-Ansicht.
+E64. **OTF mit Kontext-Features öffnen**: Ein OTF mit calt-Regeln (z. B. aus Ductus exportiert) öffnen → im Feature-Code stehen die Kontext-Regeln (`sub n a' lookup IMP_0 h;`, `ignore sub …`) und Mehrfach-Ersetzungen; Export ergibt wieder dieselben Features.
+E65. **Mehrere Unicodes**: Glyphe a wählen, im Unicode-Feld „0061 E001“ eintragen → beide Werte im Export (a erscheint auch für U+E001), auch in der Listenansicht editierbar; ein Wert, den schon eine andere Glyphe hat, wird abgelehnt.
+E66. **Eigene Snippets**: Im Feature-Code etwas markieren, Snippets › Name eintippen › Save. Unter „My Snippets“ wieder einfügen, × löscht. „Import Snippets (.plist)…“ liest Snippet-Dateien.
+E67. **Plugin Manager**: Suchfeld filtert nach Name, Beschreibung, Link; bei Plugins Auswahl All/Active/Inactive. Aus einem Link installierte Skripte: „Check for Updates“ zeigt „Update“, wenn es eine neuere Fassung gibt.
+E68. **Last Changed / Kerning-Suche / Gruppennamen**: Eine Glyphe bearbeiten → Listenansicht-Spalte „Last Changed“ zeigt Datum und Uhrzeit (UTC). Kerning-Tabelle: Suchmodus contains/is/begins with/ends with/does not contain und „Selected glyphs“. Gruppenname mit Leerzeichen oder Sonderzeichen wird abgelehnt.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
