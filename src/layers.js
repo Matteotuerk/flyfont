@@ -24,7 +24,7 @@ export const axShort = (tag) => { const t = String(tag || '').trim(); return AX_
 export function layerLabel(g, k) {
   if (isMasterKey(k)) return k; const L = g.layers[k]; const m = (L && L.meta) || {};
   if (m.kind === 'brace') { const b = GW.braceLocs(k) || []; return '{' + b.map(fmtN).join(', ') + '}'; }
-  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length >= 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
+  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length >= 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; { const c = axShort((axesOf()[0] || {}).tag || 'wght'); return '[' + (i.min !== -Infinity ? fmtN(i.min) + '‹' : '') + c + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; } /* E47: Kürzel auch bei einer Achse */ return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
   if (m.kind === 'smart') { const i = GW.smartPoleInfo(k); return i ? Object.keys(i.poles).map((a) => a + ' ' + (i.poles[a] === 'top' ? 'max' : 'min')).join(', ') : k; }
   return m.name || 'Backup';
 }
@@ -322,6 +322,7 @@ export function layersPaletteHTML(g) {
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
       h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true"' + lcStyle(X) + ' title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
     }
+    if (hooks.layerRows) h += hooks.layerRows(g, m); /* Farbebenen (colorui.js) eingerückt unter dem Master, wie Glyphs */
   });
   h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button><span class="lyFill"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button></div><div class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></div>';
   return h;
@@ -347,6 +348,7 @@ function layerMenu(key, x, y) {
     { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },
     { label: 'Delete Layer', disabled: m, run: () => deleteLayer(key) },
   ];
+  if (hooks.layerMenuExtra) items.push(...hooks.layerMenuExtra(key, m)); /* Color Palette / Color / iColor / svg (colorui.js) */
   window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
 }
 export function initLayers() {
