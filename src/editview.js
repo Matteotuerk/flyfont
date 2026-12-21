@@ -57,7 +57,10 @@ export function initEditView() {
   window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); const L = activeLayer();
+    /* wie Glyphs: Rechtsklick auf ein Segment wählt das Segment (beide Endpunkte), auf die Fläche eines Pfads den ganzen Pfad – dann erscheinen die Pfadbefehle */
+    const keys = !h ? [] : h.type === 'seg' && L && L.paths[h.ci] ? [h.i, (h.i + 1) % L.paths[h.ci].pts.length].map((i) => 'n:' + h.ci + ':' + i) : h.type === 'path' && L && L.paths[h.ci] ? L.paths[h.ci].pts.map((_, i) => 'n:' + h.ci + ':' + i) : [selKey(h)].filter(Boolean);
+    if (keys.length && !keys.every((k) => app.sel.has(k))) { app.sel.clear(); for (const k of keys) app.sel.add(k); } else if (h && !keys.length) app.sel.clear(); changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
   cv.addEventListener('pointerleave', () => { ui.mouse = null; if (app.tool === 'draw') draw(); });
   onChange(() => { if (isVisible()) draw(); });
   setInterval(() => { if (app.tool === 'text' && isVisible()) { ui.caretOn = !ui.caretOn; draw(); } }, 530);
