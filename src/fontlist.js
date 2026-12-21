@@ -4,6 +4,9 @@ import { dialog } from './main.js';
 import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat } from './fontview.js';
 import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
 import * as GW from '../engine/fontbuilder.js';
+import { isAutoAligned } from './compview.js';
+import { glyphProps } from './extrametrics.js';
+import { predicateMatches, predicateError } from '../engine/predicate.js';
 // Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
 export function nameCmp(a, b) {
   const ra = a.match(/\d+|\D+/g) || [], rb = b.match(/\d+|\D+/g) || [];
@@ -177,10 +180,10 @@ export async function sortGlyphsDlg() {
 // ================= Eigene Seitenleisten-Filter =================
 const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['unicodeVal', 'Unicode value'], ['production', 'Production name'], ['export', 'Exports'], ['color', 'Color label'], ['tags', 'Tags'], ['note', 'Note'],
   ['components', 'Has components'], ['containsComp', 'Contains component'], ['compCount', 'Count of components'], ['pathCount', 'Count of paths'], ['nodeCount', 'Count of nodes'], ['anchors', 'Has anchors'], ['anchorName', 'Has anchor named'], ['corners', 'Has corner components'],
-  ['hints', 'Has hints'], ['keys', 'Has metrics keys'], ['group', 'Kerning group'], ['hasGroups', 'Has kerning groups'], ['width', 'Width'], ['specialLayers', 'Has special layers'], ['annotations', 'Has annotations'], ['compatible', 'Master compatible'], ['empty', 'Is empty'], ['rules', 'Group of rules']];
+  ['hints', 'Has hints'], ['keys', 'Has metrics keys'], ['group', 'Kerning group'], ['hasGroups', 'Has kerning groups'], ['width', 'Width'], ['specialLayers', 'Has special layers'], ['annotations', 'Has annotations'], ['compatible', 'Master compatible'], ['empty', 'Is empty'], ['autoAligned', 'Is auto-aligned'], ['custom', 'Custom (expression)'], ['rules', 'Group of rules']];
 const CNT = ['is', 'is not', 'is greater than', 'is less than'];
 const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], unicodeVal: ['is', 'begins with', 'in range'], production: ['contains', 'is'], export: ['yes', 'no'], color: ['is', 'none'], tags: ['contains', 'is empty'], note: ['contains', 'is empty'],
-  components: ['yes', 'no'], containsComp: ['is'], compCount: CNT, pathCount: CNT, nodeCount: CNT, anchors: ['yes', 'no'], anchorName: ['is'], corners: ['yes', 'no'], hints: ['yes', 'no'], keys: ['yes', 'no'], group: ['contains', 'is empty'], hasGroups: ['yes', 'no'], width: CNT, specialLayers: ['yes', 'no'], annotations: ['yes', 'no'], compatible: ['yes', 'no'], empty: ['yes', 'no'], rules: ['all', 'any', 'none'] };
+  components: ['yes', 'no'], containsComp: ['is'], compCount: CNT, pathCount: CNT, nodeCount: CNT, anchors: ['yes', 'no'], anchorName: ['is'], corners: ['yes', 'no'], hints: ['yes', 'no'], keys: ['yes', 'no'], group: ['contains', 'is empty'], hasGroups: ['yes', 'no'], width: CNT, specialLayers: ['yes', 'no'], annotations: ['yes', 'no'], compatible: ['yes', 'no'], empty: ['yes', 'no'], autoAligned: ['yes', 'no'], custom: ['matches'], rules: ['all', 'any', 'none'] };
 export const tagsOf = (g) => { const t = g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
 const cmp = (n, op, v) => { const x = +v; return op === 'is' ? n === x : op === 'is not' ? n !== x : op === 'is greater than' ? n > x : n < x; };
 function test(g, r) {
@@ -215,6 +218,8 @@ function test(g, r) {
     case 'annotations': return Object.values(g.layers).some((Q) => (Q.annotations || []).length > 0) === yes;
     case 'compatible': { const inc = isIncompat(g); return !inc === yes; }
     case 'empty': return Object.values(g.layers).every((Q) => !(Q.paths || []).length && !(Q.components || []).length) === yes;
+    case 'autoAligned': return Object.values(g.layers).some((Q) => (Q.components || []).some((c) => isAutoAligned(Q, c))) === yes;
+    case 'custom': return !!v.trim() && predicateMatches(v, glyphProps(g.name));
     case 'rules': return matchRules(g, r.rules || [], r.op);
   }
   return false;
@@ -245,7 +250,7 @@ export async function filterDlg(index, preset) {
   const modeSel = (id, m) => '<select ' + id + '>' + ['all', 'any', 'none'].map((x) => '<option' + (m === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
   const ruleRow = (r, path) => '<div class="cfRule' + (r.f === 'rules' ? ' cfGroup' : '') + '" data-i="' + path + '"><select data-r="f">' + FIELDS.map(([v, l]) => '<option value="' + v + '"' + (r.f === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     (r.f === 'rules' ? '<span class="cfGHead">match ' + modeSel('data-r="op"', r.op) + ' of:</span><button class="pbtn" data-del-rule="' + path + '" title="Remove">−</button><div class="cfSub">' + (r.rules || []).map((q, k) => ruleRow(q, path + '.' + k)).join('') + '<button class="pbtn" data-add-sub="' + path + '">+ Rule</button></div>'
-      : '<select data-r="op">' + OPS[r.f].map((o) => '<option' + (r.op === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select><input data-r="v" value="' + esc(r.v || '') + '" spellcheck="false"' + (/^(has|yes|no|none|is empty)/.test(r.op) ? ' hidden' : '') + (r.f === 'unicodeVal' && r.op === 'in range' ? ' placeholder="0400-04FF"' : '') + '><button class="pbtn" data-del-rule="' + path + '" title="Remove">−</button>') + '</div>';
+      : '<select data-r="op">' + OPS[r.f].map((o) => '<option' + (r.op === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select><input data-r="v" value="' + esc(r.v || '') + '" spellcheck="false"' + (/^(has|yes|no|none|is empty)/.test(r.op) ? ' hidden' : '') + (r.f === 'unicodeVal' && r.op === 'in range' ? ' placeholder="0400-04FF"' : '') + (r.f === 'custom' ? ' placeholder=\'category == "Letter" AND name BEGINSWITH "a"\' class="cfExpr" title="' + esc(predicateError(r.v || 'name != ""') || 'Expression like in Glyphs: == != < > CONTAINS BEGINSWITH ENDSWITH IN {…} AND OR NOT') + '"' : '') + '><button class="pbtn" data-del-rule="' + path + '" title="Remove">−</button>') + '</div>';
   const render = () => { $('#cfBody').innerHTML = flt.type === 'list' ? '<textarea id="cfNames" rows="5" spellcheck="false" placeholder="a b c a.sc …">' + esc((flt.names || []).join(' ')) + '</textarea><div class="hint">Glyph names separated by spaces. “Use Selection” takes the glyphs selected in the font view.</div><button class="pbtn" id="cfSel">Use Selection (' + app.fontSel.size + ')</button>' : '<div class="cfAny">Show glyphs that match ' + modeSel('id="cfAny"', flt.mode || (flt.any ? 'any' : 'all')) + ' of these rules:</div>' + (flt.rules || []).map((r, k) => ruleRow(r, String(k))).join('') + '<button class="pbtn" id="cfAdd">+ Rule</button><div class="hint">“Group of rules” nests rules with their own all/any/none.</div><div class="hint" id="cfCount"></div>'; count(); };
   const count = () => { const c = $('#cfCount'); if (c) c.textContent = app.font.glyphs.filter((g) => filterMatch(flt, g)).length + ' glyph(s) match right now.'; };
   const folders = app.settings.filterFolders || [];

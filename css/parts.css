@@ -144,3 +144,4 @@
 .lyBtns .lyFilt.on { color: #2f6fdf; background: #e6efff; }
 .lyGrip { height: 6px; margin: 2px 0 4px; cursor: ns-resize; border-radius: 3px; background: linear-gradient(#cfdcf3,#cfdcf3) center/28px 2px no-repeat; }
 .lyGrip:hover { background-color: #eef4ff; }
+.fitDots .fitPm { cursor: pointer; border-radius: 3px; } .fitDots .fitPm:hover { color: #2f6fdf; background: #e6efff; }
