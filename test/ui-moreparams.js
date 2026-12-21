@@ -34,6 +34,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   r = await exp({ ttf: true, instances: [{ name: 'Mid', loc: mid, weightClass: 400 }] }); const cMid = coords(r.f);
   r = await exp({ ttf: true, instances: [{ name: 'MidY', loc: mid, weightClass: 400, customParams: [{ name: 'InterpolationWeightY', value: lo }] }] }); const cY = coords(r.f);
   chk(JSON.stringify(cY[1]) === JSON.stringify(cLo[1]) && JSON.stringify(cY[0]) === JSON.stringify(cMid[0]) && JSON.stringify(cMid[1]) !== JSON.stringify(cLo[1]), 'InterpolationWeightY: y vom Ort ' + lo + ', x vom Ort ' + mid);
+  // Local Interpolation: a an der Stelle lo, n bleibt an der Instanz
+  const coordsN = (f, g) => JSON.parse(py("from fontTools.ttLib import TTFont\nimport json\nf=TTFont('" + f + "'); print(json.dumps(list(f['glyf']['" + g + "'].getCoordinates(f['glyf'])[0])))"));
+  r = await exp({ ttf: true, instances: [{ name: 'MidL', loc: mid, weightClass: 400, customParams: [{ name: 'Local Interpolation', value: lo + '; include: a' }] }] });
+  const la = coordsN(r.f, 'a'), ln = coordsN(r.f, 'n'); r = await exp({ ttf: true, instances: [{ name: 'Mid', loc: mid, weightClass: 400 }] }); const mn = coordsN(r.f, 'n'), ma = coordsN(r.f, 'a');
+  r = await exp({ ttf: true, instances: [{ name: 'Lo', loc: lo, weightClass: 300 }] }); const lA = coordsN(r.f, 'a');
+  chk(JSON.stringify(la) === JSON.stringify(lA) && JSON.stringify(la) !== JSON.stringify(ma) && JSON.stringify(ln) === JSON.stringify(mn), 'Local Interpolation: a wie bei ' + lo + ', n wie die Instanz');
   // DisableAllAutomaticBehaviour: keine automatisch erzeugten Features
   const feas = (f) => py("from fontTools.ttLib import TTFont\nf=TTFont('" + f + "'); s=set()\nfor t in ('GSUB','GPOS'):\n  if t in f and f[t].table.FeatureList: s|={r.FeatureTag for r in f[t].table.FeatureList.FeatureRecord}\nprint(' '.join(sorted(s)))");
   await p.evaluate(() => { window.__ff.app.font.project.features = ''; }); r = await exp({ otf: true }); const fa = feas(r.f);
@@ -58,6 +64,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => window.__ff.openEdit(['a', 'n', 'a'], false)); await sleep(200);
   const ds1 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: 0 }]); const ds2 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: null }]);
   chk(/DisplayStrings = \(\s*"?\/a\/n\/a"?\s*\);/.test(ds1) && ds1.indexOf('DisplayStrings') < ds1.indexOf('fontMaster') && !/DisplayStrings =/.test(ds2), 'DisplayStrings geschrieben, mit Write DisplayStrings = 0 nicht');
+  // Glyphenreihenfolge wie Glyphs: .notdef, CR, space vorn; TrueType Keep GlyphOrder lässt CR am Ende
+  await p.evaluate(() => { const f = window.__ff.app.font; f.addGlyph('CR'); if (!f.glyph('space')) f.addGlyph('space'); window.__ff.changed('font'); });
+  const order = async () => { const r = await exp({ ttf: true }); return JSON.parse(py("from fontTools.ttLib import TTFont\nimport json\no=TTFont('" + r.f + "').getGlyphOrder(); print(json.dumps([o[:3], o[-1]]))")); };
+  const go1 = await order(); await setCP([{ name: 'TrueType Keep GlyphOrder', value: 1 }]); const go2 = await order(); await setCP([{ name: 'TrueType Keep GlyphOrder', value: null }]);
+  chk(go1[0][1] === 'CR' && go1[0][2] === 'space' && go2[0][1] === 'space' && go2[1] === 'CR', 'Glyphenreihenfolge ' + JSON.stringify([go1, go2]));
   // CJK Grid Horizontal/Vertical
   const g = await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams.push({ name: 'CJK Grid', value: 3 }, { name: 'CJK Grid Horizontal', value: 4 }); return window.__ffCJK.cjkGridOf(); });
   chk(g && g.nx === 4 && g.ny === 3, 'CJK Grid Horizontal 4 / Zeilen aus CJK Grid 3 ' + JSON.stringify(g));

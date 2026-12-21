@@ -396,7 +396,7 @@ function renderSidebar() {
   const dims = '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
-  const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
+  const [lo, hi] = fitRange();
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
@@ -420,6 +420,10 @@ function selTension() {
 }
 /* Preview Ascender/Descender (Glyphs-Parameter, Master oder Schrift): Höhe des Vorschaubereichs */
 function previewProject() { const p = app.font.project; const a = cpOf('Preview Ascender'), d = cpOf('Preview Descender'); if (!(a > 0) && !(d < 0)) return p; return Object.assign(Object.create(p), a > 0 ? { ascender: a } : {}, d < 0 ? { descender: d } : {}); }
+/* Fit Curve: Parameter „Fit Curve Panel Settings“ (Master oder Schrift, z. B. "56;75") gilt vor der eigenen Einstellung; Ändern im Panel schreibt ihn dann um */
+function fitParam() { const p = app.font.project; const pm = (p.masters || []).find((m) => m.name === app.master); for (const l of [pm && pm.customParams, p.customParams]) { const x = (l || []).find((c) => c && c.name === 'Fit Curve Panel Settings' && !c.disabled); if (x) return x; } return null; }
+function fitRange() { const x = fitParam(); if (x) { const v = String(Array.isArray(x.value) ? x.value.join(';') : x.value).split(/[;,\s]+/).map(Number).filter((n) => !isNaN(n)); if (v.length >= 2) return [v[0], v[1]]; } return [app.settings.fitLo ?? 56, app.settings.fitHi ?? 75]; }
+function setFitParam(k, v) { const x = fitParam(); if (!x) return false; const r = fitRange(); r[k] = v; x.value = r.join(';'); changed('font'); return true; }
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
   cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const PO = previewOpts(); ctx.fillStyle = PO.invert ? '#000' : '#fff'; ctx.fillRect(0, 0, w, h);
@@ -1025,7 +1029,7 @@ function registerCommands() {
   // Fit Curve palette + Balance + Dimensions
   const curveSel = (L) => { const by = new Map(); for (const [ci, i] of selNodes()) { if (!by.has(ci)) by.set(ci, []); by.get(ci).push(i); } if (!by.size) L.paths.forEach((P, ci) => by.set(ci, null)); return by; };
   const applyCurve = (label, fn) => { let n = 0; editLayer(label, (L) => { for (const [ci, idx] of curveSel(L)) { const P = L.paths[ci]; if (!P) continue; const r = fn(P.pts, P.closed, idx); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } }); if (!n) toast('Select curve segments (both of their nodes) first.', 'info', 2500); };
-  for (let i = 1; i <= 8; i++) cmd('fitCurve' + i, 'Path', 'Fit Curve ' + i, 'Ctrl+Alt+' + i, () => { const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75; const pc = lo + (hi - lo) * (i - 1) / 7; applyCurve('Fit Curve', (pts, cl, sel) => fitCurve(pts, cl, sel, pc)); }, { enabled: E, syn: 'tension handles curve' });
+  for (let i = 1; i <= 8; i++) cmd('fitCurve' + i, 'Path', 'Fit Curve ' + i, 'Ctrl+Alt+' + i, () => { const [lo, hi] = fitRange(); const pc = lo + (hi - lo) * (i - 1) / 7; applyCurve('Fit Curve', (pts, cl, sel) => fitCurve(pts, cl, sel, pc)); }, { enabled: E, syn: 'tension handles curve' });
   cmd('balanceHandles', 'Path', 'Balance Handles', '', () => applyCurve('Balance Handles', (pts, cl, sel) => balanceHandles(pts, cl, sel)), { enabled: E, syn: 'tunni harmonize equalize' });
   cmd('measureDims', 'Glyph', 'Measure Dimensions', '', () => { const r = measureDimensions((n) => app.font.glyph(n) ? app.font.flatPaths(n, app.master).filter((P) => P.closed !== false) : null, Object.assign({}, app.font.project, app.font.project.masters.find((x) => x.name === app.master))); if (!Object.keys(r).length) { toast('Draw H, O, n, o or t first – the values are measured from them.', 'info', 3000); return; } editFont('Measure Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); M.dims = Object.assign(M.dims || {}, r); }); changed('font'); renderSidebar(); toast('Measured: ' + Object.entries(r).map(([k, v]) => k + ' ' + v).join(', '), 'ok', 3000); }, { enabled: isEdit, syn: 'stems stem width dimensions' });
   cmd('zoomFit', 'View', 'Zoom to Active Layer', 'Ctrl+0', () => { fitView(curTab()); drawEdit(); }, { enabled: isEdit });
@@ -1481,7 +1485,7 @@ function bind() {
     const d = e.target.dataset && e.target.dataset.dim;
     if (d) { const v = e.target.value.trim(); editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v); }); changed('font'); renderSidebar(); return; }
     if (e.target.id === 'tOriginY') { app.settings.tOriginY = e.target.value || ''; if (!app.settings.tOriginY) delete app.settings.tOriginY; saveSettings(); renderSidebar(); return; }
-    if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { app.settings[e.target.id] = Math.max(0, Math.min(150, v)); saveSettings(); } renderSidebar(); }
+    if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(0, Math.min(150, v)); if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
   $('#infoBox').addEventListener('click', (e) => { if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
