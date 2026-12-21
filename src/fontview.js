@@ -148,6 +148,7 @@ export function draw() {
     }
     /* veraltete Metrik-Schlüssel: Warndreieck oben rechts wie Glyphs */
     if (!g.missing && (g.keys || Object.values(g.layers || {}).some((Lx) => Lx && Lx.keys)) && staleSides(app.font, g.name, m).length) { const tx = r.x + r.w - 13, ty = r.y + 5; ctx.beginPath(); ctx.moveTo(tx + 5, ty); ctx.lineTo(tx + 10, ty + 9); ctx.lineTo(tx, ty + 9); ctx.closePath(); ctx.fillStyle = '#f2b233'; ctx.fill(); ctx.fillStyle = '#5a3d00'; ctx.fillRect(tx + 4.4, ty + 3, 1.2, 3.4); ctx.fillRect(tx + 4.4, ty + 7, 1.2, 1.2); }
+    if (!g.missing && isIncompat(g)) { ctx.fillStyle = 'rgba(214,60,60,0.9)'; ctx.beginPath(); ctx.moveTo(r.x + 1, r.y + 1); ctx.lineTo(r.x + 13, r.y + 1); ctx.lineTo(r.x + 1, r.y + 13); ctx.closePath(); ctx.fill(); } /* Master nicht kompatibel: rote Ecke wie Glyphs */
     // Name
     ctx.fillStyle = sel ? '#1f4fa8' : g.missing ? '#9ba1ac' : '#545962'; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     let nm = g.name; const maxW = r.w - 8; while (ctx.measureText(nm).width > maxW && nm.length > 2) nm = nm.slice(0, -2) + '…';

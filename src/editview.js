@@ -12,7 +12,7 @@ import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tool
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
 import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
-import { drawCompatLines } from './compat.js';
+import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
 import { compColor, drawCompPlaceholder, isCircular , compSnap } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
@@ -147,6 +147,7 @@ export function draw() {
     if (it.x * v.s + v.ox > W + 50 || (it.x + it.w) * v.s + v.ox < -50) continue;
     if (it.missing) { drawMissing(it, T); continue; }
     const isAct = act && it.i === act.i && !preview;
+    if (!preview) drawCompatBar(ctx, it.name, T); /* roter Balken bei nicht kompatiblen Mastern (compat.js) */
     if (isAct) drawActive(it, T);
     else {
       const fp = app.font.flatPaths(it.name, itemKey(it));
