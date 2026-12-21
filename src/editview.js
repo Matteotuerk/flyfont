@@ -330,13 +330,19 @@ function drawActive(it, T) {
   }));
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
-  if (app.tool === 'select' && !ui.drag || (ui.drag && ui.drag.kind === 'scale')) { const si = selBox(L);
+  ui.pivotS = null;
+  if ((app.tool === 'select' || app.tool === 'pivot') && !ui.drag || (ui.drag && /^(scale|rotate|pivot)$/.test(ui.drag.kind))) { const si = selBox(L);
     if (si && (si.x1 - si.x0) * V().s + (si.y1 - si.y0) * V().s > 16) { const A = T([si.x0, si.y1]), B = T([si.x1, si.y0]);
       ctx.setLineDash([2, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(A[0]) - 6.5, Math.round(A[1]) - 6.5, Math.round(B[0] - A[0]) + 13, Math.round(B[1] - A[1]) + 13); ctx.setLineDash([]);
       const xs = [A[0] - 6.5, (A[0] + B[0]) / 2, B[0] + 6.5], ys = [A[1] - 6.5, (A[1] + B[1]) / 2, B[1] + 6.5]; ui.boxH = [];
       for (let iy = 0; iy < 3; iy++) for (let ix = 0; ix < 3; ix++) { if (ix === 1 && iy === 1) continue; const x = xs[ix], y = ys[iy];
         ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
         ui.boxH.push({ x, y, ix, iy, box: si }); }
+      { const pv = pivotOf(si), S = T(pv); ui.pivotS = { x: S[0], y: S[1], box: si }; // Drehpunkt (ziehbar, Alt rastet an Ecken/Mitten)
+        ctx.beginPath(); ctx.arc(S[0], S[1], 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(S[0] - 8, S[1]); ctx.lineTo(S[0] + 8, S[1]); ctx.moveTo(S[0], S[1] - 8); ctx.lineTo(S[0], S[1] + 8); ctx.stroke(); }
+      if (ui.drag && ui.drag.kind === 'rotate' && ui.drag.ang != null) { const t = fmt(Math.round(ui.drag.ang * 10) / 10) + '°'; ctx.font = '600 11px ' + UI_FONT; const tw = ctx.measureText(t).width + 10; const mx = B[0] + 14, my = A[1] - 24;
+        ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 18, 4) : ctx.rect(mx, my, tw, 18); ctx.fill(); ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t, mx + 5, my + 9); }
       if (ui.drag && ui.drag.kind === 'scale' && ui.drag.sc) { const dd = ui.drag; // Größenanzeige beim Skalieren wie Glyphs: Prozent und Breite/Höhe
         const t1 = fmt(Math.round(dd.sc[0] * 1000) / 10) + '% / ' + fmt(Math.round(dd.sc[1] * 1000) / 10) + '%', t2 = 'w: ' + fmt(Math.round(si.x1 - si.x0)) + '  h: ' + fmt(Math.round(si.y1 - si.y0));
         ctx.font = '600 11px ' + UI_FONT; const tw = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + 10; const mx = B[0] + 14, my = B[1] + 10;
@@ -447,18 +453,23 @@ function onDown(e) {
   const p = local(e);
   if (app.tool === 'draw') return penDown(e, p);
   if (app.tool === 'select') return selectDown(e, p, sp);
+  if (app.tool === 'pivot') { const si = selBox(activeLayer()); if (!si) { toast('Select the points, paths or components to rotate first.', 'warn', 2500); return; }
+    if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: si }; return; }
+    const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: si, piv: pivotOf(si), start: p, startS: sp, clickSet: true, label: 'Rotate' }; return; }
   if (EXTRA_TOOLS.has(app.tool)) { ui.toolActive = true; toolDown(e, p, V().s); draw(); return; }
 }
 function onMove(e) {
   if (!isVisible()) return; const r = cv.getBoundingClientRect(); const sp = [e.clientX - r.left, e.clientY - r.top];
   const d = ui.drag; if (d) ui.lastMoveEv = { clientX: e.clientX, clientY: e.clientY };
   if (ui.toolActive && EXTRA_TOOLS.has(app.tool)) { toolMove(e, local(e)); draw(); return; }
-  if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
+  if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; ui.mouseS = sp; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
   const p = local(e);
   if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
   if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
   if (d.kind === 'scale') { scaleDrag(d, p, e); return; }
+  if (d.kind === 'pivot') { setPivotAt(p, d.box, e.altKey); return; }
+  if (d.kind === 'rotate') { if (d.clickSet && !d.moved && Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; rotateDrag(d, p, e); return; }
   if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
 }
@@ -467,6 +478,9 @@ function onUp(e) {
   const d = ui.drag; ui.drag = null; ui.lastMoveEv = null; if (!d) return;
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
+  if (d.kind === 'pivot') { draw(); return; }
+  if (d.kind === 'rotate' && d.clickSet && !d.moved) { setPivotAt(d.start, d.box, e.altKey); return; }
+  if (d.kind === 'rotate') { if (d.moved) recordLayer('Rotate', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
   if (d.kind === 'band' && !d.cur) { if (!e.shiftKey) app.sel.clear(); }
@@ -474,6 +488,7 @@ function onUp(e) {
 }
 function onDbl(e) {
   if (!isVisible()) return;
+  if (app.tool === 'pivot' || (ui.pivotS && Math.hypot(ui.pivotS.x - (e.clientX - cv.getBoundingClientRect().left), ui.pivotS.y - (e.clientY - cv.getBoundingClientRect().top)) <= 6)) { ui.pivot = null; draw(); return; } // Drehpunkt zurück in die Mitte
   const it = itemAt(e); const t = curTab();
   if (it && it.missing) { editFont('Create Glyph', (f) => f.addGlyph(it.name)); toast('Glyph “' + it.name + '” created.', 'ok'); return; }
   if (app.tool !== 'select' && app.tool !== 'draw') return;
@@ -494,9 +509,13 @@ function onWheel(e) {
 }
 export function zoomAt(sp, f) { const t = curTab(); const v = t.view; const ns = Math.max(0.01, Math.min(60, v.s * f)); const k = ns / v.s; v.ox = sp[0] - (sp[0] - v.ox) * k; v.oy = sp[1] - (sp[1] - v.oy) * k; v.s = ns; draw(); }
 export function zoomBy(f) { zoomAt([W / 2, H / 2], f); }
+const ROT_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"white\" stroke-width=\"4\"/><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"#1f4fae\" stroke-width=\"1.8\"/><path d=\"M14 3l4 3-4 3z M2 12l3 4 3-4z\" fill=\"#1f4fae\" stroke=\"white\" stroke-width=\"0.8\"/></svg>') + '") 12 12, crosshair';
 function cursorFor(h) {
   const c = EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
-  cv.style.cursor = c;
+  let cc = c; // Griffe des Auswahlrahmens: Pfeil-Cursor in Zugrichtung (wie Glyphs)
+  if (app.tool === 'pivot' && !ui.space) cc = ui.pivotS && ui.mouseS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6 ? 'move' : ROT_CURSOR;
+  if (app.tool === 'select' && !ui.space && ui.boxH && ui.mouseS) { if (ui.pivotS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6) cc = 'move'; else if (rotZone(ui.mouseS)) cc = ROT_CURSOR; const bh = ui.boxH.find((b) => Math.hypot(b.x - ui.mouseS[0], b.y - ui.mouseS[1]) <= 4.5); if (bh) cc = bh.ix === 1 ? 'ns-resize' : bh.iy === 1 ? 'ew-resize' : (bh.ix === 0) === (bh.iy === 0) ? 'nwse-resize' : 'nesw-resize'; }
+  cv.style.cursor = cc;
 }
 function snap(p) { const g = gridStep(); return [round(p[0], g), round(p[1], g)]; }
 
@@ -508,6 +527,8 @@ function insertOthers(name, before, h) {
   return others;
 }
 function selectDown(e, p, sp) {
+  if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: ui.pivotS.box }; return; }
+  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: pivotOf(rz.box), start: local(e), label: 'Rotate' }; return; } }
   if (ui.boxH && !e.altKey) { const bh = ui.boxH.find((b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
@@ -572,6 +593,13 @@ function startMove(p, mode, extra, before) {
   const name = activeGlyphName(); const b = before || snapshotLayer(name, app.master);
   ui.drag = { kind: 'move', name, master: app.master, before: b, orig: snapshotLayer(name, app.master), start: p, label: mode === 'seg' || mode === 'segKeep' ? 'Edit Segment' : mode === 'nudge' ? 'Nudge' : 'Move', mode, extra };
 }
+// Magnet: liegt ein gezogener Punkt (y) bis 8 Bildschirmpixel neben einer Metriklinie, springt er genau darauf
+function magnetY(d, dv) {
+  const ys = metricLines().map((m) => m.y); if (!ys.length) return dv; const tol = 8 / curTab().view.s; let best = null;
+  for (const k of app.sel) { const s2 = k.split(':'); if (s2[0] !== 'n') continue; const q = d.orig.paths[+s2[1]] && d.orig.paths[+s2[1]].pts[+s2[2]]; if (!q) continue;
+    const ny = q.a[1] + dv[1]; for (const y of ys) { const dd = y - ny; if (Math.abs(dd) <= tol && (!best || Math.abs(dd) < Math.abs(best))) best = dd; } }
+  return best == null || Math.abs(best) < 1e-9 ? dv : [dv[0], dv[1] + best];
+}
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
   d.moved = true;
@@ -579,6 +607,7 @@ function moveDrag(d, p, shift) {
   const L = activeLayer();
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
+  if (!d.handleKey && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];
@@ -785,6 +814,24 @@ export function openGlyphInTab(name, newTab) { window.dispatchEvent(new CustomEv
 function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Glyphs)
   if (!app.sel.size) return null; let n = 0, comp = false; for (const k of app.sel) { if (k[0] === 'n') n++; if (k[0] === 'k') comp = true; }
   if (n < 2 && !comp) return null; const si = selectionInfo(); if (!si || (si.x1 - si.x0 < 0.5 && si.y1 - si.y0 < 0.5)) return null; return si; }
+// Drehpunkt der Auswahl: frei gesetzt (gilt, solange dieselbe Auswahl besteht), sonst Mitte des Rahmens
+function setPivotAt(p, b, alt) { let q = p; if (alt) { const cand = []; for (const x of [b.x0, (b.x0 + b.x1) / 2, b.x1]) for (const y of [b.y0, (b.y0 + b.y1) / 2, b.y1]) cand.push([x, y]); q = cand.reduce((m, c) => (Math.hypot(c[0] - p[0], c[1] - p[1]) < Math.hypot(m[0] - p[0], m[1] - p[1]) ? c : m)); }
+  ui.pivot = { p: [q[0], q[1]], sig: selSig() }; draw(); }
+function selSig() { return [...app.sel].sort().join('|'); }
+function pivotOf(b) { return ui.pivot && ui.pivot.sig === selSig() ? ui.pivot.p : [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; }
+// Drehzone: knapp außerhalb eines Eckgriffs (wie in Zeichenprogrammen)
+function rotZone(sp) { if (!ui.boxH) return null; for (const b of ui.boxH) { if (b.ix === 1 || b.iy === 1) continue; const dd = Math.hypot(b.x - sp[0], b.y - sp[1]); const outX = b.ix === 0 ? sp[0] < b.x + 2 : sp[0] > b.x - 2, outY = b.iy === 0 ? sp[1] < b.y + 2 : sp[1] > b.y - 2; if (dd > 4.5 && dd <= 18 && outX && outY) return b; } return null; }
+function rotateDrag(d, p, e) {
+  const c = d.piv; let a = Math.atan2(p[1] - c[1], p[0] - c[0]) - Math.atan2(d.start[1] - c[1], d.start[0] - c[0]); let deg = a * 180 / Math.PI; deg = ((deg + 540) % 360) - 180;
+  if (e.shiftKey) deg = Math.round(deg / 15) * 15; d.ang = deg; a = deg * Math.PI / 180; const co = Math.cos(a), si = Math.sin(a);
+  const g = gridStep(); const Rf = (q) => [c[0] + (q[0] - c[0]) * co - (q[1] - c[1]) * si, c[1] + (q[0] - c[0]) * si + (q[1] - c[1]) * co]; const R = (q) => { const r = Rf(q); return [round(r[0], g), round(r[1], g)]; };
+  const L = activeLayer(); L.paths = clone(d.orig.paths); L.anchors = clone(d.orig.anchors); L.components = clone(d.orig.components);
+  for (const k of app.sel) { const s2 = k.split(':');
+    if (s2[0] === 'n') { const q = L.paths[+s2[1]] && L.paths[+s2[1]].pts[+s2[2]]; if (!q) continue; q.a = R(q.a); q.l = R(q.l); q.r = R(q.r); }
+    else if (s2[0] === 'a') { const an = L.anchors[+s2[1]]; if (an) { const r = R([an.x, an.y]); an.x = r[0]; an.y = r[1]; } }
+    else if (s2[0] === 'k') { const cp = L.components[+s2[1]]; if (cp) { const r = Rf([cp.x || 0, cp.y || 0]); cp.x = Math.round(r[0]); cp.y = Math.round(r[1]); cp.angle = ((+cp.angle || 0) + deg); } } }
+  d.moved = true; changed('layer');
+}
 function scaleDrag(d, p, e) {
   const b = d.box; const fx = d.ix === 1 ? null : (d.ix === 0 ? b.x1 : b.x0), fy = d.iy === 1 ? null : (d.iy === 0 ? b.y0 : b.y1); // fester Gegenpunkt
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; const alt = e.altKey;

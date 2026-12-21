@@ -41,6 +41,7 @@ const hasGlyph = () => !!activeGlyphName() && !!app.font.glyph(activeGlyphName()
 const ICON = {
   pencil: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 16 L5 12 L13.5 3.5 L16.5 6.5 L8 15 Z M12 5 L15 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   shape: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="3" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12.5" cy="12.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  pivot: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M16 9.5 A6 6 0 1 0 10.5 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.2 13.4 L10.5 16 L13.4 18.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.3V7.6M10 12.4V13.7M6.3 10H7.6M12.4 10H13.7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
   rotate: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M15.5 10 A5.5 5.5 0 1 1 10 4.5 H13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M11.5 2 L14 4.5 L11.5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   scale: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="9" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 3 H17 V11 M11 9 L17 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   knife: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3 17 L13 4 C16 3 17 6 15 8 L6.5 15.5 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
@@ -58,12 +59,13 @@ const ICON = {
 const TOOLS = [
   { id: 'select', label: 'Select', key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B' },
   { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
-  { id: 'rotate', label: 'Rotate (Shift = 15° steps)', key: 'R' }, { id: 'scale', label: 'Scale (Shift = proportional)', key: 'S' }, { id: 'knife', label: 'Knife (drag a line across a path)', key: 'E' },
+  { id: 'rotate', label: 'Rotate (Shift = 15° steps)', key: 'R' }, { id: 'pivot', label: 'Rotate around Point (click sets the pivot · Alt snaps it to corners and edge midpoints · double-click: back to center · drag rotates, Shift = 15° steps)', key: 'Shift+R' }, { id: 'scale', label: 'Scale (Shift = proportional)', key: 'S' }, { id: 'knife', label: 'Knife (drag a line across a path)', key: 'E' },
   { id: 'annotate', label: 'Annotation (Text, Arrow, Circle, Plus, Minus)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
   { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
 function renderTools() {
   $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
+  $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
 }
 export function setTool(id) {
   toolReset();
@@ -76,6 +78,7 @@ export function setTool(id) {
 }
 function updateHint() {
   const h = { select: 'Click selects · Drag moves · Alt+click on a curve adds a point · Double-click a point: corner ↔ smooth', draw: 'Click = corner · Drag = curve · Click the start point to close · Esc finishes', text: 'Type to write · /name for glyphs · Esc back to Select', hand: 'Drag to move the view', zoom: 'Click zooms in · Alt+click zooms out',
+    pivot: 'Click sets the pivot · Alt+click snaps to a corner, edge midpoint or the center · double-click: pivot back to the center · drag rotates (Shift = 15° steps)',
     pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Annotations come in a later version', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
   $('#editHint').textContent = isEdit() ? h : '';
 }
@@ -113,7 +116,7 @@ function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
   $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
-  $('#sidebar').hidden = !app.settings.sidebar; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
+  $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
 const keyOf = (id) => { const c = cmdById.get(id); return c ? c.keys.split(',')[0] : ''; };
 
@@ -366,7 +369,7 @@ function renderSidebar() {
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
-  const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
+  const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
@@ -923,7 +926,7 @@ function registerCommands() {
     changed('text'); };
   cmd('caseUpper', 'Edit', 'Change Case: Uppercase', '', () => changeCase('u'), { enabled: isEdit, syn: 'capitals upper case' });
   cmd('caseLower', 'Edit', 'Change Case: Lowercase', '', () => changeCase('l'), { enabled: isEdit, syn: 'small lower case' });
-  cmd('caseTitle', 'Edit', 'Change Case: Title', '', () => changeCase('t'), { enabled: isEdit, syn: 'title case capitalize' });
+  cmd('caseTitle', 'Edit', 'Change Case: Title Case', '', () => changeCase('t'), { enabled: isEdit, syn: 'title case capitalize' });
   cmd('fOffset', 'Filter', 'Offset Curve…', '', () => offsetCurveDlg(), { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
   registerFilters();
   // View
@@ -1311,6 +1314,11 @@ function bind() {
     const d = e.target.closest('.msDrop'); if (!d) return; e.stopPropagation(); const gA = activeGlyphName() && app.font.glyph(activeGlyphName());
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
+  { const g = $('#sideGrip'); let d = null; // Seitenleiste breiter/schmaler ziehen, Breite wird gemerkt
+    g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { x: e.clientX, w: $('#sidebar').getBoundingClientRect().width }; g.classList.add('on'); });
+    g.addEventListener('pointermove', (e) => { if (!d) return; const w = Math.max(180, Math.min(520, Math.round(d.w - (e.clientX - d.x)))); $('#sidebar').style.width = w + 'px'; app.settings.sideW = w; });
+    g.addEventListener('pointerup', () => { if (!d) return; d = null; g.classList.remove('on'); saveSettings(); });
+    g.addEventListener('dblclick', () => { delete app.settings.sideW; $('#sidebar').style.width = ''; saveSettings(); }); }
   $('#sidebar').addEventListener('click', (e) => {
     const h = e.target.closest('.palH'); if (h) { const p = h.parentNode; const id = p.dataset.pal; const o = app.settings.palOpen || {}; o[id] = p.classList.contains('closed'); app.settings.palOpen = o; saveSettings(); p.classList.toggle('closed'); return; }
     const m = e.target.closest('[data-master]'); if (m) { app.master = m.dataset.master; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); return; }
