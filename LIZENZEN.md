@@ -13,6 +13,7 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 | Tauri (nur Windows-App) | Programmfenster für Windows | MIT oder Apache-2.0 (frei wählbar) |
 | Pyodide (Python im Makro-Panel, wird erst beim ersten Skript aus dem Internet geladen, nicht mitgeliefert) | Python-Skripte und Erweiterungen | MPL-2.0 (unverändert benutzt); enthält CPython (PSF-Lizenz) |
 | Microsoft Edge WebView2 (nur Windows-App) | Darstellung, von Windows mitgeliefert | Microsoft-Lizenz, Weitergabe erlaubt |
+| Wortlisten für Window › Word-o-Mat (je 6.000 häufige Wörter in 7 Sprachen, `src/data/wordlists.js`) | Testwörter | Daten aus OpenSubtitles 2024 via OPUS (Helsinki-NLP), ODC-BY 1.0: Namensnennung nötig, Verkauf erlaubt (Text in `Lizenzen/NOTICE-Wortlisten.txt`); bezogen über die npm-Pakete @zxcvbn-ts/language-* (MIT) |
 
 Nur zum Bauen und Testen (nicht im fertigen Programm): esbuild (MIT), puppeteer-core (Apache-2.0).
 

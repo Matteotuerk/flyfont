@@ -1,0 +1,12 @@
+Word lists in Ductus (Window > Word-o-Mat)
+
+The word lists contain data derived from OpenSubtitles via OPUS (https://opus.nlpl.eu/).
+Source dataset: OpenSubtitles 2024. Provider: Helsinki-NLP / OPUS.
+License: ODC-BY 1.0 (Open Data Commons Attribution License),
+https://opendatacommons.org/licenses/by/1-0/
+Original data is attributed to subtitle contributors and rights holders.
+
+Ductus contains a processed derivative (frequency lists, lower-cased, filtered,
+shortened to 6,000 words per language), taken from the commonWords.json files of the
+npm packages @zxcvbn-ts/language-en, -de, -fr, -es-es, -it, -nl-be and -pt-br
+(MIT License, https://github.com/zxcvbn-ts/zxcvbn).

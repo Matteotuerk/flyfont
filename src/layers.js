@@ -156,7 +156,8 @@ export async function renameLayer(key) {
   const nn = document.getElementById('lyName').value.trim(); if (!nn) return;
   // Glyphs-Schreibweise im Namen wandelt die Art: „{500}“ → Zwischen-Ebene, „[600]“ → Wechsel-Ebene
   if (GW.braceLocs(nn)) return convertLayer(key, 'brace', GW.braceLocs(nn));
-  const bm = /^\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
+  const bm = /^(?:.*?\s)?\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
+  const rb = /^(?:.*?\s)?\]\s*(-?[\d.]+)\s*\]$/.exec(nn); if (rb) return convertLayer(key, 'bracket', ['', rb[1]]); /* Glyphs-2-Schreibweise „]140]“ = gilt unterhalb 140 */
   change('Rename Layer', name, (gg) => { gg.layers[key].meta.name = nn; });
 }
 function rekey(name, key, nk) {
