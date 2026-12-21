@@ -84,6 +84,8 @@
 .annoBar .muted { margin-left: 6px; }
 .ib-rel { position: relative; }
 #infoBox input.hasLock { padding-right: 15px; }
+#infoBox input.hasLockL { padding-left: 15px; }
+#infoBox input.ib-k:focus { outline: 1.5px solid #f0a030; outline-offset: -1px; } /* Glyphs: Kern-Feld beim Tippen orange umrandet */
 .ib-lock { position: absolute; width: 14px; height: 14px; padding: 0; border: 0; background: none; color: #9aa6ba; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 1; }
 .ib-lock:hover { color: var(--acc); }
 .ib-lock.on { color: #d9731a; }
