@@ -559,3 +559,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .zoomBox .iconBtn { min-width: 22px; padding: 0 4px; }
 #zoomLabel { width: 58px; text-align: center; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 2px 4px; color: inherit; font: inherit; }
 #zoomLabel:hover, #zoomLabel:focus { border-color: #c9d6ec; background: #fff; outline: none; }
+.fitCur { text-align: center; font-size: 11px; margin: 2px 0 4px; }

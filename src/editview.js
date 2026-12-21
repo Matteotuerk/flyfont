@@ -610,7 +610,7 @@ function selectDown(e, p, sp) {
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
-  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
+  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor' || h.type === 'guide')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
@@ -628,6 +628,7 @@ function duplicateSel(L) {
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
   for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'g') continue; const g = (L.guides || [])[+s[1]]; if (!g) continue; const ng = L.guides.length; L.guides.push(clone(g)); nsel.add('g:' + ng); }
   for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'a') continue; const a = L.anchors[+s[1]]; if (!a) continue; let nm = a.name + '_'; while (L.anchors.some((x) => x.name === nm)) nm += '_'; const na = L.anchors.length; L.anchors.push({ ...clone(a), name: nm }); nsel.add('a:' + na); }
   if (nsel.size) app.sel = nsel;
 }
