@@ -3,6 +3,7 @@ const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = requ
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
 (async () => {
+  if (!fs.existsSync('/tmp/test2.ttc')) require('child_process').execFileSync('python3', ['-I', '-c', "from fontTools.ttLib import TTFont, TTCollection\nc=TTCollection(); c.fonts=[TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'), TTFont('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')]; c.save('/tmp/test2.ttc')"]);
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
   const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
