@@ -105,3 +105,10 @@ export function drawCJKGrid(ctx, width, T) {
   if (c.guide) { const s = (100 - Math.min(100, c.guide)) / 200; const gx = (B[0] - A[0]) * s, gy = (B[1] - A[1]) * s; ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.strokeRect(A[0] + gx, A[1] + gy, B[0] - A[0] - 2 * gx, B[1] - A[1] - 2 * gy); }
   ctx.restore();
 }
+
+// ---- Devanagari: Schulterhöhe (Master-Parameter „shoulderHeight“) als Metriklinie ----
+export function drawShoulder(ctx, width, T) {
+  const v = cpOf('shoulderHeight'); if (!(v > 0)) return; const A = T([-60, v]), B = T([width + 60, v]);
+  ctx.save(); ctx.strokeStyle = 'rgba(214,137,16,0.75)'; ctx.setLineDash([5, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], Math.round(A[1]) + 0.5); ctx.lineTo(B[0], Math.round(B[1]) + 0.5); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = 'rgba(160,100,10,0.9)'; ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('Shoulder ' + v, B[0] + 4, A[1] - 2); ctx.restore();
+}

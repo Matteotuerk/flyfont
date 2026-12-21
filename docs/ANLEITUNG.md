@@ -62,6 +62,7 @@ F16. **Mark Cloud und CJK-Raster:** View › Show Mark Cloud einschalten und „
 F17. **TrueType-Pixel:** View › Show TrueType Pixels: über der Glyphe erscheint das Pixelraster, rechts ein Wasserfall 8–40 px, unten rechts eine Leiste (px ▲▼, Black & White / Grayscale / ClearType, × schließt). Ein Klick im Wasserfall wählt die Größe. In der Windows-App mit ttfautohint zeigen die Pixel die gehintete Schrift.
 F18. **Filter beim Export:** File › Font Info › Font › Custom Parameters › „Filter“ mit dem Wert RoundCorner;40;0 (optional ;exclude:h) anlegen, dann exportieren: alle Ecken sind gerundet, h bleibt eckig. „PreFilter“ läuft vor dem Entfernen der Überlappungen. Filter aus Glyphs-Dateien (auch in Instanzen) bleiben beim Speichern erhalten.
 F19. **sbix-Bildschrift:** In einer Glyphe Glyph › Add Image… (PNG) setzen. Window › Color Palettes… › „sbix bitmap sizes“ z. B. 32 64 160 eintragen. File › Export als OTF oder TTF: die Datei enthält die Bilder als Apple-sbix-Tabelle (Mac/iOS, Chrome zeigen sie farbig).
+F20. **Hangeul:** Glyph › Hangul Jamo legt die 67 Grundformen an (uni1100 …). Zeichne ein paar davon an ihrer Stelle im Geviert, optional Varianten wie uni1100.horz (vor waagrechtem Vokal) oder uni1161.f (mit Schlusskonsonant). Glyph › Hangul Syllables… › Text 가고간 › Build: die Silben entstehen aus Komponenten, die Varianten wählt Ductus nach Regel. Devanagari: Custom Parameter „shoulderHeight“ zeigt die Schulterhöhe als Linie.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 

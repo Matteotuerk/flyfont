@@ -66,6 +66,7 @@ const CP = [
   { n: 'Rename Glyphs', d: 'Swap glyphs on export, e.g. "a=a.ss01".', t: 'list' },
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'CJK Grid', d: 'Divides the em box into this many rows and columns in the Edit view (CJK, Hangeul).', t: 'num' },
+  { n: 'shoulderHeight', d: 'Height of the shoulder (headline) for Devanagari and similar scripts; shown as a line in the Edit view.', t: 'num' },
   { n: 'CJK Guide', d: 'Draws a centered square inside the em box; the value is its size in percent of the em.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
