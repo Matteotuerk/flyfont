@@ -191,18 +191,23 @@ window.addEventListener('ff-context', (e) => {
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
-  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : null;
-  if (LC) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
-    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+  /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
+  const layerOnly = d.where === 'layers'; const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
+  if (LC && (layerOnly || gn.length)) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="ctxLayerCol"' + (layerOnly || d.alt ? '' : ' hidden') + '><div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
+    const setL = (idx) => (d.where === 'font' ? editFont('Layer Color', (f) => { for (const n of gn) { const L = f.layer(n, app.master); if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => setL(idx));
       h += '<button data-fn="' + i + '" data-ctx-lcolor="' + (idx ?? '') + '" class="' + (cur === idx ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; });
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
-  if (gn.length && !LC) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
+    pop.insertAdjacentHTML('beforeend', h + '</div></div>'); }
+  if (gn.length && !layerOnly) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
       h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
+    pop.insertAdjacentHTML('beforeend', '<div class="ctxGlyphCol"' + (d.alt && LC ? ' hidden' : '') + '>' + h + '</div></div>'); }
   if (!d.items && d.tail && d.tail.length) { const t = menuHTML(d.tail); if (t) pop.insertAdjacentHTML('beforeend', '<div class="msep"></div>' + t); } // z. B. Show Glyph in Font View, Copy Glyph Names (wie Glyphs am Ende)
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
+
+/* Alt während das Kontextmenü offen ist: Glyphen- ↔ Ebenenfarbe umschalten (wie Glyphs) */
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key !== 'Alt') return; const pop = $('#ctxMenu'); if (!pop || pop.hidden) return; const lc = pop.querySelector('.ctxLayerCol'), gc = pop.querySelector('.ctxGlyphCol'); if (!lc || !gc) return; e.preventDefault(); lc.hidden = t === 'keyup'; gc.hidden = t === 'keydown'; }, true);
 
 // =============== Befehlssuche (Strg+K) ===============
 const SYN = { overlap: 'überlappung', richtung: 'direction pfadrichtung', anker: 'anchor', export: 'exportieren otf ttf', speichern: 'save', öffnen: 'open laden', kerning: 'unterschneidung', komponente: 'component baustein', löschen: 'entfernen delete', rund: 'glatt smooth', ecke: 'corner', spiegeln: 'flip', drehen: 'rotate', metrik: 'abstand spacing breite lsb rsb' };
