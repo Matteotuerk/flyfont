@@ -124,7 +124,7 @@ rows = [
 ("Skripte","Script-Menü: Open Scripts Folder, Reload, letztes Skript wiederholen","Scripting 3 / Extending",0,""),
 ("Skripte","Plugin Manager","Extending Glyphs",0,""),
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",1,""),
-("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",0.5,"View › Show TrueType Pixels: Pixelraster über der Glyphe (Schwarzweiß/Graustufen/ClearType), Leiste px ▲▼, Wasserfall 8–40 px, mit ttfautohint gehintet; eigene TT-Anweisungen setzen fehlt"),
+("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",1,"View › Show TrueType Pixels (Raster, Wasserfall, ClearType); Path › Add TrueType Stem/Align → TTStem/TTAnchor in der Datei, beim TTF-Export als Bytecode (MDAP/MIRP/IUP + cvt); Interpolate/Delta fehlen"),
 ("Import","Symbol Template / SF Symbol Export","SF Symbol",0,""),
 ("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
 ("Bauteile","Komponenten-Teil im Info-Feld: Name tauschen, X/Y, Skalierung, Drehung (wird gespeichert und exportiert)","Video Building Diacritics",1,""),
