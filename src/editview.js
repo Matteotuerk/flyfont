@@ -338,6 +338,9 @@ function drawActive(it, T) {
     if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
+  if (ui.drag && ui.drag.alignLines && ui.drag.alignSel) { ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    for (const al of ui.drag.alignLines) for (const a of ui.drag.alignSel) { if (al.x != null && Math.abs(a[0] - al.x) < 0.01) { const A = T([al.x, al.from[1]]), B = T([al.x, a[1]]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } if (al.y != null && Math.abs(a[1] - al.y) < 0.01) { const A = T([al.from[0], al.y]), B = T([a[0], al.y]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } }
+    ctx.restore(); }
   const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
   if (SH) L.paths.forEach((Pp, ci0) => !pathOff(Pp, ci0) && Pp.pts.forEach((q, i) => {
@@ -731,6 +734,20 @@ function guideSnapDv(d, dv, axis) {
       const m = Math.hypot(c[0], c[1]); if (best == null || m < best.m) best = { m, c, id }; } }
   if (!best) return dv; d.gSnap = best.id; return [dv[0] + best.c[0], dv[1] + best.c[1]];
 }
+/* Ausrichten an Punkten anderer (nicht gewählter) Stellen: x bzw. y rastet ein, rote Hilfslinien zeigen es */
+function nodeAlignDv(d, dv, axis) {
+  const L0 = d.orig; if (!L0 || !L0.paths) return dv; const tol = 4 / curTab().view.s; const selN = []; const others = [];
+  L0.paths.forEach((P, ci) => P.pts.forEach((q, i) => { (app.sel.has('n:' + ci + ':' + i) ? selN : others).push(q.a); }));
+  if (!selN.length || selN.length > 8 || !others.length) return dv;
+  let bx = null, by = null;
+  for (const a of selN) { const x = a[0] + dv[0], y = a[1] + dv[1];
+    for (const o of others) { const ddx = o[0] - x, ddy = o[1] - y;
+      if (axis !== 'y' && Math.abs(ddx) <= tol && (bx == null || Math.abs(ddx) < Math.abs(bx.d))) bx = { d: ddx, x: o[0], from: o };
+      if (axis !== 'x' && d.magY == null && !d.gSnap && Math.abs(ddy) <= tol && (by == null || Math.abs(ddy) < Math.abs(by.d))) by = { d: ddy, y: o[1], from: o }; } }
+  if (!bx && !by) return dv; const nd = [dv[0] + (bx ? bx.d : 0), dv[1] + (by ? by.d : 0)];
+  d.alignLines = []; if (bx) d.alignLines.push({ x: bx.x, from: bx.from }); if (by) d.alignLines.push({ y: by.y, from: by.from }); d.alignSel = selN.map((a) => [a[0] + nd[0], a[1] + nd[1]]);
+  return nd;
+}
 // gleicher Magnet für neue Punkte des Zeichenstifts
 function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const y of snapYs()) if (Math.abs(y - p[1]) <= tol && (b == null || Math.abs(y - p[1]) < Math.abs(b - p[1]))) b = y; return b == null ? p : [p[0], b]; }
 function moveDrag(d, p, shift) {
@@ -747,6 +764,7 @@ function moveDrag(d, p, shift) {
   if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   d.gSnap = null; if (!d.handleKey && !d.noSnap && app.settings.guideSnap === true) dv = guideSnapDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Einrasten an Hilfslinien (eigener Schalter) */
+  d.alignLines = null; if (!d.handleKey && !d.noSnap && app.settings.metricMagnet !== false) dv = nodeAlignDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Handbuch: magnetische Ausrichtung an anderen Punkten (rote Linien) */
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];

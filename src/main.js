@@ -320,10 +320,10 @@ function renderInfo() {
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
     if (q) { // a single handle: offset from its node, length and angle (snaps to the grid, real values shown afterwards)
       const d = sub(q[hk[3]], q.a); const ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-      sp += ro('ΔX', fmt(d[0]), 'Horizontal distance from its node') + ro('ΔY', fmt(d[1]), 'Vertical distance from its node') +
+      sp += f('ib_hdx', 'ΔX', fmt(d[0]), { title: 'Horizontal distance from its node – type a value to move the handle' }) + f('ib_hdy', 'ΔY', fmt(d[1]), { title: 'Vertical distance from its node – type a value to move the handle' }) + /* Handbuch: ΔX/ΔY eines Griffs sind bearbeitbar */
         f('ib_len', 'L', fmt(Math.round(len(d) * 10) / 10), { title: 'Handle length in units. Snaps to the grid.' }) + f('ib_ang', '∠', fmt(Math.round(ang * 10) / 10) + '°', { title: 'Handle angle in degrees (0 = right, 90 = up). Snaps to the grid, so the result may differ slightly.' });
     } else if (!sgl) {
-      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
+      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + '<button class="ib-glk' + (app.settings.whLock ? ' on' : '') + '" id="ib_whlk" title="Keep proportions when changing W or H">' + (app.settings.whLock ? '🔒︎' : '🔓︎') + '</button>' + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
     }
     sp += '</div>';
     }
@@ -369,6 +369,9 @@ function infoChange(e) {
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
+  if (id === 'ib_hdx' || id === 'ib_hdy') { const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
+    editLayer('Move Handle', (L) => { const q = L.paths[+hk[1]] && L.paths[+hk[1]].pts[+hk[2]]; if (!q) return; const s0 = hk[3], o = s0 === 'l' ? 'r' : 'l'; const nv = id === 'ib_hdx' ? [q.a[0] + num, q[s0][1]] : [q[s0][0], q.a[1] + num]; q[s0] = nv;
+      if (q.smooth && !same(q[o], q.a)) { const d = sub(q.a, nv), ln = len(d), lo = len(sub(q[o], q.a)); if (ln > 1e-6) q[o] = [q.a[0] + d[0] / ln * lo, q.a[1] + d[1] / ln * lo]; } }); renderInfo(); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
     const g = gridStep(); const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
@@ -384,7 +387,7 @@ function infoChange(e) {
       const orig = clone(L);
       const rp = refPoint(si);
       if (id === 'ib_x' || id === 'ib_y') { const cur = si.single ? (id === 'ib_x' ? si.single[0] : si.single[1]) : (id === 'ib_x' ? rp[0] : rp[1]); moveSelection(L, orig, id === 'ib_x' ? [num - cur, 0] : [0, num - cur], false); }
-      else { const sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; scaleSelection(L, sx, sy, rp); }
+      else { let sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; if (app.settings.whLock) { if (id === 'ib_w') sy = sx; else sx = sy; } /* Handbuch: Schloss zwischen W und H koppelt proportional */ scaleSelection(L, sx, sy, rp); }
     });
   }
 }
@@ -510,9 +513,9 @@ function selPathIdx() { const set = new Set(); for (const k of app.sel) { const 
 function nudge(dx, dy) { editLayer('Move', (L) => { moveSelection(L, clone(L), [dx, dy], false); }); }
 function deleteSel() {
   editLayer('Delete', (L) => {
-    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
+    let drawCont = null; const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
     const removePaths = [];
-    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
+    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2 && !(app.tool === 'draw' && !P.closed && P.pts.length === 1)) removePaths.push(ci); else if (app.tool === 'draw' && !P.closed) drawCont = [ci, P.pts.length - 1]; } /* Handbuch: Entf beim Zeichnen nimmt den letzten Punkt weg, man zeichnet weiter */
     // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
     for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { /* Handbuch: Griff löschen macht das Segment zur Geraden (beide Griffe weg) */ const P = L.paths[+s[1]], i = +s[2], n = P.pts.length, q = P.pts[i]; const j = s[3] === 'r' ? (i + 1) % n : (i - 1 + n) % n, o = P.pts[j]; q[s[3]] = q.a.slice(); if (o && (P.closed || (s[3] === 'r' ? i < n - 1 : i > 0))) { o[s[3] === 'r' ? 'l' : 'r'] = o.a.slice(); o.smooth = false; } q.smooth = false; } }
     removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
@@ -520,6 +523,7 @@ function deleteSel() {
     const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
     const gu = [...app.sel].filter((k) => k[0] === 'g').map((k) => +k.split(':')[1]).sort((a, b) => b - a); gu.forEach((k) => L.guides.splice(k, 1)); if (L.guides && !L.guides.length) delete L.guides;
     app.sel.clear();
+    if (drawCont) { const ci = drawCont[0] - removePaths.filter((r) => r < drawCont[0]).length; app.sel.add('n:' + ci + ':' + drawCont[1]); }
   });
 }
 let clip = null;
@@ -1290,7 +1294,9 @@ function stepSample(dir) { const t = isEdit() ? curTab() : null; let i = app.sam
 function findCmd() { if (isEdit()) { openFindInsert(); return; } if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
-  const r = await dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  const pr = dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  { const inp = $('#dlgSmp'); const rs = () => [...document.querySelectorAll('[name="smp"]')]; if (inp) inp.addEventListener('keydown', (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); e.stopPropagation(); const l = rs(); if (!l.length) return; const k = l.findIndex((x) => x.checked); const n = Math.max(0, Math.min(l.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); l[n].checked = true; l[n].closest('label').scrollIntoView({ block: 'nearest' }); }); } /* Handbuch: Pfeiltasten wählen in der Liste */
+  const r = await pr;
   if (r !== 'ok') return; const own = $('#dlgSmp').value; const txt = own || SAMPLES[+(document.querySelector('[name="smp"]:checked') || { value: 0 }).value];
   const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
   if (isEdit()) { const t = curTab(); t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true);
@@ -1598,7 +1604,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
