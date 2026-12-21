@@ -24,5 +24,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pv = await S([100, 100]); const st2 = await S([300, 100]); const r2 = Math.hypot(st2[0] - pv[0], st2[1] - pv[1]);
   await p.keyboard.down('Shift'); await p.mouse.move(st2[0], st2[1]); await p.mouse.down(); for (let k = 1; k <= 8; k++) { const a = -Math.PI / 2 * k / 8; await p.mouse.move(pv[0] + r2 * Math.cos(a), pv[1] + r2 * Math.sin(a)); } await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100);
   q = await pts(); chk(JSON.stringify(q) === JSON.stringify([[100, 100], [100, 300], [-100, 300], [-100, 100]]), 'um Ecke unten links gedreht ' + JSON.stringify(q));
+  // 3) Auswahlwerkzeug, gleiche Auswahl: Drehen an der Ecke nutzt den gesetzten Drehpunkt (unten links)
+  await setup(); await p.evaluate(() => window.__ff.runCmd('tool_select')); await sleep(150);
+  { const pv3 = await S([100, 100]); const tr3 = await S([300, 300]); const st3 = [tr3[0] + 6.5 + 8, tr3[1] - 6.5 - 8]; const r3 = Math.hypot(st3[0] - pv3[0], st3[1] - pv3[1]), a0 = Math.atan2(st3[1] - pv3[1], st3[0] - pv3[0]);
+    await p.mouse.move(st3[0], st3[1]); await p.keyboard.down('Shift'); await p.mouse.down(); for (let k = 1; k <= 8; k++) { const a = a0 - Math.PI / 2 * k / 8; await p.mouse.move(pv3[0] + r3 * Math.cos(a), pv3[1] + r3 * Math.sin(a)); } await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100); }
+  q = await pts(); chk(JSON.stringify(q) === JSON.stringify([[100, 100], [100, 300], [-100, 300], [-100, 100]]), 'Ecken-Drehen nutzt den gesetzten Drehpunkt ' + JSON.stringify(q));
+  // 4) neue Auswahl → Drehpunkt wieder in der Mitte
+  await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('n:0:0'); a.sel.add('n:0:1'); window.__ff.changed(); }); await sleep(50); await setup(); await sleep(100);
+  { const c4 = await S([200, 200]); const tr4 = await S([300, 300]); const st4 = [tr4[0] + 6.5 + 8, tr4[1] - 6.5 - 8]; const r4 = Math.hypot(st4[0] - c4[0], st4[1] - c4[1]), a0 = Math.atan2(st4[1] - c4[1], st4[0] - c4[0]);
+    await p.mouse.move(st4[0], st4[1]); await p.keyboard.down('Shift'); await p.mouse.down(); for (let k = 1; k <= 8; k++) { const a = a0 - Math.PI / 2 * k / 8; await p.mouse.move(c4[0] + r4 * Math.cos(a), c4[1] + r4 * Math.sin(a)); } await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100); }
+  q = await pts(); chk(JSON.stringify(q) === JSON.stringify([[300, 100], [300, 300], [100, 300], [100, 100]]), 'nach neuer Auswahl wieder um die Mitte ' + JSON.stringify(q));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
 })();

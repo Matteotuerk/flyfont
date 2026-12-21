@@ -134,7 +134,8 @@ export function draw() {
     // like Glyphs: lines and zones only across the active glyph (whole line when there is no active glyph)
     const x0 = act && !preview ? Math.round(v.ox + act.x * v.s) : 0, x1 = act && !preview ? Math.round(v.ox + (act.x + act.w) * v.s) : W;
     if (m.over) { const y2 = v.oy - (m.y + m.over + lineY) * v.s; ctx.fillStyle = C.zone; ctx.fillRect(x0, Math.min(y, y2), x1 - x0, Math.abs(y2 - y)); }
-    ctx.strokeStyle = C.metric; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    const hot = ui.drag && ui.drag.magY === m.y; // eingerastet: Linie kräftig blau
+    ctx.strokeStyle = hot ? 'rgba(47,111,223,0.95)' : C.metric; ctx.lineWidth = hot ? 2 : 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.lineWidth = 1;
   }
   // Glyphen
   for (const it of items) {
@@ -224,15 +225,16 @@ function drawGhost(it, T) {
   const g = app.font.glyph(it.name); if (!g || g.unicode == null || g.unicode <= 32) return;
   const p = P(); const a = T([it.w / 2, 0]); const hpx = (T([0, 0])[1] - T([0, p.capHeight])[1]);
   ctx.fillStyle = '#d8dee8'; ctx.font = Math.round(hpx * 1.38) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  try { ctx.fillText(String.fromCodePoint(g.unicode), a[0], a[1]); } catch (e) { /* */ }
+  withSlant(ctx, a[0], a[1], () => { try { ctx.fillText(String.fromCodePoint(g.unicode), a[0], a[1]); } catch (e) { /* */ } });
 }
 function drawActive(it, T) {
   const LF = app.font.layer(it.name, activeKey()) || app.font.layer(it.name, app.master); const L = activeLayer() || LF; const p = P(); const v = V();
   // Glyphenkasten
   const a = T([0, p.ascender]), b = T([LF.width, p.descender]);
+  if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
   ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
-  for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke();
+  for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke(); }
   runHooks(evHooks.activeUnder, ctx, it, T, L);
   if (!L.paths.length && !L.components.length) drawGhost(it, T);
   // Hintergrund bzw. Vordergrund als Hilfe dahinter
@@ -293,7 +295,7 @@ function drawActive(it, T) {
     ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke();
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
-  const SH = app.settings.showHandles !== false;
+  const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
   if (SH) L.paths.forEach((Pp) => Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) { const A = T(q.a), B = T(q[s]); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); }
@@ -322,18 +324,19 @@ function drawActive(it, T) {
         const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   // Knoten
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
+  if (nodesFg()) L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = on ? 4.5 : 3.8; ctx.beginPath();
     if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2);
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
-    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) { ctx.beginPath(); ctx.arc(A[0], A[1], r + 3, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); }
+    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) openEndMark(ctx, Pp, i, T, col, r);
   }));
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
   ui.pivotS = null;
+  { const sg = selSig(); if (sg !== ui.lastSig) { ui.lastSig = sg; if (ui.pivot && ui.pivot.sig !== sg) ui.pivot = null; } } // neu markiert → Drehpunkt wieder in der Mitte
   if ((app.tool === 'select' || app.tool === 'pivot') && !ui.drag || (ui.drag && /^(scale|rotate|pivot)$/.test(ui.drag.kind))) { const si = selBox(L);
     if (si && (si.x1 - si.x0) * V().s + (si.y1 - si.y0) * V().s > 16) { const A = T([si.x0, si.y1]), B = T([si.x1, si.y0]);
       ctx.setLineDash([2, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(A[0]) - 6.5, Math.round(A[1]) - 6.5, Math.round(B[0] - A[0]) + 13, Math.round(B[1] - A[1]) + 13); ctx.setLineDash([]);
@@ -341,7 +344,7 @@ function drawActive(it, T) {
       for (let iy = 0; iy < 3; iy++) for (let ix = 0; ix < 3; ix++) { if (ix === 1 && iy === 1) continue; const x = xs[ix], y = ys[iy];
         ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
         ui.boxH.push({ x, y, ix, iy, box: si }); }
-      { const pv = pivotOf(si), S = T(pv); ui.pivotS = { x: S[0], y: S[1], box: si }; // Drehpunkt (ziehbar, Alt rastet an Ecken/Mitten)
+      if (app.tool === 'pivot' || (ui.drag && /^(pivot|rotate)$/.test(ui.drag.kind))) { /* sichtbar nur im Werkzeug und während des Drehens */ const pv = pivotOf(si), S = T(pv); ui.pivotS = { x: S[0], y: S[1], box: si }; // Drehpunkt (ziehbar, Alt rastet an Ecken/Mitten)
         ctx.beginPath(); ctx.arc(S[0], S[1], 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1.2; ctx.stroke();
         ctx.beginPath(); ctx.moveTo(S[0] - 8, S[1]); ctx.lineTo(S[0] + 8, S[1]); ctx.moveTo(S[0], S[1] - 8); ctx.lineTo(S[0], S[1] + 8); ctx.stroke(); }
       if (ui.drag && ui.drag.kind === 'rotate' && ui.drag.ang != null) { const t = fmt(Math.round(ui.drag.ang * 10) / 10) + '°'; ctx.font = '600 11px ' + UI_FONT; const tw = ctx.measureText(t).width + 10; const mx = B[0] + 14, my = A[1] - 24;
@@ -381,6 +384,7 @@ function startMark(Pp, T, col) {
 function handleVisible(Pp, i, s) { if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
 function compPaths(c) { const { compMatrix, transformPath } = MODEL; const t = compMatrix(c); return (app.font.smartPaths(c, app.master) || app.font.flatPaths(c.ref, app.master)).map((Pp) => transformPath(Pp, t)); }
 import * as MODEL from './model.js';
+import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
 
 // ---------- Maße unter der Glyphe ----------
 function placeMetricBox(act, preview) {
@@ -543,7 +547,7 @@ function insertOthers(name, before, h) {
 }
 function selectDown(e, p, sp) {
   if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: ui.pivotS.box }; return; }
-  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: pivotOf(rz.box), start: local(e), label: 'Rotate' }; return; } }
+  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: pivotOf(rz.box), start: local(e), label: 'Rotate' }; return; } } // Drehpunkt gehört zur Auswahl: neue Auswahl = Mitte, mit Rotate around Point verstellt bleibt er auch fürs Drehen an den Ecken
   if (ui.boxH && !e.altKey) { const bh = ui.boxH.find((b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
@@ -608,13 +612,17 @@ function startMove(p, mode, extra, before) {
   const name = activeGlyphName(); const b = before || snapshotLayer(name, app.master);
   ui.drag = { kind: 'move', name, master: app.master, before: b, orig: snapshotLayer(name, app.master), start: p, label: mode === 'seg' || mode === 'segKeep' ? 'Edit Segment' : mode === 'nudge' ? 'Nudge' : 'Move', mode, extra };
 }
-// Magnet: liegt ein gezogener Punkt (y) bis 8 Bildschirmpixel neben einer Metriklinie, springt er genau darauf
+const MAGNET_PX = 14;
+// Magnet: liegt ein gezogener Punkt (y) bis 14 Bildschirmpixel neben einer Metriklinie, springt er genau darauf
 function magnetY(d, dv) {
-  const ys = metricLines().map((m) => m.y); if (!ys.length) return dv; const tol = 8 / curTab().view.s; let best = null;
+  d.magY = null; const ys = metricLines().map((m) => m.y); if (!ys.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null, by = null;
   for (const k of app.sel) { const s2 = k.split(':'); if (s2[0] !== 'n') continue; const q = d.orig.paths[+s2[1]] && d.orig.paths[+s2[1]].pts[+s2[2]]; if (!q) continue;
-    const ny = q.a[1] + dv[1]; for (const y of ys) { const dd = y - ny; if (Math.abs(dd) <= tol && (!best || Math.abs(dd) < Math.abs(best))) best = dd; } }
+    const ny = q.a[1] + dv[1]; for (const y of ys) { const dd = y - ny; if (Math.abs(dd) <= tol && (best == null || Math.abs(dd) < Math.abs(best))) { best = dd; by = y; } } }
+  d.magY = by;
   return best == null || Math.abs(best) < 1e-9 ? dv : [dv[0], dv[1] + best];
 }
+// gleicher Magnet für neue Punkte des Zeichenstifts
+function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const m of metricLines()) if (Math.abs(m.y - p[1]) <= tol && (b == null || Math.abs(m.y - p[1]) < Math.abs(b - p[1]))) b = m.y; return b == null ? p : [p[0], b]; }
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
   d.moved = true;
@@ -668,7 +676,8 @@ export function moveSelection(L, orig, dv, toGrid) {
   // Knoten: mit ihren Griffen
   for (const key of nodeSel) {
     const [ci, i] = key.split(':').map(Number); const o = orig.paths[ci] && orig.paths[ci].pts[i]; const q = L.paths[ci] && L.paths[ci].pts[i]; if (!o || !q) continue;
-    const na = [round(o.a[0] + dv[0], g), round(o.a[1] + dv[1], g)]; const dd = sub(na, o.a);
+    const ny = o.a[1] + dv[1], onLine = ui.drag && ui.drag.magY != null && Math.abs(ny - ui.drag.magY) < 1e-6; // eingerastet: Metriklinie geht vor dem Raster
+    const na = [round(o.a[0] + dv[0], g), onLine ? ui.drag.magY : round(ny, g)]; const dd = sub(na, o.a);
     q.a = na; q.l = add(o.l, dd); q.r = add(o.r, dd);
   }
   // Griffe ohne ihren Knoten
@@ -720,7 +729,7 @@ function fixSel(ci, at, delta) {
 
 // ---------- Stift ----------
 function penDown(e, p0) {
-  const L = activeLayer(); const name = activeGlyphName(); const p = snap(p0);
+  const L = activeLayer(); const name = activeGlyphName(); const p = magnetPt(snap(p0));
   const before = snapshotLayer(name, app.master);
   const h = hit(p0);
   let cur = ui.pen && L.paths[ui.pen.ci] && !L.paths[ui.pen.ci].closed ? ui.pen : null;
