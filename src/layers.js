@@ -3,6 +3,7 @@
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
 import { clone, newLayer, partsHook } from './model.js';
+import { tracePath } from './geom.js';
 import * as GW from '../engine/fontbuilder.js';
 import { sourceWeights, locsOf, virtualMasters } from '../engine/varmodel.js';
 import { dialog } from './main.js';
@@ -27,7 +28,8 @@ export function layerLabel(g, k) {
 export function subLayers(g, master) {
   const order = { brace: 0, bracket: 1, smart: 2, backup: 3 };
   return Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && g.layers[k].meta.master === master)
-    .sort((a, b) => (order[g.layers[a].meta.kind] - order[g.layers[b].meta.kind]) || ((GW.braceLocs(a) || [0])[0] - (GW.braceLocs(b) || [0])[0]));
+    .sort((a, b) => { const oa = g.layers[a].meta.ord, ob = g.layers[b].meta.ord; if (oa != null || ob != null) { const d = (oa ?? 1e9) - (ob ?? 1e9); if (d) return d; } /* Reihenfolge aus der Datei bzw. von Hand umsortiert */
+      return (order[g.layers[a].meta.kind] - order[g.layers[b].meta.kind]) || ((GW.braceLocs(a) || [0])[0] - (GW.braceLocs(b) || [0])[0]); });
 }
 // Ort einer Ebene im Designraum
 export function layerLoc(g, k) {
@@ -97,6 +99,16 @@ export function addBackupLayer() {
   const key = change('Add Layer', name, (g) => { const k = '~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const L = clone(g.layers[src]); delete L.meta; L.meta = { kind: 'backup', master: app.font.masterOfKey(name, src), name: stamp() }; g.layers[k] = L; return k; });
   selectLayer(key); toast('Layer “' + app.font.glyph(name).layers[key].meta.name + '” added – a copy to try things out. It is not exported.', 'ok');
 }
+// Handbuch D122: Bauteil-Glyphen (_corner/_cap/_segment/_brush) bekommen Zwischen-Ebenen für Breite/Höhe statt Achsen-Orte
+export const isPartGlyph = (n) => /^_(corner|cap|segment|brush)\./.test(n || '');
+export async function addPartScaleLayer() {
+  const name = activeGlyphName(); if (!name) return; const src = activeKey(); const master = app.font.masterOfKey(name, src);
+  const r = await dialog('Add Intermediate Layer – ' + name, '<div class="hint">Draw the part as it should look at this size. Scaling the part in a glyph then interpolates between the master and these layers instead of stretching.</div><label class="fld">Width <input type="number" id="psW" value="150" step="5"> %</label> <label class="fld">Height <input type="number" id="psH" value="100" step="5"> %</label>', [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const w = +document.getElementById('psW').value || 100, h = +document.getElementById('psH').value || 100;
+  if (w === 100 && h === 100) { toast('Width and height 100 % is the master itself.', 'info'); return; }
+  const key = change('Add Intermediate Layer', name, (g) => { const k = '~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const L = clone(g.layers[master]); delete L.meta; L.meta = { kind: 'backup', master, name: 'Width ' + w + '% Height ' + h + '%' }; g.layers[k] = L; return k; });
+  selectLayer(key); toast('Intermediate layer “Width ' + w + '% Height ' + h + '%” added. Change its outline; scaled parts interpolate towards it.', 'ok', 5000);
+}
 async function locDialog(title, defLocs, hint) {
   const ax = axesOf();
   const VM = virtualMasters(app.font.project);
@@ -160,6 +172,11 @@ export function reinterpolateLayer(key) {
   change('Re-Interpolate', name, (gg) => { const meta = gg.layers[key].meta; const bg = gg.layers[key].background; const L = clone(ip.layer); delete L.background; L.meta = meta; if (bg) L.background = bg; gg.layers[key] = L; });
   toast('Re-interpolated ' + layerLabel(g, key) + ' from the masters (Ctrl+Z undoes it).', 'ok');
 }
+export function deleteLayers(keys) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); const ks = keys.filter((k) => !isMasterKey(k) && g.layers[k]); if (!ks.length) return; const m = g.layers[ks[0]].meta.master;
+  change('Delete Layers', name, (gg) => { for (const k of ks) delete gg.layers[k]; const t = curTab(); if (t && t.keys) t.keys = t.keys.map((k) => (ks.includes(k) ? null : k)); });
+  lySel.keys = new Set(); app.master = m; changed('master'); toast(ks.length + ' layers deleted.', 'ok');
+}
 export function deleteLayer(key) {
   const name = activeGlyphName(); if (!name) return; key = key || activeKey(); if (isMasterKey(key)) { toast('Masters are removed in File › Font Info › Masters.', 'info'); return; }
   const g = app.font.glyph(name); const lbl = layerLabel(g, key); const m = g.layers[key].meta.master;
@@ -218,16 +235,62 @@ function isBad(g, k, st) {
   return false;
 }
 // ---- Ebenen-Palette ----
+// ---- Handbuch Palette › Layers: Auge (sichtbar als feine blaue Linie), Mehrfachauswahl (Umschalt/Strg), Umsortieren per Ziehen ----
+const lySel = { glyph: null, keys: new Set() };
+const lySelHas = (g, k) => lySel.glyph === g.name && lySel.keys.size > 1 && lySel.keys.has(k);
+export function selectedLayerKeys() { const name = activeGlyphName(); const ak = activeKey(); if (lySel.glyph === name && lySel.keys.size > 1 && lySel.keys.has(ak)) return [...lySel.keys]; return ak ? [ak] : []; }
+const EYE = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8 12.1 12.2 8 12.2 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+const eye = (L, k) => '<span class="lyEye' + (L && L.visible ? ' on' : '') + '" data-lyeye="' + esc(k) + '" title="' + (L && L.visible ? 'Hide this layer behind the others' : 'Show this layer as a faint blue line while another layer is active') + '">' + EYE + '</span>';
+function orderedKeys(g) { const out = []; for (const m of app.font.masters) { out.push(m); out.push(...subLayers(g, m)); } return out; }
+export function toggleLayerVisible(key) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !g.layers[key]) return; const on = !g.layers[key].visible;
+  const keys = lySel.glyph === name && lySel.keys.has(key) && lySel.keys.size > 1 ? [...lySel.keys] : [key];
+  change(on ? 'Show Layer' : 'Hide Layer', name, (gg) => { for (const k of keys) if (gg.layers[k]) { if (on) gg.layers[k].visible = true; else delete gg.layers[k].visible; } });
+  changed('layer');
+}
+function clickLayer(key, e) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
+  if (lySel.glyph !== name) { lySel.glyph = name; lySel.keys = new Set([activeKey()]); }
+  if (e.ctrlKey || e.metaKey) { if (lySel.keys.has(key) && lySel.keys.size > 1) lySel.keys.delete(key); else lySel.keys.add(key); }
+  else if (e.shiftKey) { const all = orderedKeys(g); const a = all.indexOf(activeKey()), b = all.indexOf(key); if (a >= 0 && b >= 0) { lySel.keys = new Set(all.slice(Math.min(a, b), Math.max(a, b) + 1)); } }
+  else lySel.keys = new Set([key]);
+  const ak = lySel.keys.has(key) ? key : [...lySel.keys].pop(); if (ak && ak !== activeKey()) selectLayer(ak); else changed('master');
+}
+export function moveLayer(key, beforeKey) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || isMasterKey(key) || !g.layers[key]) return false; const m = g.layers[key].meta.master;
+  if (beforeKey && !isMasterKey(beforeKey) && (!g.layers[beforeKey] || g.layers[beforeKey].meta.master !== m)) { toast('Layers can only be reordered within their master.', 'info'); return false; }
+  const list = subLayers(g, m).filter((k) => k !== key); const at = beforeKey && !isMasterKey(beforeKey) ? list.indexOf(beforeKey) : list.length; list.splice(at < 0 ? list.length : at, 0, key);
+  const used = list.map((k) => g.layers[k].meta.ord).filter((v) => v != null).sort((a, b) => a - b); let top = used.length ? used[used.length - 1] : -1; const ords = list.map((k, i) => (i < used.length ? used[i] : ++top));
+  change('Reorder Layers', name, (gg) => { list.forEach((k, i) => { gg.layers[k].meta.ord = ords[i]; }); }); changed('layer'); return true;
+}
+let lyDrag = null;
+function initLayerDrag(sb) {
+  sb.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('.layerRow.lySub[data-lkey]'); if (!r) return; lyDrag = r.dataset.lkey; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', lyDrag); } catch (x) { /* */ } });
+  sb.addEventListener('dragover', (e) => { if (!lyDrag) return; const r = e.target.closest && e.target.closest('.layerRow[data-lkey]'); if (!r) return; e.preventDefault(); sb.querySelectorAll('.layerRow.dropBefore').forEach((x) => x.classList.remove('dropBefore')); r.classList.add('dropBefore'); });
+  sb.addEventListener('dragend', () => { lyDrag = null; sb.querySelectorAll('.layerRow.dropBefore').forEach((x) => x.classList.remove('dropBefore')); });
+  sb.addEventListener('drop', (e) => { if (!lyDrag) return; const r = e.target.closest && e.target.closest('.layerRow[data-lkey]'); const k = lyDrag; lyDrag = null; if (!r) return; e.preventDefault();
+    const t = r.dataset.lkey; const g = app.font.glyph(activeGlyphName()); if (!g || t === k) return;
+    if (isMasterKey(t)) { if (g.layers[k].meta.master === t && g.layers[k].meta.kind === 'backup') { useAsMaster(k); return; } const subs = subLayers(g, t); if (g.layers[k].meta.master === t) moveLayer(k, subs[0] || null); else toast('Layers can only be reordered within their master.', 'info'); return; }
+    moveLayer(k, t); });
+}
+// sichtbare Ebenen: feine blaue Linie, wenn eine andere Ebene der Glyphe aktiv ist
+export function drawVisibleLayers(ctx, L, T) {
+  const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !Object.values(g.layers).includes(L)) return;
+  const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L); if (!ks.length) return;
+  ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.45)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (const k of ks) for (const Pp of app.font.flatPaths(name, k)) tracePath(ctx, Pp, T);
+  ctx.stroke(); ctx.restore();
+}
 export function layersPaletteHTML(g) {
   if (!g) return '<div class="lyEmpty">Select a glyph.</div>';
   const ak = activeKey(); let h = '<div class="lyList" role="listbox">';
   app.font.masters.forEach((m, i) => {
     const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
-    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + '" data-lkey="' + esc(m) + '" draggable="false"><span class="dot"></span><span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
     for (const k of subLayers(g, m)) {
       const X = g.layers[k]; const kind = X.meta.kind; const bad = isBad(g, k, st);
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
-      h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + '" data-lkey="' + esc(k) + '" title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span><span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
+      h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true" title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
     }
   });
   h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button></div>';
@@ -238,10 +301,10 @@ function layerMenu(key, x, y) {
   const m = isMasterKey(key); const kind = layerKind(g, key);
   const items = [
     { label: 'Add Layer (Copy)', run: () => { selectLayer(key); addBackupLayer(); } },
-    { label: 'Add Intermediate Layer…', run: () => addIntermediateLayer() },
+    { label: 'Add Intermediate Layer…', run: () => (isPartGlyph(name) ? addPartScaleLayer() : addIntermediateLayer()) },
     { label: 'Add Alternate Layer…', run: () => { if (!m) selectLayer(g.layers[key].meta.master); addAlternateLayer(); } },
     '-',
-    { label: 'Re-Interpolate', disabled: m, run: () => reinterpolateLayer(key) },
+    { label: 'Re-Interpolate', disabled: m, run: () => { const ks = selectedLayerKeys().filter((k) => !isMasterKey(k)); if (ks.length > 1 && ks.includes(key)) ks.forEach((k) => reinterpolateLayer(k)); else reinterpolateLayer(key); } },
     { label: kind === 'brace' ? 'Change Position…' : kind === 'bracket' ? 'Change Axis Range…' : 'Rename…', disabled: m, run: () => renameLayer(key) },
     { label: 'Duplicate', run: () => duplicateLayer(key) },
     '-',
@@ -258,9 +321,11 @@ export function initLayers() {
   const sb = document.getElementById('sidebar'); if (!sb) return;
   sb.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lyact]');
-    if (b) { e.stopPropagation(); const a = b.dataset.lyact; if (a === 'add') addBackupLayer(); else if (a === 'del') deleteLayer(); else { const r = b.getBoundingClientRect(); layerMenu(activeKey(), r.left, r.bottom + 2); } return; }
-    const r = e.target.closest('[data-lkey]'); if (r) { e.stopPropagation(); selectLayer(r.dataset.lkey); }
+    const ey = e.target.closest('[data-lyeye]'); if (ey) { e.stopPropagation(); toggleLayerVisible(ey.dataset.lyeye); return; }
+    if (b) { e.stopPropagation(); const a = b.dataset.lyact; if (a === 'add') addBackupLayer(); else if (a === 'del') { const ks = selectedLayerKeys().filter((k) => !isMasterKey(k)); if (ks.length > 1) deleteLayers(ks); else deleteLayer(); } else { const r = b.getBoundingClientRect(); layerMenu(activeKey(), r.left, r.bottom + 2); } return; }
+    const r = e.target.closest('[data-lkey]'); if (r) { e.stopPropagation(); clickLayer(r.dataset.lkey, e); }
   }, true);
+  initLayerDrag(sb);
   sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { e.stopPropagation(); renameLayer(r.dataset.lkey); } }, true);
   sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
   // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
@@ -293,7 +358,7 @@ export function showAllMasters() {
 
 export function registerLayerCommands() {
   const E = () => !!activeGlyphName();
-  cmd('addIntermediate', '', 'Add Intermediate Layer…', '', () => addIntermediateLayer(), { enabled: E, syn: 'brace layer intermediate master virtual' });
+  cmd('addIntermediate', '', 'Add Intermediate Layer…', '', () => (isPartGlyph(activeGlyphName()) ? addPartScaleLayer() : addIntermediateLayer()), { enabled: E, syn: 'brace layer intermediate master virtual' });
   cmd('addAlternate', '', 'Add Alternate Layer…', '', () => addAlternateLayer(), { enabled: E, syn: 'bracket layer alternate switching shapes' });
   cmd('reinterpolate', '', 'Re-Interpolate Layer', '', () => reinterpolateLayer(), { enabled: () => E() && !isMasterKey(activeKey()), syn: 'brace bracket layer interpolate' });
   cmd('addLayerCopy', '', 'Add Layer (Backup Copy)', '', () => addBackupLayer(), { enabled: E, syn: 'layer backup copy' });

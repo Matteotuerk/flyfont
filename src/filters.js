@@ -3,7 +3,7 @@
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
-import { hasStroke, strokeOutline } from './monoline.js';
+import { hasStroke, strokeOutline, penOf, setPen } from './monoline.js';
 import { registerColor } from './colorui.js';
 import { registerPixel } from './pixeltool.js';
 import { registerIcons } from './iconfont.js';
@@ -196,6 +196,21 @@ export function registerFilters() {
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
 const CAPS = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']]; // Werte wie Glyphs lineCap
+const JOINS = [[0, 'Miter'], [1, 'Round'], [2, 'Bevel']]; // Werte wie Glyphs lineJoin
+// Pen Points: gewählte Knoten an Pfaden mit Kontur
+const penNodesSel = (L) => (isEdit() && L ? selNodes().filter(([ci, i]) => L.paths[ci] && hasStroke(L.paths[ci]) && L.paths[ci].pts[i]) : []);
+function penSect(L) {
+  const sn = penNodesSel(L); if (!sn.length) return '';
+  const pp = sn.map(([ci, i]) => penOf(L.paths[ci].pts[i])); const P0 = pp.find(Boolean);
+  if (!P0) return '<div class="prow" style="margin-top:6px"><button class="pbtn" data-stk="penAdd" title="Give the selected point(s) their own pen: width, height, angle and position change gradually to the next pen point">Add Pen Point</button></div>';
+  const f = (k, l, ph, tip) => '<label>' + l + '</label><input data-stk="pen:' + k + '" value="' + (P0[k] ?? '') + '" placeholder="' + ph + '" title="' + tip + '">';
+  return '<div class="stkPen"><div class="muted" style="font-size:11px;margin:8px 0 4px">Pen Point (' + pp.filter(Boolean).length + ' of ' + sn.length + ' selected point(s))</div><div class="stkGrid">' +
+    f('width', 'Width', 'path', 'Stroke width at this point') + f('height', 'Height', 'path', 'Stroke height at this point') + f('angle', 'Angle', '0', 'Angle of the pen in degrees') + f('pos', 'Position', 'path', 'Position at this point: -1 right, 0 center, 1 left') +
+    '</div><div class="prow"><button class="pbtn" data-stk="penDel">Remove Pen Point</button></div></div>';
+}
+function editPens(label, fn) { const L0 = activeLayer(); const sn = penNodesSel(L0); if (!sn.length) return false; editLayer(label, (L) => { for (const [ci, i] of sn) { const q = L.paths[ci] && L.paths[ci].pts[i]; if (q) fn(q, L.paths[ci]); } }); return true; }
+const addPen = () => editPens('Add Pen Point', (q, P) => { if (!penOf(q)) setPen(q, { width: +P.attr.strokeWidth }); });
+const delPen = () => editPens('Remove Pen Point', (q) => setPen(q, null));
 function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
 function strokePalette(pal) {
   if (!isEdit() || !activeLayer()) return '';
@@ -208,9 +223,11 @@ function strokePalette(pal) {
   const sel = (id, v) => '<select data-stk="' + id + '">' + CAPS.map(([k, l]) => '<option value="' + k + '"' + ((+v || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
   const body = '<div class="stkGrid"><label>Width</label><input data-stk="strokeWidth" value="' + (at.strokeWidth ?? '') + '"><label>Height</label><input data-stk="strokeHeight" value="' + (at.strokeHeight ?? '') + '" placeholder="same">' +
     '<label>Position</label><div class="stkSegs">' + seg(1, 'Left', 'Stroke on the left side of the path direction') + seg(0.5, 'Center', 'Centered on the path') + seg(0, 'Right', 'Stroke on the right side of the path direction') + '</div>' +
+    '<label>Offset</label><input data-stk="posPct" value="' + Math.round(pos * 100) + '" title="Position of the stroke in percent: 0 = right, 50 = center, 100 = left">' +
     '<label>Start</label>' + sel('lineCapStart', at.lineCapStart) + '<label>End</label>' + sel('lineCapEnd', at.lineCapEnd) +
+    '<label>Join</label><select data-stk="lineJoin">' + JOINS.map(([k, l]) => '<option value="' + k + '"' + ((+at.lineJoin || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     (P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill inside</label>' : '') + '</div>' +
-    '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points)">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
+    penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points)">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
   return pal('stroke', 'Stroke', body);
 }
 function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
@@ -220,6 +237,8 @@ function strokeEvent(e) {
     if (k === 'add') { const w = (app.settings.lastStroke || 40); setStroke('Add Stroke', (P) => { P.attr = { ...(P.attr || {}), strokeWidth: w }; }); }
     else if (k === 'remove') setStroke('Remove Stroke', (P) => { if (P.attr) { for (const x of ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill']) delete P.attr[x]; if (!Object.keys(P.attr).length) delete P.attr; } });
     else if (k === 'pos') setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = +el.dataset.v; });
+    else if (k === 'penAdd') addPen();
+    else if (k === 'penDel') delPen();
     else if (k === 'expand') { const { idx } = strokeTargets(); editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); app.sel.clear(); }
     return;
   }
@@ -227,6 +246,9 @@ function strokeEvent(e) {
   if (k === 'fill') return setStroke('Stroke Fill', (P) => { if (hasStroke(P)) { if (el.checked) P.attr.fill = 1; else delete P.attr.fill; } });
   if (k === 'lineCapStart' || k === 'lineCapEnd') return setStroke('Line Cap', (P) => { if (hasStroke(P)) { if (+el.value) P.attr[k] = +el.value; else delete P.attr[k]; } });
   const v = el.value.trim();
+  if (k === 'lineJoin') return setStroke('Line Join', (P) => { if (hasStroke(P)) { if (+el.value) P.attr.lineJoin = +el.value; else delete P.attr.lineJoin; } });
+  if (k === 'posPct') { const x = +v; if (isNaN(x)) return; return setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = Math.max(0, Math.min(100, x)) / 100; }); }
+  if (k.startsWith('pen:')) { const f = k.slice(4); return editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = +v; setPen(q, o); }); }
   if (k === 'strokeWidth') { const w = +v; if (!(w > 0)) return toast('Width must be above 0. Use Remove to take the stroke away.', 'warn'); app.settings.lastStroke = w; saveSettings(); setStroke('Stroke Width', (P) => { if (hasStroke(P)) P.attr.strokeWidth = w; }); }
   if (k === 'strokeHeight') setStroke('Stroke Height', (P) => { if (!hasStroke(P)) return; if (v === '' || !(+v > 0)) delete P.attr.strokeHeight; else P.attr.strokeHeight = +v; });
 }
@@ -234,5 +256,9 @@ const r1 = (x) => Math.round(x * 10) / 10;
 let strokeInit = false;
 export function registerStrokes() {
   hooks.palettes.push(strokePalette);
+  const hasSel = () => penNodesSel(activeLayer()).length > 0;
+  cmd('addPenPoint', 'Path', 'Add Pen Point', '', addPen, { enabled: () => hasSel() && penNodesSel(activeLayer()).some(([ci, i]) => !penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point width monoline' });
+  cmd('removePenPoint', 'Path', 'Remove Pen Point', '', delPen, { enabled: () => penNodesSel(activeLayer()).some(([ci, i]) => !!penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point' });
+  hooks.ctx.push((d, ids) => (d.where === 'edit' && !d.items && ids && penNodesSel(activeLayer()).length ? [...ids, '-', 'addPenPoint', 'removePenPoint'] : ids));
   if (!strokeInit) { strokeInit = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', strokeEvent); sb.addEventListener('change', strokeEvent); } }
 }

@@ -3,7 +3,7 @@
 // X wechselt die Richtung (vertikal = y ↔ horizontal = x); Hints der anderen Richtung sind blass und nicht wählbar.
 // Klick auf ein Abzeichen wählt den Hint (Entf löscht ihn); . / + und , / - ändern die Pixelgröße.
 // Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
-import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab } from './app.js';
+import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab, editFont } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { ttUI, TT_COL, addTT, addInterpolate, addDelta } from './ttinstruct.js';
 import { evApi } from './editview.js';
@@ -60,8 +60,8 @@ function addShift(dir) {
   editLayer('Add TrueType Shift', (L2) => { L2.hints = L2.hints || []; for (const t of targets) if (!L2.hints.some((h) => h.tt === 'shift' && !!h.h === dir && same(h.t, t))) L2.hints.push({ tt: 'shift', h: dir, o: o.slice(0, 2), t: t.slice(0, 2) }); });
 }
 function addStems(dir) {
-  const sn = selPts(); if (sn.length === 2) return addTT('stem', dir);
-  toast('Select exactly two points for a stem: the first one is the origin, the arrow points to the second.', 'warn', 3500);
+  const sn = selPts(); if (sn.length >= 2) return addTT('stem', dir); /* mehr als zwei Punkte: paarweise mehrere Stämme */
+  toast('Select two points for a stem (the first one is the origin), or several pairs at once.', 'warn', 3500);
 }
 function removeSel() {
   if (ttUI.sel == null) return false; const k = ttUI.sel; ttUI.sel = null;
@@ -86,7 +86,19 @@ function flatNodes(L, dir) {
   return out;
 }
 function autohint() {
-  const L = activeLayer(); const p = app.font.project; if (!L) return; const dir = ttDir(); const F = flatNodes(L, dir); if (!F.length) return toast('No flat edges found for ' + (dir ? 'vertical' : 'horizontal') + ' hints.', 'info', 2500);
+  const L = activeLayer(); if (!L) return; const dir = ttDir(); const r = autoHints(L, dir); if (!r) return toast('No flat edges found for ' + (dir ? 'vertical' : 'horizontal') + ' hints.', 'info', 2500);
+  editLayer('TrueType Autohint', (L2) => { L2.hints = r.keep.concat(r.add); if (!L2.hints.length) delete L2.hints; });
+  toast(r.add.length + ' ' + (dir ? 'vertical' : 'horizontal') + ' hints added (Snap + Stem).', 'info', 2000);
+}
+// mehrere Glyphen auf einmal (Auswahl in der Schriftübersicht bzw. die aktive Glyphe), beide Richtungen, aktueller Master
+const targets = () => (curTab().type === 'font' ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []).filter((n) => app.font.glyph(n));
+function autohintMany() {
+  const names = targets(); let n = 0, h = 0;
+  editFont('TrueType Autohint', (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; let any = false; for (const dir of [true, false]) { const r = autoHints(L, dir); if (!r) continue; L.hints = r.keep.concat(r.add); if (!L.hints.length) delete L.hints; h += r.add.length; any = any || r.add.length > 0; } if (any) n++; } });
+  toast(h + ' TrueType hints added in ' + n + ' glyph(s).', 'ok', 2200);
+}
+function autoHints(L, dir) {
+  const p = app.font.project; const F = flatNodes(L, dir); if (!F.length) return null;
   const mi = Math.max(0, (app.font.masters || []).indexOf(app.master)); const m = (p.masters || [])[mi] || {}; const upm = +p.unitsPerEm || 1000; const ov = +p.overshoot || 20;
   const sv = (m.stemValues || p.stemValues || []).map(Number).filter((x) => x > 0).concat([+(m.stemH ?? p.stemH) || 0, +(m.stemV ?? p.stemV) || 0]).filter((x) => x > 0);
   const maxStem = sv.length ? Math.max(...sv) * 1.6 : upm * 0.18, minStem = upm * 0.015;
@@ -106,8 +118,7 @@ function autohint() {
     for (const f of F) { if (used.has(tag(f.r)) || f.t === s.t || !f.t || !s.t) continue; const d = Math.abs(f.v - s.v); if (d < minStem || d > bd) continue; if (Math.abs(f.o - s.o) > Math.max(2 * d, upm * 0.08)) continue; best = f; bd = d; }
     if (best) { add.push({ tt: 'stem', h: dir, o: s.r.slice(), t: best.r.slice() }); used.add(tag(best.r)); }
   }
-  editLayer('TrueType Autohint', (L2) => { L2.hints = keep.concat(add); if (!L2.hints.length) delete L2.hints; });
-  toast(add.length + ' ' + (dir ? 'vertical' : 'horizontal') + ' hints added (Snap + Stem).', 'info', 2000);
+  return { keep, add };
 }
 
 // ---- Info-Feld des gewählten Hints (wie das Info-Feld im Glyphs-Instructor): Rundung, Stamm, Delta ----
@@ -160,6 +171,7 @@ export function initTTTool() {
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
   const T = () => ttToolOn() && !!activeGlyphName();
+  cmd('ttAutohintGlyphs', 'Path', 'TrueType Autohint Selected Glyphs', '', autohintMany, { enabled: () => targets().length > 0, syn: 'truetype autohint several glyphs instructor alle' });
   cmd('ttAutohint', 'Path', 'TrueType Autohint (Snap + Stem)', '', autohint, { enabled: T, hideDisabled: true, syn: 'truetype instructor autohint' });
   cmd('ttReverseStem', 'Path', 'Reverse TrueType Stem', '', reverseSel, { enabled: () => { const L = activeLayer(); return T() && ttUI.sel != null && L && L.hints && L.hints[ttUI.sel] && L.hints[ttUI.sel].tt === 'stem'; }, hideDisabled: true });
   cmd('ttRemoveHint', 'Path', 'Remove TrueType Hint', '', removeSel, { enabled: () => T() && ttUI.sel != null, hideDisabled: true });

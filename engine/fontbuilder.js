@@ -12,11 +12,11 @@ import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
-import { makePrivateDict, setPrivateDict, findStems, stemOps, hintMasks } from './pshint.js';
+import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
 export { parseUFO, parseDesignspace, parseXMLPlist, readUFO } from './ufo.js';
-export { buildVariableFont } from './variable.js';
+export { buildVariableFont, retessellateTTF, setCurveError } from './variable.js';
 export { applyCornerToAiPath, applyCapToAiPath } from './corners.js';
 export { applySegmentToAiPath, applyBrushToAiPath, bendSegment, bendBrush } from './segments.js';
 export { measureAt, autoMeasures, edgesOf } from './stems.js';
@@ -96,6 +96,39 @@ export function correctPathDirection(contours, flagsOut, flagsIn) {
   });
 }
 
+// Hints mit Punkt-Bezug (Pfad, Knoten) auf die Umrisse der Instanz übertragen (wie Glyphs: Hints aus einem Master gelten für alle Instanzen)
+function instHints(mh, contours) {
+  const at = (ci, i, c) => { const P = contours && contours[ci]; const q = P && P.pts && P.pts[i]; return q ? (q.a || q)[c] : undefined; };
+  const out = { ...mh }; for (const [k, c] of [['h', 1], ['v', 0]]) out[k] = (mh[k] || []).map((pr, n) => { const r = (mh.ref[k] || [])[n]; if (!r) return pr; const a = at(r[0], r[1], c), b = at(r[2], r[3], c); return a !== undefined && b !== undefined ? [a, b] : pr; });
+  return out;
+}
+// Liegt ein Napf über dem Konturstart (letzte und erste Kurve), Kontur um einen Punkt drehen, damit beide Kurven hintereinander stehen
+export function flexRotate(cmds, depthMax = 7) {
+  if (!cmds) return cmds; const out = []; let i = 0; let changed = false;
+  while (i < cmds.length) { if (cmds[i].type !== 'M') { out.push(cmds[i]); i++; continue; }
+    let j = i + 1; while (j < cmds.length && cmds[j].type !== 'M') j++; const C = cmds.slice(i, j); const z = C[C.length - 1] && C[C.length - 1].type === 'Z';
+    const segs = C.slice(1, z ? -1 : undefined); const m = C[0]; const last = segs[segs.length - 1];
+    if (segs.length >= 3 && segs[0].type === 'C' && last.type === 'C' && Math.round(last.x) === Math.round(m.x) && Math.round(last.y) === Math.round(m.y)) {
+      const prev = segs[segs.length - 2]; const rot = [{ type: 'M', x: prev.x, y: prev.y }, last, ...segs.slice(0, -1)]; if (z) rot.push({ type: 'Z' });
+      if (findFlex(rot, depthMax).has(1) && !findFlex(C, depthMax).size) { out.push(...rot); changed = true; i = j; continue; } }
+    out.push(...C); i = j; }
+  return changed ? out : cmds;
+}
+// Stellen i (Befehl i und i+1 sind Kurven) für flex: Anfang und Ende auf gleicher Höhe (bzw. gleicher x-Lage), Mittelpunkt mit waagrechter
+// (senkrechter) Tangente, Tiefe 0 < d ≤ depthMax, alle Kontrollpunkte zwischen Anfangshöhe und Mittelpunkt
+export function findFlex(cmds, depthMax = 7, masks = null) {
+  const out = new Set(); if (!cmds) return out; let cx = 0, cy = 0; const R = Math.round;
+  for (let i = 0; i < cmds.length; i++) { const c = cmds[i], d = cmds[i + 1];
+    if (c.type === 'C' && d && d.type === 'C' && !(masks && masks[i + 1])) {
+      for (const k of [1, 0]) { const v0 = R(k ? cy : cx), vj = R(k ? c.y : c.x), v2 = R(k ? d.y : d.x);
+        const ctl = k ? [c.y1, c.y2, d.y1, d.y2] : [c.x1, c.x2, d.x1, d.x2]; const dep = Math.abs(vj - v0);
+        if (v0 !== v2 || dep === 0 || dep > depthMax) continue; if (R(k ? c.y2 : c.x2) !== vj || R(k ? d.y1 : d.x1) !== vj) continue;
+        const lo = Math.min(v0, vj), hi = Math.max(v0, vj); if (!ctl.every((v) => R(v) >= lo && R(v) <= hi)) continue;
+        const sp = Math.abs(R(k ? d.x : d.y) - R(k ? cx : cy)); if (sp < 2 * dep) continue; out.add(i); i++; break; } }
+    if (c.type === 'M' || c.type === 'L' || c.type === 'C' || c.type === 'Q') { const e = cmds[i]; cx = e.x; cy = e.y; }
+  }
+  return out;
+}
 export function bounds(contours) {
   let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
   for (const c of contours) for (const pt of flatten(c.pts, 16)) {
@@ -1125,7 +1158,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     contours = fixDir(name + '#src', contours);
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
     const settings = settingsAt(S(raw.name), raw, geom);
-    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
+    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
 
@@ -1314,7 +1347,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const og = new opentype.Glyph({ name: g.name, unicode: u1[0], unicodes: u1, advanceWidth: zeroWidthMark(g) ? 0 : Math.max(0, GRID > 1 ? gridRound(m.advance) : Math.round(m.advance)), path: contoursToPath(g.contours, m.dx) });
     if (has0 && !warned0) { warned0 = true; warnings.push('„' + g.name + '“: Unicode U+0000 (NULL) wird nicht in die Zeichentabelle geschrieben (wird von Programmen ohnehin nicht angezeigt).'); }
     // Hints von Hand (wie in Glyphs gesetzt) gehen vor die automatische Erkennung
-    const mh = g.settings && g.settings.hints; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
+    const mh0 = g.settings && g.settings.hints; const mh = mh0 && mh0.ref ? instHints(mh0, g.hintSrc) : mh0; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
     otGlyphs.push(og);
   }
   if (dupU.length) warnings.push('Unicode-Werte mehrfach vergeben, nur der erste Glyph bekommt sie: ' + dupU.slice(0, 8).join(', ') + (dupU.length > 8 ? ' …' : ''));
@@ -1529,6 +1562,9 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints || (noAH.length && noAH.some((re) => re.test(og.name)))) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
+  // Flex-Hints wie Glyphs: flache Näpfe aus zwei Kurven (Enden auf gleicher Höhe, Tiefe ≤ blueShift) als flex-Befehl, damit sie bei kleinen Größen flach bleiben
+  if (project.psHinting !== false) { const bsv = (project.customParams || []).find((c) => c && c.name === 'blueShift' && !c.disabled); const depthMax = bsv && !isNaN(+bsv.value) ? +bsv.value : 7; let nf = 0;
+    for (const og of otGlyphs) { if (og.path && !og.psMasks) { const rc = flexRotate(og.path.commands, depthMax); if (rc !== og.path.commands) og.path.commands = rc; } const f = findFlex(og.path && og.path.commands, depthMax, og.psMasks); if (f.size) { og.psFlex = f; nf += f.size; } } if (nf) featLog.push('Flex'); }
   // Produktionsnamen in die Datei (CFF-Charset bzw. post), intern bleiben die lesbaren Namen
   const ogByName = new Map(otGlyphs.map((og) => [og.name, og]));
   const outNames = outputNames(project, otGlyphs.map((og) => og.name), (n) => S(n).productionName, (n) => { const og = ogByName.get(n); return og && og.unicode != null ? og.unicode : null; });
@@ -1573,7 +1609,14 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       const blueParams = () => { const o = {}; for (const [n, k] of [['blueFuzz', 'blueFuzz'], ['blueScale', 'blueScale'], ['blueShift', 'blueShift']]) { const f = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); let v = f ? f.value : undefined;
           if (v === undefined) { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === n && !c.disabled)); if (has.length) { const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; v = own(m).find((c) => c && c.name === n && !c.disabled).value; } else { for (const x of Object.values(project.masterParams || {})) { const c = (x || []).find((y) => y && y.name === n && !y.disabled); if (c) { v = c.value; break; } } } }
           if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
-      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [], ...blueParams() });
+      // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
+      const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; }; const bpv = blueParams();
+      const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
+      const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
+      if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
+      const fuzz = bpv.blueFuzz; for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
+      const bsc = fitBlueScale(blues.concat(otherBlues, famB, famO), bpv.blueScale); if (bsc.warn) warnings.push(bsc.warn);
+      const priv = makePrivateDict({ blues, otherBlues, familyBlues: famB, familyOtherBlues: famO, blueScale: bsc.value, blueShift: bpv.blueShift, blueFuzz: fuzz, stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }

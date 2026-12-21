@@ -36,14 +36,23 @@ fn ttfautohint_version(exe: Option<String>) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn ttfautohint_run(exe: Option<String>, args: Vec<String>, font: Vec<u8>) -> Result<Vec<u8>, String> {
+fn ttfautohint_run(exe: Option<String>, args: Vec<String>, font: Vec<u8>, control: Option<String>) -> Result<Vec<u8>, String> {
     let dir = std::env::temp_dir();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let inp = dir.join(format!("ductus-{stamp}-in.ttf"));
     let outp = dir.join(format!("ductus-{stamp}-out.ttf"));
     std::fs::write(&inp, &font).map_err(|e| e.to_string())?;
-    let res = ttfa_command(&exe).args(&args).arg(&inp).arg(&outp).output();
+    // Glyphs-Parameter „TTFAutohint control instructions“: als Steuerdatei (-m) übergeben
+    let ctl = dir.join(format!("ductus-{stamp}-ctl.txt"));
+    let mut cmd = ttfa_command(&exe);
+    cmd.args(&args);
+    if let Some(c) = control.as_ref().filter(|c| !c.trim().is_empty()) {
+        std::fs::write(&ctl, c).map_err(|e| e.to_string())?;
+        cmd.arg("-m").arg(&ctl);
+    }
+    let res = cmd.arg(&inp).arg(&outp).output();
     let _ = std::fs::remove_file(&inp);
+    let _ = std::fs::remove_file(&ctl);
     let out = res.map_err(|e| format!("ttfautohint not found: {e}"))?;
     if !out.status.success() {
         let _ = std::fs::remove_file(&outp);

@@ -119,3 +119,10 @@
 .shRow { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; cursor: pointer; font-size: 12px; }
 .shRow:hover { background: #eef4ff; } .shRow.on { background: #dde8fa; } .shRow.drop { box-shadow: inset 0 2px 0 #2f6fdf; }
 .shRow em { margin-left: auto; color: #6b7f9f; font-style: normal; font-size: 11px; } .shGrip { color: #9fb2d0; cursor: grab; }
+/* Palette › Layers: Auge, Mehrfachauswahl, Umsortieren */
+.layerRow .lyEye { display: inline-flex; width: 16px; color: var(--mut2); opacity: 0; cursor: pointer; flex: none; }
+.layerRow:hover .lyEye { opacity: 0.55; }
+.layerRow .lyEye.on { opacity: 1; color: var(--acc); }
+.layerRow.msel { background: #e8effb; }
+.layerRow.msel.on { background: var(--accSoft); }
+.layerRow.dropBefore { box-shadow: inset 0 2px 0 var(--acc); }

@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(100);
   // neue Ecke an einem anderen Punkt über den Dialog
   const n0 = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.glyph('aa_simple_angleinstroke').layers[a.font.masters[0]]; a.sel = new Set(['n:0:2']); window.__ff.changed('sel'); window.__ff.runCmd('addCorner'); return L.parts.length; }); await sleep(250);
-  const list = await p.evaluate(() => [...document.querySelectorAll('#ppList [data-pp]')].map((x) => x.dataset.pp)); console.log('Auswahl:', list.join(', '));
+  const list = await p.evaluate(() => [...document.querySelectorAll('#ppList [data-ppk]')].map((x) => x.dataset.ppk)); console.log('Auswahl:', list.join(', '));
   ok(list.length >= 5 && list.every((x) => x.startsWith('_corner.')), 'Dialog listet die _corner.-Glyphen');
   await p.type('#ppSearch', 'slab'); await sleep(100); await p.keyboard.press('Enter'); await sleep(250);
   const parts = await p.evaluate(() => { const a = window.__ff.app; return a.font.glyph('aa_simple_angleinstroke').layers[a.font.masters[0]].parts.map((x) => x.name + '@' + x.at.join(':')); });

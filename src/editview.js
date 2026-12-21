@@ -7,6 +7,7 @@ import { drawGhostHints } from './hinting.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
+import { mcCss } from './ttformat.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
@@ -21,6 +22,7 @@ export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
 const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { console.error(e); } };
 import { drawMarkPreview } from './anchors.js';
 import { drawPathExtras } from './patherrors.js';
+import { quadHidden } from './quadratic.js';
 import { joinDraggedEnd } from './penextras.js';
 import { starPath, g2Snap, drawG2Target } from './g2.js';
 
@@ -30,7 +32,8 @@ const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: nul
 export const MASTER_COLORS = ['#2f6fdf', '#e0573b', '#1a9e75', '#9b51e0', '#c98a00', '#0aa1c4', '#d14f9a', '#5b6b7f'];
 const SHAPE_TINTS = ['rgba(120,190,90,0.16)', 'rgba(80,160,210,0.16)', 'rgba(230,170,60,0.16)', 'rgba(180,110,210,0.16)', 'rgba(220,100,120,0.16)', 'rgba(60,180,170,0.16)'];
 export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', gelb: '#e8c547', 'hellgrün': '#8fd16a', 'grün': '#2f9e44', hellblau: '#6cc4f0', blau: '#2f6fdf', lila: '#8e5cd9', pink: '#e05fb5', grau: '#96aed7', dunkelgrau: '#555555' };
-export function masterColor(i) { return MASTER_COLORS[i % MASTER_COLORS.length]; }
+export function masterColor(i) { const pm = ((app.font && app.font.project.masters) || [])[i]; return (pm && mcCss(pm.masterColor)) || MASTER_COLORS[i % MASTER_COLORS.length]; } /* Glyphs-Parameter Master Color */
+const inkOf = () => { const P = app.font && app.font.project; const pm = P && (P.masters || [])[Math.max(0, app.font.masters.indexOf(app.master))]; return (pm && mcCss(pm.masterColor)) || C.inactive; };
 const C = {
   bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(40,80,150,0.07)',
   metric: '#cdd3dd', metricText: '#7c828d', zone: 'rgba(47,111,223,0.07)', glyphBox: 'rgba(47,111,223,0.035)',
@@ -157,7 +160,7 @@ export function draw() {
       const fp = app.font.flatPaths(it.name, itemKey(it));
       if (!fp.length) { drawGhost(it, T); continue; }
       ctx.beginPath(); for (const Pp of fp) tracePath(ctx, Pp, T);
-      if (app.settings.fillPreview === false) { ctx.strokeStyle = '#333942'; ctx.lineWidth = 1; ctx.stroke(); } else { ctx.fillStyle = C.inactive; ctx.fill('nonzero'); }
+      if (app.settings.fillPreview === false) { ctx.strokeStyle = '#333942'; ctx.lineWidth = 1; ctx.stroke(); } else { ctx.fillStyle = inkOf(); ctx.fill('nonzero'); }
     }
     if (!preview) overBar(it, T);
   }
@@ -400,7 +403,7 @@ function startMark(Pp, T, col) {
   const A = T(q.a); const B = T(add(q.a, d)); let dx = B[0] - A[0], dy = B[1] - A[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   const tip = [A[0] + dx * 13, A[1] + dy * 13]; ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(A[0] + dx * 7 - dy * 3.5, A[1] + dy * 7 + dx * 3.5); ctx.lineTo(A[0] + dx * 7 + dy * 3.5, A[1] + dy * 7 - dx * 3.5); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
 }
-function handleVisible(Pp, i, s) { if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
+function handleVisible(Pp, i, s) { if (Pp.quad && quadHidden(Pp, i, s)) return false; /* quadratisch: Off-Curve-Punkt statt Griffe (quadedit.js) */ if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
 function compPaths(c) { const { compMatrix, transformPath } = MODEL; const t = compMatrix(c); return (app.font.smartPaths(c, app.master) || app.font.flatPaths(c.ref, app.master)).map((Pp) => transformPath(Pp, t)); }
 import * as MODEL from './model.js';
 import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
@@ -770,6 +773,7 @@ function bandSelect(d, shift, nodesOnly) {
   app.sel = new Set(shift ? d.base : []);
   L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
+  if (!nodesOnly && L.paths.length) return; /* Glyphs: Rahmen-Ziehen ignoriert Komponenten außer mit Alt (bzw. wenn es nur Komponenten gibt) */
   L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben

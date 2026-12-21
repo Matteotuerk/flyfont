@@ -56,12 +56,16 @@ function cubicError(p0, c1, c2, p3, n) {
   const q = cubicToQuads(p0, c1, c2, p3, n); let err = 0; let prev = p0;
   const pt = (t) => { const u = 1 - t; return [u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p3[0], u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p3[1]]; };
   for (let i = 0; i < n; i++) {
-    const [c, b] = q[i]; const m = [(prev[0] + 2 * c[0] + b[0]) / 4, (prev[1] + 2 * c[1] + b[1]) / 4];
-    const r = pt((i + 0.5) / n); err = Math.max(err, Math.hypot(m[0] - r[0], m[1] - r[1])); prev = b;
+    // bei 1/4 und 3/4 jedes Stücks vergleichen (in der Mitte stimmen Quadrat- und kubische Kurve hier immer überein)
+    const [c, b] = q[i]; for (const s of [0.25, 0.75]) { const u = 1 - s; const m = [u * u * prev[0] + 2 * u * s * c[0] + s * s * b[0], u * u * prev[1] + 2 * u * s * c[1] + s * s * b[1]];
+      const r = pt((i + s) / n); err = Math.max(err, Math.hypot(m[0] - r[0], m[1] - r[1])); } prev = b;
   }
   return err;
 }
 
+// Glyphs-Parameter „TrueType Curve Error“: höchste Abweichung (Einheiten) beim Umwandeln in Quadratkurven
+let CURVE_ERR = 0.5;
+export function setCurveError(v) { const x = +v; CURVE_ERR = x > 0 ? x : 0.5; }
 // Konturen (alle Master) -> TrueType-Punktlisten mit gleicher Struktur
 function toTTPoints(mastersContours) {
   const base = mastersContours[0];
@@ -74,8 +78,8 @@ function toTTPoints(mastersContours) {
       if (s.t === 'L') mastersContours.forEach((mc, mi) => { const p = mc[ci].segs[si].p[0]; pts[mi].push({ x: p[0], y: p[1], on: true }); prev[mi] = p; });
       else if (s.t === 'Q') mastersContours.forEach((mc, mi) => { const [cc, p] = mc[ci].segs[si].p; pts[mi].push({ x: cc[0], y: cc[1], on: false }, { x: p[0], y: p[1], on: true }); prev[mi] = p; });
       else {
-        let n = 2;
-        mastersContours.forEach((mc, mi) => { const [c1, c2, p3] = mc[ci].segs[si].p; while (n < 8 && cubicError(prev[mi], c1, c2, p3, n) > 0.5) n++; });
+        let n = 1;
+        mastersContours.forEach((mc, mi) => { const [c1, c2, p3] = mc[ci].segs[si].p; while (n < 24 && cubicError(prev[mi], c1, c2, p3, n) > CURVE_ERR) n++; });
         mastersContours.forEach((mc, mi) => { const [c1, c2, p3] = mc[ci].segs[si].p; for (const [cc, b] of cubicToQuads(prev[mi], c1, c2, p3, n)) pts[mi].push({ x: cc[0], y: cc[1], on: false }, { x: b[0], y: b[1], on: true }); prev[mi] = p3; });
       }
     });
@@ -483,4 +487,20 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   tables.STAT = st.bytes();
   const ttf = writeTables(flavor, tables);
   return { ttf, cff2: !!opts.cff2, warnings, axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };
+}
+
+// Statische TTF: glyf/loca mit eigener Umwandlung (Toleranz = TrueType Curve Error) neu schreiben; Punktreihenfolge wie im Variable Font
+export function retessellateTTF(ttf, otGlyphs, tol) {
+  const old = CURVE_ERR; setCurveError(tol);
+  try {
+    const { flavor, tables } = readTables(ttf); if (!tables.glyf || !tables.loca || !tables.maxp || !tables.head) return ttf;
+    const ents = otGlyphs.map((og) => { const cs = og.path && og.path.commands.length ? pathToSegs(og.path).filter((c) => c.segs.length) : []; return glyfEntry(cs.length ? toTTPoints([cs])[0] : []); });
+    let size = 0; const offs = []; for (const e of ents) { offs.push(size); size += e.bytes.length; } offs.push(size);
+    const glyf = new Uint8Array(size); ents.forEach((e, i) => glyf.set(e.bytes, offs[i]));
+    const loca = new Uint8Array(4 * offs.length); const lv = new DataView(loca.buffer); offs.forEach((o, i) => lv.setUint32(4 * i, o));
+    const head = tables.head.slice(); const hv = new DataView(head.buffer); hv.setInt16(50, 1);
+    const bb = ents.filter((e) => e.bbox).map((e) => e.bbox); if (bb.length) { hv.setInt16(36, Math.min(...bb.map((b) => b[0]))); hv.setInt16(38, Math.min(...bb.map((b) => b[1]))); hv.setInt16(40, Math.max(...bb.map((b) => b[2]))); hv.setInt16(42, Math.max(...bb.map((b) => b[3]))); }
+    const maxp = tables.maxp.slice(); const mv = new DataView(maxp.buffer); if (maxp.length >= 32) { mv.setUint16(6, Math.max(0, ...ents.map((e) => e.nPts))); mv.setUint16(8, Math.max(0, ...otGlyphs.map((og) => (og.path ? og.path.commands.filter((c) => c.type === 'M').length : 0)))); mv.setUint16(10, 0); mv.setUint16(12, 0); }
+    return writeTables(flavor, { ...tables, glyf, loca, head, maxp });
+  } finally { CURVE_ERR = old; }
 }
