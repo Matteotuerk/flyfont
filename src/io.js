@@ -132,7 +132,7 @@ export function exportFonts(opts) {
         const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
         pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
       pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
-      let data = vf.ttf; try { data = postParams(applyExportParams(vf.ttf, pj, { variable: true }), pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
+      let data = vf.ttf; try { data = postParams(applyExportParams(vf.ttf, pj, { variable: true, metrics: vf.metrics }), pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };
 }

@@ -6,6 +6,7 @@ import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
+import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
@@ -457,6 +458,7 @@ function drawPreview() {
   const ox = left + Math.max(0, (room - total) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
   pvHits = PO.flipH ? [] : items.map((it) => ({ x0: ox + it.x * s, x1: ox + (it.x + it.w) * s, name: it.name }));
   ctx.save(); previewMirror(ctx, ox + total / 2, h / 2);
+  if (!vl && drawLayeredMasters(ctx, items, (q, it) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) { ctx.restore(); return; } /* Farb-Achse: Master als Farbebenen (coloraxis.js) */
   const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
   ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
@@ -1442,7 +1444,7 @@ function renderStatus() {
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
-  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : ''; }

@@ -144,6 +144,8 @@ const CP = [
   { n: 'Decompose Components', d: 'TrueType: writes all glyphs (or only the listed ones) as outlines instead of keeping their components.', t: 'list' },
   { n: 'Decompose Components in Variable Font', d: 'Like Decompose Components, but only for the variable font export.', t: 'list' },
   { n: 'Keep Transformed Components', d: 'TrueType: scaled or rotated components stay components (slanted ones are always decomposed).', t: 'bool' },
+  { n: 'Optimize Variable Deltas', d: 'Variable font: leaves out point deltas that the rasterizer can work out itself (IUP). On by default; off keeps all deltas.', t: 'bool' },
+  { n: 'Variable Font Optimize Deltas', d: 'Same as Optimize Variable Deltas.', t: 'bool' },
   { n: 'Keep Overlapping Components', d: 'TrueType: overlapping components stay components and are marked as overlapping.', t: 'bool' },
   { n: 'Use Arabic Presentation Form Unicodes', d: 'Positional Arabic forms (beh-ar.init …) without own Unicode get the old presentation form code points (FB50–FEFF).', t: 'bool' },
   { n: 'Keep Kerning in one Lookup', d: 'All kerning pairs go into one lookup instead of separate lookups for letters and marks.', t: 'bool' },

@@ -1175,7 +1175,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       if (v != null && !project.ignoreBrackets) { const act = sp.brackets.filter((b) => bracketActive(b, v)).find((b) => settings.hintsAlt[b.name]); if (act) hk = act.name; }
       if (!hk && v != null) { const at = sp.braces.find((b) => settings.hintsAlt[b.name] && (Array.isArray(v) ? b.locs.every((x, i) => Math.abs(x - v[i]) < 1e-6) : Math.abs(b.loc - v) < 1e-6)); if (at) hk = at.name; }
       if (hk) settings = { ...settings, hints: settings.hintsAlt[hk] }; }
-    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
+    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, flatGeom: !!geom.flat, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
 
@@ -1237,7 +1237,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const key in project.glyphSettings) {
       const st = project.glyphSettings[key]; if (!st || !st.components) continue;
       const n = normalizeName(key);
-      if (map[n] && (map[n].contours.length || map[n].compPos)) continue;
+      if (map[n] && (map[n].compPos || map[n].flatGeom)) continue; /* flatGeom: Sonder-Ebene mit schon aufgelösten Komponenten. */ /* eigene Pfade + Komponenten (z. B. i = Punkt + idotless): Komponenten kommen zu den eigenen Konturen dazu */
       const list = compAt(st.components); if (!list || !list.length) continue;
       // auch leere Glyphen sind gültige Komponenten (nur noch nicht gebaute Komponenten-Glyphen nicht)
       const haveC = (r) => have(r) || !!(map[r] && (map[r].compPos || !((project.glyphSettings[r] || project.glyphSettings[map[r].src] || {}).components)));
@@ -1268,7 +1268,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         }
         compPos.push({ ref: c.ref, dx: ox, dy: oy, piece: c.piece, ...(ctr ? { sx: csx, sy: csy, angle: +c.angle || 0, ...(ckx || cky ? { slant: [+c.slant[0] || 0, +c.slant[1] || 0] } : {}) } : {}) });
       });
-      g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
+      if (g.ownContours === undefined) g.ownContours = g.contours || []; const own = g.ownContours;
+      if (own.length) { g.contours = fixDir(g.name, own.concat(contours)); g.anchors = (g.anchors && g.anchors.length ? g.anchors : anchors); g.isComposite = false; g.mixed = true; }
+      else { g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; }
+      g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
       dirty.add(n);
     }
   }

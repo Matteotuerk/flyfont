@@ -151,7 +151,7 @@ export class Font {
       // Sonder-Ebenen: Umrisse samt Komponenten (aufgelöst) und Bauteilen; Sicherungs-Ebenen gehen nicht in die Schrift
       for (const k in g.layers) {
         if (this.masters.includes(k)) continue; const L = g.layers[k]; if (!L.meta || L.meta.kind === 'backup') continue;
-        raw.layers[k] = { contours: this.flatPaths(g.name, k).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
+        raw.layers[k] = { contours: this.flatPaths(g.name, k).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })), ...(opts.save || !L.components.length ? {} : { flat: true }) }; /* Komponenten schon aufgelöst: der Export setzt sie nicht noch einmal dazu */
         if (L.meta.kind === 'smart') raw.layers[k].width = L.width;
         const b = this.bounds(g.name, k);
         s.masterMetrics[k] = b ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };

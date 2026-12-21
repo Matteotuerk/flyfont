@@ -4,6 +4,7 @@ import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLa
 import { screenOf } from './editview.js';
 import { clone, pathsBounds } from './model.js';
 import { signedArea } from './geom.js';
+import * as GW from '../engine/fontbuilder.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ang = (v) => Math.atan2(v[1], v[0]);
@@ -55,10 +56,13 @@ export function drawCompatLines(ctx, L, LM, T, color) {
 }
 // Roter Balken über der Glyphe, wenn ihre Master nicht kompatibel sind (Handbuch: über der Oberlänge)
 const barCache = new Map();
+// erste Wechsel-Ebene mit demselben Bereich (Glyphs: Bracket-Ebenen einer Gruppe bilden eigene Master-Reihe)
+function bracketRef(g, k) { const key = (x) => { const i = GW.bracketInfo(x); return i ? JSON.stringify(i.rules || [i.min, i.max]) : null; }; const kk = key(k); for (const x in g.layers) { const L = g.layers[x]; if (L.meta && L.meta.kind === 'bracket' && key(x) === kk) return L; } return null; }
 export function incompatible(name) {
   const f = app.font; const key = f.rev + '|' + name; if (barCache.has(key)) return barCache.get(key); if (barCache.size > 4000) barCache.clear();
   const g = f.glyph(name); let bad = false;
-  if (g && f.masters.length > 1) { const R = g.layers[f.masters[0]]; if (R) for (const k in g.layers) { const M = g.layers[k]; if (M === R || (M.meta && !['brace', 'bracket'].includes(M.meta.kind)) || (!M.meta && !f.masters.includes(k))) continue; if (issuesOf(R, M, k).some((x) => !['corder', 'aorder'].includes(x.kind))) { bad = true; break; } } }
+  if (g && f.masters.length > 1) { const R = g.layers[f.masters[0]]; if (R) for (const k in g.layers) { const M = g.layers[k]; if (M === R || (M.meta && !['brace', 'bracket'].includes(M.meta.kind)) || (!M.meta && !f.masters.includes(k))) continue; const ref = M.meta && M.meta.kind === 'bracket' ? bracketRef(g, k) : R; if (!ref || ref === M) continue; /* Wechsel-Ebenen müssen nur untereinander passen (gleicher Bereich), nicht zu den Mastern */
+      if (issuesOf(ref, M, k).some((x) => !['corder', 'aorder'].includes(x.kind))) { bad = true; break; } } }
   barCache.set(key, bad); return bad;
 }
 export function drawCompatBar(ctx, name, T) {
