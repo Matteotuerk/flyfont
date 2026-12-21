@@ -64,6 +64,7 @@ export function registerExtras() {
   import('./importfont.js').then((m) => m.loadImports());
   import('./winapp.js').then((m) => m.initWinApp());
   import('./numfields.js').then((m) => m.initNumFields());
+  import('./menuextras.js').then((m) => m.initMenuExtras());
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   initUserScripts();
   initOverviewExtras();

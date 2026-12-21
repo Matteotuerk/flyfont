@@ -200,6 +200,7 @@ const fileLike = (u8) => ({ text: async () => new TextDecoder().decode(u8) });
 export async function openFile(file, handle) {
   const n = lower(file.name);
   try {
+    if (n.endsWith('.glyphsproject')) { const PJ = await import('./glyphsproject.js'); PJ.openProjectText(await file.text(), file.name, handle); return; }
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
@@ -220,7 +221,7 @@ export async function openUFOFolder() {
 }
 export async function openAnyDialog() {
   if ('showOpenFilePicker' in window) {
-    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.glyphsproject', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.ttc,.otc,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
 }
