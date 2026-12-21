@@ -336,6 +336,7 @@ function drawActive(it, T) {
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
   ui.pivotS = null;
+  { const sg = selSig(); if (sg !== ui.lastSig) { ui.lastSig = sg; if (ui.pivot && ui.pivot.sig !== sg) ui.pivot = null; } } // neu markiert → Drehpunkt wieder in der Mitte
   if ((app.tool === 'select' || app.tool === 'pivot') && !ui.drag || (ui.drag && /^(scale|rotate|pivot)$/.test(ui.drag.kind))) { const si = selBox(L);
     if (si && (si.x1 - si.x0) * V().s + (si.y1 - si.y0) * V().s > 16) { const A = T([si.x0, si.y1]), B = T([si.x1, si.y0]);
       ctx.setLineDash([2, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.6)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(A[0]) - 6.5, Math.round(A[1]) - 6.5, Math.round(B[0] - A[0]) + 13, Math.round(B[1] - A[1]) + 13); ctx.setLineDash([]);
@@ -343,7 +344,7 @@ function drawActive(it, T) {
       for (let iy = 0; iy < 3; iy++) for (let ix = 0; ix < 3; ix++) { if (ix === 1 && iy === 1) continue; const x = xs[ix], y = ys[iy];
         ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.lineWidth = 1.2; ctx.stroke();
         ui.boxH.push({ x, y, ix, iy, box: si }); }
-      if (app.tool === 'pivot' || (ui.drag && ui.drag.kind === 'pivot')) { const pv = pivotOf(si), S = T(pv); ui.pivotS = { x: S[0], y: S[1], box: si }; // Drehpunkt (ziehbar, Alt rastet an Ecken/Mitten)
+      if (app.tool === 'pivot' || (ui.drag && /^(pivot|rotate)$/.test(ui.drag.kind))) { /* sichtbar nur im Werkzeug und während des Drehens */ const pv = pivotOf(si), S = T(pv); ui.pivotS = { x: S[0], y: S[1], box: si }; // Drehpunkt (ziehbar, Alt rastet an Ecken/Mitten)
         ctx.beginPath(); ctx.arc(S[0], S[1], 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill(); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1.2; ctx.stroke();
         ctx.beginPath(); ctx.moveTo(S[0] - 8, S[1]); ctx.lineTo(S[0] + 8, S[1]); ctx.moveTo(S[0], S[1] - 8); ctx.lineTo(S[0], S[1] + 8); ctx.stroke(); }
       if (ui.drag && ui.drag.kind === 'rotate' && ui.drag.ang != null) { const t = fmt(Math.round(ui.drag.ang * 10) / 10) + '°'; ctx.font = '600 11px ' + UI_FONT; const tw = ctx.measureText(t).width + 10; const mx = B[0] + 14, my = A[1] - 24;
@@ -546,7 +547,7 @@ function insertOthers(name, before, h) {
 }
 function selectDown(e, p, sp) {
   if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: ui.pivotS.box }; return; }
-  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: [(rz.box.x0 + rz.box.x1) / 2, (rz.box.y0 + rz.box.y1) / 2], start: local(e), label: 'Rotate' }; return; } } // Auswahlwerkzeug: immer um die Mitte; eigener Drehpunkt nur im Werkzeug Rotate around Point
+  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: pivotOf(rz.box), start: local(e), label: 'Rotate' }; return; } } // Drehpunkt gehört zur Auswahl: neue Auswahl = Mitte, mit Rotate around Point verstellt bleibt er auch fürs Drehen an den Ecken
   if (ui.boxH && !e.altKey) { const bh = ui.boxH.find((b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren

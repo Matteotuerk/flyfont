@@ -6,7 +6,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
   const p = await b.newPage(); const errs = [];
   p.on('pageerror', (e) => errs.push('PAGE ' + e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
-  await p.goto('file:///tmp/ff/index.html'); await sleep(500);
+  await p.goto('file:///tmp/ff/index.html'); await sleep(500); await p.evaluate(() => { window.__ff.app.settings.metricMagnet = false; }); // dieser Test prüft genaues Ziehen ohne Metrik-Magnet
   // Neue Schrift über Startfenster
   await p.click('[data-w="new"]'); await sleep(200);
   await p.keyboard.press('Enter'); await sleep(200); // Name bestätigen
