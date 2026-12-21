@@ -15,7 +15,7 @@ import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, s
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
 export { parseUFO, parseDesignspace, parseXMLPlist, readUFO } from './ufo.js';
-export { buildVariableFont } from './variable.js';
+export { buildVariableFont, retessellateTTF, setCurveError } from './variable.js';
 export { applyCornerToAiPath, applyCapToAiPath } from './corners.js';
 export { applySegmentToAiPath, applyBrushToAiPath, bendSegment, bendBrush } from './segments.js';
 export { measureAt, autoMeasures, edgesOf } from './stems.js';

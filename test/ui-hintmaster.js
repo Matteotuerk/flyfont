@@ -36,6 +36,12 @@ bp=BoundsPen(f.getGlyphSet()); f.getGlyphSet()['a'].draw(bp); print('W', round(b
   // Get Hints From Master
   const hm = await p.evaluate(() => { const f = window.__ff.app.font; f.project.customParams = (f.project.customParams || []).concat([{ name: 'Get Hints From Master', value: f.masters[f.masters.length - 1] }]); return f.hintMaster(); });
   chk(hm === info.masters[info.masters.length - 1], 'Get Hints From Master wählt ' + hm);
+  // Parameter cvt Table / prep / fpgm Table Assembly
+  const tb = await p.evaluate(() => { const f = window.__ff.app.font; f.project.customParams.push({ name: 'cvt Table', value: [10, 20] }, { name: 'fpgm Table Assembly', value: 'PUSHB[ ] 0\nFDEF[ ]\n  PUSHB[ ] 1\n  POP[ ]\nENDF[ ]' }, { name: 'prep Table Assembly', value: 'PUSHB[ ] 0\nCALL[ ] /* eigene Funktion */' });
+    const d = window.__ff.exportFonts({ ttf: true }).files[0].data; const t = window.__ffTTI.instructTTF(d, f.hintMaster()); const out = window.__ffTTI.applyTTTables(t.bytes, t.n > 0); return Array.from(out); });
+  fs.writeFileSync('/tmp/ffshots/hmt.ttf', Buffer.from(tb));
+  const o2 = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/hmt.ttf')\nprint(list(f['cvt '].values[:2]), ' '.join(f['fpgm'].program.getAssembly()).replace('\\t',' '), '|', ' '.join(f['prep'].program.getAssembly()[-4:]), '|', f['maxp'].maxFunctionDefs)"]).toString().trim(); console.log(o2);
+  chk(/^\[10, 20\]/.test(o2) && /FDEF/.test(o2) && /ENDF/.test(o2) && /CALL/.test(o2.split('|')[1]) && /\| 1$/.test(o2), 'cvt Table zuerst, fpgm/prep aus Assembly, maxFunctionDefs');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

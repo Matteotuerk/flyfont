@@ -1,6 +1,7 @@
 // Ductus – TrueType-Autohinting mit dem externen Programm ttfautohint (GPL, darum nicht eingebaut:
 // die Windows-App ruft das separat installierte Programm auf). Window › TrueType Autohint… stellt es ein,
 // der Export (TTF und Webfont) hintet dann jede statische TrueType-Datei damit.
+import { applyTTTables } from './ttasm.js';
 import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { exportFonts } from './io.js';
 import { makeWOFF } from '../engine/fontbuilder.js';
@@ -55,12 +56,19 @@ export async function ttfaRun(bytes, opts) {
   const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.');
   // Glyphs-Parameter „TTFAutohint control instructions“ (Text, eine Anweisung je Zeile) → Steuerdatei für ttfautohint (-m)
   const c = (app.font.project.customParams || []).find((x) => x && x.name === 'TTFAutohint control instructions' && !x.disabled); const control = c ? [].concat(c.value).join('\n') : null;
-  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || null, args: splitArgs(opts || ''), font: Array.from(bytes), control });
+  const bp = (app.font.project.customParams || []).find((x) => x && x.name === 'TTFAutohint binary path' && !x.disabled); /* Glyphs-Parameter: eigenes ttfautohint */
+  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || (bp ? String(bp.value) : null), args: splitArgs(opts || ''), font: Array.from(bytes), control });
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
 
 // Nach dem Export: statische TrueType-Dateien (auch WOFF) hinten
-export async function postExport(res, opts) { return sbixPostExport(manualTT(await ttfaPost(res, opts), opts), opts); }
+export async function postExport(res, opts) { return sbixPostExport(ttTables(manualTT(await ttfaPost(res, opts), opts), opts), opts); }
+// Glyphs-Parameter fpgm/prep Table Assembly, cvt Table in die TrueType-Dateien (nicht nach ttfautohint)
+function ttTables(res, opts) {
+  if (res.ttfAutohinted || opts.variable) return res;
+  for (const f of res.files) { const isT = /\.ttf$/i.test(f.name); if (!isT) continue; try { const nb = applyTTTables(f.data, !!res.ttInstructed); if (nb !== f.data) { f.data = nb; const w = res.files.find((x) => x.name === f.name.replace(/\.ttf$/i, '.woff')); if (w) w.data = makeWOFF(nb); } } catch (e) { (res.warnings = res.warnings || []).push('TrueType tables: ' + e.message); } }
+  return res;
+}
 // Eigene TrueType-Anweisungen (Path › Add TrueType Stem/Align), wenn ttfautohint nicht gelaufen ist
 function manualTT(res, opts) {
   if (res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;

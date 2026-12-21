@@ -83,6 +83,7 @@ export function exportFonts(opts) {
     warnings.push(...(r.warnings || []));
     const base = fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, '');
     if (opts.otf) files.push({ name: base + '.otf', data: post(r.otf) });
+    const ce = cpValue(project, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } }
     const ttf = r.ttf ? post(r.ttf) : null;
     if (opts.ttf) files.push({ name: base + '.ttf', data: ttf });
     if (opts.woff) files.push({ name: base + '.woff', data: GW.makeWOFF(ttf) });
@@ -90,7 +91,7 @@ export function exportFonts(opts) {
   if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
     const vfs = (project.vfSettings || []).filter((v) => v.active !== false);
     for (const v of vfs.length ? vfs : [null]) { const pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project;
-      const vf = GW.buildVariableFont(pj, raws, {}); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
+      { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };

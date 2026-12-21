@@ -25,6 +25,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => { window.__ff.openEdit(['a', 'b', 'a'], false); }); await sleep(500);
   const red = await p.evaluate(() => { const c = document.querySelector('#editCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 80 && d[i + 2] < 90) n++; return n; });
   chk(red > 200, 'inaktive Glyphe in der Master-Farbe gezeichnet (' + red + ' rote Pixel)');
+  // TrueType Curve Error: kleinere Toleranz → mehr Punkte; Browser lädt die Datei
+  const tc = async (v) => p.evaluate(async (v) => { const pj = window.__ff.app.font.project; pj.customParams = pj.customParams.filter((c) => c.name !== 'TrueType Curve Error'); if (v != null) pj.customParams.push({ name: 'TrueType Curve Error', value: v });
+    const d = window.__ff.exportFonts({ ttf: true }).files[0].data; let okL = true; try { await new FontFace('TC' + String(v).replace('.', ''), d).load(); } catch (e) { okL = String(e); } const t = window.__ffx ? null : null;
+    const dv = new DataView(d.buffer, d.byteOffset); const n = dv.getUint16(4); let mp = 0; for (let i = 0; i < n; i++) { const tag = String.fromCharCode(d[12 + 16 * i], d[13 + 16 * i], d[14 + 16 * i], d[15 + 16 * i]); if (tag === 'glyf') mp = dv.getUint32(12 + 16 * i + 12); } return { pts: mp, okL }; }, v);
+  const c0 = await tc(null), c1 = await tc(0.05), c2 = await tc(3);
+  chk(c1.okL === true && c2.okL === true && c1.pts > c2.pts, 'TrueType Curve Error: 0.05 → glyf ' + c1.pts + ' Bytes, 3 → ' + c2.pts + ' (ohne Parameter ' + c0.pts + '), Browser lädt beide');
+  // Variable Font mit genauerer Kurven-Umwandlung: lädt im Browser, gvar vorhanden
+  const vf = await p.evaluate(async () => { const r = window.__ff.exportFonts({ variable: true }); const d = r.files[0].data; try { await new FontFace('VFX', d).load(); return 'ok ' + d.length; } catch (e) { return String(e); } });
+  chk(/^ok/.test(vf), 'Variable Font lädt ' + vf);
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

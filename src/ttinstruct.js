@@ -1,6 +1,7 @@
 // Ductus – eigene TrueType-Anweisungen (wie der TT-Instructor in Glyphs, Grundfunktionen): „Align“ (Punkt aufs
 // Pixelraster runden) und „Stem“ (Abstand zweier Punkte als gerundete Stammbreite aus der cvt-Tabelle), je Achse.
 // Gespeichert als Glyphs-Hints TTAnchor/TTStem, beim TTF-Export in Bytecode übersetzt (wenn ttfautohint aus ist).
+import { assemble, cvtValues, cpRaw, applyTTTables } from './ttasm.js';
 import { app, activeLayer, activeGlyphName, editLayer, cmd, toast } from './app.js';
 import { selNodes } from './main.js';
 import { readTables, writeTables } from '../engine/fontbuilder.js';
@@ -137,7 +138,7 @@ export function instructTTF(bytes, master) {
   const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
   const ctx = ttContext(master); const stemVal = ctx.stemVal; const zc = new Map(); // Zonen bekommen eigene cvt-Einträge (prep verschiebt sie um die Rundungsschwelle)
-  const cvt = [], zcv = []; const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
+  const cvt = cvtValues(cpRaw('cvt Table')), zcv = []; /* Glyphs-Parameter cvt Table: diese Werte zuerst, eigene dahinter */ const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
   const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = [];
   for (let gi = 0; gi < N; gi++) {
     let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = f.glyphs.get(gi).name; const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
@@ -164,13 +165,13 @@ export function instructTTF(bytes, master) {
   const cv = new Uint8Array(2 * cvt.length); const cdv = new DataView(cv.buffer); cvt.forEach((v, i) => cdv.setInt16(2 * i, v)); if (cv.length) tables['cvt '] = cv; else delete tables['cvt ']; // leere cvt lehnt OTS ab
   if (tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); if (m.getUint16(14) < 1) m.setUint16(14, 1); /* maxZones */ m.setUint16(24, Math.max(m.getUint16(24), maxStack + 4)); m.setUint16(26, Math.max(m.getUint16(26), maxIns)); }
   // prep: Mindestabstand (TTMinimumDistance) und Rundungsschwelle der Zonen (TTZoneRoundingThreshold, xHeight doppelt)
-  { const pr = [...push([Math.max(0, Math.round(ctx.minDist * 64))]), 0x1a]; zc.forEach((k, name) => { const z = zcv.find((x) => x.name === name); const t = Math.round(zoneThr(ctx, z) * 64); if (t > 0) pr.push(...push([k, k]), 0x45, ...push([t]), 0x60, 0x44); }); tables.prep = new Uint8Array(pr); }
+  { const pr = [...push([Math.max(0, Math.round(ctx.minDist * 64))]), 0x1a]; zc.forEach((k, name) => { const z = zcv.find((x) => x.name === name); const t = Math.round(zoneThr(ctx, z) * 64); if (t > 0) pr.push(...push([k, k]), 0x45, ...push([t]), 0x60, 0x44); }); const ext = cpRaw('prep Table Assembly'); if (ext) pr.push(...assemble(ext)); tables.prep = new Uint8Array(pr); }
   tables.gasp = gaspTable(ctx.gasp);
   return { bytes: writeTables(flavor, tables), n, warnings: warn };
 }
 
 export function registerTTInstruct() {
-  window.__ffTTI = { instructTTF };
+  window.__ffTTI = { instructTTF, applyTTTables, assemble };
   const E = () => !!activeGlyphName();
   cmd('addTTStem', 'Path', 'Add TrueType Stem', '', () => addTT('stem'), { enabled: E, syn: 'truetype instructor stem hint ttstem manual hinting' });
   cmd('addTTAnchor', 'Path', 'Add TrueType Align', '', () => addTT('anchor'), { enabled: E, syn: 'truetype instructor align anchor round grid ttanchor manual hinting' });
