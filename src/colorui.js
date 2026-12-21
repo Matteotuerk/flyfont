@@ -27,7 +27,7 @@ function colorPalette(pal) {
     return '<div class="layerRow clRow' + (si === i ? ' on' : '') + (e.editable ? '' : ' off') + '" data-cl="sel" data-i="' + i + '" title="' + (e.editable ? 'Click to edit this layer' : 'Kept as it is when saving (not editable in Ductus yet)') + '">' +
       (col ? swatch(idx, pals) : '<span class="clSw none"></span>') + '<span class="clN">' + esc(col ? 'Color ' + idx : k) + (e.name && !/^Color /.test(e.name) ? ' <em>' + esc(e.name) + '</em>' : '') + '</span>' +
       (col ? '<select data-cl="idx" data-i="' + i + '" title="Palette color">' + opts(idx) + '</select>' : '') +
-      '<button data-cl="up" data-i="' + i + '" title="Move down in the stack">↓</button><button data-cl="del" data-i="' + i + '" title="Delete layer">×</button></div>';
+      '<button data-cl="dn" data-i="' + i + '" title="Move up in the stack (drawn later)">↑</button><button data-cl="up" data-i="' + i + '" title="Move down in the stack (drawn earlier)">↓</button><button data-cl="del" data-i="' + i + '" title="Delete layer">×</button></div>';
   }).join('');
   const body = '<div class="layerRow clRow' + (si == null ? ' on' : '') + '" data-cl="master"><span class="clSw master"></span><span class="clN">' + esc(app.master) + ' <em>master</em></span></div>' + rows +
     extraTools(si != null ? list[si] : null) +
@@ -62,6 +62,7 @@ function onEvent(e) {
   if (k === 'sel') { const S = FL.assoc && FL.assoc[i]; if (!S || !S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info'); app.subLayer = { name: n, master: app.master, i }; app.sel.clear(); changed('layer'); return; }
   if (k === 'del') { e.stopPropagation(); editMaster('Delete Layer', (L) => { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; }); app.subLayer = null; changed('layer'); return; }
   if (k === 'up') { e.stopPropagation(); if (i <= 0) return; editMaster('Layer Order', (L) => { const a = L.assoc; [a[i - 1], a[i]] = [a[i], a[i - 1]]; }); if (subIdx() === i) app.subLayer.i = i - 1; changed('layer'); return; }
+  if (k === 'dn') { e.stopPropagation(); if (!FL.assoc || i >= FL.assoc.length - 1) return; editMaster('Layer Order', (L) => { const a = L.assoc; [a[i + 1], a[i]] = [a[i], a[i + 1]]; }); if (subIdx() === i) app.subLayer.i = i + 1; changed('layer'); return; }
   if (k === 'add') { const pals = getPalettes(app.font.project); const used = new Set(colorLayers(FL).map(colorIndexOf)); let idx = 0; const n0 = (pals[0] || []).length; while (idx < n0 && used.has(idx)) idx++; if (!n0) idx = 0;
     let at = 0; editMaster('Add Color Layer', (L) => { L.assoc = L.assoc || []; L.assoc.push(newColorLayer(L, idx, true)); at = L.assoc.length - 1; }); app.subLayer = { name: n, master: app.master, i: at }; app.sel.clear(); changed('layer');
     if (!n0) toast('Color layer added. Add a palette with Palettes… to give it a color.', 'info', 3500); return; }
@@ -80,8 +81,10 @@ async function paletteDialog() {
     const n = Math.max(...pals.map((P) => P.length), 0);
     $('#cpBox').innerHTML = pals.map((P, pi) => '<div class="cpRow"><span class="cpN">Palette ' + pi + '</span>' + Array.from({ length: n }, (_, k) => { const c = P[k] || P[0] || { hex: '#000000', a: 1 };
       return '<label class="cpCell" title="Color ' + k + '"><input type="color" data-cp="c" data-p="' + pi + '" data-k="' + k + '" value="' + c.hex + '"><input type="number" min="0" max="100" data-cp="a" data-p="' + pi + '" data-k="' + k + '" value="' + Math.round(c.a * 100) + '" title="Opacity %"><span>' + k + '</span></label>'; }).join('') +
-      (pi ? '<button class="btn" data-cp="delp" data-p="' + pi + '" title="Remove palette">×</button>' : '') + '</div>').join('');
+      (pi ? '<button class="btn" data-cp="delp" data-p="' + pi + '" title="Remove palette">×</button>' : '') + '</div>').join('') +
+      (n > 1 ? '<div class="cpRow cpDelRow"><span class="cpN"></span>' + Array.from({ length: n }, (_, k) => '<span class="cpCell"><button class="btn" data-cp="delc" data-k="' + k + '" title="Remove color ' + k + ' from all palettes (color layers after it move up one number)">×</button></span>').join('') + '</div>' : '');
   };
+  let map = Array.from({ length: Math.max(...pals.map((P) => P.length), 0) }, (_, k) => k); // aktuelle Spalte → ursprüngliche Farbnummer
   const body = '<p class="ocHint" style="margin-top:0">Every palette has the same number of colors. Color layers use the color number; other palettes are alternatives (for example dark mode).</p><div id="cpBox" class="cpBox"></div>' +
     '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cpAddC">+ Color</button><button class="btn" id="cpDelC">− Last Color</button><button class="btn" id="cpAddP">+ Palette</button></div>' +
     '<label class="ocChk" style="margin-top:12px"><input type="checkbox" id="cpSvg"' + (app.font.project.svgTable ? ' checked' : '') + '> Also export an SVG table (same color layers, for apps without COLR)</label>' +
@@ -89,14 +92,18 @@ async function paletteDialog() {
   setTimeout(() => {
     render();
     $('#cpBox').oninput = (e) => { const t = e.target; const pi = +t.dataset.p, k = +t.dataset.k; const P = pals[pi]; while (P.length <= k) P.push({ ...(P[P.length - 1] || { hex: '#000000', a: 1 }) }); if (t.dataset.cp === 'c') P[k].hex = t.value; if (t.dataset.cp === 'a') P[k].a = Math.max(0, Math.min(100, +t.value || 0)) / 100; };
-    $('#cpBox').onclick = (e) => { const b = e.target.closest('[data-cp="delp"]'); if (b) { pals.splice(+b.dataset.p, 1); render(); } };
-    $('#cpAddC').onclick = () => { for (const P of pals) P.push({ hex: '#888888', a: 1 }); render(); };
-    $('#cpDelC').onclick = () => { for (const P of pals) if (P.length > 1) P.pop(); render(); };
+    $('#cpBox').onclick = (e) => { const b = e.target.closest('[data-cp="delp"]'); if (b) { pals.splice(+b.dataset.p, 1); render(); } const c = e.target.closest('[data-cp="delc"]'); if (c) { const k = +c.dataset.k; for (const P of pals) if (P.length > 1) P.splice(k, 1); map.splice(k, 1); render(); } };
+    $('#cpAddC').onclick = () => { for (const P of pals) P.push({ hex: '#888888', a: 1 }); map.push(null); render(); };
+    $('#cpDelC').onclick = () => { for (const P of pals) if (P.length > 1) P.pop(); map.pop(); render(); };
     $('#cpAddP').onclick = () => { pals.push(clone(pals[0])); render(); };
   }, 20);
   const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; const svgT = !!($('#cpSvg') && $('#cpSvg').checked); const sbx = ($('#cpSbix') ? $('#cpSbix').value : '').split(/[\s,;]+/).map(Number).filter((x) => x >= 8 && x <= 512);
   const n = Math.max(...pals.map((P) => P.length)); pals = pals.map((P) => Array.from({ length: n }, (_, k) => P[k] || P[P.length - 1]));
-  editFont('Color Palettes', (f) => { setPalettes(f.project, pals); if (svgT) f.project.svgTable = true; else delete f.project.svgTable; setSbixSizes(f.project, sbx); }); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
+  // gelöschte Farben: Farbebenen zeigen auf die neue Nummer derselben Farbe (bzw. der nächsten verbliebenen)
+  const remap = (i) => { const k = map.indexOf(i); if (k >= 0) return k; const after = map.findIndex((x) => x != null && x > i); return Math.max(0, after >= 0 ? after : n - 1); };
+  const moved = map.some((x, k) => x !== k) || map.length !== Math.max(...getPalettes(app.font.project).map((P) => P.length), 0);
+  editFont('Color Palettes', (f) => { if (moved) for (const g of f.glyphs) for (const L of Object.values(g.layers)) for (const e of (L && L.assoc) || []) { const v = (e.attr || {}).colorPalette; if (v == null || v === '*' || isNaN(+v)) continue; const nv = remap(+v); if (nv !== +v) { e.attr = { ...e.attr, colorPalette: nv }; if (/^Color \d+$/.test(e.name || '')) e.name = 'Color ' + nv; } }
+    setPalettes(f.project, pals); if (svgT) f.project.svgTable = true; else delete f.project.svgTable; setSbixSizes(f.project, sbx); }); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
 }
 
 let init = false;

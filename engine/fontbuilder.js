@@ -1291,7 +1291,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (project.colorFont) {
     const palette = [], baseRecs = [], layerRecs = [], layerGlyphs = []; let needV1 = false; const v1Bases = [];
     // feste Paletten aus Ductus (Farbebenen mit Paletten-Index): Einträge 0…NP−1, frei gewählte Farben dahinter
-    const NP = project.cpalPalettes && project.cpalPalettes.length ? Math.max(...project.cpalPalettes.map((x) => x.length)) : 0;
+    // Parameter wie Glyphs: „Color Palette for CPAL“ (diese Palette zuerst), „Color Palette for SVG“, „Export COLR Table“ = 0 (nur SVG/Fallback)
+    const cpv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; };
+    const PALS = project.cpalPalettes ? project.cpalPalettes.slice() : null; const kC = +cpv('Color Palette for CPAL'); if (PALS && kC > 0 && PALS[kC]) PALS.unshift(...PALS.splice(kC, 1));
+    const kS = cpv('Color Palette for SVG'); const svgPal = project.cpalPalettes && kS !== undefined && project.cpalPalettes[+kS] ? project.cpalPalettes[+kS] : null;
+    const noCOLR = cpv('Export COLR Table') !== undefined && !+cpv('Export COLR Table');
+    const NP = PALS && PALS.length ? Math.max(...PALS.map((x) => x.length)) : 0;
     const colorIdx = (hex) => { let i = palette.indexOf(hex); if (i < 0) { palette.push(hex); i = palette.length - 1; } return i; };
     const svgDocs = [];
     exported.forEach((g, gi) => {
@@ -1310,12 +1315,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         layerRecs.push({ glyphID: grp.gid, paletteIndex: grp.pal != null ? (grp.pal === '*' || grp.pal === 0xFFFF ? 0xFFFF : +grp.pal) : NP + colorIdx(grp.col) });
       });
       baseRecs.push({ glyphID: gi + 1, firstLayerIndex: first, numLayers: groups.length });
-      if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + grp.col + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
+      if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + (svgPal && grp.pal != null && svgPal[+grp.pal] ? svgPal[+grp.pal] : grp.col) + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
     });
-    if (baseRecs.length) {
+    if (baseRecs.length && noCOLR) { if (svgDocs.length) colorTables_svg = svgDocs; }
+    else if (baseRecs.length) {
       otGlyphs.push(...layerGlyphs);
       if (svgDocs.length) colorTables_svg = svgDocs;
-      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: NP ? (() => { const n = NP + palette.length; const recs = []; const idx = []; for (const P of project.cpalPalettes) { idx.push(recs.length); for (let k = 0; k < NP; k++) recs.push(hexToRGBA(P[k] || P[0] || '#000000')); for (const h of palette) recs.push(hexToRGBA(h)); } return { version: 0, numPaletteEntries: n, colorRecords: recs, colorRecordIndices: idx }; })() : { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
+      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: NP ? (() => { const n = NP + palette.length; const recs = []; const idx = []; for (const P of PALS) { idx.push(recs.length); for (let k = 0; k < NP; k++) recs.push(hexToRGBA(P[k] || P[0] || '#000000')); for (const h of palette) recs.push(hexToRGBA(h)); } return { version: 0, numPaletteEntries: n, colorRecords: recs, colorRecordIndices: idx }; })() : { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
       if (needV1) {
         // COLRv1: Palette mit Alpha, Verläufe in Schriftkoordinaten (um dx verschoben wie die Umrisse)
         const pal = []; const pidx = (hex, a) => { const h = (hex || '#000000').replace('#', ''); const c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * (a == null ? 1 : a))]; let i = pal.findIndex((x) => x.join() === c.join()); if (i < 0) { pal.push(c); i = pal.length - 1; } return i; };
