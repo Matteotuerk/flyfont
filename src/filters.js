@@ -170,14 +170,15 @@ function harmonize() {
   run(); toast(n ? n + ' smooth point(s) harmonized (equal curvature on both sides, handles kept).' : 'Nothing to harmonize: needs smooth points between two curves.', n ? 'ok' : 'info', 3000);
 }
 function xHeight() { const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +(m.xHeight ?? p.xHeight ?? 500); }
+function stemV() { try { const v = (psStems(app.master) || []).find((x) => !x.horizontal && +x.width > 0); if (v) return +v.width; } catch (e) { /* */ } const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +m.stemV || 0; }
 function cursivyLayer(L, o, on) {
   const t = Math.tan((o.angle * Math.PI) / 180), oy = o.oy;
-  L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.cursivyPaths([P], o.angle, oy, o.strength / 100)[0]));
+  L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.cursivyPaths([P], o.angle, oy, o.strength / 100, o.useStems === false ? 0 : stemV())[0]));
   if (!on.paths) { for (const c of L.components || []) c.x = Math.round((c.x + (c.y - oy) * t) * 10) / 10; for (const a of L.anchors || []) a.x = Math.round((a.x + (a.y - oy) * t) * 10) / 10; }
 }
 function cursivyDlg() {
-  filterDialog('cursivy', 'Cursivy', [{ id: 'angle', label: 'Angle', type: 'num', def: 12 }, { id: 'strength', label: 'Curve Correction', type: 'pct', def: 50 }, { id: 'oy', label: 'Origin Y', type: 'num', def: Math.round(xHeight() / 2) }],
-    cursivyLayer, 'Slants like Slant Right, but round parts turn a little extra so they look written, not just leaned. Origin: half x-height.');
+  filterDialog('cursivy', 'Cursivy', [{ id: 'angle', label: 'Angle', type: 'num', def: 12 }, { id: 'strength', label: 'Curve Correction', type: 'pct', def: 50 }, { id: 'oy', label: 'Origin Y', type: 'num', def: Math.round(xHeight() / 2) }, { id: 'useStems', label: 'Use Stems (narrow shapes stay straight)', type: 'chk', def: true }],
+    cursivyLayer, 'Slants like Slant Right, but round parts turn a little extra so they look written, not just leaned. Origin: half x-height. With Use Stems, shapes about as wide as the vertical stem only slant; wide bowls get the full correction. As an export filter: Cursivy;12;50.');
 }
 
 // ---------------- Befehle anmelden ----------------
