@@ -32,6 +32,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok((await heads()).join() === 'order,tags,name,prod,sortName,dir,comps,lastChange', 'Spalte Tags vor Name gezogen: ' + (await heads()));
   ok(await F(() => window.__ff.app.settings.listCols[1] === 'tags'), 'Reihenfolge in den Einstellungen');
   await p.screenshot({ path: '/tmp/listcols.png' });
+  /* Einstellung: Unicode in den Kacheln */
+  await F(() => { window.__ff.runCmd('preferences'); }); await sleep(150);
+  await F(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent.trim() === 'Appearance'); if (b) b.click(); }); await sleep(150);
+  const had = await F(() => !!document.querySelector('#pfUni')); if (had) await p.click('#pfUni'); await sleep(80);
+  ok(had && await F(() => window.__ff.app.settings.cellUnicode === true), 'Preferences › Appearance: Display Unicode value');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' '));
   await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

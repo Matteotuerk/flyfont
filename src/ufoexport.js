@@ -3,6 +3,7 @@
 import { compMatrix } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { feaVariants } from '../engine/feapre.js';
+import { outputNames } from '../engine/prodnames.js';
 
 const enc = new TextEncoder();
 const x = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -68,9 +69,11 @@ export function glifXML(g, L, sub) {
 }
 
 // ---- ganze Schrift ----
+// opts.masters: nur diese Master (Namen); opts.productionNames: Glyphen unter ihren Produktionsnamen (wie Glyphs’ UFO-Export-Option)
 export function buildUFOFiles(font, opts = {}) {
+  if (opts.productionNames) font = renamedFont(font);
   const p = font.project; const fam = p.familyName || 'Untitled'; const base = fam.replace(/[^\w\-]+/g, '');
-  const masters = p.masters; const files = []; const add = (name, text) => files.push({ name, data: typeof text === 'string' ? enc.encode(text) : text });
+  const masters = opts.masters && opts.masters.length ? p.masters.filter((m) => opts.masters.includes(m.name)) : p.masters; const files = []; const add = (name, text) => files.push({ name, data: typeof text === 'string' ? enc.encode(text) : text });
   const names = font.glyphs.map((g) => g.name);
   const groups = {}; for (const g of font.glyphs) { if (g.rightGroup) (groups['public.kern1.' + g.rightGroup] = groups['public.kern1.' + g.rightGroup] || []).push(g.name); if (g.leftGroup) (groups['public.kern2.' + g.leftGroup] = groups['public.kern2.' + g.leftGroup] || []).push(g.name); }
   const side = (s, k) => (s[0] === '@' ? (k === 1 ? 'public.kern1.' : 'public.kern2.') + s.slice(1) : s);
@@ -100,7 +103,7 @@ export function buildUFOFiles(font, opts = {}) {
       const bg = g.layers[m.name] && g.layers[m.name].background; if (bg && ((bg.paths || []).length || (bg.components || []).length)) pushL('public.background', g, { width: g.layers[m.name].width, paths: bg.paths, components: bg.components, anchors: bg.anchors });
       for (const [k, L] of Object.entries(g.layers)) {
         if (masters.some((mm) => mm.name === k) || !L) continue;
-        const owner = specialMaster(k, L, masters[0].name); if (owner !== m.name) continue;
+        const owner = specialMaster(k, L, p.masters[0].name); if (owner !== m.name) continue;
         pushL(String((L.meta && L.meta.kind !== 'backup' ? k : (L.meta && L.meta.name) || k)).trim() || k, g, L);
       }
     }
@@ -112,7 +115,7 @@ export function buildUFOFiles(font, opts = {}) {
       add(dir + l.dir + '/contents.plist', plist(contents));
     }
   }
-  if (masters.length > 1) add((opts.prefix || '') + base + '.designspace', designspaceXML(p, ufoName));
+  if (masters.length > 1) add((opts.prefix || '') + base + '.designspace', designspaceXML({ ...p, masters }, ufoName));
   return files;
 }
 function designspaceXML(p, ufoName) {
@@ -139,4 +142,17 @@ export function zipStore(files) {
     parts.push(h, d); central.push(c); off += h.length + d.length; }
   const cs = central.reduce((a, c) => a + c.length, 0); const e = new Uint8Array(22); const ev = new DataView(e.buffer); ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true); ev.setUint32(12, cs, true); ev.setUint32(16, off, true);
   const out = new Uint8Array(off + cs + 22); let o = 0; for (const p2 of parts.concat(central, [e])) { out.set(p2, o); o += p2.length; } return out;
+}
+
+// Schrift-Kopie mit Produktionsnamen (Glyphen, Komponenten, Kerning, Reihenfolge, Feature-Code)
+function renamedFont(font) {
+  const names = font.glyphs.map((g) => g.name);
+  const out = outputNames({}, names, (n) => { const g = font.glyph(n); return g && g.extra && g.extra.productionName; }, (n) => { const g = font.glyph(n); return g ? g.unicode : null; });
+  const M = new Map(names.map((n, i) => [n, out[i]])); const R = (n) => M.get(n) || n;
+  const L2 = (L) => (L ? { ...L, components: (L.components || []).map((c) => ({ ...c, ref: R(c.ref) })), background: L.background ? { ...L.background, components: (L.background.components || []).map((c) => ({ ...c, ref: R(c.ref) })) } : L.background } : L);
+  const glyphs = font.glyphs.map((g) => { const ls = {}; for (const k in g.layers) ls[k] = L2(g.layers[k]); return { ...g, name: R(g.name), layers: ls }; });
+  const by = new Map(glyphs.map((g) => [g.name, g]));
+  const fea = String(font.project.features || '').replace(/(?<![\w.@\\-])([A-Za-z_][\w.\-]*)(?![\w.\-])/g, (w) => (M.has(w) && M.get(w) !== w ? M.get(w) : w));
+  const kerning = (font.project.kerning || []).map((k) => ({ ...k, left: k.left && k.left[0] === '@' ? k.left : R(k.left), right: k.right && k.right[0] === '@' ? k.right : R(k.right) }));
+  return { project: { ...font.project, features: fea, kerning }, glyphs, masters: font.masters, glyph: (n) => by.get(n) };
 }

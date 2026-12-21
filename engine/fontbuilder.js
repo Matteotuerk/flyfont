@@ -12,11 +12,11 @@ import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
-import { makePrivateDict, setPrivateDict, findStems, stemOps, hintMasks } from './pshint.js';
+import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
 export { parseUFO, parseDesignspace, parseXMLPlist, readUFO } from './ufo.js';
-export { buildVariableFont } from './variable.js';
+export { buildVariableFont, retessellateTTF, setCurveError } from './variable.js';
 export { applyCornerToAiPath, applyCapToAiPath } from './corners.js';
 export { applySegmentToAiPath, applyBrushToAiPath, bendSegment, bendBrush } from './segments.js';
 export { measureAt, autoMeasures, edgesOf } from './stems.js';
@@ -96,6 +96,12 @@ export function correctPathDirection(contours, flagsOut, flagsIn) {
   });
 }
 
+// Hints mit Punkt-Bezug (Pfad, Knoten) auf die Umrisse der Instanz übertragen (wie Glyphs: Hints aus einem Master gelten für alle Instanzen)
+function instHints(mh, contours) {
+  const at = (ci, i, c) => { const P = contours && contours[ci]; const q = P && P.pts && P.pts[i]; return q ? (q.a || q)[c] : undefined; };
+  const out = { ...mh }; for (const [k, c] of [['h', 1], ['v', 0]]) out[k] = (mh[k] || []).map((pr, n) => { const r = (mh.ref[k] || [])[n]; if (!r) return pr; const a = at(r[0], r[1], c), b = at(r[2], r[3], c); return a !== undefined && b !== undefined ? [a, b] : pr; });
+  return out;
+}
 export function bounds(contours) {
   let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
   for (const c of contours) for (const pt of flatten(c.pts, 16)) {
@@ -802,10 +808,15 @@ const SUFFIX_FEATURES = {
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
   zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi', isol: 'isol',
   med2: 'med2', fin2: 'fin2', fin3: 'fin3', unic: 'unic', /* Syrisch (Alaph-Formen), Unicase */
+  /* Breiten (CJK/Kana), Japanisch, Kursiv, Ruby, vertikal: wie Glyphs aus den Endungen */
+  full: 'fwid', fullwidth: 'fwid', half: 'hwid', halfwidth: 'hwid', proportional: 'pwid', qartwidth: 'qwid', quarterwidth: 'qwid', thirdwidth: 'twid',
+  hojo: 'hojo', italic: 'ital', ruby: 'ruby', vert: 'vrt2', hori: 'hkna', ornm: 'ornm',
 };
+const KANA = (n) => /^[a-z]+-(hira|kata)$/.test(n) || /(hiragana|katakana)/i.test(n);
+const DIGW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 export function autoFeatures(names) {
   const has = new Set(names);
-  const singles = {}; const ligs = { liga: [], dlig: [], rlig: [] }; const alts = {};
+  const singles = {}; const ligs = { liga: [], dlig: [], rlig: [], hlig: [], afrc: [] }; const alts = {};
   const addS = (f, a, b) => { (singles[f] = singles[f] || []).push([a, b]); };
   for (const n of names) {
     const dot = n.indexOf('.', 1);
@@ -814,7 +825,7 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      if (parts.every((p) => has.has(p))) ligs[suf === 'dlig' ? 'dlig' : sm && sm[2] === '-ar' ? 'rlig' : 'liga'].push([parts, n]);
+      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
     // Ligaturen mit eigenem Unicode ohne Unterstrich (fi, fl, ffi …): Bestandteile aus der Unicode-Zerlegung, wie Glyphs
@@ -825,6 +836,8 @@ export function autoFeatures(names) {
         if (parts.length > 1 && parts.every((p) => has.has(p)) && !has.has(parts.join('_') + (suf ? '.' + suf : ''))) { ligs[suf === 'dlig' || cp >= 0xfb05 ? 'dlig' : 'liga'].push([parts, n]); continue; }
       }
     }
+    /* Nut-Brüche wie oneovertwo: afrc aus Ziffer, Schrägstrich, Ziffer */
+    if (!suf) { const fm = new RegExp('^((?:' + DIGW.join('|') + ')+)over((?:' + DIGW.join('|') + ')+)$').exec(base); if (fm) { const dg = (x) => x.match(new RegExp(DIGW.join('|'), 'g')); const sl = has.has('slash') ? 'slash' : has.has('fraction') ? 'fraction' : null; const parts = sl ? dg(fm[1]).concat([sl], dg(fm[2])) : null; if (parts && parts.every((q) => has.has(q))) { ligs.afrc.push([parts, n]); continue; } } }
     if (!suf || !has.has(base)) continue;
     let m;
     if ((m = suf.match(/^(ss\d\d|cv\d\d)$/))) addS(m[1], base, n);
@@ -843,7 +856,9 @@ export function autoFeatures(names) {
           const ch = charFromName(base);
           if (ch && ch.toUpperCase() !== ch) { const up = glyphNameFor(ch.toUpperCase()); if (has.has(up) && !has.has(up + '.sc')) addS('c2sc', up, n); }
         }
-      } else addS(f, base, n);
+      } else if (KANA(base) && (f === 'pwid' || f === 'vrt2')) { addS(f === 'pwid' ? 'pkna' : 'vkna', base, n); if (f === 'vrt2') addS('vrt2', base, n); }
+      else if (f === 'ornm') { if (/^[A-Za-z]$/.test(base) && has.has('bullet')) { addS('ornm', base, n); (alts.__ornm = alts.__ornm || []).push(n); } }
+      else addS(f, base, n);
     } else if ((m = suf.match(/^(alt|salt)\d+$/))) (alts[base] = alts[base] || []).push(n);
   }
   for (const b in alts) alts[b].sort();
@@ -852,7 +867,7 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'afrc', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hlig', 'hist', 'titl', 'ornm', 'fwid', 'hwid', 'pwid', 'qwid', 'twid', 'hkna', 'vkna', 'pkna', 'hojo', 'ital', 'ruby', 'vrt2', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
 export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
@@ -862,7 +877,10 @@ export function autoFeaCode(names, userCode, skipTags) {
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
   for (const f in af.singles) for (const [a, b] of af.singles[f]) add(f, 'sub ' + a + ' by ' + b + ';');
-  for (const f of ['liga', 'dlig', 'rlig']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
+  for (const f of ['liga', 'dlig', 'rlig', 'hlig', 'afrc']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
+  if (af.alts.__ornm) { add('ornm', 'sub bullet from [' + af.alts.__ornm.join(' ') + '];'); delete af.alts.__ornm; } /* Ornamente: auch über den Aufzählungspunkt erreichbar */
+  if (rules.fwid && has.has('space') && has.has('emspace')) add('fwid', 'sub space by emspace;');
+  if (rules.hwid && has.has('space') && has.has('enspace')) add('hwid', 'sub space by enspace;');
   for (const b in af.alts) add('salt', af.alts[b].length === 1 ? 'sub ' + b + ' by ' + af.alts[b][0] + ';' : 'sub ' + b + ' from [' + af.alts[b].join(' ') + '];');
   // ccmp: i/j werden vor Akzenten oben zu dotlessi/dotlessj (wie Glyphs)
   const tops = TOP_MARKS.filter((m) => has.has(m));
@@ -1103,7 +1121,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     contours = fixDir(name + '#src', contours);
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
     const settings = settingsAt(S(raw.name), raw, geom);
-    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
+    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
 
@@ -1292,7 +1310,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const og = new opentype.Glyph({ name: g.name, unicode: u1[0], unicodes: u1, advanceWidth: zeroWidthMark(g) ? 0 : Math.max(0, GRID > 1 ? gridRound(m.advance) : Math.round(m.advance)), path: contoursToPath(g.contours, m.dx) });
     if (has0 && !warned0) { warned0 = true; warnings.push('„' + g.name + '“: Unicode U+0000 (NULL) wird nicht in die Zeichentabelle geschrieben (wird von Programmen ohnehin nicht angezeigt).'); }
     // Hints von Hand (wie in Glyphs gesetzt) gehen vor die automatische Erkennung
-    const mh = g.settings && g.settings.hints; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
+    const mh0 = g.settings && g.settings.hints; const mh = mh0 && mh0.ref ? instHints(mh0, g.hintSrc) : mh0; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
     otGlyphs.push(og);
   }
   if (dupU.length) warnings.push('Unicode-Werte mehrfach vergeben, nur der erste Glyph bekommt sie: ' + dupU.slice(0, 8).join(', ') + (dupU.length > 8 ? ' …' : ''));
@@ -1424,7 +1442,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   }
   // Sprachsysteme für automatische locl-Regeln ergänzen (sonst gelten kern/liga … dort nicht)
   if (auto.langsys && auto.langsys.length) { if (!lsLines.length) lsLines.push('languagesystem DFLT dflt;', 'languagesystem latn dflt;'); for (const [sc, L] of auto.langsys) { if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+dflt\\b').test(x))) lsLines.push('languagesystem ' + sc + ' dflt;'); if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+' + L + '\\s*;').test(x))) lsLines.push('languagesystem ' + sc + ' ' + L + ';'); } }
-  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings });
+  /* Ort der Instanz je Achsen-Tag für variable Werte im Feature-Code (pos A 10 (wght:700) 20;) */
+  const axTags = (project.axes && project.axes.length ? project.axes : [{ tag: project.axisTag || 'wght' }]).map((a) => a.tag);
+  const locObj = (arr) => { const o = {}; axTags.forEach((t, i) => { if (arr && arr[i] != null) o[t] = +arr[i]; }); return o; };
+  const originM = masters.find((m) => m.name === project.variableOrigin) || masters[0];
+  const featLocation = instLocs ? locObj(instLocs) : instLoc != null ? locObj([instLoc]) : null; const featDefault = originM ? locObj(locsOf(originM)) : null;
+  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};
   const ssAll = Object.assign({}, project.ssNames || {}, compiled.ssNames);
@@ -1536,7 +1559,14 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       const blueParams = () => { const o = {}; for (const [n, k] of [['blueFuzz', 'blueFuzz'], ['blueScale', 'blueScale'], ['blueShift', 'blueShift']]) { const f = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); let v = f ? f.value : undefined;
           if (v === undefined) { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === n && !c.disabled)); if (has.length) { const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; v = own(m).find((c) => c && c.name === n && !c.disabled).value; } else { for (const x of Object.values(project.masterParams || {})) { const c = (x || []).find((y) => y && y.name === n && !y.disabled); if (c) { v = c.value; break; } } } }
           if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
-      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [], ...blueParams() });
+      // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
+      const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; }; const bpv = blueParams();
+      const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
+      const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
+      if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
+      const fuzz = bpv.blueFuzz; for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
+      const bsc = fitBlueScale(blues.concat(otherBlues, famB, famO), bpv.blueScale); if (bsc.warn) warnings.push(bsc.warn);
+      const priv = makePrivateDict({ blues, otherBlues, familyBlues: famB, familyOtherBlues: famO, blueScale: bsc.value, blueShift: bpv.blueShift, blueFuzz: fuzz, stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }

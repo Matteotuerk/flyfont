@@ -54,13 +54,17 @@ export function readTTZones(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; for (const c of fm.customParameters || []) {
     if (c.name === 'TTFZones' && Array.isArray(c.value)) m.ttZones = c.value.map((z) => ({ ...z, position: +z.position || 0, size: +z.size || 0 }));
     if (c.name === 'TTFStems' && Array.isArray(c.value)) m.ttStems = c.value.map((z) => ({ ...z, horizontal: +z.horizontal ? 1 : 0, width: +z.width || 0 }));
-    if (c.name === 'TTFBlueFuzz') m.ttBlueFuzz = +c.value; } });
+    if (c.name === 'TTFBlueFuzz') m.ttBlueFuzz = +c.value;
+    if (c.name === 'Master Color' && Array.isArray(c.value)) m.masterColor = c.value.map(Number); } });
 }
+// Glyphs-Parameter „Master Color“ (r, g, b, a je 0–255) ↔ CSS-Farbe
+export const mcCss = (v) => (Array.isArray(v) && v.length >= 3 ? 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (v.length > 3 ? +v[3] / 255 : 1) + ')' : null);
 export function writeTTZones(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; const cp = (fm.customParameters || []).filter((c) => !/^(TTFZones|TTFStems|TTFBlueFuzz)$/.test(c.name));
     if (m.ttStems) cp.push({ name: 'TTFStems', value: m.ttStems.map((z) => ({ ...z })) });
     if (m.ttZones) cp.push({ name: 'TTFZones', value: m.ttZones.map((z) => ({ ...z })) });
     if (m.ttBlueFuzz != null) cp.push({ name: 'TTFBlueFuzz', value: m.ttBlueFuzz });
+    { const k = cp.findIndex((c) => c.name === 'Master Color'); if (m.masterColor) { const c = { name: 'Master Color', value: m.masterColor.slice() }; if (k >= 0) cp[k] = c; else cp.push(c); } else if (k >= 0) cp.splice(k, 1); }
     if (cp.length) fm.customParameters = cp; else delete fm.customParameters; });
 }
 

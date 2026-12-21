@@ -8,6 +8,20 @@ function encInt(v) {
   return [28, (v >> 8) & 255, v & 255];
 }
 function encOp(op) { return op >= 1200 ? [12, op - 1200] : [op]; }
+// BlueScale so wählen, dass die höchste Zone noch unterdrückt wird (Adobe-Regel: maxZone × BlueScale < 1)
+export function fitBlueScale(zones, blueScale) {
+  const mx = Math.max(0, ...zones.map((z) => z[1] - z[0])); const lim = mx > 0 ? 1 / (mx + 1) : Infinity;
+  if (blueScale != null && blueScale !== '' && !isNaN(+blueScale)) return { value: +blueScale, warn: +blueScale * mx >= 1 ? 'blueScale ' + blueScale + ' is too large for a zone of ' + mx + ' units (must be below ' + lim.toFixed(6) + ').' : '' };
+  return { value: mx >= 25 ? +lim.toFixed(6) : null, warn: '' };
+}
+// Grenzen der Zonen wie Adobe/Glyphs: höchstens 7 Paare BlueValues (Grundlinie + 6 oben), 5 Paare OtherBlues, Abstand ≥ 2×BlueFuzz+1
+export function checkZones(blues, other, fuzz = 1) {
+  const w = []; if (blues.length > 7) w.push('Too many alignment zones above the baseline: ' + blues.length + ' (max. 7 including the baseline zone); the rest are dropped.');
+  if (other.length > 5) w.push('Too many alignment zones below the baseline: ' + other.length + ' (max. 5); the rest are dropped.');
+  const all = blues.concat(other).slice().sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < all.length; i++) if (all[i][0] - all[i - 1][1] < 2 * fuzz + 1) w.push('Alignment zones ' + all[i - 1].join('/') + ' and ' + all[i].join('/') + ' are closer than ' + (2 * fuzz + 1) + ' units.');
+  return w;
+}
 // zones: [[bottom, top], …] (Basislinie, x-Höhe …), other: Unterlängen-Zonen
 // Kommazahl als CFF-Real (Halbbytes: 0–9, a = Punkt, b = E, c = E−, e = Minus, f = Ende)
 export function encReal(v) {
@@ -16,19 +30,21 @@ export function encReal(v) {
   nib.push(15); if (nib.length % 2) nib.push(15);
   const out = [30]; for (let i = 0; i < nib.length; i += 2) out.push((nib[i] << 4) | nib[i + 1]); return out;
 }
-export function makePrivateDict({ blues = [], otherBlues = [], stdHW, stdVW, snapH = [], snapV = [], blueScale, blueShift, blueFuzz }) {
+export function makePrivateDict({ blues = [], otherBlues = [], familyBlues = [], familyOtherBlues = [], stdHW, stdVW, snapH = [], snapV = [], blueScale = null, blueShift = null, blueFuzz = null }) {
   const out = [];
   const delta = (arr) => { let prev = 0; const r = []; for (const v of arr) { r.push(...encInt(v - prev)); prev = v; } return r; };
   const flat = (zs) => zs.slice().sort((a, b) => a[0] - b[0]).flat();
-  if (blues.length) { out.push(...delta(flat(blues)), 6); }
-  if (otherBlues.length) { out.push(...delta(flat(otherBlues)), 7); }
+  if (blues.length) { out.push(...delta(flat(blues.slice(0, 7))), 6); }
+  if (otherBlues.length) { out.push(...delta(flat(otherBlues.slice(0, 5))), 7); }
+  if (familyBlues.length) { out.push(...delta(flat(familyBlues.slice(0, 7))), 8); }
+  if (familyOtherBlues.length) { out.push(...delta(flat(familyOtherBlues.slice(0, 5))), 9); }
   if (stdHW) out.push(...encInt(stdHW), 10);
   if (stdVW) out.push(...encInt(stdVW), 11);
+  if (blueScale != null && blueScale !== '' && !isNaN(+blueScale)) out.push(...encReal(blueScale), ...encOp(1209));
+  if (blueShift != null && blueShift !== '' && !isNaN(+blueShift) && +blueShift !== 7) out.push(...encInt(blueShift), ...encOp(1210));
+  if (blueFuzz != null && blueFuzz !== '' && !isNaN(+blueFuzz) && +blueFuzz !== 1) out.push(...encInt(blueFuzz), ...encOp(1211));
   if (snapH.length > 1) out.push(...delta(snapH.slice().sort((a, b) => a - b)), ...encOp(1212));
   if (snapV.length > 1) out.push(...delta(snapV.slice().sort((a, b) => a - b)), ...encOp(1213));
-  if (blueScale != null) out.push(...encReal(blueScale), ...encOp(1209));
-  if (blueShift != null) out.push(...encInt(blueShift), ...encOp(1210));
-  if (blueFuzz != null) out.push(...encInt(blueFuzz), ...encOp(1211));
   return Uint8Array.from(out);
 }
 // CFF-Tabelle: leeres Private DICT (am Tabellenende) durch neues ersetzen

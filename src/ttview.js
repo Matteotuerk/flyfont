@@ -2,7 +2,9 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints, ttUI } from './ttinstruct.js';
+import { drawTTHints, ttUI, parseSimple, structMap } from './ttinstruct.js';
+import { readTables } from '../engine/fontbuilder.js';
+import * as opentype from 'opentype.js';
 import { ttContext } from './ttzones.js';
 import { simulateHints } from './ttsim.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
@@ -82,7 +84,7 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) { if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); }
+  const AL = activeLayer(); if (AL) { if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
 }
 
 // roter gehinteter Umriss (wie im Glyphs-Instructor)
@@ -140,14 +142,31 @@ function drawPixelLine(ctx, S) {
 }
 
 export function registerTTView() {
-  window.__ffTTV = { hintedPaths, rasterFor };
+  window.__ffTTV = { hintedPaths, rasterFor, pointIndexes };
   setTimeout(() => { const old = cmdById.get('showPixel'); const i = old ? commands.indexOf(old) : -1;
     const c = cmd('showPixel', 'View', 'Show Pixel Preview', '', () => { app.settings.pixelPreview = !app.settings.pixelPreview; saveSettings(); changed('view'); }, { checked: () => !!app.settings.pixelPreview, syn: 'pixel preview raster small size ppem bitmap' });
     if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; } }, 0); // nach main.js (dort noch als „soon“ angelegt)
   evHooks.over.push(drawPixelLine);
+  cmd('ttPointIdx', 'View', 'Show Point Indexes', '', () => { app.settings.ttPointIdx = !app.settings.ttPointIdx; saveSettings(); changed('view'); }, { checked: () => !!app.settings.ttPointIdx, syn: 'truetype point numbers indexes instructor punktnummern' });
   cmd('ttView', 'View', 'Show TrueType Pixels', '', () => { const S = st(); S.on = !S.on; saveSettings(); if (S.on && app.font.project.ttfAutohint && !ttfaAvailable()) toast('Pixels from the unhinted outline. ttfautohint runs in the Ductus Windows app.', 'info', 3500); changed('view'); },
     { checked: () => st().on, syn: 'truetype instructor pixel raster ppem cleartype grayscale hinting preview waterfall' });
   cmd('ttPpemUp', 'View', 'TrueType Pixels Larger', '', () => setPpem(st().ppem + 1), { enabled: () => st().on, hideDisabled: true });
   cmd('ttPpemDown', 'View', 'TrueType Pixels Smaller', '', () => setPpem(st().ppem - 1), { enabled: () => st().on, hideDisabled: true });
   onChange(() => renderBar());
+}
+
+// View › Show Point Indexes (wie im Glyphs-Instructor): TrueType-Punktnummern der exportierten Glyphe an den Knoten
+let pidCache = { key: null, map: null };
+export function pointIndexes(name, L) {
+  const key = name + '|' + app.master + '|' + app.font.rev; if (pidCache.key === key) return pidCache.map; let map = null;
+  try { const inst = (app.font.project.instances || []).find((x) => x.name === app.master); const d = exportFonts({ ttf: true, instances: inst ? [inst] : undefined }).files[0].data;
+    const f = opentype.parse(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); const { tables } = readTables(d); let gi = -1; for (let i = 0; i < f.numGlyphs; i++) if (f.glyphs.get(i).name === name) { gi = i; break; }
+    if (gi >= 0) { const hv = new DataView(tables.head.buffer, tables.head.byteOffset); const lv = new DataView(tables.loca.buffer, tables.loca.byteOffset); const long = hv.getInt16(50) === 1; const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
+      const g = parseSimple(tables.glyf.slice(off(gi), off(gi + 1))); if (g) { const sm = structMap(L, g) || new Map(); map = new Map(); let mx = Infinity; for (const P of L.paths) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const dx = Math.min(...g.pts.map((p) => p[0])) - (isFinite(mx) ? mx : 0);
+        L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { let b = -1, bd = 1.5; g.pts.forEach((p, k) => { if (!p[2]) return; const dd = Math.hypot(p[0] - q.a[0] - dx, p[1] - q.a[1]); if (dd < bd) { bd = dd; b = k; } }); const v = b >= 0 ? b : sm.get(ci + ':' + i); if (v != null) map.set(ci + ':' + i, v); })); } } } catch (e) { map = null; }
+  pidCache = { key, map }; return map;
+}
+function drawPointIdx(ctx, name, L, T) {
+  const m = pointIndexes(name, L); if (!m) return; ctx.save(); ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.fillStyle = '#5a6475'; ctx.textBaseline = 'bottom';
+  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const v = m.get(ci + ':' + i); if (v == null) return; const A = T(q.a); ctx.fillText(String(v), A[0] + 5, A[1] - 4); })); ctx.restore();
 }
