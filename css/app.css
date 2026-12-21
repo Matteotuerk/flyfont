@@ -573,3 +573,14 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .pfColors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 4px 0 8px; font-size: 13px; }
 .pfColors label { display: flex; align-items: center; gap: 8px; }
 .pfColors input[type=color] { width: 28px; height: 20px; padding: 0; border: 1px solid var(--line, #d6deea); border-radius: 4px; background: #fff; }
+/* Edit view scrollbars (editscroll.js): thin and light */
+#editWrap .evScroll { position: absolute; z-index: 3; background: transparent; }
+#editWrap .evScroll.h { left: 0; right: 10px; bottom: 0; height: 8px; }
+#editWrap .evScroll.v { top: 0; bottom: 10px; right: 0; width: 8px; }
+#editWrap .evScroll .evThumb { position: absolute; background: rgba(47,111,223,0.18); border-radius: 4px; }
+#editWrap .evScroll.h .evThumb { top: 2px; bottom: 2px; }
+#editWrap .evScroll.v .evThumb { left: 2px; right: 2px; }
+#editWrap .evScroll:hover .evThumb { background: rgba(47,111,223,0.38); }
+#editWrap .evScroll.full .evThumb { opacity: 0.5; }
+/* Master Icon Glyph Name (mastericon.js) */
+#masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
