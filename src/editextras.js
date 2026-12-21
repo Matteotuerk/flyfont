@@ -1,7 +1,7 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById } from './app.js';
-import { evHooks, evApi, insertText, layout } from './editview.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks } from './app.js';
+import { evHooks, evApi, insertText, layout, ctxPoint } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
@@ -25,10 +25,31 @@ function imageEl(im) {
   if (!e) { e = new Image(); e.onload = () => changed('view'); e.src = src; imgCache.set(src, e); }
   return e.complete && e.naturalWidth ? e : null;
 }
-function imageCorners(im, el) { // glyph coordinates of the 4 corners
+/* Zuschnitt wie Glyphs: crop = "{{x, y}, {w, h}}" in Bildpixeln, Ursprung unten links */
+export function cropOf(im) { if (!im || im.crop == null) return null; const n = String(im.crop).match(/-?\d+(\.\d+)?/g); if (!n || n.length < 4) return null; const r = n.slice(0, 4).map(Number); return r[2] > 0 && r[3] > 0 ? r : null; }
+function imageCorners(im, el) { // glyph coordinates of the 4 corners (of the crop, if any)
   const w = el ? el.naturalWidth : 100, h = el ? el.naturalHeight : 100; const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const P = (u, v) => [im.x + c * u * im.sx - s * v * im.sy, im.y + s * u * im.sx + c * v * im.sy];
+  const cr = el && cropOf(im); if (cr) { const x0 = Math.max(0, cr[0]), y0 = Math.max(0, cr[1]), x1 = Math.min(w, cr[0] + cr[2]), y1 = Math.min(h, cr[1] + cr[3]); return [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)]; }
   return [P(0, 0), P(w, 0), P(w, h), P(0, h)];
+}
+/* Glyph-Koordinate → Bildpixel (Umkehrung von imageCorners) */
+function toImagePx(im, g) { const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); const dx = g[0] - im.x, dy = g[1] - im.y; return [(c * dx + s * dy) / (im.sx || 1), (-s * dx + c * dy) / (im.sy || 1)]; }
+function cropToLayer() {
+  const L = activeLayer(); const im = L && L.image; const el = im && imageEl(im); if (!el) return toast('The image file is missing, so it cannot be cropped.', 'warn');
+  const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
+  const pts = [[0, desc], [L.width, desc], [L.width, asc], [0, asc]].map((g) => toImagePx(im, g)); const W = el.naturalWidth, H = el.naturalHeight;
+  const x0 = Math.max(0, Math.floor(Math.min(...pts.map((q) => q[0])))), x1 = Math.min(W, Math.ceil(Math.max(...pts.map((q) => q[0])))), y0 = Math.max(0, Math.floor(Math.min(...pts.map((q) => q[1])))), y1 = Math.min(H, Math.ceil(Math.max(...pts.map((q) => q[1]))));
+  if (x1 <= x0 || y1 <= y0) return toast('The image lies outside the layer bounds.', 'warn');
+  editLayer('Set Crop to Layer Bounds', (L2) => { if (L2.image) L2.image.crop = '{{' + x0 + ', ' + y0 + '}, {' + (x1 - x0) + ', ' + (y1 - y0) + '}}'; });
+}
+/* Kontextmenü auf dem Bild (Handbuch: Unlock Image, Set Crop to Layer Bounds, Reset Crop) */
+function imageCtx(d, ids) {
+  if (d.items || d.where !== 'edit' || d.hit || app.sel.size) return ids; const L = activeLayer(); const im = L && L.image; if (!im || app.settings.showImage === false) return ids;
+  const p = ctxPoint(); if (!p || !inPoly(p, imageCorners(im, imageEl(im)))) return ids;
+  const items = [im.locked ? { label: 'Unlock Image', run: () => editLayer('Unlock Image', (L2) => { if (L2.image) L2.image.locked = false; }) } : { label: 'Lock Image', run: () => { editLayer('Lock Image', (L2) => { if (L2.image) L2.image.locked = true; }); clearSel(); } },
+    { label: 'Set Crop to Layer Bounds', run: cropToLayer }, { label: 'Reset Crop', disabled: !im.crop, run: () => editLayer('Reset Crop', (L2) => { if (L2.image) delete L2.image.crop; }) }];
+  return [...items, '-', ...ids];
 }
 function inPoly(p, poly) { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; }
 evHooks.activeUnder.push((ctx, it, T, L) => {
@@ -36,7 +57,7 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
   const el = imageEl(im); const cs = imageCorners(im, el);
   if (el) { const O = T([im.x, im.y]), X = T([im.x + Math.cos((im.angle || 0) * Math.PI / 180), im.y + Math.sin((im.angle || 0) * Math.PI / 180)]);
     const s = Math.hypot(X[0] - O[0], X[1] - O[1]); const ang = Math.atan2(X[1] - O[1], X[0] - O[0]);
-    ctx.save(); ctx.globalAlpha = im.alpha ?? 0.5; ctx.translate(O[0], O[1]); ctx.rotate(ang); ctx.scale(s * im.sx, s * im.sy); ctx.translate(0, -el.naturalHeight); ctx.drawImage(el, 0, 0); ctx.restore(); }
+    ctx.save(); ctx.globalAlpha = im.alpha ?? 0.5; ctx.translate(O[0], O[1]); ctx.rotate(ang); ctx.scale(s * im.sx, s * im.sy); ctx.translate(0, -el.naturalHeight); const cr = cropOf(im); if (cr) { const W = el.naturalWidth, H = el.naturalHeight; const x0 = Math.max(0, cr[0]), y0 = Math.max(0, cr[1]), x1 = Math.min(W, cr[0] + cr[2]), y1 = Math.min(H, cr[1] + cr[3]); if (x1 > x0 && y1 > y0) ctx.drawImage(el, x0, H - y1, x1 - x0, y1 - y0, x0, H - y1, x1 - x0, y1 - y0); } else ctx.drawImage(el, 0, 0); ctx.restore(); }
   else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4);
     /* Warnsymbol wie Glyphs: Datei fehlt (Doppelklick → Relink…) */ const c0 = T(cs[0]), c2 = T(cs[2]); const cx = (c0[0] + c2[0]) / 2, cy = (c0[1] + c2[1]) / 2, r = 16;
     ctx.setLineDash([]); ctx.fillStyle = '#fff4d6'; ctx.strokeStyle = '#d68910'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 1.1, cy + r * 0.8); ctx.lineTo(cx - r * 1.1, cy + r * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -333,6 +354,7 @@ function initInfoLocks() {
 }
 
 export function initEditExtras() {
+  setTimeout(() => hooks.ctx.push(imageCtx), 20); /* nach der Glyphs-Reihenfolge (ctxmenu.js) */
   const cv = evApi.canvas(); if (!cv) return setTimeout(initEditExtras, 100);
   cv.addEventListener('pointerdown', onDown, true); cv.addEventListener('pointermove', onMove, true); cv.addEventListener('pointerup', onUp, true); cv.addEventListener('dblclick', onDbl, true);
   cv.addEventListener('pointerleave', () => { if (app.tool === 'measure') { mouse = null; changed('view'); } });

@@ -2,7 +2,7 @@
 // Add Corner Component · Open Corner · Sharpen Corner · Lock Path · Reverse Selected Contours · Component from Selection |
 // Make Node First · Reverse Contour | Add Component · Add Anchor · Add Horizontal/Vertical Hint · Add Guide · Autohint |
 // Export · Locked | Set Glyph Color | Show Glyph in Font View · Copy Glyph Names ›. Eigenes (Super Smooth, Flip, Ghost …) je am Gruppenende.
-import { app, activeLayer, activeGlyphName, editLayer, editFont, curTab, cmd, cmdById, hooks, toast } from './app.js';
+import { app, activeLayer, activeGlyphName, editLayer, editFont, curTab, cmd, cmdById, hooks, toast, runCmd } from './app.js';
 import { selNodes } from './main.js';
 import { reverseContour } from '../engine/pathops.js';
 import { findStems } from '../engine/pshint.js';
@@ -57,7 +57,7 @@ function glyphsOrder(d, ids) {
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
   const nodes = app.sel.size > 0; const any = activeLayer() && activeLayer().paths.some((P) => P.locked);
-  const out = [...(nodes ? G1 : []), '-', ...(nodes ? G2 : []), ...g2x, ...(any && !g2x.includes('unlockPaths') ? ['unlockPaths'] : []), '-', ...G3, ...g3x];
+  const out = [...(nodes ? G1 : []), '-', ...(nodes ? G2 : [{ label: 'Reverse All Contours', run: () => runCmd('reverse') }]), ...g2x, /* Handbuch: ohne Auswahl „Reverse All Contours“ */ ...(any && !g2x.includes('unlockPaths') ? ['unlockPaths'] : []), '-', ...G3, ...g3x];
   d.tail = ['showInFontView', COPY];
   return out;
 }

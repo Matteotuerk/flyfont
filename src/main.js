@@ -981,6 +981,7 @@ function registerCommands() {
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
   cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
+  cmd('removeOverlapAll', 'Path', 'Remove Overlap for all Masters', 'Ctrl+Alt+Shift+O', () => { const k = app.settings.allMasters; app.settings.allMasters = true; try { removeOverlap(); } finally { app.settings.allMasters = k; } }, { enabled: E, syn: 'union merge all masters' }); /* Handbuch: ⌘⌥⇧O */
   cmd('transformations', 'Path', 'Transformations', '', () => hooks.transformDlg ? hooks.transformDlg() : null, { enabled: E, syn: 'scale rotate flip translate slant cursivy' }); /* Handbuch: eigener Dialog (filters.js) */
   cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
@@ -1025,7 +1026,7 @@ function registerCommands() {
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
   cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => reconnectNodes('Sharpen Corner'), { enabled: () => S() && selNodes().length >= 2 });
-  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' });
+  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && (selNodes().length >= 2 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && (selNodes().length >= 2 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' });
   cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
   cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
   cmd('rotL', 'Path', 'Rotate 90° Left', '', () => rotate(90), { enabled: E });
@@ -1352,7 +1353,13 @@ async function compFromSelDlg() {
 }
 // Stamm-Hint zwischen zwei gewählten Punkten (wie Glyphs: Kontextmenü › Add Horizontal/Vertical Hint), je Ebene
 function addStemHint(horiz) {
-  const sn = selNodes(); if (sn.length < 2) return toast('Select two points (both edges of a stem), or several pairs.', 'warn');
+  let sn = selNodes();
+  /* Kontextmenü der leeren Fläche (wie Glyphs): ohne Auswahl wird der Stamm an der Klickstelle genommen – nächster Punkt darunter und darüber (waagrecht) bzw. links und rechts (senkrecht) */
+  if (sn.length < 2 && ctxPoint() && activeLayer()) { const p = ctxPoint(), L = activeLayer(); const ax = horiz ? 1 : 0, o = 1 - ax; const c = []; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => c.push({ k: [ci, i], v: q.a[ax], d: Math.abs(q.a[o] - p[o]) })));
+    const pick = (side) => c.filter((x) => (side < 0 ? x.v <= p[ax] : x.v > p[ax])).sort((a, b) => Math.abs(a.v - p[ax]) + a.d * 0.5 - (Math.abs(b.v - p[ax]) + b.d * 0.5))[0];
+    let lo = pick(-1), hi = pick(1); if (!lo || !hi) { /* außerhalb der Form: die zwei nächsten Kanten */ const srt = c.slice().sort((x, y) => Math.abs(x.v - p[ax]) + x.d * 0.5 - (Math.abs(y.v - p[ax]) + y.d * 0.5)); lo = srt[0]; hi = lo && srt.find((x) => Math.abs(x.v - lo.v) > 0.5); }
+    if (lo && hi) sn = [lo.k, hi.k]; }
+  if (sn.length < 2) return toast('Select two points (both edges of a stem), or several pairs.', 'warn');
   const prs = sn.length === 2 ? [[sn[0], sn[1]]] : pairStems(activeLayer(), sn, horiz); /* mehrere Punktpaare wie Glyphs */
   editLayer(horiz ? 'Add Horizontal Hint' : 'Add Vertical Hint', (L) => { L.hints = (L.hints || []).concat(prs.map(([o, t]) => ({ h: horiz, o: o.slice(0, 2), t: t.slice(0, 2) }))); });
   toast((horiz ? 'Horizontal' : 'Vertical') + ' hint added. It is used for PostScript (CFF) hinting on export.', 'ok', 2500);
