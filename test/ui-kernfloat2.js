@@ -17,7 +17,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok((await p.$$('#kernFloat .kfR.sel')).length === 2, 'Strg-Klick: zwei Paare gewählt');
   await p.keyboard.down('Control'); await p.keyboard.press('c'); await p.keyboard.up('Control'); await sleep(80);
   await p.evaluate((m1) => { window.__ff.app.master = m1; window.__ff.changed('master'); }, M[1]); await sleep(200);
-  ok((await rows()).length === 0, 'anderer Master: noch keine Paare');
+  ok((await p.$$('#kernFloat .kfR:not(.on)')).length === 0, 'anderer Master: noch keine Paare (außer dem Paar am Cursor)');
   await p.focus('#kernFloat .kfList'); await p.keyboard.down('Control'); await p.keyboard.press('v'); await p.keyboard.up('Control'); await sleep(200);
   const v1 = await p.evaluate((m1) => window.__ff.app.font.project.kerning.map((k) => k.mv[m1]), M[1]);
   ok(v1.filter((v) => v).length === 2, 'eingefügt in zweiten Master: ' + v1);

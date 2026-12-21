@@ -1,11 +1,11 @@
 // Ductus – Window › Kerning wie in Glyphs: kleines schwebendes Fenster neben dem Text, nicht blockierend.
 // Suchfeld, Baum nach linker Seite (Gruppen @ fett blau, Glyphen oliv), das Paar am Text-Cursor ist markiert
 // und läuft beim Weiterkernen mit. Unten „n Pairs“ und ein Zahnrad-Menü (Tabelle, Clean Up, Compress …).
-import { app, onChange, curTab, editFont, toast, saveSettings } from './app.js';
+import { app, onChange, curTab, editFont, toast, saveSettings, changed } from './app.js';
 import { nameAt } from './textline.js';
 import { findEntry } from './kerning.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
-import { dialog } from './main.js';
+import { dialog, openEdit } from './main.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let el = null, q = '', closedL = new Set(), raf = 0;
@@ -32,7 +32,7 @@ function build() {
     const mv = (ev) => { el.style.left = Math.max(0, Math.min(innerWidth - 80, ev.clientX - dx)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px'; el.style.right = 'auto'; };
     const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); const rr = el.getBoundingClientRect(); app.settings.kfPos = { x: Math.round(rr.left), y: Math.round(rr.top) }; saveSettings(); };
     addEventListener('mousemove', mv); addEventListener('mouseup', up); });
-  el.addEventListener('keydown', (e) => { e.stopPropagation(); if (!(e.target.tagName === 'INPUT')) { const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copyPairs(); return; } if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); pastePairs(); return; } if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selRows = new Set([...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row)); render(); return; } if (k === 'delete' || k === 'backspace') { e.preventDefault(); deletePairs([...selRows], e.altKey); return; } } if (e.key === 'Escape') { if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur(); } if (e.key === 'Enter' && e.target.dataset.kv != null) e.target.blur(); });
+  el.addEventListener('keydown', (e) => { e.stopPropagation(); if (!(e.target.tagName === 'INPUT')) { const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copyPairs(); return; } if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); pastePairs(); return; } if ((e.ctrlKey || e.metaKey) && k === 'a') { e.preventDefault(); selRows = new Set([...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row)); render(); return; } if (k === 'delete' || k === 'backspace') { e.preventDefault(); deletePairs([...selRows], e.altKey); return; } if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); stepPair(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey); return; } } if (e.key === 'Escape') { if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur(); } if (e.key === 'Enter' && e.target.dataset.kv != null) e.target.blur(); });
   el.addEventListener('input', (e) => { if (e.target.id === 'kfQ') { q = e.target.value; const pos = e.target.selectionStart; render(); const n = el.querySelector('#kfQ'); n.focus(); n.setSelectionRange(pos, pos); } });
   el.addEventListener('change', (e) => { const t = e.target; if (t.dataset.kv == null) return; const k = K()[+t.dataset.kv]; if (!k) return; const v = Math.round(+t.value || 0);
     editFont('Kerning', () => { k.mv = k.mv || {}; k.mv[app.master] = v; if (app.master === app.font.masters[0]) k.value = v; }); });
@@ -43,8 +43,11 @@ function build() {
     if (T.closest('.kfMinus')) { deletePairs([...selRows], e.altKey); return; }
     const row = T.closest('.kfR'); if (row && !T.closest('input,button')) { const i = +row.dataset.row; const rows = [...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row);
       if (e.ctrlKey || e.metaKey) { if (selRows.has(i)) selRows.delete(i); else selRows.add(i); } else if (e.shiftKey && lastRow != null && rows.includes(lastRow)) { const a = rows.indexOf(lastRow), b = rows.indexOf(i); selRows = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); } else selRows = new Set([i]);
-      lastRow = i; paintSel(); const L = el.querySelector('.kfList'); if (L) L.focus({ preventScroll: true }); return; }
+      lastRow = i; paintSel(); if (!e.ctrlKey && !e.metaKey && !e.shiftKey) showPair(K()[i]); const L = el.querySelector('.kfList'); if (L) L.focus({ preventScroll: true }); return; }
     if (T.closest('.kfGear')) { gearMenu(T.closest('.kfGear')); return; } });
+  el.addEventListener('contextmenu', (e) => { const row = e.target.closest('.kfR'); if (!row) return; e.preventDefault(); const k = K()[+row.dataset.row]; if (!k) return;
+    const items = [{ label: 'Show Pair', run: () => showPair(k) }, { label: 'Show All Glyphs', disabled: k.left[0] !== '@' && k.right[0] !== '@', run: () => showAllGlyphs(k) }, '-', { label: 'Delete Pair', run: () => deletePairs([+row.dataset.row], false) }, { label: 'Delete Pair in All Masters', run: () => deletePairs([+row.dataset.row], true) }];
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'kerning', items, x: e.clientX, y: e.clientY } })); });
   el.addEventListener('dblclick', (e) => { const g = e.target.closest('[data-gname]'); if (g) { e.preventDefault(); renameGroup(g.dataset.gname, g.dataset.gside, +g.dataset.grow); } });
   onChange(() => { if (!el || el.hidden) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => render(false)); });
 }
@@ -61,6 +64,7 @@ function gearMenu(btn) {
 }
 function render(scroll) {
   if (!el || el.hidden) return; if (document.activeElement && el.contains(document.activeElement) && document.activeElement.dataset.kv != null) return; // nicht unter dem Tippen neu zeichnen
+  const ae = document.activeElement; const hadF = !!(ae && el.contains(ae) && ae.classList.contains('kfList')); const sc0 = (el.querySelector('.kfList') || {}).scrollTop || 0;
   const all = K(); const pr = cursorPair(); const cur = pr ? findEntry(pr[0], pr[1]) : null;
   const byL = new Map(); all.forEach((k, i) => { if (!matches(k.left) && !matches(k.right)) return; if (!val(k) && k !== cur) return; /* Paar hat in diesem Master keinen Wert */ if (!byL.has(k.left)) byL.set(k.left, []); byL.get(k.left).push({ k, i }); });
   const lefts = [...byL.keys()].sort(cmpSide); let n = 0;
@@ -72,9 +76,35 @@ function render(scroll) {
     '<div class="kfSearch"><input id="kfQ" placeholder="Search glyph or @group" value="' + esc(q) + '" spellcheck="false"></div>' +
     '<div class="kfList" tabindex="0">' + (body || '<div class="hint" style="padding:10px">No kerning pairs' + (q ? ' match.' : ' yet. Text tool: put the cursor between two glyphs and press Ctrl+Alt+← / →.') + '</div>') + '</div>' +
     '<div class="kfFoot"><button class="kfMinus" title="Delete the selected pairs in this master (Alt: in all masters). Ctrl+C / Ctrl+V copy pairs to another master."' + (selRows.size ? '' : ' disabled') + '>−</button><span>' + n + (n === 1 ? ' Pair' : ' Pairs') + (pr && !cur ? ' · <i>' + esc(pr[0]) + ' ' + esc(pr[1]) + ': no pair</i>' : '') + '</span><span class="spacer"></span><button class="kfGear" title="More"><svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M6.6 1h2.8l.4 1.9 1.3.6 1.7-1 2 2-1 1.7.6 1.3 1.9.4v2.8l-1.9.4-.6 1.3 1 1.7-2 2-1.7-1-1.3.6-.4 1.9H6.6l-.4-1.9-1.3-.6-1.7 1-2-2 1-1.7-.6-1.3L0 9.4V6.6l1.9-.4.6-1.3-1-1.7 2-2 1.7 1 1.3-.6zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg></button></div>';
+  { const L2 = el.querySelector('.kfList'); L2.scrollTop = sc0; if (hadF) L2.focus({ preventScroll: true }); }
   const on = el.querySelector('.kfR.on'); if (on) { const L = el.querySelector('.kfList'); const t = on.offsetTop - L.offsetTop; if (t < L.scrollTop || t > L.scrollTop + L.clientHeight - 24) L.scrollTop = t - L.clientHeight / 2; }
 }
 
+// ---- Handbuch D40/D41: Klick zeigt das Paar im Edit-View (eigener, wiederverwendeter Tab), Pfeile hoch/runter laufen durch,
+// Gruppen zeigen ein Beispiel, „Show All Glyphs“ alle Glyphen der Gruppe(n) ----
+const members = (sd, isLeft) => sd[0] === '@' ? app.font.glyphs.filter((g) => (isLeft ? g.rightGroup : g.leftGroup) === sd.slice(1)).map((g) => g.name) : (app.font.glyph(sd) ? [sd] : []);
+function showText(names, cursorAt) {
+  const t0 = curTab(); const inTab = t0 && t0.type === 'edit' && !t0.kfTab;
+  if (inTab && cursorAt != null && names.length === 2) { for (let i = 0; i + 1 < t0.text.length; i++) if (t0.text[i] === names[0] && t0.text[i + 1] === names[1]) { t0.active = i; t0.cursor = i + 1; changed('tab'); return; } }
+  let t = app.tabs.find((x) => x.kfTab); const keep = app.tool;
+  if (t) app.tab = app.tabs.indexOf(t);
+  openEdit(names, !t); t = curTab(); t.kfTab = true; if (cursorAt != null) { t.active = cursorAt - 1; t.cursor = cursorAt; } if (keep === 'text') app.tool = 'text';
+  changed('tab');
+}
+function showPair(k) { if (!k) return; const a = members(k.left, true)[0], b = members(k.right, false)[0]; if (a && b) showText([a, b], 1); }
+function showAllGlyphs(k) {
+  const A = members(k.left, true), B = members(k.right, false); if (!A.length || !B.length) return; const sp = app.font.glyph('space') ? 'space' : '\n'; const out = []; let n = 0;
+  for (const a of A) { for (const b of B) { if (n++ >= 400) break; out.push(a, b, sp); } out.push('\n'); }
+  while (out.length && (out[out.length - 1] === '\n' || out[out.length - 1] === sp)) out.pop(); showText(out, 1);
+  if (n > 400) toast('Showing the first 400 combinations.', 'info');
+}
+function stepPair(d, extend) {
+  const rows = [...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row); if (!rows.length) return;
+  const at = rows.indexOf(lastRow); const j = at < 0 ? (d > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + d)); const i = rows[j];
+  if (extend) selRows.add(i); else selRows = new Set([i]); lastRow = i; paintSel(); showPair(K()[i]);
+  const r = el.querySelector('.kfR[data-row="' + i + '"]'); if (r) r.scrollIntoView({ block: 'nearest' }); const L = el.querySelector('.kfList'); if (L) L.focus({ preventScroll: true });
+}
+export const __kfShow = { showPair, showAllGlyphs, stepPair };
 function paintSel() { el.querySelectorAll('.kfR').forEach((r) => r.classList.toggle('sel', selRows.has(+r.dataset.row))); const mb = el.querySelector('.kfMinus'); if (mb) mb.disabled = !selRows.size; }
 // ---- Handbuch D45: Paare löschen – im aktuellen Master, mit Alt in allen Mastern ----
 function deletePairs(idxs, all) {
