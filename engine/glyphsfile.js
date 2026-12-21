@@ -1004,7 +1004,7 @@ export function parseGlyphsFile(text, opts = {}) {
   if (cp(d.customParameters, 'Export SVG Table') || (d.instances || []).some((it) => cp(it.customParameters, 'Export SVG Table'))) project.svgTable = true;
   if (usesColor) { project.colorFont = true; warnings.push('Farbebenen übernommen: Export als COLR/CPAL-Farbschrift (mit Transparenz oder Verläufen als COLR Version 1).'); }
   // übrige Master-Parameter unverändert mitnehmen (vertikale Metriken stehen schon in eigenen Feldern)
-  { const mp = {}; for (const m of masters) { const rest = (m.raw.customParameters || []).filter((x) => x && x.name && !VMETRIC_KEYS.includes(x.name) && !(x.name === 'Axis Location' && !x.disabled)).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) mp[m.name] = rest; }
+  { const mp = {}; for (const m of masters) { const rest = (m.raw.customParameters || []).filter((x) => x && x.name && !VMETRIC_KEYS.includes(x.name) && !(x.name === 'Axis Location' && !x.disabled && masters.length > 1)).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) mp[m.name] = rest; }
     if (Object.keys(mp).length) { if (project.masters && project.masters.length) for (const pm of project.masters) { if (mp[pm.name]) pm.customParams = mp[pm.name]; } else project.masterParams = mp; } }
   return { project, raws, warnings, masters: mNames, specialLayers, componentGlyphs: compOnly };
 }
