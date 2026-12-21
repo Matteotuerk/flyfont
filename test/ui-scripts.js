@@ -60,6 +60,7 @@ const PYO = '/tmp/pyo/package/';
   await F(() => { const i = document.querySelector('[data-pf="dx"]'); i.value = '25'; }); await p.click('#dlgBtns .primary'); await sleep(1500);
   const x1 = await F(() => window.__ff.app.font.bounds('n', window.__ff.app.font.masters[0]).xMin);
   ok(Math.abs(x1 - x0 - 25) < 0.01, 'Filter mit Dialog verschiebt n um 25 (' + x0 + ' → ' + x1 + ')');
+  ok(await F(() => window.__ffus.rawURL('https://github.com/a/b/blob/main/x/Tool.py') === 'https://raw.githubusercontent.com/a/b/main/x/Tool.py'), 'Install from URL: GitHub-Link wird zur Rohdatei');
   await p.screenshot({ path: '/tmp/ffshots/macro.png' });
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
