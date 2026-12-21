@@ -180,6 +180,9 @@ export function draw() {
   }
   /* Zeilenende am Cursor: graues ¶ wie Glyphs */
   if (app.tool === 'text' && t.text[t.cursor ?? t.text.length] === '\n') { const c = caretPos(t, items); ctx.fillStyle = 'rgba(120,130,150,0.7)'; ctx.font = Math.max(12, Math.round((p.xHeight || 500) * v.s * 0.9)) + 'px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('\u00b6', v.ox + c.x * v.s + 4, v.oy - c.y * v.s); }
+  /* Textauswahl im Text-Werkzeug (Umschalt+Pfeil, Strg+A, Umschalt-Klick): blau hinterlegt wie in Glyphs */
+  { const rg = app.tool === 'text' && textRange(t); if (rg) { ctx.fillStyle = 'rgba(47,111,223,0.14)';
+    for (const it of items) if (!it.nl && it.i >= rg[0] && it.i < rg[1]) { const x0 = v.ox + it.x * v.s, x1 = v.ox + (it.x + it.w) * v.s; ctx.fillRect(x0, v.oy - (it.y + p.ascender) * v.s, x1 - x0, (p.ascender - p.descender) * v.s); } } }
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
@@ -865,6 +868,7 @@ export function penFinish() { ui.pen = null; app.sel.clear(); changed('sel'); }
 
 // ---------- Text-Werkzeug ----------
 function placeCaret(e) {
+  { const t0 = curTab(); if (e.shiftKey) { if (t0.selA == null) t0.selA = t0.cursor ?? t0.text.length; } else t0.selA = null; }
   const t = curTab(); const w = world(e); const items = layout(t); const p = P();
   // nächste Zeile, dann nächste Lücke
   let bestI = t.text.length, bd = Infinity;
@@ -882,15 +886,22 @@ function caretPos(t, items) {
   if (it) return items.rtl ? { x: it.x + it.w + (it.kern || 0) / 2, y: it.y } : { x: it.x - (it.kern || 0) / 2, y: it.y };
   const e = items.end; return { x: e.x, y: e.y };
 }
+export function textRange(t) { t = t || curTab(); if (!t || t.selA == null || t.cursor == null || t.selA === t.cursor) return null; return [Math.min(t.selA, t.cursor), Math.max(t.selA, t.cursor)]; }
+/* Namen der im Text-Werkzeug markierten Glyphen (für Filter und Befehle, wie Glyphs) */
+export function textSelNames() { const t = curTab(); const rg = t && t.type === 'edit' && app.tool === 'text' && textRange(t); if (!rg) return null; return [...new Set(t.text.slice(rg[0], rg[1]).filter((n) => n !== '\n' && app.font.glyph(n)))]; }
+export function textSelectAll() { const t = curTab(); t.selA = 0; t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); }
+function delRange(t) { const rg = textRange(t); t.selA = null; if (!rg) return false; t.text.splice(rg[0], rg[1] - rg[0]); t.cursor = rg[0]; return true; }
 export function textKey(e) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   if (ui.slash != null) return false;
   if (t.vertical && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowUp' ? -1 : 1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
+  if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { if (e.shiftKey) { if (t.selA == null) t.selA = t.cursor; } else if (t.selA != null) { const rg = textRange(t); t.selA = null; if (rg && /^Arrow/.test(e.key)) { t.cursor = e.key === 'ArrowLeft' ? rg[0] : rg[1]; syncActiveFromCaret(t); changed('active'); return true; } } }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'Home') { t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'End') { t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); return true; }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && delRange(t)) { syncActiveFromCaret(t); changed('text'); return true; }
   if (e.key === 'Backspace') { if (t.cursor > 0) { t.text.splice(t.cursor - 1, 1); t.cursor--; syncActiveFromCaret(t); changed('text'); } return true; }
   if (e.key === 'Delete') { if (t.cursor < t.text.length) { t.text.splice(t.cursor, 1); syncActiveFromCaret(t); changed('text'); } return true; }
   if (e.key === 'Enter') { insertText(['\n']); return true; }
@@ -900,7 +911,7 @@ export function textKey(e) {
   return false;
 }
 export function insertText(names) {
-  const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
+  const t = curTab(); if (t.cursor == null) t.cursor = t.text.length; if (app.tool === 'text') delRange(t); else t.selA = null;
   t.text.splice(t.cursor, 0, ...names); t.cursor += names.length; syncActiveFromCaret(t); ui.caretOn = true; changed('text'); ensureVisible();
 }
 /* Edit › Find… in der Edit-Ansicht wie Glyphs: Glyphen suchen (mehrere Wörter, Name/Unicode/Alle),
