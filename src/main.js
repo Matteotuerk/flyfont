@@ -931,6 +931,9 @@ function registerCommands() {
       if (!same(Ln.l, Ln.a)) { Ln.r = sub(Ln.a, sub(Ln.l, Ln.a)).map((v) => Math.round(v * 10) / 10); Ln.smooth = true; }
       P.closed = true; } }), { enabled: () => E() && activeLayer().paths.some((P) => !P.closed), syn: 'close path smooth mirror handles illustrator join' });
   hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && activeLayer() && activeLayer().paths.some((P) => !P.closed) ? ids.concat(['-', 'closePathSmooth']) : ids));
+  cmd('alwaysCenter', 'View', 'Always Center Active Glyph', '', () => { app.settings.alwaysCenter = !app.settings.alwaysCenter; saveSettings(); if (app.settings.alwaysCenter && isEdit()) { ensureVisible(); drawEdit(); } }, { checked: () => !!app.settings.alwaysCenter, syn: 'center active glyph scroll follow' });
+  { let lastAct = ''; onChange(() => { if (!app.settings.alwaysCenter || !isEdit()) return; const t = curTab(); const key = app.tab + ':' + t.active; if (key === lastAct) return; lastAct = key; ensureVisible(); drawEdit(); }); }
+  hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && !app.sel.size ? ids.concat(['-', 'alwaysCenter']) : ids));
   cmd('guideLock', 'Path', 'Lock Guide', '', () => guideFlag('locked', 'Lock Guide'), { enabled: () => selGuide() >= 0, syn: 'guide lock' });
   cmd('guideUnlockAll', 'Path', 'Unlock All Guides', '', () => editLayer('Unlock Guides', (L2) => { for (const g of L2.guides || []) delete g.locked; }), { enabled: () => !!(activeLayer() && (activeLayer().guides || []).some((g) => g.locked)) });
   cmd('guideMeasure', 'Path', () => { const L0 = activeLayer(); const g = L0 && L0.guides && L0.guides[selGuide()]; return g && g.measure ? 'Hide Measurements' : 'Show Measurements'; }, '', () => guideFlag('measure', 'Measurement Guide'), { enabled: () => selGuide() >= 0, syn: 'measurement guide distances' });

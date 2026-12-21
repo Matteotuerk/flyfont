@@ -871,6 +871,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export function ensureVisible() {
   const t = curTab(); if (!t.view) return; const it = activeItem(); if (!it) return; const v = t.view;
   const x0 = v.ox + it.x * v.s, x1 = v.ox + (it.x + it.w) * v.s;
+  if (app.settings.alwaysCenter) { v.ox = W / 2 - (it.x + it.w / 2) * v.s; return; } /* Always Center Active Glyph (Glyphs-Kontextmenü) */
   if (x1 > W - 40) v.ox -= x1 - (W - 40); else if (x0 < 40) v.ox += 40 - x0;
 }
 
