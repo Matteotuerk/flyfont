@@ -22,6 +22,7 @@ export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
 const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { console.error(e); } };
 import { drawMarkPreview } from './anchors.js';
 import { drawPathExtras } from './patherrors.js';
+import { quadHidden } from './quadratic.js';
 import { joinDraggedEnd } from './penextras.js';
 import { starPath, g2Snap, drawG2Target } from './g2.js';
 
@@ -402,7 +403,7 @@ function startMark(Pp, T, col) {
   const A = T(q.a); const B = T(add(q.a, d)); let dx = B[0] - A[0], dy = B[1] - A[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   const tip = [A[0] + dx * 13, A[1] + dy * 13]; ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(A[0] + dx * 7 - dy * 3.5, A[1] + dy * 7 + dx * 3.5); ctx.lineTo(A[0] + dx * 7 + dy * 3.5, A[1] + dy * 7 - dx * 3.5); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
 }
-function handleVisible(Pp, i, s) { if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
+function handleVisible(Pp, i, s) { if (Pp.quad && quadHidden(Pp, i, s)) return false; /* quadratisch: Off-Curve-Punkt statt Griffe (quadedit.js) */ if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
 function compPaths(c) { const { compMatrix, transformPath } = MODEL; const t = compMatrix(c); return (app.font.smartPaths(c, app.master) || app.font.flatPaths(c.ref, app.master)).map((Pp) => transformPath(Pp, t)); }
 import * as MODEL from './model.js';
 import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
