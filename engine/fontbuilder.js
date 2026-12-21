@@ -1,6 +1,7 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
 import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { Font as FEFont } from 'fonteditor-core';
 import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js';
@@ -844,9 +845,10 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode) {
+export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
+  for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
   const af = autoFeatures(names);
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
@@ -1374,8 +1376,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const gid = (n) => names.indexOf(n);
 
   // 5. Features: automatischer Feature-Code (wie Glyphs) + eigener Feature-Code -> GSUB/GPOS (eigener Compiler)
-  const userCode = project.features || '';
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode) : { code: '', inserts: {} };
+  // #ifdef VARIABLE / condition (Glyphs 3): passenden Zweig wählen, Bedingungen gegen die Instanz prüfen
+  const userCode = (() => { const axT = (project.axes || []).map((a) => (a.tag || 'wght').trim()); const loc = {}; if (instLocs) axT.forEach((t, i) => { loc[t] = instLocs[i]; }); else if (instLoc != null) loc[axT[0] || 'wght'] = instLoc;
+    const pre = preprocessFea(project.features || '', { variable: !!opts.variable }); return /\bcondition\b/.test(pre) ? applyConditions(pre, { variable: !!opts.variable, loc }).code : pre; })();
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });

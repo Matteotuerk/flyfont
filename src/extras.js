@@ -12,9 +12,11 @@ import * as IM from './importer.js';
 import * as EX from './editextras.js';
 import { initSymbolTemplate } from './sfsymbol.js';
 import { initUserScripts } from './userscripts.js';
+import { initOverviewExtras } from './ovextras.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
+import { toggleKerningFloat } from './kernfloat.js';
 import { changed, onChange } from './app.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
@@ -56,6 +58,7 @@ export function registerExtras() {
   IM.initDrop();
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   initUserScripts();
+  initOverviewExtras();
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
@@ -78,7 +81,8 @@ export function registerExtras() {
   cmd('showKerning', 'View', 'Show Kerning', '', () => { app.settings.showKerning = app.settings.showKerning === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showKerning !== false, syn: 'kerning marks colors pairs' });
   cmd('showRulers', 'View', 'Show Rulers', '', () => { app.settings.showRulers = !app.settings.showRulers; saveSettings(); changed('view'); }, { checked: () => !!app.settings.showRulers, syn: 'ruler guides drag' });
   cmd('guideGlobal', 'Path', 'Make Guide Global / Local', '', () => EX.toggleGlobal(), { syn: 'guide global master local' });
-  replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => openKerningWindow(), { syn: 'pairs spacing exceptions clean up compress' });
+  replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => toggleKerningFloat(), { syn: 'pairs spacing exceptions clean up compress floating' });
+  replaceCmd('kerningTable', '', 'Kerning Table…', '', () => openKerningWindow(), { syn: 'kerning pairs table filter exceptions' });
   replaceCmd('newFromSets', 'File', 'New from Glyph Sets…', null, () => newFromGlyphSets(), { syn: 'new font scripts languages latin greek cyrillic regions' });
   addToMenu('Glyph', ['imageSettings']); addToMenu('View', ['showKerning', 'showRulers']); addToMenu('Path', ['guideGlobal']);
   setTimeout(() => { EX.initEditExtras(); FP.initFeatureButton(); onChange(() => FP.updateFeatureButton()); }, 0);

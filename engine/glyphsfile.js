@@ -271,6 +271,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
       metricValues: metricTypes.map((t) => { const pos = t.key ? +(m[t.key] !== undefined ? m[t.key] : project[t.key]) : 0; const o = {}; if (pos) o.pos = pos; if (t.over) o.over = t.over; return o; }) };
     if (doc.axes) fm.axesValues = multi && m.locs ? m.locs.map(Number) : [+m.loc];
     const mcp = []; for (const k of VMETRIC_KEYS) { const v = m[k] !== undefined && m[k] !== '' ? m[k] : project[k]; if (v !== undefined && v !== '' && !isNaN(+v)) mcp.push({ name: k, value: Math.round(+v) }); }
+    { const own = m.customParams || (project.masterParams || {})[m.name] || []; for (const x of own) { if (!x || !x.name || VMETRIC_KEYS.includes(x.name)) continue; const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; mcp.push(c); } }
     if (mcp.length) fm.customParameters = mcp;
     return fm;
   });
@@ -406,6 +407,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (it.removeGlyphs) cp.push({ name: 'Remove Glyphs', value: String(it.removeGlyphs).split(/[ ,]+/).filter(Boolean) });
     if (it.renameGlyphs) cp.push({ name: 'Rename Glyphs', value: String(it.renameGlyphs).split(/[ ,]+/).filter((x) => x.includes('=')) });
     for (const x of it.filters || []) { const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
+    for (const x of it.customParams || []) { if (!x || !x.name) continue; const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
     if (cp.length) o.customParameters = cp;
     if (it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
     if (it.isBold) o.isBold = true;
@@ -958,6 +960,8 @@ export function parseGlyphsFile(text, opts = {}) {
     const ipr = (key) => { const q = (it.properties || []).find((x) => x.key === key); if (!q) return ''; if (q.value !== undefined) return String(q.value); const v = (q.values || []).find((x) => x.language === 'dflt') || (q.values || [])[0]; return v ? String(v.value) : ''; };
     const fam = ipr('familyNames') || cp(it.customParameters, 'familyName'); if (fam) o.familyName = fam;
     const psn = ipr('postscriptFontName') || cp(it.customParameters, 'postscriptFontName'); if (psn) o.postscriptFontName = psn;
+    // alle übrigen Instanz-Parameter unverändert mitnehmen (werden beim Speichern zurückgeschrieben und in der Schriftinfo angezeigt)
+    { const used = new Set(['Remove Glyphs', 'Rename Glyphs', 'Filter', 'PreFilter', 'familyName', 'postscriptFontName']); const rest = (it.customParameters || []).filter((x) => x && x.name && (!used.has(x.name) || (x.disabled && x.name !== 'Filter' && x.name !== 'PreFilter'))).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) o.customParams = rest; }
     return o;
   });
   // Metrikschlüssel prüfen: Glyphs exportiert die gespeicherten Werte. Passt ein Schlüssel nicht (in Glyphs rot markiert),
@@ -993,6 +997,9 @@ export function parseGlyphsFile(text, opts = {}) {
   if ((d.instances || []).some((it) => cp(it.customParameters, 'Autohint'))) project.ttfAutohint = true;
   if (cp(d.customParameters, 'Export SVG Table') || (d.instances || []).some((it) => cp(it.customParameters, 'Export SVG Table'))) project.svgTable = true;
   if (usesColor) { project.colorFont = true; warnings.push('Farbebenen übernommen: Export als COLR/CPAL-Farbschrift (mit Transparenz oder Verläufen als COLR Version 1).'); }
+  // übrige Master-Parameter unverändert mitnehmen (vertikale Metriken stehen schon in eigenen Feldern)
+  { const mp = {}; for (const m of masters) { const rest = (m.raw.customParameters || []).filter((x) => x && x.name && !VMETRIC_KEYS.includes(x.name)).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) mp[m.name] = rest; }
+    if (Object.keys(mp).length) { if (project.masters && project.masters.length) for (const pm of project.masters) { if (mp[pm.name]) pm.customParams = mp[pm.name]; } else project.masterParams = mp; } }
   return { project, raws, warnings, masters: mNames, specialLayers, componentGlyphs: compOnly };
 }
 const WIDTH_PCT = { 1: 50, 2: 62.5, 3: 75, 4: 87.5, 5: 100, 6: 112.5, 7: 125, 8: 150, 9: 200 };

@@ -5,6 +5,8 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { feaVariants } from '../engine/feapre.js';
+import { enhanceFeaEditor } from './feaeditor.js';
 import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -83,12 +85,74 @@ const CP = [
   { n: 'CJK Guide', d: 'Draws a centered square inside the em box; the value is its size in percent of the em.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
-for (const c of CP) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
+// Master- und Instanz-Parameter (Schriftinfo › Masters bzw. Exports, eigener Abschnitt „Custom Parameters“)
+const CPM = [
+  ['Master Color', 'Color of this master in the master switcher (red, green, blue, alpha; 0–255).', 'list'],
+  ['Master Color Dark', 'Master color used in dark mode.', 'list'],
+  ['Master Background Color', 'Background color of the Edit view for this master.', 'list'],
+  ['Master Icon Glyph Name', 'Glyph whose outline is shown as the icon of this master.', 'str'],
+  ['Axis Location', 'User-facing axis value of this master, e.g. Weight = 400 (used for the avar mapping; applied when the file is opened).', 'str'],
+  ['Link Metrics With Master', 'This master takes its metrics from another master.', 'master'],
+  ['Link Metrics With First Master', 'This master takes its metrics from the first master.', 'bool'],
+  ['Default Layer Width', 'Width of new glyphs in this master.', 'num'],
+  ['smallCapHeight', 'Height of small capitals.', 'num'],
+  ['strikeoutPosition', 'Position of the strikeout line (OS/2).', 'num'],
+  ['strikeoutSize', 'Thickness of the strikeout line (OS/2).', 'num'],
+  ['subscriptXSize', 'Subscript size, horizontal (OS/2).', 'num'], ['subscriptYSize', 'Subscript size, vertical (OS/2).', 'num'], ['subscriptXOffset', 'Subscript offset, horizontal (OS/2).', 'num'], ['subscriptYOffset', 'Subscript offset, vertical (OS/2).', 'num'],
+  ['superscriptXSize', 'Superscript size, horizontal (OS/2).', 'num'], ['superscriptYSize', 'Superscript size, vertical (OS/2).', 'num'], ['superscriptXOffset', 'Superscript offset, horizontal (OS/2).', 'num'], ['superscriptYOffset', 'Superscript offset, vertical (OS/2).', 'num'],
+  ['CJK Grid', 'Divides the em box into this many rows and columns in the Edit view.', 'num'],
+  ['shoulderHeight', 'Height of the shoulder (headline) for Devanagari and similar scripts.', 'num'],
+  ['TTF Stems', 'Stems for TrueType hinting of this master.', 'list'],
+].map(([n, d, t]) => ({ n, d, t }));
+const CPI = [
+  ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
+  ['Keep Glyphs', 'Only these glyphs are exported.', 'list'],
+  ['Decompose Glyphs', 'These glyphs are decomposed on export. (Ductus writes all glyphs as outlines anyway.)', 'list'],
+  ['Reencode Glyphs', 'Give glyphs other Unicode values in this instance, e.g. "a.ss01=0061".', 'list'],
+  ['Remove Features', 'Feature tags left out of this instance, e.g. "liga, dlig". Automatic code for them is not generated.', 'list'],
+  ['Replace Feature', 'New code for a feature: the tag, a semicolon, then the code, e.g. "liga; sub f i by fi;".', 'str'],
+  ['Add Feature', 'Adds a feature to this instance: tag; code.', 'str'],
+  ['Remove Classes', 'OpenType classes left out of this instance.', 'list'],
+  ['Replace Class', 'New content for a class: name; glyphs.', 'str'],
+  ['Add Class', 'Adds a class to this instance: name; glyphs.', 'str'],
+  ['Replace Prefix', 'Feature code placed before all features of this instance: name; code.', 'str'],
+  ['Add Prefix', 'Adds code before all features of this instance: name; code.', 'str'],
+  ['styleMapFamilyName', 'Family name for style linking (name ID 1).', 'str'],
+  ['styleMapStyleName', 'Style name for style linking: Regular, Bold, Italic or Bold Italic (name ID 2).', 'str'],
+  ['preferredFamilyName', 'Typographic family name (name ID 16).', 'str'],
+  ['preferredSubfamilyName', 'Typographic style name (name ID 17).', 'str'],
+  ['WWSFamilyName', 'Family name for weight, width and slope (name ID 21).', 'str'],
+  ['WWSSubfamilyName', 'Style name for weight, width and slope (name ID 22).', 'str'],
+  ['postscriptFullName', 'Full font name (name ID 4).', 'str'],
+  ['compatibleFullName', 'Full name shown in Mac menus (name ID 18).', 'str'],
+  ['uniqueID', 'Unique font identifier (name ID 3).', 'str'],
+  ['versionString', 'Version text (name ID 5); %d.%03d or {version} is replaced by the version number.', 'str'],
+  ['openTypeNameDescription', 'Free description of the font (name ID 10).', 'str'],
+  ['openTypeNameSampleText', 'Sample text that apps may show (name ID 19).', 'str'],
+  ['Name Table Entry', 'Writes any name table entry, e.g. "1 3 1033; Text".', 'str'],
+  ['vendorID', 'Four-letter vendor code written to the OS/2 table.', 'str'],
+  ['panose', 'PANOSE classification, ten numbers.', 'list'],
+  ['unicodeRanges', 'Unicode range bits for OS/2.', 'list'],
+  ['codePageRanges', 'Code page bits for OS/2.', 'list'],
+  ['fileName', 'File name of this instance, without extension.', 'str'],
+  ['Export Folder', 'Subfolder inside the export folder for this instance.', 'str'],
+  ['Save as TrueType', 'Export this instance as TrueType (.ttf) even when OpenType/CFF is chosen.', 'bool'],
+  ['Webfont Formats', 'Webfont formats for this instance: WOFF, WOFF2.', 'list'],
+  ['Axis Location', 'User-facing axis value of this instance.', 'str'],
+  ['Autohint', 'Hint this instance automatically.', 'bool'],
+  ['TTFAutohint options', 'Options for the external ttfautohint program.', 'str'],
+  ['Disable Last Change', 'Do not store the date of the last change.', 'bool'],
+].map(([n, d, t]) => ({ n, d, t }));
+for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
+for (const n of ['Default Layer Width', 'CJK Grid', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
+let cpScope = 'font'; // font | m | i (folgt der Seite)
+const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
+function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
 { const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (Ductus writes all glyphs as outlines anyway.)'; }
-const cpOf = (n) => CP.find((c) => c.n === n);
-function cpRows(p) {
-  const rows = [];
-  for (const c of CP) if (c.get && c.get(p) !== undefined) rows.push({ n: c.n, v: c.get(p), known: true });
+const cpOf = (n) => cpListOf().find((c) => c.n === n);
+function cpRows(p0) {
+  const rows = []; const p = cpOwner(p0) || {};
+  if (cpScope === 'font') for (const c of CP) if (c.get && c.get(p) !== undefined) rows.push({ n: c.n, v: c.get(p), known: true });
   (p.customParams || []).forEach((x, i) => rows.push({ n: x.name, v: x.value, idx: i, off: !!x.disabled }));
   return rows;
 }
@@ -110,10 +174,7 @@ function fontPage(p) {
     field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
   h += sect('Axes', '<div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
     '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
-  const rows = cpRows(p);
-  h += sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
-    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters. Click + to add one; the list explains each.</div>');
-  if (cpPick === 'cp') h += '<div class="fiPick"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
+  h += cpSect(p);
   return h;
 }
 const ZL = { ascender: 'Ascender', capHeight: 'Cap Height', xHeight: 'x-Height', baseline: 'Baseline', descender: 'Descender' };
@@ -148,6 +209,12 @@ function stemsSect(p, m, i) {
   return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiTable stems">' +
     SD.map((st, k) => '<div class="fiTr"><span class="pill" title="' + (st.horizontal ? 'Horizontal stem' : 'Vertical stem') + (st.filter ? ' · ' + esc(st.filter) : '') + '">' + (st.horizontal ? '⇕ ' : '⇔ ') + '<input class="stemName" data-stem-name="' + k + '" value="' + esc(st.name) + '" spellcheck="false"></span><input data-m="' + i + '" data-f="stem:' + k + '" value="' + esc(val(k)) + '"><button class="pbtn" data-stem-del="' + k + '" title="Remove this stem (all masters)">−</button></div>').join('') + '</div>';
 }
+function cpSect(p) {
+  const rows = cpRows(p); let h = sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
+    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters' + (cpScope === 'm' ? ' for this master' : cpScope === 'i' ? ' for this instance' : '') + '. Click + to add one; the list explains each.</div>');
+  if (cpPick === 'cp') h += '<div class="fiPick"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
+  return h;
+}
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
   const side = sideList(p.masters.map((x) => ({ name: x.name, sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
@@ -159,6 +226,7 @@ function mastersPage(p) {
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
     stemsSect(p, m, i) +
     vmetricsSect(p, m, i) + fiHooks.masterSects.map((f) => f(p, m, i)).join('') +
+    cpSect(p) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
   return '<div class="fiSplit">' + side + main + '</div>';
 }
@@ -175,7 +243,7 @@ function instancesPage(p) {
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + '</div></div>';
-  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + vfSection(p) + instPreview(L.length) + '</div></div>';
+  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + vfSection(p) + instPreview(L.length) + '</div></div>';
 }
 // Exports + › Instance as Master: new master at the instance's position, outlines interpolated (as in Glyphs)
 async function instanceAsMaster(p, k) { const x = (p.instances || [])[k]; if (!x) return; const { interpolateGlyph, masterLocs } = await import('./layers.js');
@@ -234,7 +302,7 @@ function otherPage(p) {
     sect('Export') + chk('removeOverlap', p.removeOverlap !== false, 'Remove overlaps on export') + chk('psHinting', p.psHinting !== false, 'PostScript hinting on export');
 }
 function render() {
-  const p = P(); let body = '';
+  const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? 'i' : 'font';
   if (page === 'font') body = fontPage(p);
   else if (page === 'masters') body = mastersPage(p);
   else if (page === 'instances') body = instancesPage(p);
@@ -244,16 +312,16 @@ function render() {
   const split = page === 'masters' || page === 'instances' || page === 'features';
   root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
   bind();
-  if (page === 'features') { syncNums(); }
+  if (page === 'features') { syncNums(); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...(ta.value.matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
   if (cpPick === 'cp') cpListRender('');
   if (page === 'instances') drawInstPreview();
 }
 function cpListRender(q, descOnly) {
   const el = root.querySelector('#cpList'); if (!el) return; const p = P(); const has = new Set(cpRows(p).map((r) => r.n)); const qq = q.toLowerCase();
-  const list = CP.filter((c) => !qq || c.n.toLowerCase().includes(qq) || c.d.toLowerCase().includes(qq));
+  const list = cpListOf().filter((c) => !qq || c.n.toLowerCase().includes(qq) || c.d.toLowerCase().includes(qq));
   // like Glyphs: names on the left, the description of the selected one on the right, Add below (double-click adds too)
   if (!list.some((c) => c.n === cpSel)) cpSel = (list.find((c) => !has.has(c.n)) || list[0] || {}).n || null;
-  const own = q && !CP.some((c) => c.n.toLowerCase() === qq); const sc = cpOf(cpSel);
+  const own = q && !cpListOf().some((c) => c.n.toLowerCase() === qq); const sc = cpOf(cpSel);
   const descHTML = (sc ? '<b>' + esc(sc.n) + '</b><em>' + esc(sc.d) + '</em>' + (sc.fx ? '<div class="hint">Takes effect on export.</div>' : '<div class="hint">Saved in the file; Ductus does not apply it on export yet.</div>') + '<button class="pbtn primary" data-cp-pick="' + esc(sc.n) + '"' + (has.has(sc.n) ? ' disabled' : '') + '>Add</button>' : '<em>' + (own ? 'Own parameter, saved in the file.' : 'No parameter found.') + '</em>');
   if (descOnly) { const d = el.querySelector('.cpDesc'); if (d) { d.innerHTML = descHTML; return; } }
   el.innerHTML = '<div class="cpCols"><div class="cpNames">' + list.map((c) => '<button data-cp-sel="' + esc(c.n) + '" class="' + (c.n === cpSel ? 'on' : '') + '"' + (has.has(c.n) ? ' disabled' : '') + '>' + esc(c.n) + (c.fx ? '' : ' <i>saved only</i>') + '</button>').join('') + (own ? '<button data-cp-pick="' + esc(q) + '" data-own="1">Add own “' + esc(q) + '”</button>' : '') + '</div>' +
@@ -307,8 +375,8 @@ function bind() {
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
     if (D.cpSel != null) { cpSel = D.cpSel; root.querySelectorAll('.cpNames [data-cp-sel]').forEach((x) => x.classList.toggle('on', x.dataset.cpSel === cpSel)); const q0 = root.querySelector('#cpSearch'); cpListRender(q0 ? q0.value : '', true); return; }
     if (D.cpAdd != null) { cpPick = cpPick === 'cp' ? null : 'cp'; render(); return; }
-    if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; if (c && c.set) c.set(p, def); else (p.customParams = p.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
-    if (D.cpDel != null) { const c = cpOf(D.cpDel); if (D.cpi != null) { p.customParams.splice(+D.cpi, 1); if (!p.customParams.length) delete p.customParams; } else if (c && c.del) c.del(p); render(); return; }
+    if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpScope === 'font' && c && c.set) c.set(p, def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
+    if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpScope === 'font' && c && c.del) c.del(p); render(); return; }
     if (t.id === 'fiNow') { const d = new Date(); p.date = d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); render(); return; }
     if (t.id === 'fiScale') { const nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old; if (!(nu > 0) || nu === old) { toast('Type the new size into “Units per Em” first, then click Scale.'); render(); return; } scaleTo(nu); render(); return; }
     if (D.addMMenu != null) { cpPick = cpPick === 'mast' ? null : 'mast'; render(); return; }
@@ -340,8 +408,8 @@ function bind() {
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
       p[k] = v; if (t.id === 'feaCode') syncNums(); }
-    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = cpParse(n, t.value); if (t.dataset.cpi != null) p.customParams[+t.dataset.cpi].value = v; else if (c && c.set) c.set(p, v); }
-    if (t.dataset.cpon != null) { const x = p.customParams[+t.dataset.cpon]; if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
+    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
+    if (t.dataset.cpon != null) { const x = cpOwner(p).customParams[+t.dataset.cpon]; if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
     if (t.dataset.ax != null) { const a = p.axes[+t.dataset.ax]; if (t.dataset.f === 'hidden') { if (t.checked) a.hidden = true; else delete a.hidden; } else { a[t.dataset.f] = t.value; if (t.dataset.f === 'name' && +t.dataset.ax === 0) p.axisName = t.value; } }
     if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
       if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; const b = root.querySelector('[data-sel-m="' + t.dataset.m + '"] b'); if (b) b.textContent = nn; }
@@ -363,18 +431,19 @@ function bind() {
   const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); P().features = ta.value; } }); }
 }
 function gotoLine(ln) { const ta = root.querySelector('#feaCode'); if (!ta) return; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 4) * lh); }
-function syncNums() { const ta = root.querySelector('#feaCode'); const n = (ta.value.match(/\n/g) || []).length + 1; root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
+function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__paint) ta.__paint(); const n = (ta.value.match(/\n/g) || []).length + 1; root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
 export function checkFea() {
   const p = P(); const errors = []; const warnings = [];
   const names = app.font.glyphs.map((g) => g.name);
-  try { compileFeatures(p.features || '', { glyphNames: names, normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+  for (const code of feaVariants(p.features || '')) { const e0 = [], w0 = []; try { compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: w0, errors: e0 }); } catch (e) { e0.push({ line: null, msg: e.message }); } for (const e of e0) if (!errors.some((x) => x.line === e.line && x.msg === e.msg)) errors.push(e); for (const w of w0) if (!warnings.includes(w)) warnings.push(w); }
   // Häufigster Fehler zuerst klar benennen: Regel ohne Semikolon
   const lines = (p.features || '').split('\n');
   lines.forEach((l, i) => { const t = l.replace(/#.*/, '').trim(); if (/^(sub|substitute|pos|position|ignore|rsub|enum)\b/.test(t) && !/;\s*$/.test(t)) errors.unshift({ line: i + 1, msg: 'Missing semicolon “;” at the end of the rule' }); });
   for (let i = errors.length - 1; i >= 0; i--) if (/gibt es nicht/.test(errors[i].msg) && /„[{}\[\];]“/.test(errors[i].msg)) errors.splice(i, 1);
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
-  const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr');
+  { const ta = root.querySelector('#feaCode'); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line)); }
+  const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr'); if (!out || !ul) return errors;
   if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));

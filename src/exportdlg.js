@@ -1,5 +1,7 @@
 // Ductus – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
 import { postExport } from './ttfautohint.js';
+import { compressWoff2Files } from './woff2web.js';
+import { feaVariants } from '../engine/feapre.js';
 import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
@@ -22,7 +24,7 @@ async function chooseDir() {
 }
 async function writeTo(dir, files) {
   if (dir.queryPermission && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { if (!dir.requestPermission || (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write into “' + dir.name + '”'); }
-  for (const f of files) { const fh = await dir.getFileHandle(f.name, { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
+  for (const f of files) { const parts = f.name.split('/'); let d = dir; for (const sub of parts.slice(0, -1)) d = await d.getDirectoryHandle(sub, { create: true }); const fh = await d.getFileHandle(parts[parts.length - 1], { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
 }
 
 // ---- Prüfung vor dem Export (wie Glyphs’ Fehlermeldungen beim Exportieren, aber vorher und mit Sprung zur Glyphe) ----
@@ -48,7 +50,7 @@ export function preflight(font = app.font) {
   // Feature-Code
   if ((font.project.features || '').trim()) {
     const errors = [], warnings = [];
-    try { compileFeatures(font.project.features, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    try { compileFeatures(feaVariants(font.project.features)[0], { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
     for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
   }
   // Instanzen
@@ -67,7 +69,7 @@ export async function showPreflight() {
 }
 
 // ---- Der Dialog ----
-const DEF = { tab: 'otf', flavor: 'cff', woff: true, otfWoff: false, removeOverlap: true, autohint: true, check: true, useDir: false };
+const DEF = { tab: 'otf', flavor: 'cff', woff: true, woff2: true, otfWoff: false, removeOverlap: true, autohint: true, check: true, useDir: false };
 export async function exportDlg() {
   const o = Object.assign({}, DEF, app.settings.exportOpts || {});
   const p = app.font.project; const inst = p.instances || []; const multi = app.font.masters.length > 1;
@@ -76,7 +78,7 @@ export async function exportDlg() {
   const body = '<div class="seg exSeg">' + seg('otf', 'OTF / TTF') + (multi ? seg('var', 'Variable Font') : '') + seg('web', 'Webfont') + '</div>' +
     '<div class="exPane" data-pane="otf"' + (o.tab === 'otf' ? '' : ' hidden') + '><p class="exLbl">Outline flavor</p><label class="chk"><input type="radio" name="exFl" value="cff"' + (o.flavor !== 'ttf' ? ' checked' : '') + '> PostScript/CFF (.otf)</label><label class="chk"><input type="radio" name="exFl" value="ttf"' + (o.flavor === 'ttf' ? ' checked' : '') + '> TrueType (.ttf)</label></div>' +
     (multi ? '<div class="exPane" data-pane="var"' + (o.tab === 'var' ? '' : ' hidden') + '><p class="hint">One TrueType file with all masters (axes from Font Info › Font). Remove Overlap does not apply to variable fonts.</p></div>' : '') +
-    '<div class="exPane" data-pane="web"' + (o.tab === 'web' ? '' : ' hidden') + '><label class="chk"><input type="checkbox" id="exWoff"' + (o.woff ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="exTtfToo"' + (o.otfWoff ? ' checked' : '') + '> also plain TTF</label></div>' +
+    '<div class="exPane" data-pane="web"' + (o.tab === 'web' ? '' : ' hidden') + '><label class="chk"><input type="checkbox" id="exWoff"' + (o.woff ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="exWoff2"' + (o.woff2 !== false ? ' checked' : '') + '> WOFF2</label><label class="chk"><input type="checkbox" id="exTtfToo"' + (o.otfWoff ? ' checked' : '') + '> also plain TTF</label></div>' +
     (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
     '<p class="exLbl">Options</p><label class="chk" title="Merge overlapping shapes into one outline (recommended)"><input type="checkbox" id="exR"' + (o.removeOverlap ? ' checked' : '') + '> Remove Overlap</label>' +
     '<label class="chk" title="PostScript hints for stems and alignment zones (CFF). TrueType autohinting needs the external ttfautohint program and is not built in."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label>' +
@@ -90,7 +92,7 @@ export async function exportDlg() {
     if (e.target.id === 'exDirPick') { const h = await chooseDir(); if (h) { pickedDir = h; $('#exDirName').textContent = h.name; $('#exD').checked = true; } }
   };
   const r = await pr; if (r !== 'ok') return;
-  o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.woff = $('#exWoff').checked; o.otfWoff = $('#exTtfToo').checked;
+  o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.woff = $('#exWoff').checked; o.woff2 = $('#exWoff2').checked; o.otfWoff = $('#exTtfToo').checked;
   o.removeOverlap = $('#exR').checked; o.autohint = $('#exH').checked; o.check = $('#exC').checked; o.useDir = $('#exD').checked && !!pickedDir;
   const chosen = inst.filter((_, i) => { const c = document.querySelector('[data-inst="' + i + '"]'); return c ? c.checked : true; });
   app.settings.exportOpts = o; saveSettings();
@@ -106,16 +108,17 @@ export async function runExport(o, chosen, dir) {
     }
   }
   const opts = { removeOverlap: o.removeOverlap, autohint: o.autohint, instances: chosen && chosen.length ? chosen : null };
-  if (o.tab === 'var') Object.assign(opts, { variable: true, instances: [] }); else if (o.tab === 'web') Object.assign(opts, { woff: o.woff, ttf: o.otfWoff }); else if (o.flavor === 'ttf') opts.ttf = true; else opts.otf = true;
+  if (o.tab === 'var') Object.assign(opts, { variable: true, instances: [] }); else if (o.tab === 'web') Object.assign(opts, { woff: o.woff, woff2: o.woff2 !== false, ttf: o.otfWoff }); else if (o.flavor === 'ttf') opts.ttf = true; else opts.otf = true;
   toast('Exporting …', 'info', 1200);
   await new Promise((r) => setTimeout(r, 30));
   let res; try { res = exportFonts(opts); } catch (e) { console.error(e); toast('Export failed: ' + e.message, 'err'); return; }
+  try { res = await compressWoff2Files(res); } catch (e) { console.error(e); }
   try { res = await postExport(res, opts); } catch (e) { console.error(e); (res.warnings = res.warnings || []).push('ttfautohint: ' + e.message); }
   if (o.tab === 'var') res.files = res.files.filter((f) => /\.ttf$/.test(f.name) && (opts.variable)); // nur die variable Datei
   if (!res.files.length) { toast('Nothing was exported.', 'warn'); return res; }
   let where = 'Downloads';
-  if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name, f.data); } }
-  else for (const f of res.files) download(f.name, f.data);
+  if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name.split('/').pop(), f.data); } }
+  else for (const f of res.files) download(f.name.split('/').pop(), f.data);
   const w = res.warnings || []; toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
   app.lastExport = res.files.map((f) => f.name);
   return res;
