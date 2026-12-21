@@ -4,7 +4,7 @@ import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJ
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks, saveSettings } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
 import { mcCss } from './ttformat.js';
@@ -180,6 +180,9 @@ export function draw() {
   }
   /* Zeilenende am Cursor: graues ¶ wie Glyphs */
   if (app.tool === 'text' && t.text[t.cursor ?? t.text.length] === '\n') { const c = caretPos(t, items); ctx.fillStyle = 'rgba(120,130,150,0.7)'; ctx.font = Math.max(12, Math.round((p.xHeight || 500) * v.s * 0.9)) + 'px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('\u00b6', v.ox + c.x * v.s + 4, v.oy - c.y * v.s); }
+  /* Textauswahl im Text-Werkzeug (Umschalt+Pfeil, Strg+A, Umschalt-Klick): blau hinterlegt wie in Glyphs */
+  { const rg = app.tool === 'text' && textRange(t); if (rg) { ctx.fillStyle = 'rgba(47,111,223,0.14)';
+    for (const it of items) if (!it.nl && it.i >= rg[0] && it.i < rg[1]) { const x0 = v.ox + it.x * v.s, x1 = v.ox + (it.x + it.w) * v.s; ctx.fillRect(x0, v.oy - (it.y + p.ascender) * v.s, x1 - x0, (p.ascender - p.descender) * v.s); } } }
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
@@ -865,6 +868,7 @@ export function penFinish() { ui.pen = null; app.sel.clear(); changed('sel'); }
 
 // ---------- Text-Werkzeug ----------
 function placeCaret(e) {
+  { const t0 = curTab(); if (e.shiftKey) { if (t0.selA == null) t0.selA = t0.cursor ?? t0.text.length; } else t0.selA = null; }
   const t = curTab(); const w = world(e); const items = layout(t); const p = P();
   // nächste Zeile, dann nächste Lücke
   let bestI = t.text.length, bd = Infinity;
@@ -882,15 +886,22 @@ function caretPos(t, items) {
   if (it) return items.rtl ? { x: it.x + it.w + (it.kern || 0) / 2, y: it.y } : { x: it.x - (it.kern || 0) / 2, y: it.y };
   const e = items.end; return { x: e.x, y: e.y };
 }
+export function textRange(t) { t = t || curTab(); if (!t || t.selA == null || t.cursor == null || t.selA === t.cursor) return null; return [Math.min(t.selA, t.cursor), Math.max(t.selA, t.cursor)]; }
+/* Namen der im Text-Werkzeug markierten Glyphen (für Filter und Befehle, wie Glyphs) */
+export function textSelNames() { const t = curTab(); const rg = t && t.type === 'edit' && app.tool === 'text' && textRange(t); if (!rg) return null; return [...new Set(t.text.slice(rg[0], rg[1]).filter((n) => n !== '\n' && app.font.glyph(n)))]; }
+export function textSelectAll() { const t = curTab(); t.selA = 0; t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); }
+function delRange(t) { const rg = textRange(t); t.selA = null; if (!rg) return false; t.text.splice(rg[0], rg[1] - rg[0]); t.cursor = rg[0]; return true; }
 export function textKey(e) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   if (ui.slash != null) return false;
   if (t.vertical && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowUp' ? -1 : 1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
+  if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { if (e.shiftKey) { if (t.selA == null) t.selA = t.cursor; } else if (t.selA != null) { const rg = textRange(t); t.selA = null; if (rg && /^Arrow/.test(e.key)) { t.cursor = e.key === 'ArrowLeft' ? rg[0] : rg[1]; syncActiveFromCaret(t); changed('active'); return true; } } }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'Home') { t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'End') { t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); return true; }
+  if ((e.key === 'Backspace' || e.key === 'Delete') && delRange(t)) { syncActiveFromCaret(t); changed('text'); return true; }
   if (e.key === 'Backspace') { if (t.cursor > 0) { t.text.splice(t.cursor - 1, 1); t.cursor--; syncActiveFromCaret(t); changed('text'); } return true; }
   if (e.key === 'Delete') { if (t.cursor < t.text.length) { t.text.splice(t.cursor, 1); syncActiveFromCaret(t); changed('text'); } return true; }
   if (e.key === 'Enter') { insertText(['\n']); return true; }
@@ -900,8 +911,34 @@ export function textKey(e) {
   return false;
 }
 export function insertText(names) {
-  const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
+  const t = curTab(); if (t.cursor == null) t.cursor = t.text.length; if (app.tool === 'text') delRange(t); else t.selA = null;
   t.text.splice(t.cursor, 0, ...names); t.cursor += names.length; syncActiveFromCaret(t); ui.caretOn = true; changed('text'); ensureVisible();
+}
+/* Edit › Find… in der Edit-Ansicht wie Glyphs: Glyphen suchen (mehrere Wörter, Name/Unicode/Alle),
+   mehrere Treffer mit Umschalt/Strg wählen, Enter fügt sie an der Schreibmarke ein */
+export function openFindInsert() {
+  let box = document.getElementById('findIns');
+  if (!box) { box = document.createElement('div'); box.id = 'findIns'; document.getElementById('editWrap').appendChild(box); }
+  const scope0 = app.settings.findScope || 'name';
+  box.innerHTML = '<div class="fiHd"><b>Find Glyphs</b><span class="fiScope">' + [['name', 'Name'], ['uni', 'Unicode'], ['all', 'All']].map(([k, l]) => '<button data-fs="' + k + '" class="' + (k === scope0 ? 'on' : '') + '">' + l + '</button>').join('') + '</span></div><input placeholder="Search, e.g. a dieresis" spellcheck="false"><ul></ul><div class="fiFt muted">Shift/Ctrl-click for several · Enter inserts</div>';
+  box.hidden = false; const inp = box.querySelector('input'), list = box.querySelector('ul'); let res = [], on = new Set(), last = 0;
+  const scope = () => app.settings.findScope || 'name';
+  const hit = (g, w) => { const n = g.name.toLowerCase(); const u = g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : ''; const ch = g.unicode != null ? String.fromCodePoint(g.unicode) : '';
+    const byU = (w.length === 1 && ch === w) || (u && u.toLowerCase().startsWith(w.replace(/^u\+/, ''))); if (scope() === 'uni') return byU;
+    if (scope() === 'all') return n.includes(w) || byU || String(g.category || '').toLowerCase().includes(w) || String(g.script || '').toLowerCase().includes(w); return n.includes(w); };
+  const render = () => { const ws = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    res = ws.length ? app.font.glyphs.filter((g) => ws.every((w) => hit(g, w))).slice(0, 300) : app.font.glyphs.slice(0, 300); on = new Set(res.length ? [0] : []); last = 0; paint(); };
+  const paint = () => { list.innerHTML = res.map((g, k) => '<li data-k="' + k + '" class="' + (on.has(k) ? 'on' : '') + '"><span>' + esc(g.name) + '</span><em>' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</em></li>').join(''); const el = list.querySelector('li[data-k="' + last + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); };
+  const close = (ok) => { if (ok && on.size) { const t = curTab(); if (t.cursor == null) t.cursor = t.active + 1; insertText([...on].sort((a, b) => a - b).map((k) => res[k].name)); } box.hidden = true; inp.onkeydown = null; draw(); };
+  box.onmousedown = (e) => { const b = e.target.closest('[data-fs]'); if (b) { e.preventDefault(); app.settings.findScope = b.dataset.fs; saveSettings(); box.querySelectorAll('[data-fs]').forEach((x) => x.classList.toggle('on', x === b)); render(); return; }
+    const li = e.target.closest('li'); if (!li) return; e.preventDefault(); const k = +li.dataset.k;
+    if (e.shiftKey) { const [a, z] = [Math.min(last, k), Math.max(last, k)]; for (let i = a; i <= z; i++) on.add(i); } else if (e.ctrlKey || e.metaKey) { if (on.has(k)) on.delete(k); else on.add(k); } else on = new Set([k]); last = k; paint(); };
+  list.ondblclick = (e) => { const li = e.target.closest('li'); if (li) { on = new Set([+li.dataset.k]); close(true); } };
+  inp.oninput = render;
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); close(true); } else if (e.key === 'Escape') { e.preventDefault(); close(false); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const k = Math.max(0, Math.min(res.length - 1, last + (e.key === 'ArrowDown' ? 1 : -1))); if (e.shiftKey) on.add(k); else on = new Set([k]); last = k; paint(); } };
+  inp.onblur = () => setTimeout(() => { if (!box.hidden && !box.contains(document.activeElement)) close(false); }, 150);
+  render(); inp.focus();
 }
 // „/Name“ eintippen wie in Glyphs
 function openSlash() {

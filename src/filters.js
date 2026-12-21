@@ -14,7 +14,7 @@ import { registerHangul } from './hangul.js';
 import { registerTTInstruct } from './ttinstruct.js';
 import { registerHinting } from './hinting.js';
 import { clone } from './model.js';
-import { draw as drawEdit } from './editview.js';
+import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
 import * as F from '../engine/glyphfilters.js';
@@ -37,6 +37,7 @@ function selPoints() { if (!isEdit()) return null; const m = new Map(); for (con
 
 // ---- Ziel: aktive Ebene oder gewählte Glyphen in der Übersicht ----
 function applyTo(label, fn) {
+  { const tn = isEdit() && textSelNames(); if (tn && tn.length) { let n = 0; /* wie Glyphs: im Text-Werkzeug markierte Glyphen */ editFont(label, (f) => { for (const nm of tn) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; fn(L, { paths: null, points: null }); n++; } }); return n; } }
   if (isEdit()) { const only = { paths: selPaths(), points: selPoints() }; let res; editLayer(label, (L) => { res = fn(L, L === activeLayer() ? only : { paths: null, points: null }); }); app.sel.clear(); return res; }
   const names = [...app.fontSel]; let n = 0;
   editFont(label, (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; fn(L, { paths: null, points: null }); n++; } });
@@ -64,8 +65,8 @@ function readForm(fields) { const o = {}; for (const f of fields) { const el = $
 async function filterDialog(id, title, fields, apply, hint) {
   if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
   const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
-  const L0 = isEdit() ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
-  const scope = isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
+  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
+  const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text, master “' + app.master + '”.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
   const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
@@ -231,7 +232,7 @@ function strokePalette(pal) {
     '<label>Start</label>' + sel('lineCapStart', at.lineCapStart) + '<label>End</label>' + sel('lineCapEnd', at.lineCapEnd) +
     '<label>Join</label><select data-stk="lineJoin">' + JOINS.map(([k, l]) => '<option value="' + k + '"' + ((+at.lineJoin || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     (P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill inside</label>' : '') + '</div>' +
-    penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points)">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
+    penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points). Alt-click: on all masters">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
   return pal('stroke', 'Stroke', body);
 }
 function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
@@ -243,7 +244,7 @@ function strokeEvent(e) {
     else if (k === 'pos') setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = +el.dataset.v; });
     else if (k === 'penAdd') addPen();
     else if (k === 'penDel') delPen();
-    else if (k === 'expand') { const { idx } = strokeTargets(); editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); app.sel.clear(); }
+    else if (k === 'expand') { const { idx } = strokeTargets(); const am0 = app.settings.allMasters; if (e.altKey) app.settings.allMasters = true; /* wie Glyphs: Alt = auf allen Mastern */ try { editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); } finally { app.settings.allMasters = am0; } app.sel.clear(); }
     return;
   }
   if (e.type !== 'change') return;

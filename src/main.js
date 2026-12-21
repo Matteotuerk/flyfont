@@ -7,12 +7,12 @@ import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
-import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont, openRecent } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
-import { evalMetric, shownKey, keyFor } from './metrics.js';
+import { evalMetric, shownKey, keyFor, staleSides } from './metrics.js';
 import * as GW from '../engine/fontbuilder.js';
 import { openFontInfo } from './fontinfo.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
@@ -38,7 +38,7 @@ import { initTransformMetrics } from './transformmetrics.js';
 import { fontPaletteHTML, transformFonts, initFontPal } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
-import { compAnchors, placeOn } from './compview.js';
+import { compAnchors, placeOn, isAutoAligned } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
 import { initScaler } from './scaler.js';
 import { initAngled } from './angledhandles.js';
@@ -253,19 +253,21 @@ function renderInfo() {
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
   const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
   const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
-  const mv = (k, val) => shownKey(app.font, name, app.master, k) || val;
-  const sub2 = (k, val) => (shownKey(app.font, name, app.master, k) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
+  const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
+  const mv = (k, val) => shownKey(app.font, name, app.master, k) || (auto && val !== '' ? 'auto' : val);
+  const stl = staleSides(app.font, name, app.master); const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (stl.includes(k) ? ' stale' : '');
+  const sub2 = (k, val) => ((shownKey(app.font, name, app.master, k) || auto) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '') + (stl.includes(k) ? '<button class="ib-upd" data-cmd="updateMetrics" title="The metrics key gives a different value – click to update (like Glyphs)">⟳</button>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
   let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null || !kLe ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
-    '<span class="ib-mx"><input id="ib_lsb" class="' + (shownKey(app.font, name, app.master, 'lsb') ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
+    '<span class="ib-mx"><input id="ib_lsb" class="' + kc('lsb') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
-    '<span class="ib-mx"><input id="ib_rsb" class="' + (shownKey(app.font, name, app.master, 'rsb') ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
+    '<span class="ib-mx"><input id="ib_rsb" class="' + kc('rsb') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
     '<input id="ib_kr" class="ib-k" value="' + (kR == null || !kRe ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
+    '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
@@ -331,7 +333,7 @@ function infoChange(e) {
     return;
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
-  if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
+  if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { if (/^auto$/i.test(v)) return renderInfo(); setMetric(id.slice(3), v); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
@@ -504,7 +506,7 @@ async function paste() {
 }
 // wie Glyphs: Strg+A wählt zuerst Pfade (und Anker), ein zweites Strg+A auch die Komponenten
 function pathOffE(P, ci) { return !!P.locked || (pathFocus.set != null && pathFocus.glyph === activeGlyphName() && !pathFocus.set.has(ci)); }
-function selectAllEdit() { const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => !pathOffE(P, ci) && P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i)));
+function selectAllEdit() { if (app.tool === 'text') { textSelectAll(); return; } const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => !pathOffE(P, ci) && P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i)));
   /* wie Glyphs: erst alle Pfade, beim zweiten Mal auch Anker und Komponenten */
   const had = first.size && [...first].every((k) => app.sel.has(k)); app.sel = new Set(first); if (!first.size || had) { L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); } changed('sel'); }
 // Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren
@@ -718,7 +720,8 @@ function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock ==
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
 function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
 function pathOp(kind) {
-  const L = activeLayer(); if (!L) return; const sel = selPathIdx().filter((i) => L.paths[i] && L.paths[i].closed);
+  const L = activeLayer(); if (!L) return; let sel = selPathIdx().filter((i) => L.paths[i] && L.paths[i].closed);
+  if (kind !== 'union' && !sel.length) { /* wie Glyphs: ohne Auswahl gilt der vorderste (letzte) geschlossene Pfad */ for (let i = L.paths.length - 1; i >= 0; i--) if (L.paths[i].closed) { sel = [i]; break; } }
   if (kind !== 'union' && (!sel.length || sel.length === L.paths.length)) return toast('Select the path(s) to ' + (kind === 'subtract' ? 'cut away' : 'intersect with') + ' first – the other paths are the base.', 'warn', 3500);
   editLayer(kind === 'union' ? 'Union' : kind === 'subtract' ? 'Subtract' : 'Intersect', (L2) => {
     const conv = (P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) });
@@ -991,6 +994,12 @@ function registerCommands() {
   cmd('alwaysCenter', 'View', 'Always Center Active Glyph', '', () => { app.settings.alwaysCenter = !app.settings.alwaysCenter; saveSettings(); if (app.settings.alwaysCenter && isEdit()) { ensureVisible(); drawEdit(); } }, { checked: () => !!app.settings.alwaysCenter, syn: 'center active glyph scroll follow' });
   { let lastAct = ''; onChange(() => { if (!app.settings.alwaysCenter || !isEdit()) return; const t = curTab(); const key = app.tab + ':' + t.active; if (key === lastAct) return; lastAct = key; ensureVisible(); drawEdit(); }); }
   hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && !app.sel.size ? ids.concat(['-', 'alwaysCenter']) : ids));
+  /* Maske wie Glyphs: der Pfad stanzt die Formen darunter nicht destruktiv aus (beim Export gerechnet) */
+  const maskSel = () => { const L0 = isEdit() && activeLayer(); return L0 ? selPathIdx().filter((i) => L0.paths[i] && L0.paths[i].closed) : []; };
+  cmd('pathMask', 'Path', 'Mask', '', () => { const ix = maskSel(); const on = !ix.every((i) => +((activeLayer().paths[i].attr || {}).mask) === 1);
+    editLayer('Mask', (L2) => { for (const i of ix) { const P = L2.paths[i]; if (on) P.attr = { ...(P.attr || {}), mask: 1 }; else if (P.attr) { delete P.attr.mask; if (!Object.keys(P.attr).length) delete P.attr; } } }); },
+    { enabled: () => maskSel().length > 0, checked: () => { const ix = maskSel(); return ix.length > 0 && ix.every((i) => +((activeLayer().paths[i].attr || {}).mask) === 1); }, syn: 'mask cut subtract knockout' });
+  hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && maskSel().length ? ids.concat(['-', 'pathMask']) : ids));
   cmd('guideLock', 'Path', 'Lock Guide', '', () => guideFlag('locked', 'Lock Guide'), { enabled: () => selGuide() >= 0, syn: 'guide lock' });
   cmd('guideUnlockAll', 'Path', 'Unlock All Guides', '', () => editLayer('Unlock Guides', (L2) => { for (const g of L2.guides || []) delete g.locked; }), { enabled: () => !!(activeLayer() && (activeLayer().guides || []).some((g) => g.locked)) });
   cmd('guideMeasure', 'Path', () => { const L0 = activeLayer(); const g = L0 && L0.guides && L0.guides[selGuide()]; return g && g.measure ? 'Hide Measurements' : 'Show Measurements'; }, '', () => guideFlag('measure', 'Measurement Guide'), { enabled: () => selGuide() >= 0, syn: 'measurement guide distances' });
@@ -1122,7 +1131,7 @@ export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteSpecial', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
-  Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'forceExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
+  Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'forceExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', 'pathMask', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
@@ -1204,7 +1213,7 @@ function codeLines(mode) { const f = codeField(); if (!f) return toast('Works in
   const txt = out.join('\n'); f.focus(); f.setRangeText(txt, a, b, 'select'); f.dispatchEvent(new Event('input', { bubbles: true })); }
 function stepSample(dir) { const t = isEdit() ? curTab() : null; let i = app.sampleIdx; i = i == null ? (dir > 0 ? 0 : SAMPLES.length - 1) : (i + dir + SAMPLES.length) % SAMPLES.length; app.sampleIdx = i;
   const names = [...SAMPLES[i]].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c))); if (t) { t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true); toast(SAMPLES[i], 'ok', 1500); }
-function findCmd() { if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
+function findCmd() { if (isEdit()) { openFindInsert(); return; } if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
   const r = await dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
@@ -1502,10 +1511,10 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(0, Math.min(150, v)); if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1); e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
     if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
   $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
   let ibFresh = null; // like Glyphs: clicking into a field selects its whole value

@@ -294,7 +294,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   let kern2 = project.kerning || []; if (altsOf.size && kern2.length) { const ex = []; const nm = (x) => { const t = String(x).trim(); return t[0] === '@' ? null : normalizeName(t); };
     for (const k of kern2) { const L = [k.left].concat(altsOf.get(nm(k.left)) || []), R = [k.right].concat(altsOf.get(nm(k.right)) || []); for (const l of L) for (const r of R) if (l !== k.left || r !== k.right) ex.push({ ...k, left: l, right: r }); }
     if (ex.length) kern2 = kern2.concat(ex); }
-  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false, kerning: kern2 };
+  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false, kerning: kern2, customParams: (project.customParams || []).filter((c) => !(c && (c.name === 'Filter' || c.name === 'PreFilter'))) }; /* Handbuch: Filter/PreFilter nur für statische Instanzen */
   const tagIdx = (t) => axesP.findIndex((a) => (a.tag || 'wght').trim() === String(t).trim());
   const fvTag = (() => { const c = (project.customParams || []).find((x) => x && x.name === 'Feature for Feature Variations' && !x.disabled); const t = c && String(c.value || '').trim(); return t && /^[A-Za-z0-9 ]{1,4}$/.test(t) ? t.padEnd(4, ' ').slice(0, 4).trim() : 'rvrn'; })();
   const featureVariations = [...fvByRange.values()].map((r) => ({
