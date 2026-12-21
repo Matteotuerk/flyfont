@@ -27,6 +27,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   r = await exp([], [{ name: 'ROS', value: 'Adobe-Japan1-7' }]); fs.writeFileSync('/tmp/cid2.otf', Buffer.from(r.data)); const d = py('/tmp/cid2.otf', info);
   ok(d.ros.join('|') === 'Adobe|Japan1|7' && d.order.includes('cid01234') && d.cmap === 'cid01234', 'Instanz-ROS Adobe-Japan1-7, n → CID 1234: ' + d.cmap);
   ok(execFileSync('python3', ['-c', 'import ots,sys\nprint(ots.sanitize(sys.argv[1],"/tmp/cid2s.otf",capture_output=True).returncode)', '/tmp/cid2.otf']).toString().trim() === '0', 'OTS auch mit Lücken in den CIDs');
+  /* Mac-Namenseinträge */
+  const nm = 'pl=sorted(set((n.platformID,n.nameID) for n in f["name"].names))\nm=lambda i:(f["name"].getName(i,1,0,0) and str(f["name"].getName(i,1,0,0)))\nprint(json.dumps({"mac":[x[1] for x in pl if x[0]==1],"m1":m(1),"m2":m(2),"m4":m(4)}))';
+  r = await exp([], [{ name: 'Export Mac Name Table Entries', value: 0 }]); fs.writeFileSync('/tmp/mac0.otf', Buffer.from(r.data));
+  ok(py('/tmp/mac0.otf', nm).mac.length === 0, 'Export Mac Name Table Entries 0 → keine Mac-Einträge');
+  await p.evaluate(() => { const inst = window.__ff.app.font.project.instances.find((i) => i.name === 'Regular'); inst.customParams = [{ name: 'preferredSubfamilyName', value: 'Bold' }]; });
+  r = await exp([{ name: 'Compatible name Table', value: 1 }], [{ name: 'preferredSubfamilyName', value: 'Bold' }]); fs.writeFileSync('/tmp/mac1.otf', Buffer.from(r.data)); const mc = py('/tmp/mac1.otf', nm);
+  ok(/ Bold$/.test(mc.m1) && mc.m2 === 'Regular' && !mc.mac.includes(16) && !mc.mac.includes(17) && / Bold$/.test(mc.m4), 'Compatible name Table: ' + JSON.stringify(mc));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
