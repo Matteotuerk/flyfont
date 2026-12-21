@@ -4,6 +4,7 @@ import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuild
 import { normalizeName } from './names.js';
 import { VariationModel, locsOf, virtualMasters } from './varmodel.js';
 import { buildCFF2 } from './cff2.js';
+import { glyphComps, compositeBytes, compositeStats } from './ttcomposite.js';
 
 class W {
   constructor() { this.a = []; }
@@ -324,6 +325,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const modelFor = (locs) => { const k = JSON.stringify(locs); if (!modelCache.has(k)) modelCache.set(k, new VariationModel(locs)); return modelCache.get(k); };
   const vadd = (a, b, f) => a.map((x, i) => x + b[i] * f);
   let flavor, tables;
+  let nComp = 0, compPlan = new Map();
   if (opts.cff2) {
     // CFF2: kubische Umrisse aller Quellen, Deltas über das Variationsmodell
     const firstC = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), featureVariations, dirFlags: first0.dirFlags, gposVar });
@@ -363,9 +365,42 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     { const mv = buildMVAR(builds.map((b) => b.vmetrics), mModel, nA, (sup) => defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0]))); if (mv) tables.MVAR = mv; }
     warnings.push('CFF2: ' + cff.regions + ' Variationsregion(en), ' + cff.vsData + ' Region-Gruppe(n). PostScript-Hints sind im CFF2 nicht enthalten.');
   } else {
+  /* zusammengesetzte Glyphen (ttcomposite.js): Versätze der Komponenten variieren über gvar (je Komponente ein Punkt) */
+  compPlan = new Map((first.ttComposites || []).map((p) => [p.gid, p]));
+  const compsOf = (b, p) => { const g = (b.glyphs || []).find((x) => x.name === p.name); if (!g || !g.compPos || g.compPos.length !== p.comps.length) return null; const cs = glyphComps(g, b.metrics || {}, (n) => (n === undefined ? -1 : p.comps.find((c) => c.ref === n) ? p.comps.find((c) => c.ref === n).gid : -1));
+    return cs.every((c, i) => c.ref === p.comps[i].ref && JSON.stringify(c.m && c.m.map((v) => Math.round(v * 1e4))) === JSON.stringify(p.comps[i].m && p.comps[i].m.map((v) => Math.round(v * 1e4)))) ? cs : null; };
+  const gvarTuples = (ds, model) => { const tuples = [];
+    for (let i = 1; i < ds.length; i++) {
+      const d = ds[i].map((x) => Math.round(x)); if (d.every((x) => x === 0)) continue;
+      const half = d.length / 2; const dx = d.slice(0, half), dy = d.slice(half);
+      const sup = model.supports[i];
+      const peak = defL.map((_, a) => (sup[a] ? sup[a][1] : 0));
+      const start = defL.map((_, a) => (sup[a] ? sup[a][0] : 0)), end = defL.map((_, a) => (sup[a] ? sup[a][2] : 0));
+      const intermediate = peak.some((p, a) => start[a] !== Math.min(0, p) || end[a] !== Math.max(0, p));
+      const data = new W(); data.raw(packDeltas(dx)); data.raw(packDeltas(dy));
+      tuples.push({ peak, start, end, intermediate, data: data.bytes() });
+    }
+    if (!tuples.length) return new Uint8Array(0);
+    const w = new W(); w.u16(0x8000 | tuples.length);
+    const headerLen = 4 + tuples.reduce((s0, t) => s0 + 4 + 2 * nA + (t.intermediate ? 4 * nA : 0), 0); w.u16(headerLen);
+    for (const t of tuples) { w.u16(t.data.length); w.u16(0x8000 | (t.intermediate ? 0x4000 : 0)); t.peak.forEach((v) => w.f2dot14(v)); if (t.intermediate) { t.start.forEach((v) => w.f2dot14(v)); t.end.forEach((v) => w.f2dot14(v)); } }
+    w.u8(0); for (const t of tuples) w.raw(t.data); while (w.length % 2) w.u8(0); return w.bytes(); };
   names.forEach((name, gi) => {
     const segsPerMaster = builds.map((b) => pathToSegs(b.otGlyphs[gi].path));
     const advPerMaster = builds.map((b) => b.otGlyphs[gi].advanceWidth);
+    const cp = compPlan.get(gi);
+    if (cp && segsPerMaster[0].length) { const per = builds.map((b) => compsOf(b, cp)); const myB = braceBuilds.filter((x) => braceOf[name] && braceOf[name].has(x.key)); const perB = myB.map((x) => compsOf(x.b, cp));
+      if (per.every(Boolean) && perB.every(Boolean)) {
+        const g0 = glyfEntry(toTTPoints([segsPerMaster[0]])[0]); const bbox = g0.bbox || [0, 0, 0, 0];
+        glyfParts.push(compositeBytes(cp, bbox)); nComp++;
+        maxPts = Math.max(maxPts, g0.nPts); if (g0.bbox) { bbAll[0] = Math.min(bbAll[0], bbox[0]); bbAll[1] = Math.min(bbAll[1], bbox[1]); bbAll[2] = Math.max(bbAll[2], bbox[2]); bbAll[3] = Math.max(bbAll[3], bbox[3]); }
+        advs.push(advPerMaster[0]); lsbs.push(bbox[0]);
+        const srcs = mLocs.map((l, mi) => ({ n: mN[mi], cs: per[mi], adv: advPerMaster[mi] })).concat(myB.map((x, k) => ({ n: nrmL(x.locs), cs: perB[k], adv: x.b.otGlyphs[gi].advanceWidth })));
+        const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
+        const vec = (src) => src.cs.map((c) => c.dx).concat([0, src.adv, 0, 0], src.cs.map((c) => c.dy), [0, 0, 0, 0]);
+        const model = modelFor(uniq.map((x) => x.n)); const ds = model.deltas(uniq.map(vec), vadd);
+        const advIdx = cp.comps.length + 1; const hv = []; for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
+        hvarRows[gi] = hv; gvarParts.push(gvarTuples(ds, model)); return; } }
     let compatible = segsPerMaster.every((s) => signature(s) === signature(segsPerMaster[0]));
     if (!compatible) warnings.push('„' + name + '“ ist zwischen den Mastern nicht kompatibel und variiert nicht.');
     const use = compatible ? segsPerMaster : segsPerMaster.map(() => segsPerMaster[0]);
@@ -437,7 +472,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   tables.head = head;
   // maxp
   const mp = tables.maxp.slice(); const md = new DataView(mp.buffer);
-  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); md.setUint16(10, 0); md.setUint16(12, 0); }
+  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); const cs = nComp ? compositeStats(glyfParts, new Map([...compPlan].filter(([gi]) => { const d = glyfParts[gi]; return d && d.length >= 2 && new DataView(d.buffer, d.byteOffset, 2).getInt16(0) < 0; }))) : { mP: 0, mC: 0, mE: 0, mD: 0 }; md.setUint16(10, cs.mP); md.setUint16(12, cs.mC); if (mp.length >= 32) { md.setUint16(28, cs.mE); md.setUint16(30, cs.mD); } }
   tables.maxp = mp;
   // hmtx neu
   const hm = new W(); advs.forEach((a, i) => { hm.u16(a); hm.i16(lsbs[i]); }); tables.hmtx = hm.bytes();

@@ -115,7 +115,7 @@ export function exportFonts(opts) {
     const pst = (b, o) => { try { return postParams(applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)), pj); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
     if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
-    { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
+    { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.applyComposites(GW.retessellateTTF(r.ttf, r.otGlyphs, +ce), r.ttComposites); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
     const ttf = r.ttf ? pst(r.ttf) : null;
     if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
     const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */

@@ -19,6 +19,7 @@ function withY(g, gy) {
 import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
+import { compositePlan as ttCompositePlan, applyComposites as applyCompositesRaw } from './ttcomposite.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
 import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
@@ -774,6 +775,7 @@ export function writeTables(flavor, tables) {
   if (tables.head) dv.setUint32(offs[tags.indexOf('head')] + 8, (0xb1b0afba - checksum(out)) >>> 0);
   return out;
 }
+export function applyComposites(ttf, plan) { return applyCompositesRaw(ttf, plan, readTables, writeTables); }
 export function setTables(buf, extra, drop = []) {
   const { flavor, tables } = readTables(buf);
   drop.forEach((t) => delete tables[t]); Object.assign(tables, extra);
@@ -1687,6 +1689,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     ttf = setTables(ttf, keep);
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));
     patchVerticalMetrics(ttf, vmet);
+    /* Komponenten erhalten wie Glyphs (statt aufzulösen) */
+    try { result.ttComposites = ttCompositePlan(project, exported, metrics, gid, { variable: !!opts.variable }); ttf = applyComposites(ttf, result.ttComposites); } catch (e) { warnings.push('TrueType components: ' + e.message + ' – glyphs were decomposed.'); }
     result.ttf = ttf;
     if (opts.woff) result.woff = makeWOFF(ttf);
   }
