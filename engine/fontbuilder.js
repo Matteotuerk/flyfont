@@ -819,7 +819,9 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
+      /* wie Glyphs: lateinische Ligaturen ohne .liga-Endung kommen in dlig, außer den üblichen f-Ligaturen (f_i, f_f_l, f_t …) */
+      const latinDlig = !sm && !suf && parts.every((p) => /^[a-zA-Z]+$/.test(p) && p.length === 1) && parts[0] !== 'f';
+      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' || latinDlig ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
     // Ligaturen mit eigenem Unicode ohne Unterstrich (fi, fl, ffi …): Bestandteile aus der Unicode-Zerlegung, wie Glyphs
@@ -890,6 +892,14 @@ export function autoFeaCode(names, userCode, skipTags) {
     code += "lookup FRAC_den {\n  sub [fraction " + den + '] [' + num + "]' by [" + den + '];\n} FRAC_den;';
     add('frac', code);
   }
+  /* frac ohne .numr/.dnom: fertige Bruchglyphen (onehalf, threequarters …) aus Ziffer, Schräg-/Bruchstrich, Ziffer */
+  if (!DIG.length) { const DW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+    const DEN = { half: 'two', third: 'three', thirds: 'three', quarter: 'four', quarters: 'four', fifth: 'five', fifths: 'five', sixth: 'six', sixths: 'six', seventh: 'seven', sevenths: 'seven', eighth: 'eight', eighths: 'eight', ninth: 'nine', ninths: 'nine' };
+    const bars = ['fraction', 'slash'].filter((b) => has.has(b)); const fr = [];
+    for (const n of names) { const m = /^(one|two|three|four|five|six|seven|eight|nine)(half|thirds?|quarters?|fifths?|sixths?|sevenths?|eighths?|ninths?)$/.exec(n); if (m && has.has(m[1]) && has.has(DEN[m[2]])) for (const b of bars) fr.push('sub ' + m[1] + ' ' + b + ' ' + DEN[m[2]] + ' by ' + n + ';'); }
+    if (fr.length) add('frac', fr.join('\n')); }
+  /* subs und sinf teilen sich ihre Glyphen, wenn nur eine der beiden Endungen da ist (wie Glyphs) */
+  for (const n of names) { const m = /^(.+)\.(subs|sinf)$/.exec(n); if (!m || !has.has(m[1])) continue; const other = m[2] === 'subs' ? 'sinf' : 'subs'; if (!has.has(m[1] + '.' + other)) add(other, 'sub ' + m[1] + ' by ' + n + ';'); }
   // sups/subs/sinf mit den Unicode-Hoch-/Tiefziffern (onesuperior, zeroinferior …), wenn keine .sups/.subs-Variante da ist
   const DN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   for (const d of DN) { if (!has.has(d)) continue;

@@ -145,7 +145,7 @@ function renderMenus() { $('#menus').innerHTML = MENUS.map((m) => '<button class
 let openMenu = null;
 function miHTML(c) {
   const dis = c.enabled && !c.enabled(); const lbl = typeof c.label === 'function' ? c.label() : c.label;
-  return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
+  return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
 }
 function menuHTML(items) {
   let html = ''; let pendingSep = false;
@@ -1143,7 +1143,9 @@ async function findReplaceDlg() {
 function frPlan(names, find, rep, rx) {
   if (!find) return { list: [] }; let re;
   try { re = rx ? new RegExp(find, 'g') : new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'); } catch (e) { return { err: 'Invalid regular expression: ' + e.message, list: [] }; }
-  const list = []; for (const n of names) { const m = n.replace(re, rep); if (m !== n && m) list.push([n, m]); } return { list };
+  /* Regex: Rückverweise wie Glyphs als \1, \2 (JS-Schreibweise $1 geht auch); ohne Regex wird der Text wörtlich eingesetzt */
+  const r2 = rx ? String(rep).replace(/\\(\d)/g, '$$$1') : () => rep;
+  const list = []; for (const n of names) { const m = n.replace(re, r2); if (m !== n && m) list.push([n, m]); } return { list };
 }
 // Zuletzt benutzte Textfelder (Features-Code, Notizen …) für Find/Replace merken
 let lastField = null; document.addEventListener('focusin', (e) => { if (e.target && e.target.tagName === 'TEXTAREA') lastField = e.target; });

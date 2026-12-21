@@ -38,6 +38,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const prev = await p.evaluate(() => document.querySelector('#frPrev').textContent); ok(/a\.smcp/.test(prev), 'Find and Replace zeigt Vorschau (' + prev.slice(0, 40) + ')');
   await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].pop().click()); await sleep(150);
   ok(await p.evaluate(() => !!window.__ff.app.font.glyph('a.smcp') && !window.__ff.app.font.glyph('a.sc')), 'Find and Replace benennt a.sc → a.smcp um');
+  /* Regex mit Rückverweis \1 wie Glyphs */
+  await p.evaluate(() => { window.__ff.app.fontSel = new Set(['a.smcp']); window.__ff.changed('sel'); window.__ff.runCmd('findReplace'); }); await sleep(150);
+  await p.evaluate(() => { document.querySelector('#frRx').checked = true; }); await p.type('#frFind', '^(\\w+)\\.smcp$'); await p.type('#frRep', '\\1.sc'); await sleep(100);
+  const pv2 = await p.evaluate(() => document.querySelector('#frPrev').textContent); ok(/a\.sc/.test(pv2) && !/\\1/.test(pv2), 'Regex-Rückverweis \\1 (' + pv2.slice(0, 40) + ')');
+  await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].pop().click()); await sleep(150);
+  ok(await p.evaluate(() => !!window.__ff.app.font.glyph('a.sc')), 'a.smcp → a.sc per \\1');
   // Component from Selection
   await p.evaluate(() => { window.__ff.openEdit('a'); }); await sleep(200);
   const before = await p.evaluate(() => { const f = window.__ff.app.font; return f.masters.map((m) => f.layer('a', m).paths.length); });
