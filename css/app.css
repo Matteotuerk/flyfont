@@ -611,3 +611,8 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ocLock { border: 1px solid var(--line2); background: #fff; color: var(--mut); border-radius: 6px; height: 26px; width: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .ocLock.on { color: #2f6fdf; background: #e3ecfb; border-color: #b9cdf2; }
 .psHint label { display: flex; align-items: center; gap: 3px; color: #5b6b86; } .psHint input { width: 52px; } .psHint input.phN { width: 40px; }
+.vbtn:disabled { opacity: .35; cursor: default; }
+#infoBox .ib-glk, #infoBox .ib-gms, #infoBox .ib-gal { border: 1px solid var(--line); background: #fff; border-radius: 5px; height: 22px; min-width: 24px; padding: 0 4px; font-size: 12px; color: var(--mut); cursor: pointer; }
+#infoBox .ib-glk.on, #infoBox .ib-gms.on, #infoBox .ib-gal.on { background: #e3ecfb; color: #2f6fdf; border-color: #b9cdf2; }
+#infoBox .ib-gals { display: inline-flex; gap: 2px; }
+#infoBox input.key.orphan { color: #12a3a3; }

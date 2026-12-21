@@ -1,6 +1,6 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks } from './app.js';
 import { evHooks, evApi, insertText, layout } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
@@ -275,7 +275,7 @@ function onDbl(e) {
   if (!isEdit() || !evApi.activeItem()) return; const L = activeLayer(); if (!L) return; const p = evApi.local(e); const s = curTab().view.s;
   if (app.tool === 'annotate' || app.tool === 'select') { const k = annoHit(L, p, s); if (k >= 0 && L.annotations[k].type === 'text') { e.stopImmediatePropagation(); editAnnoText(k); return; } }
   if (app.tool !== 'select' || evApi.hitAt(e)) return;
-  if (sel.kind === 'mg') { e.stopImmediatePropagation(); editGlobalGuide(sel.k); return; }
+  if (sel.kind === 'mg') { e.stopImmediatePropagation(); if (e.altKey) { editGlobalGuide(sel.k); return; } /* Handbuch: Doppelklick dreht um 90°, Alt+Doppelklick = Werte-Dialog (wie lokale Linien) */ const k = sel.k; editFont('Rotate Global Guide', () => { const g = app.font.project.masterGuides[app.master][k]; if (g && !g.lockAngle) g.angle = (((+g.angle || 0) + 90) % 180 + 180) % 180; }); return; }
   const im = L.image; if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
 }
 async function editGlobalGuide(k) {
@@ -303,6 +303,8 @@ function toggleGlobal() {
     for (const k of ks) { const g = L2.guides[k]; if (!g) continue; arr.push({ ...g }); L2.guides.splice(k, 1); } });
   app.sel.clear(); toast(ks.length + ' guide' + (ks.length > 1 ? 's are' : ' is') + ' now global (red): visible in every glyph of this master.', 'ok', 3000);
 }
+/* Rechtsklick auf eine gewählte globale Hilfslinie: Make Guide Local (Handbuch) */
+hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && sel.kind === 'mg' ? ['guideGlobal'] : ids));
 function onKey(e) {
   { const ae = document.activeElement; const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
     if (!typing && isEdit() && app.tool === 'annotate') { const L = activeLayer();

@@ -233,6 +233,7 @@ export function initDrop() {
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
     { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai|eps)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }
+    { const py = [...(e.dataTransfer.files || [])].filter((x) => /\.py$/i.test(x.name)); if (py.length) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); import('./winapp.js').then((m) => m.installDropped(py)); return; } } /* Skript/Plug-in installieren */
     if (fl && !/\.glyphs$/i.test(fl.name)) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); openFile(fl); }
   }, true);
 }

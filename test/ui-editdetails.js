@@ -26,9 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => window.__ff.runCmd('selectAll')); await sleep(50);
   chk(await p.evaluate(() => [...window.__ff.app.sel].some((k) => k[0] === 'a')), 'zweites Select All: auch Anker');
   // Zoomfeld
-  chk(await p.evaluate(() => /%/.test(document.querySelector('#zoomLabel').value)), 'Zoomfeld zeigt Prozent');
+  chk(await p.evaluate(() => / pt$/.test(document.querySelector('#zoomLabel').value)), 'Zoomfeld zeigt pt');
   await p.click('#zoomLabel'); await p.keyboard.type('200'); await p.keyboard.press('Enter'); await sleep(150);
-  chk(await p.evaluate(() => document.querySelector('#zoomLabel').value === '200 %'), 'Zoom 200 % eingetippt: ' + (await p.evaluate(() => document.querySelector('#zoomLabel').value)));
+  chk(await p.evaluate(() => document.querySelector('#zoomLabel').value === '200 pt'), 'Zoom 200 pt eingetippt: ' + (await p.evaluate(() => document.querySelector('#zoomLabel').value)));
   await p.evaluate(() => document.querySelector('.zoomBox [data-cmd="zoomIn"]').click()); await sleep(100);
   chk(await p.evaluate(() => parseFloat(document.querySelector('#zoomLabel').value) > 200), '+ zoomt hinein');
   // Textbreite

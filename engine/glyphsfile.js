@@ -262,7 +262,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   if (project.glyphOrder && project.glyphOrder.length) cps.push({ name: 'glyphOrder', value: project.glyphOrder.slice() });
   if (project.fsType !== undefined && project.fsType !== '') { const bits = []; for (let i = 0; i < 16; i++) if (+project.fsType & (1 << i)) bits.push(i); cps.push({ name: 'fsType', value: bits }); }
   if (project.useTypoMetrics === false) cps.push({ name: 'Use Typo Metrics', value: 0 });
-  if (project.variableOrigin) { const oi = masters.findIndex((m) => m.name === project.variableOrigin); if (oi > 0) cps.push({ name: 'Variable Font Origin', value: masterId(oi) }); }
+  if (project.variableOrigin) { const oi = masters.findIndex((m) => m.name === project.variableOrigin); if (oi > 0) cps.push({ name: project.variableOriginKey || 'Variable Font Origin', value: masterId(oi) }); }
   if (cps.length) doc.customParameters = cps;
   if (project.vendorID && !(doc.properties || []).some((x) => x.key === 'vendorID')) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
   else if (doc.properties && project.vendorID) doc.properties.find((x) => x.key === 'vendorID').value = String(project.vendorID);
@@ -540,7 +540,7 @@ export function parseGlyphsFile(text, opts = {}) {
   }
   const masterLocs = (m) => axes.map((a, ai) => { const av = (m.raw.axesValues || [])[ai]; if (av !== undefined) return +av; if (!v3) { const k = axes.length === (d.axes || []).length || cpF('Axes') ? V2M[ai] : ['weightValue', 'widthValue', 'customValue'][['wght', 'wdth', 'XXXX'].indexOf(a.tag)] || V2M[ai]; return m.raw[k] !== undefined ? +m.raw[k] : V2D[V2M.indexOf(k)]; } return 0; });
   if (axes.length) project.axes = axes, project.axisName = axes[0].name;
-  { const vo = cpF('Variable Font Origin'); const mo = vo && masters.find((m) => m.id === vo || m.name === vo); if (mo && mo !== masters[0]) project.variableOrigin = mo.name; }
+  { const alias = !cpF('Variable Font Origin') && cpF('Variation Font Origin') ? 'Variation Font Origin' : null; /* ältere Schreibweise */ const vo = cpF(alias || 'Variable Font Origin'); const mo = vo && masters.find((m) => m.id === vo || m.name === vo); if (mo && mo !== masters[0]) { project.variableOrigin = mo.name; if (alias) project.variableOriginKey = alias; } }
   if (axes.length > 1) warnings.push('Mehrere Achsen (' + axes.map((a) => a.tag).join(', ') + '): Interpolation und variabler Font über alle Achsen.');
   if (masters.length > 1) project.masters = masters.map((m) => {
     const ml = masterLocs(m);
@@ -585,7 +585,7 @@ export function parseGlyphsFile(text, opts = {}) {
   if (d.note) project.note = String(d.note);
   if (d.date) project.date = String(d.date);
   { const st = d.settings || {}; if (st.gridSubDivision !== undefined) project.gridSubdivision = +st.gridSubDivision; if (st.keyboardIncrement !== undefined) project.nudgeStep = +st.keyboardIncrement; if (st.keyboardIncrementBig !== undefined) project.shiftStep = +st.keyboardIncrementBig; if (st.keyboardIncrementHuge !== undefined) project.bigStep = +st.keyboardIncrementHuge; if (st.disablesNiceNames) project.productionNames = true; if (st.fontType) project.fontType = String(st.fontType); if (st.previewRemoveOverlap) project.previewRemoveOverlap = true; }
-  { const known = new Set(['glyphOrder', 'fsType', 'Use Typo Metrics', 'Variable Font Origin', 'Grid Spacing', 'vendorID', 'TTFAutohint options', 'Export SVG Table']); const rest = (d.customParameters || []).filter((x) => x && x.name && !known.has(x.name)); if (rest.length) project.customParams = rest.map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = true; return o; }); }
+  { const known = new Set(['glyphOrder', 'fsType', 'Use Typo Metrics', 'Variable Font Origin', ...(project.variableOriginKey ? ['Variation Font Origin'] : []), 'Grid Spacing', 'vendorID', 'TTFAutohint options', 'Export SVG Table']); const rest = (d.customParameters || []).filter((x) => x && x.name && !known.has(x.name)); if (rest.length) project.customParams = rest.map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = true; return o; }); }
   if (d.settings && d.settings.keepAlternatesTogether) project.keepAlternatesNext = true;
   if (d.settings && d.settings.gridLength !== undefined) project.gridSpacing = +d.settings.gridLength;
   else if (cp(d.customParameters, 'Grid Spacing') !== undefined) project.gridSpacing = +cp(d.customParameters, 'Grid Spacing');
