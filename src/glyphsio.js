@@ -4,6 +4,7 @@
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
 import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
+const TTPROG = 'com.ductus.ttProgram'; // { pts: Punktzahl, asm: Anweisungen } einer importierten TrueType-Glyphe
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
@@ -100,6 +101,7 @@ export function readLayers(d, font) {
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
       if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); return { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; });
       if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
+      if (L.userData && L.userData[TTPROG]) FL.ttProgram = L.userData[TTPROG]; else delete FL.ttProgram;
       // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Ductus (Pfad, Punkt)
       FL.hints = [];
       delete FL.parts;
@@ -256,6 +258,7 @@ export function buildGlyphsText(font) {
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
       delete L.metricLeft; delete L.metricRight; delete L.metricWidth;
       if (FL.keys) for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = FL.keys[k]; if (v) L[a] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; }
+      { const ud = { ...(L.userData || {}) }; if (FL.ttProgram) ud[TTPROG] = FL.ttProgram; else delete ud[TTPROG]; if (Object.keys(ud).length) L.userData = ud; else delete L.userData; } /* TrueType-Anweisungen aus einer importierten TTF */
     }
     // Sicherungs-Ebenen (Layers-Palette „+“) schreibt die Engine nicht: hier anhängen, gleich aufgebaut wie Master-Ebenen
     for (const k in g.layers) { const FL = g.layers[k]; if (!FL.meta || FL.meta.kind !== 'backup') continue; const mi = names.indexOf(FL.meta.master); if (mi < 0) continue;

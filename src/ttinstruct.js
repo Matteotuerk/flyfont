@@ -19,8 +19,12 @@ export function ttPaths(L, master = app.master, font = app.font) {
   for (const c of L.components) { let sub = []; try { sub = (font.smartPaths && font.smartPaths(c, mk)) || font.flatPaths(c.ref, mk); } catch (e) { sub = []; } const t = compMatrix(c); for (const P of sub) out.push(transformPath(P, t)); }
   return out;
 }
-if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { ttPaths: (...a) => ttPaths(...a), glyphPoints: (...a) => glyphPoints(...a) });
+if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { ttPaths: (...a) => ttPaths(...a), glyphPoints: (...a) => glyphPoints(...a), pathSig: (...a) => pathSig(...a) });
 export const ttPt = (TP, k) => (k && TP[k[0]] && TP[k[0]].pts[k[1]] ? TP[k[0]].pts[k[1]].a : null);
+// Kennung eines Umrisses (gerundete Koordinaten), um unveränderte importierte TrueType-Glyphen zu erkennen
+export function pathSig(paths) { let h = 2166136261 >>> 0; const add = (v) => { h ^= (Math.round(v * 4) & 0xffff); h = Math.imul(h, 16777619) >>> 0; }; for (const P of paths || []) { add(P.pts.length); add(P.closed ? 1 : 0); for (const q of P.pts) for (const v of [q.a, q.l, q.r]) { add(v[0]); add(v[1]); } } return h.toString(36) + ':' + (paths || []).length; }
+export const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = (b) => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
 // gewählte Punkte im TT-Werkzeug: eigene Knoten (n:) und Komponenten-Punkte (tn:)
 export function ttSelNodes() { const out = selNodes(); for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'tn') out.push([+s[1], +s[2]]); } return out; }
 // Punkte einer Glyphe in der Datei (zusammengesetzte rekursiv aufgelöst, wie der Rasterer sie nummeriert)
@@ -177,6 +181,12 @@ function gaspTable(v) {
   if (!R.length || R[R.length - 1][0] !== 0xffff) R.push([0xffff, 0x0f]);
   const g = new Uint8Array(4 + 4 * R.length); const gv = new DataView(g.buffer); gv.setUint16(0, 1); gv.setUint16(2, R.length); R.forEach(([p, f], i) => { gv.setUint16(4 + 4 * i, p); gv.setUint16(6 + 4 * i, f); }); return g;
 }
+// Bytecode in einen glyf-Eintrag setzen (einfach: nach den Konturenden; zusammengesetzt: hinter der letzten Komponente)
+function withProgram(d, gp, code) {
+  if (gp.composite) { const cm = gp.composite; const nd = new Uint8Array(cm.end + 2 + code.length); nd.set(d.slice(0, cm.end), 0); const v = new DataView(nd.buffer); v.setUint16(cm.lastFlagAt, v.getUint16(cm.lastFlagAt) | 0x100); v.setUint16(cm.end, code.length); nd.set(code, cm.end + 2); return nd; }
+  const g = gp.simple; const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); const nd = new Uint8Array(head.length + 2 + code.length + rest.length);
+  nd.set(head, 0); new DataView(nd.buffer).setUint16(head.length, code.length); nd.set(code, head.length + 2); nd.set(rest, head.length + 2 + code.length); return nd;
+}
 export function stemValue(master) { return ttContext(master).stemVal; }
 export function instructTTF(bytes, master) {
   const { flavor, tables } = readTables(bytes); if (!tables.glyf || !tables.loca) return { bytes, n: 0 };
@@ -186,11 +196,21 @@ export function instructTTF(bytes, master) {
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
   const ctx = ttContext(master); const stemVal = ctx.stemVal; const zc = new Map(); // Zonen bekommen eigene cvt-Einträge (prep verschiebt sie um die Rundungsschwelle)
   const cvt = cvtValues(cpRaw('cvt Table')), zcv = []; /* Glyphs-Parameter cvt Table: diese Werte zuerst, eigene dahinter */ const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
-  const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = []; const noV = (() => { const v = cpRaw('Ignore Vertical Hints'); return v != null && v !== false && v !== 0 && v !== '0'; })();
-  const entry = (i) => (i >= 0 && i < N ? tables.glyf.slice(off(i), off(i + 1)) : null);
-  for (let gi = 0; gi < N; gi++) {
+  let n = 0, maxStack = 0, maxIns = 0; const warn = []; const noV = (() => { const v = cpRaw('Ignore Vertical Hints'); return v != null && v !== false && v !== 0 && v !== '0'; })();
+  const glyphs = new Array(N); /* zuerst einfache, dann zusammengesetzte Glyphen: deren Punkte zählen über die schon ersetzten Komponenten */
+  const entry = (i) => (i >= 0 && i < N ? glyphs[i] || tables.glyf.slice(off(i), off(i + 1)) : null); const lsbFix = new Map(); let maxPtsFix = 0, maxCtsFix = 0;
+  const isComp = (i) => { const e = off(i + 1) - off(i) >= 10 ? new DataView(tables.glyf.buffer, tables.glyf.byteOffset + off(i), 2).getInt16(0) : 0; return e < 0; };
+  const order = []; for (let i = 0; i < N; i++) if (!isComp(i)) order.push(i); for (let i = 0; i < N; i++) if (isComp(i)) order.push(i);
+  for (const gi of order) {
     let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = nice(f.glyphs.get(gi).name); const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
     const hs = L ? (L.hints || []).filter((h) => h.tt && !(noV && !h.h)) : []; /* Ignore Vertical Hints: Hints in x-Richtung (senkrechte Stämme) weglassen */
+    if (!hs.length && L && L.ttProgram && (d.length >= 12 || L.ttProgram.glyf)) { /* auch leere Glyphen (z. B. ein einzelner Punkt als Bezug) */ /* Anweisungen aus einer importierten TTF */
+      const TPg = L.ttProgram; let done = false;
+      if (TPg.glyf && !(L.components || []).length && app.font.masters.length === 1 && pathSig(L.paths) === TPg.sig) { /* Umriss unverändert: die Originalglyphe (Quadratkurven + Anweisungen) unverändert zurück */
+        try { const og = fromB64(TPg.glyf); if (og.length >= 10) { d = og; lsbFix.set(gi, new DataView(og.buffer).getInt16(2)); done = true; n++; const gq = parseSimple(og); if (gq) maxIns = Math.max(maxIns, gq.il); maxPtsFix = Math.max(maxPtsFix, gq ? gq.pts.length : 0); maxCtsFix = Math.max(maxCtsFix, gq ? gq.nc : 0); } } catch (e) { done = false; } }
+      if (!done && TPg.asm) { const gp = glyphPoints(entry, gi); let code = null; try { code = gp && gp.pts.length === +TPg.pts ? assemble(TPg.asm) : null; } catch (e) { code = null; } /* sonst: gleiche Punktzahl → Anweisungen auf die neuen Punkte */
+        if (!code) warn.push(name + ': imported TrueType instructions left out (outline changed)');
+        else { d = withProgram(d, gp, code); n++; maxIns = Math.max(maxIns, code.length); } } }
     if (hs.length && d.length) { const gp = glyphPoints(entry, gi); const g = gp && (gp.simple || gp);
       if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const TP = ttPaths(L, master); const nodes = (k) => ttPt(TP, k);
         // Versatz zwischen Zeichnung und Datei (z. B. Seitenabstand-Ausgleich) über die linkeste Kante schätzen
@@ -205,12 +225,15 @@ export function instructTTF(bytes, master) {
           ndv.setUint16(cm.lastFlagAt, ndv.getUint16(cm.lastFlagAt) | 0x100); ndv.setUint16(cm.end, c.code.length); nd.set(c.code, cm.end + 2); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); }
         else if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
           nd.set(head, 0); new DataView(nd.buffer).setUint16(head.length, c.code.length); nd.set(c.code, head.length + 2); nd.set(rest, head.length + 2 + c.code.length); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); } } }
-    glyphs.push(d);
+    glyphs[gi] = d;
   }
   if (!n) return { bytes, n: 0, warnings: warn };
   // glyf + loca (lang) neu, cvt, maxp, gasp
   let size = 0; const offs = []; for (const d of glyphs) { offs.push(size); size += d.length + ((4 - (d.length % 4)) % 4); } offs.push(size);
   const glyf = new Uint8Array(size); glyphs.forEach((d, i) => glyf.set(d, offs[i])); const loca = new Uint8Array(4 * (N + 1)); const ldv = new DataView(loca.buffer); offs.forEach((o, i) => ldv.setUint32(4 * i, o));
+  if (lsbFix.size && tables.hmtx && tables.hhea) { /* Originalglyphen: linker Rand = xMin der Glyphe (sonst verschiebt der Rasterer) */ tables.hmtx = tables.hmtx.slice(); const nH = new DataView(tables.hhea.buffer, tables.hhea.byteOffset).getUint16(34); const mv = new DataView(tables.hmtx.buffer);
+    for (const [gi, x] of lsbFix) { const o = gi < nH ? 4 * gi + 2 : 4 * nH + 2 * (gi - nH); if (o + 2 <= tables.hmtx.length) mv.setInt16(o, x); } }
+  if ((maxPtsFix || maxCtsFix) && tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); m.setUint16(6, Math.max(m.getUint16(6), maxPtsFix)); m.setUint16(8, Math.max(m.getUint16(8), maxCtsFix)); }
   tables.glyf = glyf; tables.loca = loca; tables.head = tables.head.slice(); new DataView(tables.head.buffer).setInt16(50, 1);
   const cv = new Uint8Array(2 * cvt.length); const cdv = new DataView(cv.buffer); cvt.forEach((v, i) => cdv.setInt16(2 * i, v)); if (cv.length) tables['cvt '] = cv; else delete tables['cvt ']; // leere cvt lehnt OTS ab
   if (tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); if (m.getUint16(14) < 1) m.setUint16(14, 1); /* maxZones */ m.setUint16(24, Math.max(m.getUint16(24), maxStack + 4)); m.setUint16(26, Math.max(m.getUint16(26), maxIns)); }
