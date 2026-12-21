@@ -1523,7 +1523,11 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         const val = vm(tmp); for (const m of all) delete m[tmp]; if (val > 0) snap[sd.horizontal ? 'h' : 'v'].push(Math.round(val)); });
       for (const [k, v] of [['h', sh], ['v', sv]]) if (v > 0 && !snap[k].includes(Math.round(v))) snap[k].unshift(Math.round(v));
       const sortSnap = (a) => [...new Set(a)].sort((x, y) => x - y).slice(0, 12);
-      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
+      /* blueFuzz/blueScale/blueShift: Schrift oder Instanz, sonst Master an der Stelle der Instanz */
+      const blueParams = () => { const o = {}; for (const [n, k] of [['blueFuzz', 'blueFuzz'], ['blueScale', 'blueScale'], ['blueShift', 'blueShift']]) { const f = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); let v = f ? f.value : undefined;
+          if (v === undefined) { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === n && !c.disabled)); if (has.length) { const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; v = own(m).find((c) => c && c.name === n && !c.disabled).value; } else { for (const x of Object.values(project.masterParams || {})) { const c = (x || []).find((y) => y && y.name === n && !y.disabled); if (c) { v = c.value; break; } } } }
+          if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
+      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [], ...blueParams() });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }

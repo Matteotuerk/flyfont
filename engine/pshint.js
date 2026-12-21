@@ -9,7 +9,14 @@ function encInt(v) {
 }
 function encOp(op) { return op >= 1200 ? [12, op - 1200] : [op]; }
 // zones: [[bottom, top], …] (Basislinie, x-Höhe …), other: Unterlängen-Zonen
-export function makePrivateDict({ blues = [], otherBlues = [], stdHW, stdVW, snapH = [], snapV = [] }) {
+// Kommazahl als CFF-Real (Halbbytes: 0–9, a = Punkt, b = E, c = E−, e = Minus, f = Ende)
+export function encReal(v) {
+  let s = String(+v); if (/e/i.test(s)) s = (+v).toExponential().replace('e+', 'E').replace('e-', 'E-');
+  const nib = []; for (let i = 0; i < s.length; i++) { const ch = s[i]; if (ch >= '0' && ch <= '9') nib.push(+ch); else if (ch === '.') nib.push(10); else if (ch === '-') nib.push(14); else if (ch === 'E') { if (s[i + 1] === '-') { nib.push(12); i++; } else nib.push(11); } }
+  nib.push(15); if (nib.length % 2) nib.push(15);
+  const out = [30]; for (let i = 0; i < nib.length; i += 2) out.push((nib[i] << 4) | nib[i + 1]); return out;
+}
+export function makePrivateDict({ blues = [], otherBlues = [], stdHW, stdVW, snapH = [], snapV = [], blueScale, blueShift, blueFuzz }) {
   const out = [];
   const delta = (arr) => { let prev = 0; const r = []; for (const v of arr) { r.push(...encInt(v - prev)); prev = v; } return r; };
   const flat = (zs) => zs.slice().sort((a, b) => a[0] - b[0]).flat();
@@ -19,6 +26,9 @@ export function makePrivateDict({ blues = [], otherBlues = [], stdHW, stdVW, sna
   if (stdVW) out.push(...encInt(stdVW), 11);
   if (snapH.length > 1) out.push(...delta(snapH.slice().sort((a, b) => a - b)), ...encOp(1212));
   if (snapV.length > 1) out.push(...delta(snapV.slice().sort((a, b) => a - b)), ...encOp(1213));
+  if (blueScale != null) out.push(...encReal(blueScale), ...encOp(1209));
+  if (blueShift != null) out.push(...encInt(blueShift), ...encOp(1210));
+  if (blueFuzz != null) out.push(...encInt(blueFuzz), ...encOp(1211));
   return Uint8Array.from(out);
 }
 // CFF-Tabelle: leeres Private DICT (am Tabellenende) durch neues ersetzen

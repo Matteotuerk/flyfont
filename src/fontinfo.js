@@ -47,6 +47,9 @@ const CP = [
   { n: 'TTFAutohint options', d: 'Options for the external ttfautohint program when exporting TrueType.', t: 'str', fx: 1, get: (p) => p.ttfAutohintOptions, set: (p, v) => { p.ttfAutohintOptions = String(v); p.ttfAutohint = true; }, del: (p) => { delete p.ttfAutohintOptions; } },
   { n: 'Export SVG Table', d: 'Writes color layers as an SVG table into the font.', t: 'bool', fx: 1, get: (p) => (p.svgTable ? 1 : undefined), set: (p, v) => { p.svgTable = !!+v; }, del: (p) => { delete p.svgTable; } },
   { n: 'Variable Font Origin', d: 'Master that serves as the default instance of the variable font.', t: 'master', fx: 1, get: (p) => p.variableOrigin, set: (p, v) => { p.variableOrigin = String(v); }, del: (p) => { delete p.variableOrigin; } },
+  { n: 'isFixedPitch', d: 'Marks the font as monospaced in the post table.', t: 'bool' },
+  { n: 'meta Table', d: 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', t: 'str' },
+  { n: 'Prevent Name ID', d: 'These name table IDs are left out of the exported file.', t: 'list' },
   { n: 'openTypeNameDescription', d: 'Free description of the font (name table ID 10).', t: 'str' },
   { n: 'openTypeNameSampleText', d: 'Sample text that apps may show (name table ID 19).', t: 'str' },
   { n: 'panose', d: 'PANOSE classification, ten numbers.', t: 'list' },
@@ -107,6 +110,9 @@ const CPM = [
   ['CJK Grid', 'Divides the em box into this many rows and columns in the Edit view.', 'num'],
   ['shoulderHeight', 'Height of the shoulder (headline) for Devanagari and similar scripts.', 'num'],
   ['TTF Stems', 'Stems for TrueType hinting of this master.', 'list'],
+  ['blueFuzz', 'PostScript BlueFuzz: how far outside an alignment zone a point may lie and still snap (font units).', 'num'],
+  ['blueScale', 'PostScript BlueScale: up to which size overshoots are suppressed (e.g. 0.039625).', 'str'],
+  ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
   ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
@@ -146,6 +152,15 @@ const CPI = [
   ['Autohint', 'Hint this instance automatically.', 'bool'],
   ['TTFAutohint options', 'Options for the external ttfautohint program.', 'str'],
   ['Disable Last Change', 'Do not store the date of the last change.', 'bool'],
+  ['Prevent Name ID', 'These name table IDs are left out of the exported file (e.g. 4 or 18).', 'list'],
+  ['Has WWS Names', 'Sets OS/2 fsSelection bit 8: the family follows the weight/width/slope model.', 'bool'],
+  ['isFixedPitch', 'Marks the font as monospaced in the post table.', 'bool'],
+  ['Post Table Type', 'Version of the post table: 2 keeps glyph names, 3 leaves them out (smaller file).', 'num'],
+  ['Remove post names for webfonts', 'WOFF and WOFF2 files get a post table without glyph names.', 'bool'],
+  ['Export OpenType', 'Off: the file has no OpenType layout tables (GSUB, GPOS, GDEF).', 'bool'],
+  ['Export PostScript Hints', 'Off: CFF fonts are written without hints and alignment zones.', 'bool'],
+  ['Export TrueType Hints', 'Off: TrueType fonts are written without instructions.', 'bool'],
+  ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
 for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
 for (const n of ['Default Layer Width', 'CJK Grid', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
@@ -153,7 +168,7 @@ let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
 function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
 { const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (Ductus writes all glyphs as outlines anyway.)'; }
-const cpOf = (n) => cpListOf().find((c) => c.n === n);
+const cpOf = (n) => cpListOf().find((c) => c.n === n) || CP.concat(CPM, CPI).find((c) => c.n === n); /* Parameter aus einer anderen Ebene (z. B. Instanz-Parameter in der Schrift) bleiben erklärt */
 function cpRows(p0) {
   const rows = []; const p = cpOwner(p0) || {};
   if (cpScope === 'font') for (const c of CP) if (c.get && c.get(p) !== undefined) rows.push({ n: c.n, v: c.get(p), known: true });

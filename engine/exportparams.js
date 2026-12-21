@@ -113,6 +113,20 @@ export function applyExportParams(bytes, project, opts = {}) {
     if (opts.variable) { const fam = P('Variable Font Family Name'); if (fam) { const old = (recs.find((r) => r.pid === 3 && r.nid === 1) || {}); const oldFam = old.bytes ? decodeName(old) : ''; for (const nid of [1, 16]) if (recs.some((r) => r.nid === nid)) setNameRec(recs, nid, fam); for (const nid of [4, 6]) { const r = recs.find((x) => x.pid === 3 && x.nid === nid); if (r && oldFam) { const s = decodeName(r); setNameRec(recs, nid, nid === 6 ? s.replace(oldFam.replace(/\s+/g, ''), fam.replace(/\s+/g, '')) : s.replace(oldFam, fam)); } } ch = true; } }
     if (ch) { tables.name = writeName(recs); touched = true; }
   }
+  // name-IDs, die nicht in die Datei sollen („Prevent Name ID“)
+  const prevent = [].concat(...allOf(project.customParams, 'Prevent Name ID').map((v) => listOf(v))).map(Number).filter((x) => x >= 0);
+  if (prevent.length && tables.name) { const recs = readName(tables.name).filter((r) => !prevent.includes(r.nid)); tables.name = writeName(recs); touched = true; }
+  // post: Festbreite und Tabellenversion
+  if (tables.post) {
+    let post = tables.post.slice(); let ch = false;
+    const fp = P('isFixedPitch'); if (fp !== undefined) { new DataView(post.buffer).setUint32(12, on(fp) ? 1 : 0); ch = true; }
+    const pt = P('Post Table Type'); if ((pt != null && +pt === 3) || (opts.web && on(P('Remove post names for webfonts')))) { post = post.slice(0, 32); new DataView(post.buffer).setUint32(0, 0x00030000); ch = true; }
+    if (ch) { tables.post = post; touched = true; }
+  }
+  // OpenType-Layout weglassen („Export OpenType“ aus)
+  { const eo = P('Export OpenType'); if (eo !== undefined && !on(eo)) for (const t of ['GSUB', 'GPOS', 'GDEF']) if (tables[t]) { delete tables[t]; touched = true; } }
+  // meta-Tabelle (dlng/slng)
+  { const mt = metaTable(P('meta Table')); if (mt) { tables.meta = mt; touched = true; } }
   // OS/2: PANOSE, Unicode- und Codepage-Bereiche
   if (tables['OS/2']) {
     const os2 = tables['OS/2'].slice(); const dv = new DataView(os2.buffer); let ch = false;
@@ -120,13 +134,42 @@ export function applyExportParams(bytes, project, opts = {}) {
     const pan = P('panose'); if (pan != null) { const a = listOf(pan).map((x) => +x || 0); for (let i = 0; i < 10; i++) dv.setUint8(32 + i, a[i] || 0); ch = true; }
     const ur = P('unicodeRanges'); if (ur != null) { const w = [0, 0, 0, 0]; for (const b of listOf(ur).map(Number)) if (b >= 0 && b < 128) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; for (let i = 0; i < 4; i++) dv.setUint32(42 + i * 4, w[i]); ch = true; }
     const cr = P('codePageRanges'); if (cr != null && os2.length >= 86) { const w = [0, 0]; for (const b of listOf(cr).map((x) => CODEPAGE_BITS[x] ?? +x)) if (b >= 0 && b < 64) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; dv.setUint32(78, w[0]); dv.setUint32(82, w[1]); ch = true; }
+    const wws = P('Has WWS Names'); if (wws !== undefined) { const f = dv.getUint16(62); dv.setUint16(62, on(wws) ? f | 256 : f & ~256); ch = true; }
+    /* Durchstreichen: Schrift/Instanz, sonst nächster Master */
+    for (const [pn, off] of [['strikeoutSize', 26], ['strikeoutPosition', 28]]) { const v = P(pn) ?? masterCp(project, opts.instance, pn); if (v != null && v !== '' && !isNaN(+v)) { dv.setInt16(off, Math.round(+v)); ch = true; } }
     if (ch) { tables['OS/2'] = os2; touched = true; }
   }
   return touched ? writeTables(flavor, tables) : bytes;
+}
+const on = (v) => v === true || (v !== false && v !== '' && v != null && !!+v);
+// Wert eines Master-Parameters: Master an der Stelle der Instanz, sonst der erste Master, der ihn hat
+export function masterCp(project, inst, name) {
+  const ms = project.masters || []; const own = (m) => m.customParams || (project.masterParams || {})[m.name] || [];
+  const has = ms.filter((m) => own(m).some((c) => c && c.name === name && !c.disabled));
+  if (!has.length) { const mp = project.masterParams || {}; for (const k in mp) { const c = (mp[k] || []).find((x) => x && x.name === name && !x.disabled); if (c) return c.value; } return undefined; }
+  const loc = inst && inst.loc != null ? +inst.loc : null;
+  const m = loc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - loc) - Math.abs(+b.loc - loc))[0];
+  return own(m).find((c) => c && c.name === name && !c.disabled).value;
+}
+// „meta Table“: Liste aus {tag, data} oder Zeilen „dlng: Latn, Cyrl“
+export function metaTable(v) {
+  if (v == null || v === '') return null;
+  const items = [].concat(v).flatMap((x) => (x && typeof x === 'object' ? [x] : String(x).split(/\n+/).map((l) => { const m = /^\s*(\w{4})\s*[:;=]\s*(.*)$/.exec(l); return m ? { tag: m[1], data: m[2] } : null; }))).filter((x) => x && x.tag);
+  if (!items.length) return null;
+  const enc = new TextEncoder(); const datas = items.map((x) => enc.encode(String(x.data ?? '').trim()));
+  const head = 16 + items.length * 12; const out = new Uint8Array(head + datas.reduce((s, d) => s + d.length, 0)); const dv = new DataView(out.buffer);
+  dv.setUint32(0, 1); dv.setUint32(4, 0); dv.setUint32(8, 0); dv.setUint32(12, items.length);
+  let off = head; items.forEach((x, i) => { const t = (String(x.tag) + '    ').slice(0, 4); for (let k = 0; k < 4; k++) out[16 + i * 12 + k] = t.charCodeAt(k); dv.setUint32(16 + i * 12 + 4, off); dv.setUint32(16 + i * 12 + 8, datas[i].length); out.set(datas[i], off); off += datas[i].length; });
+  return out;
+}
+// Vor dem Bauen: Schalter, die den Aufbau ändern („Export PostScript Hints“ aus)
+export function buildProject(pj) {
+  const v = cpValue(pj, 'Export PostScript Hints');
+  return v !== undefined && !on(v) ? Object.assign({}, pj, { psHinting: false, psStemHints: false }) : pj;
 }
 // „versionString“: %d.%03d bzw. {version} wird durch die Versionsnummer ersetzt
 function versionText(v, ver) { const [maj, min] = String(ver || '1.000').split('.'); const mi = +(min || 0); return String(v).replace('%d.%03d', (+maj || 0) + '.' + String(mi).padStart(3, '0')).replace(/\{version\}/g, String(ver || '1.000')); }
 // Glyphs schreibt Codepages als Nummer (1252) oder als Bit; beides wird verstanden
 const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
 // Parameter, die Ductus beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
-export const EXPORT_PARAMS = ['vendorID', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs'];
+export const EXPORT_PARAMS = ['vendorID', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs', 'Prevent Name ID', 'isFixedPitch', 'Post Table Type', 'Remove post names for webfonts', 'Export OpenType', 'meta Table', 'Has WWS Names', 'strikeoutSize', 'strikeoutPosition', 'Export PostScript Hints', 'Export TrueType Hints', 'blueFuzz', 'blueScale', 'blueShift'];

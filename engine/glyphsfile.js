@@ -334,6 +334,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (s.category) out.category = s.category;
     if (s.subCategory) out.subCategory = s.subCategory;
     if (s.case) out.case = s.case;
+    if (s.direction) out.direction = s.direction; if (s.lastChange) out.lastChange = s.lastChange; if (s.sortName) out.sortName = s.sortName; if (s.sortNameKeep) out.sortNameKeep = s.sortNameKeep;
     const mkLayer = (b, mi, sp) => {
       const g = b.glyphs.find((x) => x.name === name);
       const m = b.metrics[name];
@@ -818,6 +819,7 @@ export function parseGlyphsFile(text, opts = {}) {
     if (g.category) s.category = g.category;
     if (g.subCategory) s.subCategory = g.subCategory;
     if (g.case) s.case = g.case;
+    if (g.sortName) s.sortName = String(g.sortName); if (g.sortNameKeep) s.sortNameKeep = String(g.sortNameKeep); if (g.direction) s.direction = String(g.direction); if (g.lastChange) s.lastChange = String(g.lastChange); /* Sortiername, Schreibrichtung, Änderungsdatum */
     const uni = g.unicode;
     const us = (Array.isArray(uni) ? uni : uni !== undefined ? [uni] : []).flatMap((u) => (typeof u === 'string' ? u.split(/\s*,\s*/).filter(Boolean) : [u]));
     // Glyphs 3: Dezimalzahlen; Glyphs 2: hexadezimal

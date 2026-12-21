@@ -3,7 +3,7 @@ import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
-import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput } from '../engine/exportparams.js';
+import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
 
@@ -80,17 +80,18 @@ export function exportFonts(opts) {
   const files = []; const warnings = [];
   if (opts.otf || opts.ttf || opts.woff || opts.woff2) for (const inst0 of insts) {
     // Instanz-Parameter: eigene Features/Klassen/Namen/Glyphen, Dateiname, Ordner, Format
-    const pj = instanceProject(project, inst0); const out = instanceOutput(inst0);
+    const pj = buildProject(instanceProject(project, inst0)); const out = instanceOutput(inst0);
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
     const r = GW.buildFont(pj, raws, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
-    const pst = (b, o) => { try { return applyExportParams(b, pj, o); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
+    const pst = (b, o) => { try { return applyExportParams(b, pj, Object.assign({ instance: inst }, o)); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
     if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
     const ttf = r.ttf ? pst(r.ttf) : null;
     if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
-    for (const f of web) { if (f === 'WOFF') files.push({ name: base + '.woff', data: GW.makeWOFF(ttf) }); else if (f === 'WOFF2') files.push({ name: base + '.woff2', data: makeWOFF2(ttf), sfnt: ttf, woff2: true }); else warnings.push('Webfont Formats: ' + f + ' is not supported, skipped.'); }
+    const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
+    for (const f of web) { if (f === 'WOFF') files.push({ name: base + '.woff', data: GW.makeWOFF(wttf) }); else if (f === 'WOFF2') files.push({ name: base + '.woff2', data: makeWOFF2(wttf), sfnt: wttf, woff2: true }); else warnings.push('Webfont Formats: ' + f + ' is not supported, skipped.'); }
   }
   if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
     const vfs = (project.vfSettings || []).filter((v) => v.active !== false);

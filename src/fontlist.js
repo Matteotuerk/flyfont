@@ -38,6 +38,12 @@ const ALL_COLS = [
   { k: 'keys', l: 'Metrics Keys', w: 110, get: (g) => ['lsb', 'width', 'rsb'].map((x) => (g.keys || {})[x] || '').filter(Boolean).join(' ') },
   { k: 'export', l: 'Export', w: 54, get: (g) => g.export !== false },
   { k: 'note', l: 'Note', w: 160, get: (g) => (g.extra && g.extra.note) || '', edit: 1 },
+  { k: 'prod', l: 'Production Name', w: 130, get: (g) => (g.extra && g.extra.productionName) || GWI(g.name).production || g.name, edit: 1 },
+  { k: 'sortName', l: 'Sort Name', w: 110, get: (g) => (g.extra && g.extra.sortName) || '', edit: 1 },
+  { k: 'dir', l: 'Direction', w: 72, get: (g) => (g.extra && g.extra.direction) || (/^(arabic|hebrew|syriac|thaana|nko|adlam)$/.test(GWI(g.name).script || '') ? 'RTL' : 'LTR'), edit: 1 },
+  { k: 'tags', l: 'Tags', w: 120, get: (g) => tagsOf(g).join(', '), edit: 1 },
+  { k: 'comps', l: 'Components', w: 140, get: (g) => (((g.layers[app.master] || {}).components) || []).map((c) => c.ref).join(', '), edit: 1 },
+  { k: 'lastChange', l: 'Last Changed', w: 140, get: (g) => (g.extra && g.extra.lastChange) || '' },
 ];
 // visible columns like the list in Glyphs (ID, Export, Name, Unicode, Script, Category, Subcategory, Case, Width, LSB, RSB …); right-click the header to change
 const DEF_COLS = ['order', 'export', 'color', 'char', 'name', 'unicode', 'script', 'cat', 'subcat', 'case', 'width', 'lsb', 'rsb', 'leftGroup', 'rightGroup'];
@@ -56,6 +62,12 @@ function ensureDom() {
   const body = el.querySelector('.flBody'); body.addEventListener('scroll', () => paint());
   new ResizeObserver(() => paint()).observe(body);
   el.querySelector('.flHead').oncontextmenu = (e) => { e.preventDefault(); colMenu(e.clientX, e.clientY); };
+  /* Spalten per Ziehen der Kopfzeile umordnen */
+  { const hd = el.querySelector('.flHead'); let from = null;
+    hd.addEventListener('dragstart', (e) => { const h = e.target.closest('[data-sort]'); if (!h) return; from = h.dataset.sort; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', from); });
+    hd.addEventListener('dragover', (e) => { if (from) { e.preventDefault(); } });
+    hd.addEventListener('drop', (e) => { const h = e.target.closest('[data-sort]'); if (!from || !h) return; e.preventDefault(); moveColumn(from, h.dataset.sort, e.clientX > h.getBoundingClientRect().left + h.offsetWidth / 2); from = null; });
+    hd.addEventListener('dragend', () => { from = null; }); }
   el.querySelector('.flHead').onclick = (e) => { const h = e.target.closest('[data-sort]'); if (!h) return; const k = h.dataset.sort; if (sortK === k) sortDir = -sortDir; else { sortK = k; sortDir = 1; } build(); };
   const rowsEl = el.querySelector('.flRows');
   rowsEl.addEventListener('mousedown', onDown); rowsEl.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-row]'); if (r && !e.target.closest('input')) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [r.dataset.row], newTab: e.ctrlKey } })); });
@@ -80,7 +92,7 @@ function build() {
   rows.sort((a, b) => { const x = val(a), y = val(b); const nx = x === '' || x == null, ny = y === '' || y == null; if (nx !== ny) return nx ? 1 : -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : nameCmp(String(x), String(y))) * sortDir; });
   const tpl = COLS.map((c) => c.w + 'px').join(' ');
   $('#fontList').style.setProperty('--flCols', tpl);
-  $('#fontList .flHead').innerHTML = COLS.map((c) => '<span data-sort="' + c.k + '" class="' + (c.num ? 'num' : '') + (sortK === c.k ? ' on' : '') + '" title="Sort by ' + (c.l || 'color') + (c.k === 'order' ? ' (glyph order – drag rows to reorder)' : '') + '">' + esc(c.l) + (sortK === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</span>').join('');
+  $('#fontList .flHead').innerHTML = COLS.map((c) => '<span data-sort="' + c.k + '" draggable="true" class="' + (c.num ? 'num' : '') + (sortK === c.k ? ' on' : '') + '" title="Sort by ' + (c.l || 'color') + (c.k === 'order' ? ' (glyph order – drag rows to reorder)' : '') + '">' + esc(c.l) + (sortK === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</span>').join('');
   $('#fontList .flSpacer').style.height = rows.length * RH + 'px';
   paint(true);
 }
@@ -113,6 +125,17 @@ function onEdit(e) {
   if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
   if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
+  /* weitere Spalten: Produktionsname, Sortiername, Richtung, Tags (Komma), Komponenten (Namen mit Komma) */
+  if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags' }[k]; let val = v;
+    if (k === 'dir') { val = v.toUpperCase(); if (val && !['LTR', 'RTL', 'BIDI'].includes(val)) { toast('Direction is LTR, RTL or BIDI.', 'err'); build(); return; } }
+    if (k === 'prod' && val === (GWI(g.name).production || g.name)) val = '';
+    const ns = k === 'tags' || k === 'dir' ? (app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]) : [g.name];
+    editFont(t.closest('.flRows') ? ({ prod: 'Production Name', sortName: 'Sort Name', dir: 'Direction', tags: 'Tags' })[k] : k, (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; const tv = k === 'tags' ? val.split(/[\s,]+/).filter(Boolean) : val;
+      if (k === 'tags' ? tv.length : tv) x.extra = { ...(x.extra || {}), [key]: tv }; else if (x.extra) { delete x.extra[key]; if (!Object.keys(x.extra).length) delete x.extra; } } }); build(); return; }
+  if (k === 'comps') { const want = v.split(/[\s,]+/).filter(Boolean); const miss = want.filter((n) => !app.font.glyph(n)); if (miss.length) { toast('No glyph named ' + miss.join(', ') + '.', 'err'); build(); return; }
+    editFont('Components', (f) => { const L = f.glyph(g.name).layers[app.master]; if (!L) return; const old = L.components || []; const out = []; const pool = old.slice();
+      for (const n of want) { const i = pool.findIndex((c) => c.ref === n); if (i >= 0) out.push(pool.splice(i, 1)[0]); else { const prev = out[out.length - 1]; const x = prev ? (prev.x || 0) + ((f.glyph(prev.ref).layers[app.master] || {}).width || 0) : 0; out.push({ ref: n, x, y: 0 }); } }
+      L.components = out; }); build(); return; }
   if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
   if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { build(); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); build(); } // Zahl oder Schlüssel (=o, =o+10, n) wie im Info-Feld
 }
@@ -252,12 +275,16 @@ export function initFontList() {
 export { show as showFontList };
 
 // right-click on the list header: show or hide columns
+export function moveColumn(k, to, after) {
+  const cur = (app.settings.listCols || DEF_COLS).slice(); const i = cur.indexOf(k); if (i < 0 || k === to) return; cur.splice(i, 1); let j = cur.indexOf(to); if (j < 0) return; if (after) j++; cur.splice(j, 0, k);
+  app.settings.listCols = cur; saveSettings(); build();
+}
 function colMenu(x, y) {
   let m = document.getElementById('flColMenu'); if (m) m.remove(); m = document.createElement('div'); m.id = 'flColMenu'; m.className = 'feaPop'; m.style.left = x + 'px'; m.style.top = y + 'px';
   const on = new Set(app.settings.listCols || DEF_COLS);
   m.innerHTML = '<div class="feaHead">Columns</div>' + ALL_COLS.map((c) => '<label class="chk"><input type="checkbox" data-col="' + c.k + '"' + (on.has(c.k) ? ' checked' : '') + '> ' + esc(c.l || 'Color') + '</label>').join('') + '<button class="pbtn" data-col-reset>Default</button>';
   document.body.appendChild(m);
-  m.onchange = (e) => { const k = e.target.dataset.col; const cur = new Set(app.settings.listCols || DEF_COLS); if (e.target.checked) cur.add(k); else cur.delete(k); app.settings.listCols = ALL_COLS.map((c) => c.k).filter((q) => cur.has(q)); saveSettings(); build(); };
+  m.onchange = (e) => { const k = e.target.dataset.col; const cur = new Set(app.settings.listCols || DEF_COLS); const prev = (app.settings.listCols || DEF_COLS).slice(); if (e.target.checked) { if (!prev.includes(k)) { const at = ALL_COLS.findIndex((c) => c.k === k); const after = ALL_COLS.slice(0, at).map((c) => c.k).filter((q) => prev.includes(q)).pop(); prev.splice(after ? prev.indexOf(after) + 1 : 0, 0, k); } } else prev.splice(prev.indexOf(k), 1); app.settings.listCols = prev; /* eigene Reihenfolge bleibt */ saveSettings(); build(); };
   m.onclick = (e) => { if (e.target.dataset.colReset != null) { delete app.settings.listCols; saveSettings(); build(); m.remove(); } };
   setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
 }
