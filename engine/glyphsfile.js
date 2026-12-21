@@ -310,6 +310,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (s.color && COLOR_KEYS.includes(s.color)) out.color = COLOR_KEYS.indexOf(s.color);
     if (s.export === false || (name.startsWith('_') && s.export !== true)) out.export = false;
     if (s.note) out.note = String(s.note);
+    if (+s.locked || +(((project.glyphSettings || {})[name] || {}).locked)) out.locked = 1;
     if (s.tags) out.tags = String(s.tags).split(/[ ,]+/).filter(Boolean).sort();
     if (s.productionName) out.production = s.productionName;
     if (s.category) out.category = s.category;
@@ -777,6 +778,7 @@ export function parseGlyphsFile(text, opts = {}) {
     if (g.color !== undefined && typeof g.color === 'number' && COLORS_BY_INDEX[g.color]) s.color = COLORS_BY_INDEX[g.color];
     if (g.export === 0 || g.export === false) s.export = false;
     if (g.note) s.note = g.note;
+    if (+g.locked) s.locked = 1;
     if (g.tags) s.tags = g.tags.join(' ');
     if (g.production) s.productionName = g.production;
     if (g.category) s.category = g.category;

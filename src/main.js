@@ -3,7 +3,7 @@ import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
-import { masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
@@ -24,7 +24,7 @@ import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
-import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
+import { initParts, partsPaletteHTML, registerPartCommands, partInfoHTML } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
 import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
@@ -32,6 +32,7 @@ import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { initPathPlus, transformComponent } from './pathplus.js';
 import { initG2 } from './g2.js';
+import { compAnchors, placeOn } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
@@ -165,7 +166,8 @@ window.addEventListener('ff-context', (e) => {
   else if (d.where === 'font') ids = d.glyph ? ['openGlyph', 'openGlyphNewTab', '-', 'renameGlyph', 'duplicateGlyph', 'toggleExport', 'deleteGlyphs', '-', 'updateGlyphInfo', 'createComposite', '-', 'copyNames', 'addGlyphs'] : ['addGlyphs', 'selectAll'];
   else if (app.sel.size && [...app.sel].every((k) => k[0] === 'g')) ids = ['delete', '-', 'addGuide'];
   else if (app.sel.size) ids = ['cut', 'copy', 'paste', 'duplicate', 'delete', '-', 'toggleSmooth', 'setStart', 'reverse', '-', 'connectNodes', 'closePaths', 'reconnectNodes', 'openCorner', 'sharpenCorner', '-', 'flipH', 'flipV', '-', 'addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'compFromSel'];
-  else ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
+  if (app.sel.size && ids && !d.items && d.where !== 'font' && ![...app.sel].every((k) => k[0] === 'g')) ids = [...ids, '-', 'lockPath', 'focusPath'];
+  else if (!app.sel.size && d.where !== 'font' && !d.items) ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
@@ -241,8 +243,8 @@ function renderInfo() {
     '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
-  let sp = '';
-  if (si) {
+  let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
+  if (!sp && si) {
     const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
     const kk = nSel === 1 && [...app.sel][0].startsWith('k:') ? +[...app.sel][0].split(':')[1] : null; const cc = kk != null && activeLayer() ? activeLayer().components[kk] : null;
     if (cc) { // a single component: like the classic panel – name, position (offset), scale and rotation
@@ -443,7 +445,10 @@ async function paste() {
     for (const a of data.anchors || []) { if (!L.anchors.some((x) => x.name === a.name)) { L.anchors.push(clone(a)); app.sel.add('a:' + (L.anchors.length - 1)); } }
   });
 }
-function selectAllEdit() { const L = activeLayer(); if (!L) return; app.sel.clear(); L.paths.forEach((P, ci) => P.pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i))); L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); changed('sel'); }
+// wie Glyphs: Strg+A wählt zuerst Pfade (und Anker), ein zweites Strg+A auch die Komponenten
+function pathOffE(P, ci) { return !!P.locked || (pathFocus.set != null && pathFocus.glyph === activeGlyphName() && !pathFocus.set.has(ci)); }
+function selectAllEdit() { const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => !pathOffE(P, ci) && P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i))); L.anchors.forEach((_, k) => first.add('a:' + k));
+  const had = first.size && [...first].every((k) => app.sel.has(k)); app.sel = new Set(first); if (!first.size || had) L.components.forEach((_, k) => app.sel.add('k:' + k)); changed('sel'); }
 // Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren
 function transformSel(label, fn) {
   editLayer(label, (L) => {
@@ -583,6 +588,8 @@ function arrowKey(e) {
   }
   if (!H || !hasGlyph()) return false;
   const name = activeGlyphName(); if (!name) return false;
+  if (e.ctrlKey && e.altKey && app.tool === 'text' && curTab().kern === false) { toast('Kerning is off in this tab (button at the bottom).', 'info', 1800); return true; }
+  if (!(e.ctrlKey && e.altKey) && (e.altKey || e.ctrlKey) && curTab().kern === 'locked') { toast('Kerning is locked in this tab: spacing shortcuts are off (button at the bottom).', 'info', 2000); return true; }
   if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
@@ -754,15 +761,19 @@ function realignComponents(onlyUsersOf) {
   editFont('Realign Components', (f) => {
     for (const g of f.glyphs) for (const m of f.masters) { const L = g.layers[m]; if (!L || L.components.length < 2) continue;
       if (onlyUsersOf && !L.components.some((c) => c.ref === onlyUsersOf)) continue;
-      for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; const C = f.glyph(c.ref)?.layers[m]; if (!C) continue;
-        for (const a of C.anchors) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
-          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === want); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
+      for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; if (!f.glyph(c.ref)?.layers[m]) continue;
+        const own = compAnchors(c, m); const ox = +c.x || 0, oy = +c.y || 0; let done = false;
+        for (const a of own) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
+          for (let j = k - 1; j >= 0 && !host; j--) { const ha = compAnchors(L.components[j], m).find((x) => x.name === want); if (ha) host = ha; }
           if (!host) { const ha = L.anchors.find((x) => x.name === want); if (ha) host = ha; }
-          if (host) { const nx = Math.round(host.x - a.x), ny = Math.round(host.y - a.y); if (nx !== +c.x || ny !== +c.y) { c.x = nx; c.y = ny; moved++; } break; } } } }
+          if (host) { placeOn(c, a, host); done = true; break; } }
+        // Basis-Teile wie Glyphs: #entry dieser Komponente auf #exit der vorigen (z. B. n aus _part.stem + _part.arch)
+        if (!done) { const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], m).find((x) => x.name === '#exit'); if (ex) placeOn(c, en, ex); }
+        if (+c.x !== ox || +c.y !== oy) moved++; } }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
 }
-function findAnchorInComps(L, name) { for (const c of L.components) { const A = app.font.layer(c.ref, app.master); const a = A && A.anchors.find((x) => x.name === name); if (a) return { x: a.x + (+c.x || 0), y: a.y + (+c.y || 0) }; } return null; }
+function findAnchorInComps(L, name) { for (const c of L.components) { const a = compAnchors(c, app.master).find((x) => x.name === name); if (a) return { x: a.x, y: a.y }; } return null; }
 function updateMetrics(all) {
   const names = all ? app.font.glyphs.map((g) => g.name) : [activeGlyphName()].filter(Boolean); let n = 0;
   editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
@@ -838,8 +849,6 @@ function registerCommands() {
   cmd('useSelFind', 'Edit', 'Use Selection for Find', '', () => useSel('find'));
   cmd('useSelReplace', 'Edit', 'Use Selection for Replace', '', () => useSel('replace'));
   // Edit › Other wie Glyphs
-  cmd('nextSample', 'Edit', 'Select Next Sample String', '', () => stepSample(1));
-  cmd('prevSample', 'Edit', 'Select Previous Sample String', '', () => stepSample(-1));
   cmd('commentSel', 'Edit', 'Comment Selection', 'Ctrl+/', () => codeLines('comment'), { syn: 'features code' });
   cmd('shiftRight', 'Edit', 'Shift Right', 'Ctrl+]', () => codeLines('right'), { syn: 'indent' });
   cmd('shiftLeft', 'Edit', 'Shift Left', 'Ctrl+[', () => codeLines('left'), { syn: 'outdent' });
@@ -890,7 +899,7 @@ function registerCommands() {
   todo('interpolateBg', 'Path', 'Interpolate with Background');
   const fg = () => app.font.layer(activeGlyphName(), app.master);
   cmd('bgClear', 'Path', 'Clear Background', '', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Clear Background', (L) => { delete L.background; }); app.bgEdit = was; app.sel.clear(); }, { enabled: () => E() && !!(fg() && fg().background) });
-  cmd('metricMagnet', 'View', 'Snap Points to Metric Lines', '', () => { app.settings.metricMagnet = app.settings.metricMagnet === false; saveSettings(); toast(app.settings.metricMagnet === false ? 'Points no longer snap to the metric lines.' : 'Points snap to the metric lines (14 px).', 'ok', 1800); }, { checked: () => app.settings.metricMagnet !== false, syn: 'magnet einrasten metric lines baseline x-height' });
+  cmd('metricMagnet', 'View', 'Snap Points to Metric Lines', '', () => { app.settings.metricMagnet = app.settings.metricMagnet === false; saveSettings(); { const b = document.querySelector('#btnMagnet'); if (b) b.classList.toggle('on', app.settings.metricMagnet !== false); } toast(app.settings.metricMagnet === false ? 'Points no longer snap to the metric lines.' : 'Points snap to the metric lines and overshoot edges (14 px).', 'ok', 1800); }, { checked: () => app.settings.metricMagnet !== false, syn: 'magnet einrasten metric lines baseline x-height' });
   cmd('toggleSmooth', 'Path', 'Toggle Corner / Smooth', 'Enter', toggleSmooth, { enabled: S, when: 'edit' });
   cmd('toggleSmoothKeep', '', 'Toggle Corner / Smooth (keep shape)', 'Alt+Enter', () => editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const q = L.paths[ci].pts[i]; q.smooth = !q.smooth; } }), { enabled: S, when: 'edit' });
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
@@ -953,7 +962,18 @@ function registerCommands() {
   cmd('zoomFit', 'View', 'Zoom to Active Layer', 'Ctrl+0', () => { fitView(curTab()); drawEdit(); }, { enabled: isEdit });
   cmd('zoomActual', 'View', 'Zoom to Actual Size', 'Ctrl+Alt+0', () => { const t = curTab(); if (t.view) { zoomBy(app.font.project.unitsPerEm / 1000 / t.view.s * 0.1); } }, { enabled: isEdit });
   cmd('newTab', 'View', 'New Tab', 'Ctrl+T', () => { const n = isFont() && app.fontSel.size ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; openEdit(n, true); setTool('text'); });
+  const selPaths = () => { const L = activeLayer(); const out = new Set(); if (!L) return out; for (const k of app.sel) { const t = k.split(':'); if ((t[0] === 'n' || t[0] === 'h') && L.paths[+t[1]]) out.add(+t[1]); } return out; };
+  cmd('lockPath', 'Path', 'Lock Path', '', () => { const ps = selPaths(); editLayer('Lock Path', (L) => { for (const ci of ps) L.paths[ci].locked = true; }); app.sel.clear(); changed('sel'); toast(ps.size + ' path(s) locked. Path › Unlock All Paths makes them editable again.', 'ok', 2200); }, { enabled: () => isEdit() && selPaths().size > 0, syn: 'sperren lock schloss' });
+  cmd('unlockPaths', 'Path', 'Unlock All Paths', '', () => editLayer('Unlock Paths', (L) => { L.paths.forEach((P) => { delete P.locked; }); }), { enabled: () => { const L = isEdit() && activeLayer(); return !!(L && L.paths.some((P) => P.locked)); }, syn: 'entsperren unlock' });
+  cmd('focusPath', 'Path', 'Focus on Selected Path', '', () => { pathFocus.glyph = activeGlyphName(); pathFocus.set = selPaths(); app.sel.clear(); changed('sel'); toast('Only the focused path can be edited. Path › Clear Focus shows all again.', 'info', 2200); }, { enabled: () => isEdit() && selPaths().size > 0, syn: 'fokus isolieren isolate' });
+  cmd('clearFocus', 'Path', 'Clear Focus', '', () => { pathFocus.set = null; pathFocus.glyph = null; changed('sel'); }, { enabled: () => pathFocus.set != null, syn: 'fokus aufheben' });
+  const lockTargets = () => (isFont() ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []).map((n) => app.font.glyph(n)).filter(Boolean);
+  cmd('lockGlyph', 'Glyph', () => (lockTargets().some((g) => g.extra && +g.extra.locked) ? 'Unlock Glyph' : 'Lock Glyph'), '', () => { const gs = lockTargets(); const on = !gs.some((g) => g.extra && +g.extra.locked); editFont(on ? 'Lock Glyph' : 'Unlock Glyph', () => { for (const g of gs) { const ex = { ...(g.extra || {}) }; if (on) ex.locked = 1; else delete ex.locked; g.extra = ex; } }); toast(on ? 'Locked: the outlines cannot be changed by accident.' : 'Unlocked.', 'ok', 1800); }, { enabled: () => lockTargets().length > 0, checked: () => lockTargets().some((g) => g.extra && +g.extra.locked), syn: 'sperren schloss glyphe lock' });
   cmd('closeTab', 'View', 'Close Tab', 'Ctrl+Shift+W', () => closeTab(app.tab), { enabled: isEdit });
+  cmd('closeOtherTabs', '', 'Close Other Tabs', 'Alt+Shift+W', () => { const keep = app.tabs[app.tab]; for (let i = app.tabs.length - 1; i >= 0; i--) if (app.tabs[i] !== keep && app.tabs[i].type !== 'font') closeTab(i); showTab(app.tabs.indexOf(keep)); }, { enabled: () => app.tabs.filter((t) => t.type !== 'font').length > 1, syn: 'alle anderen tabs schließen' });
+  cmd('reopenTab', '', 'Reopen Closed Tab', 'Ctrl+Alt+Shift+W', () => { const t = closedTabs.pop(); if (!t) return; app.tabs.push(t); showTab(app.tabs.length - 1); }, { enabled: () => closedTabs.length > 0, syn: 'tab wiederherstellen restore' });
+  cmd('nextTab', 'View', 'Next Tab', 'Ctrl+Tab', () => showTab((app.tab + 1) % app.tabs.length), { enabled: () => app.tabs.length > 1 });
+  cmd('prevTab', 'View', 'Previous Tab', 'Ctrl+Shift+Tab', () => showTab((app.tab - 1 + app.tabs.length) % app.tabs.length), { enabled: () => app.tabs.length > 1 });
   cmd('fontTab', 'View', 'Show Font Overview', '', () => showTab(0));
   cmd('nextGlyph', 'View', 'Show Next Glyph', 'End,PageDown', () => stepGlyph(1), { enabled: isEdit });
   cmd('prevGlyph', 'View', 'Show Previous Glyph', 'Home,PageUp', () => stepGlyph(-1), { enabled: isEdit });
@@ -1000,7 +1020,9 @@ function registerCommands() {
   todo('textPreview', 'Window', 'Text Preview');
   // Kerning at the text cursor (no menu, but shortcuts + command search)
   const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
-  const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair();
+  const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair() && curTab().kern !== false;
+  const KM = { true: 'On', false: 'Off', locked: 'Locked' };
+  cmd('kernMode', 'View', () => 'Kerning: ' + KM[String(isEdit() ? curTab().kern ?? true : true)], '', () => { const t = curTab(); const cur = t.kern ?? true; t.kern = cur === true ? false : cur === false ? 'locked' : true; changed('text'); toast(t.kern === false ? 'Kerning off in this tab: no kerning shown, kerning shortcuts are off.' : t.kern === 'locked' ? 'Kerning locked: kerning is shown, spacing shortcuts are off so you only change kerning.' : 'Kerning on.', 'info', 2600); }, { enabled: isEdit, syn: 'kerning modus aus an gesperrt locked' });
   for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowLeft', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowRight', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowLeft', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowRight', 10]])
     cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
@@ -1015,10 +1037,10 @@ function registerCommands() {
 export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteSpecial', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
-  Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables'],
-  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints'],
+  Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph'],
+  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate'],
-  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', '-', 'showPathErrors', '-', 'metricMagnet'],
+  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', '-', 'showPathErrors', '-', 'metricMagnet'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
   Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint'],
   Help: ['shortcuts', 'palette2'],
@@ -1210,7 +1232,8 @@ function resetAnchors() { editLayer('Reset Anchors', (L) => { L.anchors = []; })
 // ---- Path ----
 function roundCoords() { editLayer('Round Coordinates', (L) => { for (const P of L.paths) for (const q of P.pts) for (const k of ['a', 'l', 'r']) q[k] = [Math.round(q[k][0]), Math.round(q[k][1])]; for (const a of L.anchors) { a.x = Math.round(a.x); a.y = Math.round(a.y); } }); }
 function alignSelection() { const si = selectionInfo(); if (!si) return; align(si.x1 - si.x0 < si.y1 - si.y0 ? 'cx' : 'cy'); }
-function closeTab(i) { if (app.tabs[i].type === 'font') return; app.tabs.splice(i, 1); showTab(Math.min(i, app.tabs.length - 1) === 0 && app.tabs.length > 1 ? Math.min(i, app.tabs.length - 1) : Math.max(0, i - 1)); }
+const closedTabs = []; /* zuletzt geschlossene Tabs (Strg+Alt+Umschalt+W holt sie zurück) */
+function closeTab(i) { if (app.tabs[i].type === 'font') return; closedTabs.push(JSON.parse(JSON.stringify(app.tabs[i]))); if (closedTabs.length > 20) closedTabs.shift(); app.tabs.splice(i, 1); showTab(Math.min(i, app.tabs.length - 1) === 0 && app.tabs.length > 1 ? Math.min(i, app.tabs.length - 1) : Math.max(0, i - 1)); }
 async function showShortcuts() {
   const rows = commands.filter((c) => c.keys && c.menu).map((c) => '<div style="display:flex;justify-content:space-between;gap:20px;padding:2px 0"><span>' + esc(typeof c.label === 'function' ? c.label() : c.label) + '</span><span class="muted">' + esc(c.keys.split(',').map(prettyKeys).join(' / ')) + '</span></div>').join('');
   await dialog('Keyboard Shortcuts', '<div style="max-height:60vh;overflow:auto;font-size:12px">' + rows + '<div class="hint" style="margin-top:10px">Arrow keys move by 1 unit, with Shift by 10, with Ctrl by 100. Tab selects the next point. Hold Space: preview and move the view.</div></div>', [{ label: 'Close', primary: true }]);
@@ -1240,10 +1263,12 @@ function onKey(e) {
     if (e.key === 'Escape') { setTool('select'); e.preventDefault(); return; }
     if (textKey(e)) { e.preventDefault(); return; }
   }
+  if (isEdit() && e.key === ' ' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) setSpace(true, e.altKey ? 'out' : 'in'); return; } /* Strg+Leertaste = Zoom, mit Alt verkleinern (wie Glyphs) */
   if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
   if (isEdit() && !e.ctrlKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = e.shiftKey ? (+app.font.project.shiftStep || 10) : (+app.font.project.nudgeStep || 1); nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
   if (isEdit() && e.ctrlKey && !e.altKey && /^Arrow/.test(e.key) && app.sel.size) { e.preventDefault(); const s = +app.font.project.bigStep || 100; nudge(e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0, e.key === 'ArrowUp' ? s : e.key === 'ArrowDown' ? -s : 0); return; }
+  if (e.key === 'Tab' && e.ctrlKey) { e.preventDefault(); runCmd(e.shiftKey ? 'prevTab' : 'nextTab'); return; }
   if (isEdit() && e.key === 'Tab') { e.preventDefault(); tabNode(e.shiftKey ? -1 : 1); return; }
   KEYS = KEYS || keyMap(); const list = KEYS.get(combo); if (!list) return;
   const c = list.find((x) => (!x.tool || isEdit()) && (!x.when || (x.when === 'edit' ? isEdit() : isFont())) && (!x.enabled || x.enabled())) || null;
@@ -1253,6 +1278,7 @@ function onKey(e) {
 }
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
 function tabNode(d) {
+  { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && cur[0][0] === 'k' && L0.components.length) { const k = +cur[0].split(':')[1]; app.sel = new Set(['k:' + ((k + d + L0.components.length) % L0.components.length)]); changed('sel'); return; } } // Komponente gewählt: Tab wechselt zur nächsten (wie Glyphs)
   // wie Glyphs: Punkte und Griffe in Pfadreihenfolge (auch Null-Griffe an Kurven), Umschalt+Tab rückwärts
   const L = activeLayer(); if (!L) return; const all = []; const eq = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
   L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => { const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
@@ -1305,7 +1331,7 @@ function renderStatus() {
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
-  $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); $('#zoomLabel').textContent = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : '';
 }
@@ -1326,7 +1352,7 @@ function bind() {
     for (const ev of ['mouseup', 'mouseleave']) $('#tools').addEventListener(ev, () => { if (lp) { clearTimeout(lp); lp = null; } }); }
   $('#tools').addEventListener('contextmenu', (e) => { const b = e.target.closest('[data-tool="shape"]'); if (!b) return; e.preventDefault(); const pick = (k) => () => { app.settings.shapeKind = k; saveSettings(); setTool('shape'); };
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML([{ label: 'Rectangle', checked: app.settings.shapeKind !== 'oval', run: pick('rect') }, { label: 'Oval', checked: app.settings.shapeKind === 'oval', run: pick('oval') }]); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; });
-  $('#tabs').addEventListener('click', (e) => { const x = e.target.closest('[data-close]'); if (x) { closeTab(+x.dataset.close); return; } if (e.target.closest('[data-newtab]')) { runCmd('newTab'); return; } const b = e.target.closest('[data-tab]'); if (b) showTab(+b.dataset.tab); });
+  $('#tabs').addEventListener('click', (e) => { const x = e.target.closest('[data-close]'); if (x) { if (e.altKey) { showTab(+x.dataset.close); runCmd('closeOtherTabs'); return; } closeTab(+x.dataset.close); return; } if (e.target.closest('[data-newtab]')) { runCmd('newTab'); return; } const b = e.target.closest('[data-tab]'); if (b) showTab(+b.dataset.tab); });
   $('#tabs').addEventListener('auxclick', (e) => { const b = e.target.closest('[data-tab]'); if (b && e.button === 1) closeTab(+b.dataset.tab); });
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-cmd]'); if (b && !b.closest('.pop')) runCmd(b.dataset.cmd); });
   $('#previewModes').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; app.settings.previewMode = b.dataset.pm; saveSettings(); drawPreview(); });

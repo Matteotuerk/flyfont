@@ -1,6 +1,8 @@
 // Ductus – Komponenten-Extras wie im Glyphs-3-Info-Feld und in der Seitenleiste:
 // Schrägstellung (slant), Bezugspunkt 3×3 mit Position/Größe der Komponente, Kästchen Mask und Reverse.
-import { app, activeLayer, editLayer, toast, hooks, cmdById } from './app.js';
+import { app, activeLayer, editLayer, editFont, toast, hooks, cmd, cmdById } from './app.js';
+import { compAnchors } from './compview.js';
+import { hostAnchors, attachTo } from './anchors.js';
 import { compMatrix, transformPath, pathsBounds } from './model.js';
 import { dialog } from './main.js';
 
@@ -19,6 +21,10 @@ const refOf = (b, o) => [b.xMin + (b.xMax - b.xMin) * (o % 3) / 2, b.yMax - (b.y
 export function compInfoExtra(c, f) {
   const sl = c.slant ? +c.slant[0] || 0 : 0;
   let h = f('ib_cslant', '⫽', fmt(sl) + '°', { title: 'Slant in degrees (positive leans to the right)' });
+  { // wie Glyphs: gibt es mehrere passende Anker (top, top_viet, top_2 …), wählt ein Menü im Info-Feld den Anker
+    const L = activeLayer(), k = selComps()[0]; const own = compAnchors(c, app.master).filter((a) => a.name[0] === '_').map((a) => a.name.slice(1));
+    const hosts = k == null ? [] : hostAnchors(L, k).filter((a) => own.some((o) => a.name === o || a.name.startsWith(o + '_'))); const cur = c.anchor || own.find((o) => hosts.some((a) => a.name === o)) || '';
+    if (hosts.length > 1) h += '<label class="ib-f wide" title="Anchor the component is attached to"><span>⚓</span><select id="ib_canchor">' + [...new Set(hosts.map((a) => a.name))].map((n) => '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>'; }
   const b = compBounds(c); if (!b) return h;
   const o = origin(); const r = refOf(b, o);
   h += '<div class="ib-refrow"><span class="ib-ref" title="Reference point for X/Y and for W/H of the component">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === o ? 'on' : '') + '"></button>').join('') + '</span><span>Position and size</span></div>' +
@@ -28,6 +34,7 @@ export function compInfoExtra(c, f) {
 }
 // Eingaben aus diesen Feldern; true = erledigt
 export function compInfoChange(id, v) {
+  if (id === 'ib_canchor') { attachTo(v); return true; }
   if (!/^ib_c(slant|bx|by|bw|bh)$/.test(id)) return false;
   const k = selComps()[0]; if (k == null) return true;
   const num = parseFloat(String(v).replace(',', '.').replace(/[%°]/g, '')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return true; }
@@ -91,7 +98,8 @@ function pick(i) { const g = hits[i]; const inp = document.getElementById('ib_cr
 let init = false;
 export function initCompAttr() {
   hooks.palettes.push(compPalette);
-  const ac = cmdById.get('addComponent'); if (ac) ac.run = addComponentPicker;
+  const ac = cmdById.get('addComponent'); if (ac) ac.run = () => addComponentPicker(false);
+  cmd('addComponentAll', '', 'Add Component in all Masters', 'Ctrl+Alt+Shift+C', () => addComponentPicker(true), { enabled: ac && ac.enabled, syn: 'component all masters' });
   if (init) return; init = true;
   const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
   document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });
@@ -106,12 +114,12 @@ export function initCompAttr() {
 }
 
 // Glyph › Add Component (Strg+Umschalt+C) wie Glyphs: Suchfeld mit Trefferliste (Vorschau, Unicode), auch ein Zeichen eintippen (ü)
-function anchorHost(L, nm) {
+function anchorHost(L, nm, m = app.master) {
   const a = L.anchors.find((b) => b.name === nm); if (a) return a;
-  for (let j = L.components.length - 1; j >= 0; j--) { const c = L.components[j]; const C = app.font.layer(c.ref, app.master); const h = C && C.anchors.find((b) => b.name === nm); if (h) return { x: h.x + (+c.x || 0), y: h.y + (+c.y || 0) }; }
+  for (let j = L.components.length - 1; j >= 0; j--) { const h = compAnchors(L.components[j], m).find((b) => b.name === nm); if (h) return h; }
   return null;
 }
-export async function addComponentPicker() {
+export async function addComponentPicker(allMasters = false) {
   const t = app.tabs[app.tab]; const self = t && t.text ? t.text[t.active] : null; if (!self || !app.font.glyph(self)) return;
   let list = [], hi = 0;
   const find = (q) => { q = q.trim(); const byChar = [...q].length === 1 ? app.font.glyphForChar(q) : null; const ql = q.toLowerCase();
@@ -127,10 +135,14 @@ export async function addComponentPicker() {
     { onInput: (e) => { if (e.target.id === 'acSearch') { list = find(e.target.value); hi = 0; render(); } } });
   document.removeEventListener('keydown', onKey, true); document.removeEventListener('click', onClick);
   if (r !== 'ok' || !list[hi]) return; const ref = list[hi].name;
-  editLayer('Add Component', (L) => {
-    const C = app.font.layer(ref, app.master); let x = 0, y = 0;
-    for (const a of C.anchors) if (a.name[0] === '_') { const h = anchorHost(L, a.name.slice(1)); if (h) { x = h.x - a.x; y = h.y - a.y; break; } }
-    L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (!L.paths.length && L.components.length === 1) L.width = C.width; app.sel.clear(); app.sel.add('k:' + (L.components.length - 1));
-  });
-  toast('Component “' + ref + '” added.', 'ok');
+  const put = (L, m) => {
+    const C = app.font.layer(ref, m); let x = 0, y = 0; if (!C) return;
+    for (const a of C.anchors) if (a.name[0] === '_') { const h = anchorHost(L, a.name.slice(1), m); if (h) { x = h.x - a.x; y = h.y - a.y; break; } }
+    L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (!L.paths.length && L.components.length === 1) L.width = C.width;
+  };
+  if (allMasters) { // wie Glyphs mit Alt: in allen Mastern (Strg+Alt+Umschalt+C)
+    editFont('Add Component', (f) => { const g = f.glyph(self); for (const m of f.masters) if (g.layers[m]) put(g.layers[m], m); });
+  } else editLayer('Add Component', (L) => put(L, app.master));
+  { const L = activeLayer(); app.sel.clear(); app.sel.add('k:' + (L.components.length - 1)); }
+  toast('Component “' + ref + '” added' + (allMasters ? ' in all masters.' : '.'), 'ok');
 }
