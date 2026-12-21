@@ -308,6 +308,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (ml) out.metricLeft = ml; if (mr) out.metricRight = mr; if (mw) out.metricWidth = mw;
     if (s.color && COLOR_KEYS.includes(s.color)) out.color = COLOR_KEYS.indexOf(s.color);
     if (s.export === false || (name.startsWith('_') && s.export !== true)) out.export = false;
+    if (s.locked) out.locked = 1; // Glyphe gesperrt (Kontextmenü Locked)
     if (s.note) out.note = String(s.note);
     if (s.tags) out.tags = String(s.tags).split(/[ ,]+/).filter(Boolean).sort();
     if (s.productionName) out.production = s.productionName;
@@ -773,6 +774,7 @@ export function parseGlyphsFile(text, opts = {}) {
     if (g.kernRight || g.rightKerningGroup) s.rightGroup = g.kernRight || g.rightKerningGroup;
     const ml = keyFromGlyphs(g.metricLeft || g.leftMetricsKey), mr = keyFromGlyphs(g.metricRight || g.rightMetricsKey), mw = keyFromGlyphs(g.metricWidth || g.widthMetricsKey);
     if (g.color !== undefined && typeof g.color === 'number' && COLORS_BY_INDEX[g.color]) s.color = COLORS_BY_INDEX[g.color];
+    if (+g.locked) s.locked = true;
     if (g.export === 0 || g.export === false) s.export = false;
     if (g.note) s.note = g.note;
     if (g.tags) s.tags = g.tags.join(' ');

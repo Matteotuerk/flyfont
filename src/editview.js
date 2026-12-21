@@ -37,6 +37,8 @@ const C = {
   comp: 'rgba(110,112,125,0.38)', compSel: 'rgba(47,111,223,0.30)', band: 'rgba(47,111,223,0.10)', bandLine: 'rgba(47,111,223,0.6)', caret: '#2f6fdf',
 };
 
+// gesperrte Pfade (Lock Path) und gesperrte Glyphen (Locked) lassen sich nicht anklicken oder aufziehen
+const pLocked = (P) => { if (P.locked) return true; const n = activeGlyphName(); const g = n && app.font.glyph(n); return !!(g && g.extra && g.extra.locked); };
 function itemKey(it) { return tabKey(curTab(), it.i) || app.master; }
 export function initEditView() {
   wrap = document.getElementById('editWrap'); cv = document.getElementById('editCanvas'); ctx = cv.getContext('2d');
@@ -442,21 +444,21 @@ const tol = () => 7 / V().s;
 function hit(p, opts = {}) {
   const L = activeLayer(); if (!L) return null; const r = tol();
   let best = null; const take = (h, d) => { if (d <= r && (!best || d < best.d)) best = { ...h, d }; };
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => take({ type: 'node', ci, i }, len(sub(q.a, p)))));
+  L.paths.forEach((Pp, ci) => !pLocked(Pp) && Pp.pts.forEach((q, i) => take({ type: 'node', ci, i }, len(sub(q.a, p)))));
   if (best) return best;
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) take({ type: 'handle', ci, i, s }, len(sub(q[s], p))); }));
+  L.paths.forEach((Pp, ci) => !pLocked(Pp) && Pp.pts.forEach((q, i) => { for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) take({ type: 'handle', ci, i, s }, len(sub(q[s], p))); }));
   if (best) return best;
   L.anchors.forEach((a, k) => take({ type: 'anchor', k }, len(sub([a.x, a.y], p))));
   if (best) return best;
   if (opts.noSeg) return null;
-  L.paths.forEach((Pp, ci) => { for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
+  L.paths.forEach((Pp, ci) => { if (pLocked(Pp)) return; for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
   if (best) return best;
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
   for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
-  for (let ci = L.paths.length - 1; ci >= 0; ci--) { const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
+  for (let ci = L.paths.length - 1; ci >= 0; ci--) { if (pLocked(L.paths[ci])) continue; const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
   return null;
 }
 function isIn(pp, pt) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const r = ctx.isPointInPath(pp, pt[0], pt[1]); ctx.restore(); return r; }
@@ -727,7 +729,7 @@ function bandSelect(d, shift, nodesOnly) {
   const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
   const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
   app.sel = new Set(shift ? d.base : []);
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
+  L.paths.forEach((Pp, ci) => !pLocked(Pp) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
   L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }

@@ -118,6 +118,7 @@ const PER_MASTER_RERUN = new Set(['Break Path', 'Open Corners', 'Reconnect Nodes
 // Änderung an der aktiven Ebene mit Rückgängig
 export function editLayer(label, fn) {
   const name = activeGlyphName(); if (!name) return false;
+  { const g0 = app.font.glyph(name); if (g0 && g0.extra && g0.extra.locked) { toast('This glyph is locked. Right-click › Locked unlocks it.', 'info', 2500); return false; } } // Glyph › Locked wie Glyphs
   const before = snapshotLayer(name, app.master); const L = activeLayer();
   const sel0 = [...app.sel]; const r = fn(L); const sel1 = [...app.sel];
   let others = null;
