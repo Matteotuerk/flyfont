@@ -39,6 +39,7 @@ import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
 import { initScaler } from './scaler.js';
 import { initAngled } from './angledhandles.js';
 import { initTTTool, TT_TOOL, TT_ICON } from './ttinstrtool.js';
+import { pairStems } from './ttinstruct.js';
 import { initAutoSpacer } from './autospacer.js';
 import { initWordOMat } from './wordomat.js';
 import { initSmartHandles } from './smarthandles.js';
@@ -981,7 +982,7 @@ function registerCommands() {
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
   cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => reconnectNodes('Sharpen Corner'), { enabled: () => S() && selNodes().length >= 2 });
-  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && selNodes().length === 2, syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && selNodes().length === 2, syn: 'stem hint hinting' });
+  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' });
   cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
   cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
   cmd('rotL', 'Path', 'Rotate 90° Left', '', () => rotate(90), { enabled: E });
@@ -1301,8 +1302,9 @@ async function compFromSelDlg() {
 }
 // Stamm-Hint zwischen zwei gewählten Punkten (wie Glyphs: Kontextmenü › Add Horizontal/Vertical Hint), je Ebene
 function addStemHint(horiz) {
-  const sn = selNodes(); if (sn.length !== 2) return toast('Select exactly two points (both edges of a stem).', 'warn');
-  editLayer(horiz ? 'Add Horizontal Hint' : 'Add Vertical Hint', (L) => { L.hints = (L.hints || []).concat([{ h: horiz, o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }]); });
+  const sn = selNodes(); if (sn.length < 2) return toast('Select two points (both edges of a stem), or several pairs.', 'warn');
+  const prs = sn.length === 2 ? [[sn[0], sn[1]]] : pairStems(activeLayer(), sn, horiz); /* mehrere Punktpaare wie Glyphs */
+  editLayer(horiz ? 'Add Horizontal Hint' : 'Add Vertical Hint', (L) => { L.hints = (L.hints || []).concat(prs.map(([o, t]) => ({ h: horiz, o: o.slice(0, 2), t: t.slice(0, 2) }))); });
   toast((horiz ? 'Horizontal' : 'Vertical') + ' hint added. It is used for PostScript (CFF) hinting on export.', 'ok', 2500);
 }
 function resetAnchors() { editLayer('Reset Anchors', (L) => { L.anchors = []; }); autoAnchors(); }

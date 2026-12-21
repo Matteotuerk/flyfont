@@ -49,7 +49,7 @@ const G1 = ['addCorner', 'openCorner', 'sharpenCorner', 'lockPath', 'reverseSele
 const G2 = ['setStart', 'reverse'];
 const G3 = ['addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'psAutohint'];
 const DROP = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'showInFontView', 'copyNames', 'selectAll']);
-const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus']);
+const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus', 'addPenPoint', 'removePenPoint']);
 function glyphsOrder(d, ids) {
   if (d.items || d.where !== 'edit' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids;
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));

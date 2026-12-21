@@ -60,8 +60,8 @@ function addShift(dir) {
   editLayer('Add TrueType Shift', (L2) => { L2.hints = L2.hints || []; for (const t of targets) if (!L2.hints.some((h) => h.tt === 'shift' && !!h.h === dir && same(h.t, t))) L2.hints.push({ tt: 'shift', h: dir, o: o.slice(0, 2), t: t.slice(0, 2) }); });
 }
 function addStems(dir) {
-  const sn = selPts(); if (sn.length === 2) return addTT('stem', dir);
-  toast('Select exactly two points for a stem: the first one is the origin, the arrow points to the second.', 'warn', 3500);
+  const sn = selPts(); if (sn.length >= 2) return addTT('stem', dir); /* mehr als zwei Punkte: paarweise mehrere Stämme */
+  toast('Select two points for a stem (the first one is the origin), or several pairs at once.', 'warn', 3500);
 }
 function removeSel() {
   if (ttUI.sel == null) return false; const k = ttUI.sel; ttUI.sel = null;
