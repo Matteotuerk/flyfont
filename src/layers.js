@@ -114,6 +114,10 @@ export async function addIntermediateLayer(locs) {
   { const vm = virtualMasters(app.font.project).find((v) => !g.layers[braceKey(v.locs)]); if (vm && !locs) { mid.length = 0; mid.push(...vm.locs); } } /* Virtual Master: dort fehlt die Ebene noch */
   if (!locs) locs = await locDialog('Add Intermediate Layer', mid, 'Where in the design space should this glyph get an extra drawing? The new layer is interpolated there right away, so you can start correcting it.');
   if (!locs || locs.some((v) => isNaN(v))) return;
+  { const ak = activeKey && activeKey(); const bi = ak && GW.bracketInfo(ak); if (bi && !bi.brace) { /* aktive Wechsel-Ebene: Zwischen-Ebene der Wechsel-Form (Handbuch E49) */
+    const key2 = ak.replace(/\s*\[/, ' ' + braceKey(locs) + ' ['); if (g.layers[key2]) { selectLayer(key2); return; }
+    change('Add Intermediate Layer', name, (gg) => { const L = clone(gg.layers[ak]); L.meta = { kind: 'bracket', master: bi.master }; gg.layers[key2] = L; });
+    selectLayer(key2); toast('Intermediate layer ' + braceKey(locs) + ' of the alternate “' + layerLabel(g, ak) + '” added. It only counts where the alternate is active.', 'ok', 5000); return; } }
   const key = braceKey(locs); if (g.layers[key]) { selectLayer(key); toast('This glyph already has a layer at ' + key + '.', 'info'); return; }
   const ip = interpolateGlyph(name, locs);
   change('Add Intermediate Layer', name, (gg) => { const L = clone(ip && ip.layer ? ip.layer : gg.layers[app.master]); L.meta = { kind: 'brace', master: app.master }; gg.layers[key] = L; });

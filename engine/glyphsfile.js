@@ -230,6 +230,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
       const rule = {}; if (bi.min !== -Infinity) rule.min = bi.min; if (bi.max !== Infinity) rule.max = bi.max;
       const axisRules = bi.rules && multi ? project.axes.map((ax) => { const r = bi.rules.find((x) => x.tag.trim() === (ax.tag || 'wght').trim()); const o = {}; if (r && r.min !== -Infinity) o.min = r.min; if (r && r.max !== Infinity) o.max = r.max; return o; }) : [rule];
       spBuilds[key] = { b: buildFont({ ...lite, glyphSettings: gs2 }, raws2, { instance: { name: key, loc: masters[mi].loc, locs: masters[mi].locs } }), mi, name: '[' + (rule.min !== undefined ? fmt(rule.min) : '') + (rule.max !== undefined ? '‹' + fmt(rule.max) : '') + ']', attr: { axisRules } };
+      if (bi.brace) { const bl = bi.brace.slice(); if (multi) { const m0 = masters[mi].locs || [masters[mi].loc]; while (bl.length < project.axes.length) bl.push(m0[bl.length] || 0); } spBuilds[key].attr.coordinates = multi ? bl : [bl[0]]; spBuilds[key].name += ' {' + (multi ? bl : [bl[0]]).map(fmt).join(', ') + '}'; }
     }
   });
   const order = builds[0].glyphs.map((g) => g.name);
@@ -606,6 +607,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const specialOf = (L) => {
     if (!L.associatedMasterId) return null;
     const nm = String(L.name || ''); const at = L.attr || {};
+    if (at.coordinates && at.axisRules) { const r = specialOf({ ...L, name: nm.replace(/\{[^}]*\}/g, ''), attr: { ...at, coordinates: undefined } }); if (r && r.kind === 'bracket') { r.brace = [].concat(at.coordinates).map(Number); return r; } } /* Wechsel- und zugleich Zwischen-Ebene */
     if (at.coordinates || /\{/.test(nm)) { const cs = at.coordinates ? [].concat(at.coordinates).map(Number) : ((/\{([^}]*)\}/.exec(nm) || [])[1] || '').split(',').map((x) => parseFloat(x)); const c = cs[0]; return isNaN(c) ? null : { kind: 'brace', loc: c, locs: cs.filter((x) => !isNaN(x)) }; }
     if (at.axisRules || /[\[\]]\s*-?\d/.test(nm)) {
       let min = null, max = null;
@@ -620,8 +622,8 @@ export function parseGlyphsFile(text, opts = {}) {
   };
   const fmtNum = (v) => String(Math.round(v * 1000) / 1000);
   const braceFull = (sp, masterName) => { const l = (sp.locs || [sp.loc]).slice(); if (axes.length > 1) { const mm = masters.find((x) => x.name === masterName); const ml = mm ? masterLocs(mm) : []; while (l.length < axes.length) l.push(ml[l.length] !== undefined ? ml[l.length] : 0); } return l; };
-  const specialKey = (sp, masterName) => sp.kind === 'brace' ? '{' + (axes.length > 1 ? braceFull(sp, masterName).map(fmtNum).join(', ') : fmtNum(sp.loc)) + '}' : masterName + ' [' + (sp.rules ? sp.rules.map((r) => r.tag.trim() + ' ' + (r.min != null ? fmtNum(r.min) : '') + (r.max != null ? '‹' + fmtNum(r.max) : '')).join('; ') : (sp.min != null ? fmtNum(sp.min) : '') + (sp.max != null ? '‹' + fmtNum(sp.max) : '')) + ']';
-  const sameSpecial = (a, b) => a && b && a.kind === b.kind && (a.kind === 'brace' ? (a.locs || [a.loc]).join() === (b.locs || [b.loc]).join() : a.min === b.min && a.max === b.max && JSON.stringify(a.rules || null) === JSON.stringify(b.rules || null));
+  const specialKey = (sp, masterName) => sp.kind === 'brace' ? '{' + (axes.length > 1 ? braceFull(sp, masterName).map(fmtNum).join(', ') : fmtNum(sp.loc)) + '}' : masterName + (sp.brace ? ' {' + braceFull({ locs: sp.brace }, masterName).map(fmtNum).join(', ') + '}' : '') + ' [' + (sp.rules ? sp.rules.map((r) => r.tag.trim() + ' ' + (r.min != null ? fmtNum(r.min) : '') + (r.max != null ? '‹' + fmtNum(r.max) : '')).join('; ') : (sp.min != null ? fmtNum(sp.min) : '') + (sp.max != null ? '‹' + fmtNum(sp.max) : '')) + ']';
+  const sameSpecial = (a, b) => a && b && a.kind === b.kind && (a.kind === 'brace' ? (a.locs || [a.loc]).join() === (b.locs || [b.loc]).join() : a.min === b.min && a.max === b.max && JSON.stringify(a.rules || null) === JSON.stringify(b.rules || null) && JSON.stringify(a.brace || null) === JSON.stringify(b.brace || null));
   // sel: Glyphe -> Ebene (Master-Ebene oder passende Brace-/Bracket-Ebene)
   const selFor = (mid, sp) => (gg) => {
     if (sp) { const L = (gg.layers || []).find((l) => l.associatedMasterId === mid && sameSpecial(specialOf(l), sp)) || (sp.kind === 'brace' && (gg.layers || []).find((l) => l.associatedMasterId && sameSpecial(specialOf(l), sp))); if (L) return L; }

@@ -220,7 +220,10 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   const anchors = (base.anchors || []).map((a) => ({ name: a.name, x: nx(), y: nx() }));
   return { ...base, contours, anchors, width: base.width != null ? nx() : base.width };
 }
-export function bracketInfo(name) {
+// Wechsel-Ebene, die zugleich Zwischen-Ebene ist (Handbuch E49): „Master {150} [600‹]“ → brace [150]
+const braceOfMaster = (o) => { const b = /^(.*?)\s*\{\s*(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*)\s*\}\s*$/.exec(o.master); if (b) { o.master = b[1].trim(); o.brace = b[2].split(',').map((x) => +x.trim()); } return o; };
+export function bracketInfo(name) { const r = bracketInfo0(name); return r ? braceOfMaster(r) : r; }
+function bracketInfo0(name) {
   let m = BRACKET_RE.exec(name);
   if (m) return { master: m[1].trim(), min: m[2] != null ? +m[2] : -Infinity, max: m[3] != null ? +m[3] : Infinity };
   m = BRACKET_AX_RE.exec(name); if (!m) return null;
@@ -236,11 +239,11 @@ export function bracketActive(b, value) {
   return v >= b.min && v <= b.max;
 }
 export function specialLayersOf(raw) {
-  const out = { braces: [], brackets: [] };
+  const out = { braces: [], brackets: [], braceAlts: [] };
   for (const k in raw.layers || {}) {
     const L = raw.layers[k]; if (!L || !(L.contours || []).length && !(L.anchors || []).length) continue;
     const b = braceLocs(k); if (b) { out.braces.push({ name: k, loc: b[0], locs: b }); continue; }
-    const r = bracketInfo(k); if (r) out.brackets.push({ name: k, ...r });
+    const r = bracketInfo(k); if (r) { if (r.brace) out.braceAlts.push({ name: k, ...r, loc: r.brace[0], locs: r.brace }); else out.brackets.push({ name: k, ...r }); }
   }
   return out;
 }
@@ -251,6 +254,10 @@ export function interpolateRaw(raw, masters, value, warnings, noBrackets) {
     // aktive Bracket-Ebenen ersetzen die Master-Ebene gleichen Namens
     const active = sp.brackets.filter((b) => bracketActive(b, value));
     if (active.length) { layers = Object.assign({}, layers); for (const b of active) if (layers[b.master] || masters.some((m) => m.name === b.master)) layers[b.master] = raw.layers[b.name]; }
+  }
+  /* Wechsel-Form aktiv: statt der normalen Zwischen-Ebenen gelten die Zwischen-Ebenen der Wechsel-Form (gleicher Bereich) */
+  if (sp.braceAlts.length && value != null && !noBrackets && sp.brackets.some((b) => bracketActive(b, value))) {
+    const alts = sp.braceAlts.filter((b) => bracketActive(b, value)); return interpolateRaw({ ...raw, layers: Object.assign(Object.fromEntries(Object.entries(layers).filter(([k]) => !braceLocs(k) && !bracketInfo(k))), Object.fromEntries(alts.map((b) => ['{' + b.locs.join(', ') + '}', raw.layers[b.name]]))) }, masters, value, warnings, true);
   }
   if (Array.isArray(value)) return interpolateND(raw, layers, masters, sp, value, warnings);
   let avail = masters.filter((m) => layers[m.name]);
