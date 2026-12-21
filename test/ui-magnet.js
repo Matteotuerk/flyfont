@@ -32,5 +32,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const q2 = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a; });
     chk(q2[1] === xh && q2[0] === q[0], 'Umschalt senkrecht rastet an der Linie ein: ' + q2.join(','));
   }
+  { // Kante der Overshoot-Zone (Grundlinie −16) rastet ein; Knopf Snap schaltet aus
+    await p.evaluate(() => { const a = window.__ff.app; const m = a.font.project.masters.find((x) => x.name === a.master); m.zones = Object.assign({}, m.zones || {}, { baseline: -50 }); a.font.project.gridSpacing = 1; const L = a.font.layer('A', a.master); L.paths = [{ closed: false, pts: [{ a: [100, 60], l: [100, 60], r: [100, 60] }, { a: [300, 300], l: [300, 300], r: [300, 300] }] }]; a.sel.clear(); window.__ff.changed(); }); await sleep(100);
+    const sc = await p.evaluate(() => window.__ff.screenOf([100, 60]));
+    const dy = (60 + 50) * s1 - 5;
+    await p.mouse.move(sc[0], sc[1]); await p.mouse.down(); await p.mouse.move(sc[0], sc[1] + dy, { steps: 6 }); await p.mouse.up(); await sleep(100);
+    const y = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a[1]; });
+    chk(y === -50, 'rastet an der Overshoot-Kante ein: y=' + y);
+    const on1 = await p.$eval('#btnMagnet', (e) => e.classList.contains('on') && !e.offsetParent === false);
+    await p.click('#btnMagnet'); await sleep(150);
+    const st = await p.evaluate(() => ({ s: window.__ff.app.settings.metricMagnet, on: document.querySelector('#btnMagnet').classList.contains('on') }));
+    chk(on1 && st.s === false && !st.on, 'Knopf Snap sichtbar und schaltet aus: ' + JSON.stringify(st));
+    await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.paths[0].pts[0].a = [100, 60]; L.paths[0].pts[0].l = [100, 60]; L.paths[0].pts[0].r = [100, 60]; a.sel.clear(); window.__ff.changed(); }); await sleep(100);
+    await p.mouse.move(sc[0], sc[1]); await p.mouse.down(); await p.mouse.move(sc[0], sc[1] + dy, { steps: 6 }); await p.mouse.up(); await sleep(100);
+    const y2 = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a[1]; });
+    chk(y2 !== -50, 'aus: kein Einrasten, y=' + y2);
+    await p.click('#btnMagnet'); await sleep(100);
+    chk(await p.evaluate(() => window.__ff.app.settings.metricMagnet !== false), 'wieder an');
+  }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
 })();
