@@ -6,6 +6,7 @@
 // Info-Feld mit Position/Breite/Knoten, Ziehen an den blauen Markern bindet das Ende an einen anderen Knoten; Entf löscht.
 import { app, activeLayer, editLayer, toast, changed, onChange, activeGlyphName, curTab } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
+import { evApi, evHooks } from './editview.js';
 
 let H = null; let DR = null; const SEL = new Set(); let selKey = '';
 const ckSel = () => { const k = (activeGlyphName() || '') + '|' + app.master; if (k !== selKey) { selKey = k; SEL.clear(); DR = null; } };
@@ -116,11 +117,14 @@ function draw(ctx, T, s) {
 // ---- Info-Feld des gewählten PS-Hints (Handbuch F20): Art, Position, Breite, Knoten; Werte ändern bindet an den Knoten mit diesem Wert ----
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toolOn = () => app.tool === 'hint' && curTab() && curTab().type === 'edit';
+/* wie Glyphs 4: auch im Auswahl-Werkzeug lassen sich Hints über ihr Zahlen-Etikett wählen, per Info-Feld ändern, Marker ziehen, Tab/Entf */
+const selOn = () => app.tool === 'select' && app.settings.showHints !== false && curTab() && curTab().type === 'edit';
+const active = () => toolOn() || (selOn() && SEL.size > 0);
 function nodeAtValue(L, ax, v, skip) { let best = null, bd = 0.51; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (skip && sameRef(skip, [ci, i])) return; const d = Math.abs(q.a[ax] - v); if (d < bd) { bd = d; best = [ci, i]; } })); return best; }
 function renderBox() {
   const wrap = document.getElementById('editWrap'); if (!wrap) return; let box = document.getElementById('psHintBox'); ckSel();
-  const L = activeLayer(); const k = SEL.size === 1 ? [...SEL][0] : null; const h = toolOn() && L && k != null && L.hints ? L.hints[k] : null;
-  if (!toolOn() || !SEL.size || (k != null && (!h || h.raw || h.tt))) { if (box) box.hidden = true; return; }
+  const L = activeLayer(); const k = SEL.size === 1 ? [...SEL][0] : null; const h = active() && L && k != null && L.hints ? L.hints[k] : null;
+  if (!active() || !SEL.size || (k != null && (!h || h.raw || h.tt))) { if (box) box.hidden = true; return; }
   if (!box) { box = document.createElement('div'); box.id = 'psHintBox'; box.className = 'ttHint psHint'; wrap.appendChild(box);
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); });
     box.addEventListener('change', (e) => { const t = e.target; const L2 = activeLayer(); const k2 = SEL.size === 1 ? [...SEL][0] : null; const x = L2 && k2 != null && L2.hints && L2.hints[k2]; if (!x) return; const ax = x.h ? 1 : 0;
@@ -139,7 +143,7 @@ function renderBox() {
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; } box.hidden = false;
 }
 function onKey(e) {
-  if (!toolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
+  if (!active() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
   if (document.querySelector('.dlg, .modal')) return; const L = activeLayer(); if (!L) return; ckSel(); const list = psHints(L).map(([, k]) => k);
   if (e.key === 'Tab' && list.length) { const cur = SEL.size ? [...SEL][SEL.size - 1] : -1; const i = list.indexOf(cur); const n = list[((i < 0 ? (e.shiftKey ? 0 : -1) : i) + (e.shiftKey ? -1 : 1) + list.length) % list.length]; SEL.clear(); SEL.add(n); changed('view'); }
@@ -148,7 +152,21 @@ function onKey(e) {
   else return;
   e.preventDefault(); e.stopImmediatePropagation();
 }
+function selectToolHooks() {
+  const cv = evApi.canvas && evApi.canvas(); if (!cv) { if ((selectToolHooks.n = (selectToolHooks.n || 0) + 1) < 50) setTimeout(selectToolHooks, 200); return; } if (cv.__hintSel) return; cv.__hintSel = true; let drag = false;
+  const sc = () => (app.tabs[app.tab] && app.tabs[app.tab].view ? app.tabs[app.tab].view.s : 1);
+  cv.addEventListener('pointerdown', (e) => { if (!selOn() || e.button !== 0 || e.ctrlKey || e.metaKey) return; const L = activeLayer(); if (!L || !(L.hints || []).length) return; ckSel(); const p = evApi.local(e); const s = sc();
+    let onMarker = false; if (!e.altKey) for (const k of SEL) { const h = L.hints[k]; if (!h) continue; for (const end of h.ghost ? ['o'] : ['o', 't']) { const q = pt(L, h[end]); if (q && Math.hypot(q.a[0] - p[0], q.a[1] - p[1]) <= 9 / s) onMarker = true; } }
+    const k = hintAt(L, p, s); if (!onMarker && k < 0) { if (SEL.size && !e.shiftKey) { SEL.clear(); changed('view'); } return; }
+    if (!onMarker && e.altKey) return; e.stopImmediatePropagation(); e.preventDefault();
+    if (onMarker) { down(e, p, s); drag = !!DR; return; }
+    if (e.shiftKey) { if (SEL.has(k)) SEL.delete(k); else SEL.add(k); } else { SEL.clear(); SEL.add(k); } app.sel.clear(); changed('sel'); changed('view'); }, true);
+  window.addEventListener('pointermove', (e) => { if (!drag || !DR) return; move(e, evApi.local(e)); e.stopImmediatePropagation(); }, true);
+  window.addEventListener('pointerup', (e) => { if (!drag) return; drag = false; up(e, evApi.local(e), sc()); e.stopImmediatePropagation(); }, true);
+  evHooks.activeOver.push((ctx, it, T, L) => { if (selOn() && SEL.size && L === activeLayer()) { ckSel(); drawSel(ctx, T, L); } });
+}
 export function initHintTool() {
+  setTimeout(selectToolHooks, 0);
   EXTRA_TOOLS.add('hint'); toolHooks.hint = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderBox());
   window.__ffHint = { hintAt, sel: () => [...SEL] };
