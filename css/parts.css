@@ -63,3 +63,4 @@
 .compPick .cpN { flex: 1; color: #22314f; }
 .compPick .cpU { color: #7b8aa8; font-variant-numeric: tabular-nums; font-size: 11px; }
 .compPick .cpEmpty { padding: 6px; color: #7b8aa8; }
+.compPick.acList { position: static; box-shadow: none; max-height: 300px; min-height: 120px; margin-top: 8px; }
