@@ -3,6 +3,8 @@
 import { devaRules, DEVA_ORDER } from './autodeva.js';
 import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
+import { parseROS, toCIDKeyed, post3 } from './cidcff.js';
+import { buildMorx } from './morx.js';
 import { Font as FEFont } from 'fonteditor-core';
 import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js';
 import { GLYPH_DB, CHAR_SETS, MARK_NAMES } from './glyphdb.js';
@@ -1661,6 +1663,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }
   }
+  /* Custom Parameter „ROS“: CID-keyed CFF für CJK (engine/cidcff.js) */
+  { const rp = (project.customParams || []).find((c) => c && c.name === 'ROS' && !c.disabled); const ros = rp && parseROS(rp.value); if (ros) { const t = readTables(otf).tables; const c0 = extra['CFF '] || t['CFF ']; if (c0) { try { extra['CFF '] = toCIDKeyed(c0, ros, outNames); if (t.post) extra.post = post3(t.post); } catch (e) { warnings.push('ROS: ' + e.message); } } } }
+  /* AAT: Präfix „morx“ → morx-Tabelle („Export AAT“ / „Export morx Table“ = 0 schaltet ab) */
+  if (project.__morx) { const cpv = (n) => { const c = (project.customParams || []).find((x) => x && x.name === n && !x.disabled); return c ? c.value : undefined; }; const off = (v) => v === 0 || v === false || v === '0'; if (!off(cpv('Export AAT')) && !off(cpv('Export morx Table'))) { const mt = buildMorx(project.__morx, gid, warnings); if (mt) extra.morx = mt; } }
   // SVG-Farbschrift (wie Glyphs-Parameter „Export SVG Table“): dieselben Farbebenen als SVG-Dokumente
   if (colorTables_svg) extra['SVG '] = makeSVGTable(colorTables_svg);
   if (colorTables && colorTables.v1) { extra.COLR = colorTables.v1.colr; extra.CPAL = colorTables.v1.cpal; }
@@ -1686,7 +1692,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const fe = FEFont.create(otf.buffer.slice(otf.byteOffset, otf.byteOffset + otf.byteLength), { type: 'otf' });
     let ttf = new Uint8Array(fe.write({ type: 'ttf' }));
     const ot = readTables(otf).tables, keep = {};
-    for (const t of ['GSUB', 'GPOS', 'GDEF', 'COLR', 'CPAL', 'SVG ']) if (ot[t]) keep[t] = ot[t];
+    for (const t of ['GSUB', 'GPOS', 'GDEF', 'COLR', 'CPAL', 'SVG ', 'morx']) if (ot[t]) keep[t] = ot[t];
     keep.post = makePostV2(outNames, project.italicAngle);
     ttf = setTables(ttf, keep);
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));

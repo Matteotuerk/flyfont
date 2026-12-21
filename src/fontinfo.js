@@ -5,6 +5,7 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { IMPORT_PARAMS, pickImportFile, refreshPaths } from './importfont.js';
 import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
@@ -69,6 +70,12 @@ const CP = [
   { n: 'glyphOrder', d: 'Order of the glyphs in the exported font. One glyph name per entry.', t: 'list', fx: 1, get: (p) => (p.glyphOrder && p.glyphOrder.length ? p.glyphOrder : undefined), set: (p, v) => { p.glyphOrder = v; }, del: (p) => { delete p.glyphOrder; } },
   { n: 'fsType', d: 'Embedding permissions (OS/2 fsType bits). Empty list = installable.', t: 'list', fx: 1, get: (p) => (p.fsType === undefined || p.fsType === '' ? undefined : [0, 1, 2, 3, 8, 9].filter((b) => +p.fsType & (1 << b))), set: (p, v) => { p.fsType = [].concat(v).reduce((a, b) => a | (1 << +b), 0); }, del: (p) => { delete p.fsType; } },
   { n: 'Use Typo Metrics', d: 'Sets the OS/2 flag so apps use the typo line metrics for line spacing.', t: 'bool', fx: 1, get: (p) => (p.useTypoMetrics === undefined ? undefined : p.useTypoMetrics ? 1 : 0), set: (p, v) => { p.useTypoMetrics = !!+v; }, del: (p) => { delete p.useTypoMetrics; } },
+  { n: 'Import Font', d: 'On export, glyphs from another .glyphs file are added (only names this font does not have; their kerning comes along). Choose… remembers the file; in the Windows app a full path also works.', t: 'str' },
+  { n: 'Export Mac Name Table Entries', d: 'Mac (platform 1) entries are written to the name table by default; switch this off to leave them out.', t: 'bool' },
+  { n: 'Compatible name Table', d: 'Writes a legacy Mac name table for older Mac apps (family plus style as the Mac family name, Regular as style). Can confuse other apps such as Microsoft Office: use with care.', t: 'bool' },
+  { n: 'Export AAT', d: 'AAT code from a prefix named “morx” (MIF notation) is compiled into a morx table by default; switch this off for a pure OpenType font.', t: 'bool', fx: 1 },
+  { n: 'Export morx Table', d: 'Writes the morx table built from the prefix named “morx” (MIF notation; Ductus compiles Noncontextual subtables itself, no Apple tools needed).', t: 'bool', fx: 1 },
+  { n: 'ROS', d: 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', t: 'str', fx: 1 },
   { n: 'vendorID', d: 'Four-letter vendor code written to the OS/2 table.', t: 'str', fx: 1, get: (p) => p.vendorID, set: (p, v) => { p.vendorID = String(v).slice(0, 4); }, del: (p) => { delete p.vendorID; } },
   { n: 'TTFAutohint options', d: 'Options for the external ttfautohint program when exporting TrueType.', t: 'str', fx: 1, get: (p) => p.ttfAutohintOptions, set: (p, v) => { p.ttfAutohintOptions = String(v); p.ttfAutohint = true; }, del: (p) => { delete p.ttfAutohintOptions; } },
   { n: 'Export SVG Table', d: 'Writes color layers as an SVG table into the font.', t: 'bool', fx: 1, get: (p) => (p.svgTable ? 1 : undefined), set: (p, v) => { p.svgTable = !!+v; }, del: (p) => { delete p.svgTable; } },
@@ -156,6 +163,7 @@ const CP = [
 // Master- und Instanz-Parameter (Schriftinfo › Masters bzw. Exports, eigener Abschnitt „Custom Parameters“)
 const CPM = [
   ['Alignment Zones', 'PostScript alignment zones of this master, replacing the zones from the metrics. One entry per zone: position and size, e.g. 520 12 (negative size = zone below).', 'list'],
+  ['Import Master', 'On export, this master takes its outlines, widths and metrics from a master of another .glyphs file (same glyph names). Choose… remembers the file; in the Windows app a full path also works.', 'str'],
   ['Master Color', 'Color of this master in the master switcher (red, green, blue, alpha; 0–255).', 'list'],
   ['Master Color Dark', 'Master color used in dark mode.', 'list'],
   ['Master Background Color', 'Background color of the Edit view for this master.', 'list'],
@@ -179,6 +187,10 @@ const CPM = [
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
+  ['Export AAT', 'Switch off to leave out the morx table (AAT) for this instance.', 'bool'],
+  ['Export Mac Name Table Entries', 'Switch off to leave out the Mac (platform 1) name entries for this instance.', 'bool'],
+  ['Compatible name Table', 'Legacy Mac name table for this instance (family plus style as the Mac family name).', 'bool'],
+  ['ROS', 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', 'str'],
   ['TrueType Keep GlyphOrder', 'Keeps the glyph order of the file; only space moves up behind .notdef. Without it NULL, CR and space come first.', 'bool'],
   ['Local Interpolation', 'Interpolates some glyphs at another place, e.g. "120; include: a, g, s" (one value per axis, then include: and the glyph names).', 'str'],
   ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
@@ -246,6 +258,7 @@ const CPI = [
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
 for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n) || MORE_PARAMS.includes(c.n) || ['CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'Design Grid', 'CJK Guide'].includes(c.n)) c.fx = 1;
+for (const n of ['Import Font', 'Import Master', 'ROS']) for (const c of CP.concat(CPM, CPI)) if (c.n === n) c.fx = 1;
 for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
 let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
@@ -321,7 +334,7 @@ function stemsSect(p, m, i) {
 const multi = (p) => (p.masters || []).length > 1 && (p.axes || []).length > 0;
 function cpSect(p) {
   const rows = cpRows(p); let h = sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
-    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters' + (cpScope === 'm' ? ' for this master' : cpScope === 'i' ? ' for this instance' : '') + '. Click + to add one; the list explains each.</div>');
+    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + (IMPORT_PARAMS.has(r.n) ? '<button class="pbtn" data-cp-file title="Choose the .glyphs file (it is remembered for export)">Choose…</button>' : '') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters' + (cpScope === 'm' ? ' for this master' : cpScope === 'i' ? ' for this instance' : '') + '. Click + to add one; the list explains each.</div>');
   if (cpPick === 'cp') h += '<div class="fiPick"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
   return h;
 }
@@ -482,6 +495,8 @@ function bind() {
   if (!root._numName) root._numName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-num-name]'); if (!t) return; const p = app.font.project; const k = +t.dataset.numName; const old = p.numbers[k], nn = t.value.trim().replace(/\s+/g, '');
     if (!nn || nn === old || p.numbers.includes(nn) || !/^[A-Za-z_][\w.]*$/.test(nn)) { t.value = old; if (nn && nn !== old) toast('Use a new name with letters, digits, _ and . only.', 'warn'); return; } p.numbers[k] = nn; for (const m of p.masters) if (m.numberValues && old in m.numberValues) { m.numberValues[nn] = m.numberValues[old]; delete m.numberValues[old]; } changed('font'); }, true);
   if (!root._stemName) root._stemName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-stem-name]'); if (!t) return; const sd = (app.font.project.stemDefs || [])[+t.dataset.stemName]; if (sd && t.value.trim()) { sd.name = t.value.trim(); changed('font'); } }, true);
+  if (!root._cpFile) root.addEventListener('change', (e) => { if (e.target.dataset && IMPORT_PARAMS.has(e.target.dataset.cp)) refreshPaths(); });
+  if (!root._cpFile) root._cpFile = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-file]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); const n = await pickImportFile(); if (!n || !inp) return; inp.value = n; inp.dispatchEvent(new Event('input', { bubbles: true })); }, true);
   if (!root._cpEdit) root._cpEdit = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-edit]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); if (!inp) return;
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
