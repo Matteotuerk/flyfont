@@ -119,6 +119,7 @@ const CP = [
   { n: 'Use Arabic Presentation Form Unicodes', d: 'Positional Arabic forms (beh-ar.init …) without own Unicode get the old presentation form code points (FB50–FEFF).', t: 'bool' },
   { n: 'Keep Kerning in one Lookup', d: 'All kerning pairs go into one lookup instead of separate lookups for letters and marks.', t: 'bool' },
   { n: 'Use Extension Kerning', d: 'Writes the GPOS lookups as extension lookups (32-bit offsets), for very large kerning.', t: 'bool' },
+  { n: 'Write DisplayStrings', d: 'Off (0): the texts of the Edit tabs are not saved in the file (DisplayStrings).', t: 'bool', fx: 1 },
   { n: 'InterpolationWeightY', d: 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];

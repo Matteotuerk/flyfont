@@ -260,5 +260,7 @@ export function buildGlyphsText(font) {
   writeAssocLayers(d, font, out);
   d.glyphs = out; writeLayerExtras(d, font);
   writeZones(d, font); writeDims(d, font); writeTTZones(d, font);
+  /* Tab-Texte wie Glyphs als DisplayStrings (nach .formatVersion); „Write DisplayStrings“ = 0 lässt sie weg */
+  if (font.displayStrings && font.displayStrings.length) { const o = {}; let put = false; for (const k in d) { o[k] = d[k]; if (k === '.formatVersion' || (!put && k === '.appVersion' && !('.formatVersion' in d))) { o.DisplayStrings = font.displayStrings; put = true; } } if (!put) o.DisplayStrings = font.displayStrings; return GW.stringifyPlist(o); }
   return GW.stringifyPlist(d);
 }

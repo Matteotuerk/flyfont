@@ -18,6 +18,7 @@ export function loadFontFromText(text, fileName) {
   const d = GW.parsePlist(text);
   const res = GW.parseGlyphsFile(d);
   const f = Font.fromEngine(res);
+  if (Array.isArray(d.DisplayStrings)) f.displayStrings = d.DisplayStrings.map(String);
   try { readLayers(d, f); readBackgrounds(d, f); readZones(d, f); readDims(d, f); readTTZones(d, f); } catch (e) { console.warn('Ebenen lesen', e); }
   return f;
 }
@@ -53,7 +54,13 @@ export function initDropAndInput() {
   window.addEventListener('drop', async (e) => { e.preventDefault(); document.body.classList.remove('dropping'); const f = e.dataTransfer.files[0]; if (f) openText(await f.text(), f.name); });
 }
 
-export function glyphsText() { return buildGlyphsText(app.font); }
+// DisplayStrings: Texte der offenen Edit-Reiter („/a/b“), sonst die aus der Datei gelesenen; Parameter „Write DisplayStrings“ = 0 → keine
+function displayStringsNow() {
+  const w = cpValue(app.font.project, 'Write DisplayStrings'); if (w !== undefined && (w === false || +w === 0 || w === '0')) return null;
+  const tabs = (app.tabs || []).filter((t) => t.type === 'edit' && Array.isArray(t.text) && t.text.length).map((t) => t.text.map((n) => (n === '\n' ? '\n' : '/' + n)).join(''));
+  return tabs.length ? tabs : app.font.displayStrings || null;
+}
+export function glyphsText() { const keep = app.font.displayStrings; app.font.displayStrings = displayStringsNow(); try { return buildGlyphsText(app.font); } finally { app.font.displayStrings = keep; } }
 export async function save(as, direct) {
   if (!direct && app.saveHook) { const r = await app.saveHook(as); if (r !== undefined) return r; }
   let text; try { text = glyphsText(); } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'err'); return false; }

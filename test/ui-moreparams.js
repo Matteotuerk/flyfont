@@ -54,6 +54,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const a0 = await ap(); await setCP([{ name: 'Use Arabic Presentation Form Unicodes', value: 1 }]); const a1 = await ap();
   chk(a0[0] == null && a1[0] && a1[1] && a1[2] && a1[3] && a1[0] !== a1[3], 'Use Arabic Presentation Form Unicodes: FE91/FE92/FE90 → ' + JSON.stringify(a1));
   await setCP([{ name: 'Use Arabic Presentation Form Unicodes', value: null }]);
+  // DisplayStrings: Reiter-Texte in die Datei, „Write DisplayStrings“ = 0 lässt sie weg
+  await p.evaluate(() => window.__ff.openEdit(['a', 'n', 'a'], false)); await sleep(200);
+  const ds1 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: 0 }]); const ds2 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: null }]);
+  chk(/DisplayStrings = \(\s*"?\/a\/n\/a"?\s*\);/.test(ds1) && ds1.indexOf('DisplayStrings') < ds1.indexOf('fontMaster') && !/DisplayStrings =/.test(ds2), 'DisplayStrings geschrieben, mit Write DisplayStrings = 0 nicht');
   // CJK Grid Horizontal/Vertical
   const g = await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams.push({ name: 'CJK Grid', value: 3 }, { name: 'CJK Grid Horizontal', value: 4 }); return window.__ffCJK.cjkGridOf(); });
   chk(g && g.nx === 4 && g.ny === 3, 'CJK Grid Horizontal 4 / Zeilen aus CJK Grid 3 ' + JSON.stringify(g));
