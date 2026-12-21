@@ -1,4 +1,4 @@
-# (Bereich, Glyphs Mac, Flyfont Windows, Funktion, Status 1/0.5/0, Notiz)
+# (Bereich, Glyphs Mac, Ductus Windows, Funktion, Status 1/0.5/0, Notiz)
 R = [
 ("Punkte","←↑→↓","Pfeiltasten","Auswahl um 1 verschieben",1,""),
 ("Punkte","⇧ + Pfeil","Umschalt + Pfeil","um 10 verschieben",1,""),
@@ -93,10 +93,10 @@ sym = {1:'✓',0.5:'◐',0:'✗'}
 areas=[]
 for r in R:
     if r[0] not in areas: areas.append(r[0])
-out=["# Flyfont – Tastenkürzel wie Glyphs","",f"**Stand:** {w:g} von {n} = {round(100*w/n)} %. ✓ vorhanden und gleich, ◐ teilweise, ✗ fehlt.","",
-"**Umrechnung für Windows:** ⌘ (Command) wird Strg, ⌥ (Option) wird Alt, ⇧ bleibt Umschalt. Die Mac-Taste ⌃ (Control) gibt es unter Windows nicht als eigene Taste; sie wird Alt. Dadurch fallen nur zwei Glyphs-Kürzel auf dieselben Tasten: ⌃⌘ (Umriss in der Breite verschieben) und ⌘⌥ (Kerning rechts der Glyphe) wären beide Strg+Alt. Flyfont nimmt dort Strg+Alt für das Verschieben; Kerning geht wie gewohnt mit Strg+Alt im Textwerkzeug.",""]
+out=["# Ductus – Tastenkürzel wie Glyphs","",f"**Stand:** {w:g} von {n} = {round(100*w/n)} %. ✓ vorhanden und gleich, ◐ teilweise, ✗ fehlt.","",
+"**Umrechnung für Windows:** ⌘ (Command) wird Strg, ⌥ (Option) wird Alt, ⇧ bleibt Umschalt. Die Mac-Taste ⌃ (Control) gibt es unter Windows nicht als eigene Taste; sie wird Alt. Dadurch fallen nur zwei Glyphs-Kürzel auf dieselben Tasten: ⌃⌘ (Umriss in der Breite verschieben) und ⌘⌥ (Kerning rechts der Glyphe) wären beide Strg+Alt. Ductus nimmt dort Strg+Alt für das Verschieben; Kerning geht wie gewohnt mit Strg+Alt im Textwerkzeug.",""]
 for a in areas:
     rs=[r for r in R if r[0]==a]
-    out+=[f"## {a}","","| | Glyphs (Mac) | Flyfont (Windows) | Funktion | Notiz |","|---|---|---|---|---|"]
+    out+=[f"## {a}","","| | Glyphs (Mac) | Ductus (Windows) | Funktion | Notiz |","|---|---|---|---|---|"]
     out+=[f"| {sym[r[4]]} | {r[1]} | {r[2]} | {r[3]} | {r[5]} |" for r in rs]; out.append("")
 open('/mnt/project-files/flyfont/KUERZEL.md','w').write("\n".join(out)); print(w,n,round(100*w/n))

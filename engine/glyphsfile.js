@@ -186,7 +186,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   const masters = project.masters && project.masters.length ? project.masters : [{ name: (rawGlyphs.find((g) => g.layers) && Object.keys(rawGlyphs.find((g) => g.layers).layers)[0]) || 'Regular', loc: 400 }];
   const warnings = [];
   const multi = (project.axes || []).length > 1;
-  // Flyfont: für die Datei reicht die Geometrie, Features/Hinting/Kerning werden hier nicht gebaut (schneller)
+  // Ductus: für die Datei reicht die Geometrie, Features/Hinting/Kerning werden hier nicht gebaut (schneller)
   const lite = { ...project, ignoreBrackets: true, psHinting: false, psStemHints: false, autoFeatures: false, features: '', kerning: [], removeOverlap: false };
   const builds = masters.map((m) => buildFont(lite, rawGlyphs, { instance: { name: m.name, loc: m.loc, locs: m.locs } }));
   // Brace-/Bracket-Ebenen: je Ebene ein eigener Bau an ihrer Stelle
@@ -523,7 +523,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const cp = (list, name) => ((list || []).find((x) => x.name === name && !x.disabled) || {}).value;
   const go = cp(d.customParameters, 'glyphOrder'); if (go) project.glyphOrder = go.slice();
   if (d.settings && d.settings.disablesAutomaticAlignment) project.autoAlign = false;
-  // Flyfont Schriftinfo: Notiz, Datum, weitere Einstellungen, übrige Custom Parameters
+  // Ductus Schriftinfo: Notiz, Datum, weitere Einstellungen, übrige Custom Parameters
   if (d.note) project.note = String(d.note);
   if (d.date) project.date = String(d.date);
   { const st = d.settings || {}; if (st.gridSubDivision !== undefined) project.gridSubdivision = +st.gridSubDivision; if (st.keyboardIncrement !== undefined) project.nudgeStep = +st.keyboardIncrement; if (st.keyboardIncrementBig !== undefined) project.shiftStep = +st.keyboardIncrementBig; if (st.keyboardIncrementHuge !== undefined) project.bigStep = +st.keyboardIncrementHuge; if (st.disablesNiceNames) project.productionNames = true; if (st.fontType) project.fontType = String(st.fontType); if (st.previewRemoveOverlap) project.previewRemoveOverlap = true; }

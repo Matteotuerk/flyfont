@@ -1,4 +1,4 @@
-// Flyfont – Vorschau an beliebiger Stelle des Designraums (Variable-Font-Regler) für die Vorschau unter der Zeichenfläche.
+// Ductus – Vorschau an beliebiger Stelle des Designraums (Variable-Font-Regler) für die Vorschau unter der Zeichenfläche.
 // Interpoliert Master, Zwischen-Ebenen und Wechsel-Ebenen wie der Export; Komponenten werden mit interpoliert.
 import { app, changed, saveSettings } from './app.js';
 import { compMatrix, transformPath } from './model.js';

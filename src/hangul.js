@@ -1,6 +1,6 @@
-// Flyfont – Hangeul: Silben aus Jamo-Komponenten bauen (wie Create Composite in Glyphs), mit Regeln für Jamo-Varianten
+// Ductus – Hangeul: Silben aus Jamo-Komponenten bauen (wie Create Composite in Glyphs), mit Regeln für Jamo-Varianten
 // statt Handarbeit je Silbe: Anfangskonsonant je nach Vokalform (senkrecht/waagrecht/gemischt) und Schlusskonsonant,
-// Vokal je nachdem ob ein Schlusskonsonant folgt, Schlusskonsonant je nach Vokalform. Fehlt eine Variante, nimmt Flyfont
+// Vokal je nachdem ob ein Schlusskonsonant folgt, Schlusskonsonant je nach Vokalform. Fehlt eine Variante, nimmt Ductus
 // die Grundform. Jamo-Namen nach Unicode (uni1100 …), Varianten mit Endungen, z. B. uni1100.horz.f.
 import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';

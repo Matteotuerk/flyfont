@@ -49,6 +49,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const [fc] = await Promise.all([p.waitForFileChooser(), p.click('.fiMenu [data-add-m-font]')]);
   await fc.accept(['/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs']); await sleep(600);
   ok(await F(() => window.__ff.app.font.project.masters.length) > nm0 + 1 && await F(() => { const m = window.__ff.app.font.project.masters; const n = m[m.length - 1].name; return window.__ff.app.font.glyphs.every((g) => g.layers[n]); }), 'Add Other Font übernimmt Master, jede Glyphe hat eine Ebene');
+  await p.click('.shClose'); await sleep(100);
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), require('fs').readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
+  await F(() => window.__ff.runCmd('fontInfo')); await sleep(150); await p.click('[data-page="instances"]'); await sleep(400);
+  await p.screenshot({ path: '/tmp/ffshots/instprev.png' });
+  ok(await F(() => { const c = document.querySelector('#instPrevCv'); if (!c) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 3; k < d.length; k += 4) if (d[k] > 0) n++; return n > 200; }), 'Exports: Textprobe der gewählten Instanz wird gezeichnet');
+  const nm1 = (await P()).masters.length;
+  await p.click('[data-add-i-menu]'); await sleep(60); await p.click('[data-inst-master]'); await sleep(400);
+  ok(await F((n) => { const P = window.__ff.app.font.project; const m = P.masters[P.masters.length - 1]; return P.masters.length === n + 1 && m.name === 'Extra Light' && window.__ff.app.font.glyph('A').layers[m.name].paths.length > 0; }, nm1), 'Instance as Master: neuer Master „Extra Light“ mit interpolierten Umrissen');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

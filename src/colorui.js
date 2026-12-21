@@ -1,4 +1,4 @@
-// Flyfont – Bedienung der Farbschriften: Palette „Color Layers“ (Seitenleiste) und Fenster „Color Palettes“
+// Ductus – Bedienung der Farbschriften: Palette „Color Layers“ (Seitenleiste) und Fenster „Color Palettes“
 // Farbebenen gehören zu einem Master (wie in Glyphs „Color Palette“-Ebenen). Reihenfolge = Stapel von unten nach oben.
 import { sbixSizes, setSbixSizes } from './sbix.js';
 import { app, curTab, activeGlyphName, editLayer, editFont, cmd, toast, changed, hooks } from './app.js';
@@ -23,7 +23,7 @@ function colorPalette(pal) {
   const opts = (cur) => '<option value="*"' + (cur === '*' ? ' selected' : '') + '>* text color</option>' + (pals[0] || []).map((c, k) => '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' + k + ' · ' + c.hex + '</option>').join('');
   const rows = list.map((e, i) => {
     const k = kindOf(e); const col = k === 'color'; const idx = col ? colorIndexOf(e) : null;
-    return '<div class="layerRow clRow' + (si === i ? ' on' : '') + (e.editable ? '' : ' off') + '" data-cl="sel" data-i="' + i + '" title="' + (e.editable ? 'Click to edit this layer' : 'Kept as it is when saving (not editable in Flyfont yet)') + '">' +
+    return '<div class="layerRow clRow' + (si === i ? ' on' : '') + (e.editable ? '' : ' off') + '" data-cl="sel" data-i="' + i + '" title="' + (e.editable ? 'Click to edit this layer' : 'Kept as it is when saving (not editable in Ductus yet)') + '">' +
       (col ? swatch(idx, pals) : '<span class="clSw none"></span>') + '<span class="clN">' + esc(col ? 'Color ' + idx : k) + (e.name && !/^Color /.test(e.name) ? ' <em>' + esc(e.name) + '</em>' : '') + '</span>' +
       (col ? '<select data-cl="idx" data-i="' + i + '" title="Palette color">' + opts(idx) + '</select>' : '') +
       '<button data-cl="up" data-i="' + i + '" title="Move down in the stack">↓</button><button data-cl="del" data-i="' + i + '" title="Delete layer">×</button></div>';
@@ -42,7 +42,7 @@ function onEvent(e) {
   if (e.type !== 'click' || el.tagName === 'SELECT' || e.target.tagName === 'SELECT') return;
   const n = activeGlyphName(); const FL = masterLayer(); if (!FL) return;
   if (k === 'master') { app.subLayer = null; app.sel.clear(); changed('layer'); return; }
-  if (k === 'sel') { const S = FL.assoc && FL.assoc[i]; if (!S || !S.editable) return toast('This layer is kept as it is when saving. Flyfont cannot edit it yet.', 'info'); app.subLayer = { name: n, master: app.master, i }; app.sel.clear(); changed('layer'); return; }
+  if (k === 'sel') { const S = FL.assoc && FL.assoc[i]; if (!S || !S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info'); app.subLayer = { name: n, master: app.master, i }; app.sel.clear(); changed('layer'); return; }
   if (k === 'del') { e.stopPropagation(); editMaster('Delete Layer', (L) => { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; }); app.subLayer = null; changed('layer'); return; }
   if (k === 'up') { e.stopPropagation(); if (i <= 0) return; editMaster('Layer Order', (L) => { const a = L.assoc; [a[i - 1], a[i]] = [a[i], a[i - 1]]; }); if (subIdx() === i) app.subLayer.i = i - 1; changed('layer'); return; }
   if (k === 'add') { const pals = getPalettes(app.font.project); const used = new Set(colorLayers(FL).map(colorIndexOf)); let idx = 0; const n0 = (pals[0] || []).length; while (idx < n0 && used.has(idx)) idx++; if (!n0) idx = 0;

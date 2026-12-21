@@ -1,4 +1,4 @@
-// Flyfont – Öffnen, Speichern, Exportieren, automatisch sichern
+// Ductus – Öffnen, Speichern, Exportieren, automatisch sichern
 import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -9,7 +9,7 @@ const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
 export function loadFontFromText(text, fileName) {
   const lower = fileName.toLowerCase();
-  if (!lower.endsWith('.glyphs')) throw new Error('Flyfont cannot open this format yet. Open a .glyphs file instead (versions 2, 3 or 4).');
+  if (!lower.endsWith('.glyphs')) throw new Error('Ductus cannot open this format yet. Open a .glyphs file instead (versions 2, 3 or 4).');
   const d = GW.parsePlist(text);
   const res = GW.parseGlyphsFile(d);
   const f = Font.fromEngine(res);

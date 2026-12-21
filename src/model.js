@@ -1,4 +1,4 @@
-// Flyfont – Datenmodell
+// Ductus – Datenmodell
 // Eine Schrift = Projekt-Einstellungen (wie die Engine sie kennt) + Glyphen mit Ebenen pro Master.
 // Koordinaten sind absolut wie in Glyphs: x = 0 ist der linke Rand der Dickte, LSB = linke Kante der Umrisse.
 // Pfad: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] }  (l/r = Griffe; ohne Griff gleich a)
@@ -94,7 +94,7 @@ export class Font {
         const RL = raw && raw.layers[m];
         const L = newLayer(600);
         if (RL) {
-          // Glyphs schreibt den Startpunkt eines geschlossenen Pfades zuletzt – bei Flyfont steht er vorne
+          // Glyphs schreibt den Startpunkt eines geschlossenen Pfades zuletzt – bei Ductus steht er vorne
           L.paths = (RL.contours || []).map((c) => { const pts = c.pts.map((p) => ({ a: p.a.slice(), l: (p.l || p.a).slice(), r: (p.r || p.a).slice(), smooth: !!p.smooth || isSmooth(p) })); if (!c.open && pts.length > 1) pts.unshift(pts.pop()); return { closed: !c.open, pts }; });
           L.anchors = (RL.anchors || []).map((a) => ({ name: a.name, x: +a.x, y: +a.y }));
         }

@@ -1,4 +1,4 @@
-// Baut Flyfont: src/main.js → app/dist/flyfont.js, kopiert index.html + css nach app/ (Ordner für Browser und Tauri)
+// Baut Ductus: src/main.js → app/dist/flyfont.js, kopiert index.html + css nach app/ (Ordner für Browser und Tauri)
 import { build } from 'esbuild';
 import { opentypeHints } from './opentype-hints.mjs';
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
@@ -8,4 +8,4 @@ fs.mkdirSync(path.join(app, 'dist'), { recursive: true }); fs.mkdirSync(path.joi
 await build({ entryPoints: [path.join(root, 'src/main.js')], bundle: true, format: 'iife', platform: 'browser', target: 'chrome100', outfile: path.join(app, 'dist/flyfont.js'), external: ['./node/self.js', './node/extend.js'], logLevel: 'warning', minifySyntax: true, plugins: [opentypeHints] });
 fs.copyFileSync(path.join(root, 'index.html'), path.join(app, 'index.html'));
 for (const f of fs.readdirSync(path.join(root, 'css'))) fs.copyFileSync(path.join(root, 'css', f), path.join(app, 'css', f));
-console.log('Flyfont gebaut → app/');
+console.log('Ductus gebaut → app/');

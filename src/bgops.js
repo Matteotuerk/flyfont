@@ -1,4 +1,4 @@
-// Flyfont – Path › Assign Background… und Path › Interpolate with Background (wie Glyphs)
+// Ductus – Path › Assign Background… und Path › Interpolate with Background (wie Glyphs)
 import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, editLayer, editFont, toast, cmd, cmdById, curTab } from './app.js';
 import { clone } from './model.js';
 import { dialog } from './main.js';

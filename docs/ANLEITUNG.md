@@ -1,7 +1,7 @@
-# Flyfont – Testversion (Stufe 1, englische Oberfläche)
+# Ductus – Testversion (Stufe 1, englische Oberfläche)
 
-**Starten:** `Flyfont.html` doppelklicken (Chrome oder Edge). Kein Installieren nötig.
-**Oder als Windows-Programm:** auf GitHub unter Actions › neuester Lauf „Windows-App bauen“ › Artifacts › **Flyfont-Windows** herunterladen, entpacken, Installer (.exe) starten.
+**Starten:** `Ductus.html` doppelklicken (Chrome oder Edge). Kein Installieren nötig.
+**Oder als Windows-Programm:** auf GitHub unter Actions › neuester Lauf „Windows-App bauen“ › Artifacts › **Ductus-Windows** herunterladen, entpacken, Installer (.exe) starten.
 
 ## Aufbau (wie Glyphs)
 - **Menüs** wie in Glyphs: File, Edit, Glyph, Path, Filter, View, Script, Window, Help – gleiche Namen und Reihenfolge. Was noch fehlt, ist grau mit „soon“ markiert. Eigene Zusätze stehen jeweils am Ende des Menüs.
@@ -56,8 +56,8 @@ F10. **Hinting:** einen Punkt an der Oberkante einer Form wählen › Rechtsklic
 F11. **Pixel-Schrift:** File › Font Info › Other: Grid Spacing z. B. 50. In einer Glyphe Rechtsklick (oder Halten) auf den Bleistift › Pixel. Klicken setzt ein Pixel, Klick auf ein Pixel löscht es, Ziehen malt bzw. löscht weiter. Die Glyphe „pixel“ entsteht von selbst; ändert man ihre Form, ändern sich alle Pixel. Filter › Pixelate… wandelt vorhandene Umrisse in Pixel um.
 F12. **Icon-Font:** File › Import › Icons (SVG)… und mehrere SVG-Dateien wählen (z. B. heart.svg). Jede wird eine Glyphe mit eigenem Code ab U+E000, auf Wunsch als Ligatur (h_e_a_r_t): Tippt man in der fertigen Schrift „heart“, erscheint das Icon. File › Export Icon Webfont… lädt WOFF, CSS und eine HTML-Übersicht aller Icons herunter.
 F13. **SVG-Farbschrift:** Window › Color Palettes… › Häkchen „Also export an SVG table“. Der Export enthält dann zusätzlich zu COLR/CPAL eine SVG-Tabelle.
-F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org installieren (oder ttfautohint.exe neben Flyfont.exe legen). Window › TrueType Autohint… › Häkchen setzen, „Test“ muss „Found: ttfautohint …“ zeigen. Dann File › Export › TTF oder Webfont: die Dateien sind mit TrueType-Anweisungen gehintet. Window › Hinting Preview vergleicht mit und ohne.
-F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, alef-ar, alef-ar.fina anlegen (Glyph › Add Glyphs). In einer Glyphe das Text-Werkzeug nehmen und mit arabischer Tastatur ببا tippen: Die Zeile läuft von rechts nach links, und Flyfont setzt die passenden Formen (Anfang, Mitte, Ende). View › Right to Left und View › Contextual Forms while Typing schalten das von Hand.
+F14. **TrueType-Hinting (nur Windows-App):** ttfautohint von freetype.org installieren (oder ttfautohint.exe neben Ductus.exe legen). Window › TrueType Autohint… › Häkchen setzen, „Test“ muss „Found: ttfautohint …“ zeigen. Dann File › Export › TTF oder Webfont: die Dateien sind mit TrueType-Anweisungen gehintet. Window › Hinting Preview vergleicht mit und ohne.
+F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, alef-ar, alef-ar.fina anlegen (Glyph › Add Glyphs). In einer Glyphe das Text-Werkzeug nehmen und mit arabischer Tastatur ببا tippen: Die Zeile läuft von rechts nach links, und Ductus setzt die passenden Formen (Anfang, Mitte, Ende). View › Right to Left und View › Contextual Forms while Typing schalten das von Hand.
 F16. **Mark Cloud und CJK-Raster:** View › Show Mark Cloud einschalten und „a“ öffnen: alle Akzente mit passendem Anker erscheinen blass darüber; bei einem Akzent erscheinen alle Buchstaben, auf die er passt. File › Font Info › Font › Custom Parameters › „CJK Grid“ = 8 und „CJK Guide“ = 80: die Edit-Ansicht zeigt die Geviert-Box mit Raster und Mittelquadrat.
 F17. **TrueType-Pixel:** View › Show TrueType Pixels: über der Glyphe erscheint das Pixelraster, rechts ein Wasserfall 8–40 px, unten rechts eine Leiste (px ▲▼, Black & White / Grayscale / ClearType, × schließt). Ein Klick im Wasserfall wählt die Größe. In der Windows-App mit ttfautohint zeigen die Pixel die gehintete Schrift.
 F18. **Filter beim Export:** File › Font Info › Font › Custom Parameters › „Filter“ mit dem Wert RoundCorner;40;0 (optional ;exclude:h) anlegen, dann exportieren: alle Ecken sind gerundet, h bleibt eckig. „PreFilter“ läuft vor dem Entfernen der Überlappungen. Filter aus Glyphs-Dateien (auch in Instanzen) bleiben beim Speichern erhalten.
@@ -67,28 +67,28 @@ F21. **Eigene TrueType-Anweisungen:** View › Show TrueType Pixels einschalten.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
-E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Flyfont merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
+E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Ductus merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
 E2. **Schriftinfo › Masters:** neuer Abschnitt **Vertical Metrics** (typo/hhea/win). „Fill in“ setzt sinnvolle Werte, „Reset“ leert sie wieder.
 E3. **Schriftinfo › Features:** links eine Gruppe **Automatic** mit den automatisch erzeugten Features (Code nur zum Lesen). **Update** erzeugt sie neu. Darunter: Namen für Stylistic Sets, Tokens und ein kleines Formular für **Kontext-Kerning** (z. B. f T o, −40).
 E4. **Türkisch/Katalanisch:** Glyphe „i.loclTRK“ anlegen, dann **Update**. Das locl-Feature entsteht von selbst.
 E5. **Glyph › Add Glyphs… (Strg+Umschalt+G):** Rezepte wie „a+acutecomb=aacute“ oder „f+f+i=f_f_i“ bauen die Glyphe gleich aus Komponenten.
 E6. **Glyph › Glyph Info…:** Zeichen suchen (Name, Unicode oder das Zeichen selbst), abhaken, „Add to Font“. **Glyph › Custom GlyphData…:** eigene Namen und Unicodes eintragen oder eine GlyphData.xml laden.
 E7. **Glyph › Batch Rename…:** z. B. Endung „.sc“ anfügen oder ersetzen. Komponenten, Kerning, Features und Metrik-Schlüssel werden mit umbenannt.
-E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Flyfont mit Strg+V einfügen.
+E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Ductus mit Strg+V einfügen.
 E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte), Shortcuts (auf ein Kürzel klicken und die neue Taste drücken), Appearance (Größe, Akzentfarbe) und Glyph Data.
 E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
 E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
-E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Flyfont merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
+E1. **File › Export (Strg+E):** oben OTF/TTF, Variable, Webfont. Darunter Remove Overlap, Autohint, „Check font before export“ und **Export Destination** (Ordner wählen, Ductus merkt ihn sich). Findet die Prüfung etwas, zeigt sie eine Liste; ein Klick auf eine Zeile öffnet die Glyphe.
 E2. **Schriftinfo › Masters:** neuer Abschnitt **Vertical Metrics** (typo/hhea/win). „Fill in“ setzt sinnvolle Werte, „Reset“ leert sie wieder.
 E3. **Schriftinfo › Features:** links eine Gruppe **Automatic** mit den automatisch erzeugten Features (Code nur zum Lesen). **Update** erzeugt sie neu. Darunter: Namen für Stylistic Sets, Tokens und ein kleines Formular für **Kontext-Kerning** (z. B. f T o, −40).
 E4. **Türkisch/Katalanisch:** Glyphe „i.loclTRK“ anlegen, dann **Update**. Das locl-Feature entsteht von selbst.
 E5. **Glyph › Add Glyphs… (Strg+Umschalt+G):** Rezepte wie „a+acutecomb=aacute“ oder „f+f+i=f_f_i“ bauen die Glyphe gleich aus Komponenten.
 E6. **Glyph › Glyph Info…:** Zeichen suchen (Name, Unicode oder das Zeichen selbst), abhaken, „Add to Font“. **Glyph › Custom GlyphData…:** eigene Namen und Unicodes eintragen oder eine GlyphData.xml laden.
 E7. **Glyph › Batch Rename…:** z. B. Endung „.sc“ anfügen oder ersetzen. Komponenten, Kerning, Features und Metrik-Schlüssel werden mit umbenannt.
-E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Flyfont mit Strg+V einfügen.
+E8. **File › Open:** auch OTF, TTF, WOFF, UFO und designspace (Kerning und Features kommen mit). **File › Import › Outlines…** lädt SVG oder PDF. In Illustrator einen Pfad kopieren und in Ductus mit Strg+V einfügen.
 E9. **Edit › Preferences (Strg+,):** Reiter Sample Strings (eigene Probetexte), Shortcuts (auf ein Kürzel klicken und die neue Taste drücken), Appearance (Größe, Akzentfarbe) und Glyph Data.
 E10. **Übersicht als Liste:** rechts oben neben dem Größenregler auf das Listensymbol klicken. Spalten anklicken sortiert, Werte lassen sich direkt ändern, Zeilen ziehen ändert die Reihenfolge (sortiert nach #). **Glyph › Sort Glyphs…** sortiert die ganze Schrift neu.
 E11. **Eigene Filter:** in der Seitenleiste links „+ Filter“, z. B. „Name enthält .sc“. Der Filter erscheint mit Zähler; Doppelklick bearbeitet ihn.
@@ -104,8 +104,9 @@ E19. **Features in der Textzeile:** In der Edit-Ansicht unten links auf „Featu
 E20. **File › New from Glyph Sets:** Familienname eingeben, Schriftsystem-Kachel wählen (z. B. Latin), Regionen ankreuzen (Western, Central …). Create legt die Schrift mit allen Zeichen an, Akzentbuchstaben gleich als Komponenten.
 E21. **Schriftinfo › Font:** Bei Custom Parameters „+“: links die Liste, rechts die Erklärung, Doppelklick fügt ein. Lange Werte mit „…“ im großen Editor bearbeiten. Achsen-„+“ bietet alle registrierten Achsen.
 E22. **Schriftinfo › Exports und Features:** „+“ › Add Variable Font Setting legt eine eigene Einstellung für den variablen Export an. Bei Features „+ Feature“ (Liste mit Suche) und „+ Class“ (z. B. Uppercase, wird automatisch gefüllt).
-E23. **Schriftinfo › Masters / Other / ?:** Masters-„+“ zeigt Add Master, Add Other Font… (Master aus einer anderen .glyphs-Datei) und Duplicate Selected, unten steht „1 of 2“. Other hat „Use Custom Naming“ und die Dateiformat-Version. Das „?“ oben rechts erklärt jeden Reiter.
+E23. **Schriftinfo › Masters / Exports / Other / ?:** Unter Exports zeigt „Preview“ eine Textprobe der gewählten Instanz (Text änderbar). Masters-„+“ zeigt Add Master, Add Other Font… (Master aus einer anderen .glyphs-Datei) und Duplicate Selected, unten steht „1 of 2“. Other hat „Use Custom Naming“ und die Dateiformat-Version. Das „?“ oben rechts erklärt jeden Reiter.
 E24. **Übersicht › Listenansicht und Filter:** Rechtsklick auf die Spaltenköpfe blendet Spalten ein/aus (Script, Subcategory, Case …). Das „+“ unter den Filtern bietet Add Smart Filter, Add List Filter, Add Folder und Remove Filter; Filter kommen per Doppelklick › Folder in einen Ordner.
+E25. **File › Export Symbol Template…:** Eine oder mehrere Glyphen wählen. Im Dialog den Gewichten Ultralight, Regular und Black je einen Master zuordnen und dann auf Export klicken. Pro Glyphe entsteht eine SVG-Vorlage für Symbol-Apps (Größe S, mit Grundlinie, Capline und Rändern).
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
@@ -126,3 +127,6 @@ B12. **Seitenleiste „Component“** (bei gewählter Komponente): Mask schneide
 B13. **Rechtsklick auf eine Komponente** wie in Glyphs: Make First, Decompose, Disable Automatic Alignment, Lock Component, … Show Glyph in Font View. Gesperrte Komponenten lassen sich nicht mehr anklicken; Rechtsklick › Unlock Components.
 B14. **Anker anklicken** (z. B. „top“ im o): alle Akzente, die an diesen Anker passen, erscheinen grau darüber.
 B15. **Path › Assign Background…**: in einer Glyphe den Namen einer anderen eintippen (z. B. „n“), ihr Umriss liegt dann im Hintergrund. In der Übersicht mit mehreren Glyphen (z. B. a.ss01, n.ss01) bekommt jede die Glyphe ohne Endung. **Path › Interpolate with Background** mischt den Umriss mit dem Hintergrund; der Regler zeigt die Wirkung sofort, Abbrechen stellt alles wieder her.
+B16. **View › Show Path Errors** (ganz unten im View-Menü): rote Pfeile mit kurzer Erklärung an offenen Pfaden, fehlenden Extrempunkten, falscher Pfadrichtung, fast waagrechten/senkrechten Linien oder Griffen und doppelten Punkten. **Edit › Select Glyphs with Outline Errors** wählt in der Übersicht alle betroffenen Glyphen. **View › Show Curvature** zeigt den Krümmungskamm an allen Kurven.
+B17. **Tab / Umschalt+Tab** wählt den nächsten/vorigen Punkt, an Kurven auch die Griffe dazwischen. **Alt+←/→** ändert den linken Abstand, **Strg+←/→** den rechten (mit Umschalt um 10), **Strg+Alt+←/→** schiebt die Glyphe in ihrer Breite.
+B18. **==n** ins LSB-Feld tippen: der Schlüssel gilt nur für diesen Master (=n gilt für alle). **Glyph › Transform Metrics**: in der Übersicht mehrere Glyphen wählen, z. B. LSB -10 und RSB 10 mit „Relative“, oder Breite 600 mit „Center“.

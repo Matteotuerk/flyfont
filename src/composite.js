@@ -1,4 +1,4 @@
-// Flyfont – zusammengesetzte Glyphen (Akzente) automatisch bauen, wie Glyphs beim Anlegen fehlender Zeichen
+// Ductus – zusammengesetzte Glyphen (Akzente) automatisch bauen, wie Glyphs beim Anlegen fehlender Zeichen
 import * as GW from '../engine/fontbuilder.js';
 import { pathsBounds } from './model.js';
 import { charFromName } from '../engine/names.js';

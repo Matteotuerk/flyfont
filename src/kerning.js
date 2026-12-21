@@ -1,4 +1,4 @@
-// Flyfont – Kerning: Paare mit Gruppen (@Gruppe) oder als Ausnahme, Werte je Master
+// Ductus – Kerning: Paare mit Gruppen (@Gruppe) oder als Ausnahme, Werte je Master
 import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.js';
 import { kernValue } from './model.js';
 

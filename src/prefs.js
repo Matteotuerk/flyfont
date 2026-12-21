@@ -1,4 +1,4 @@
-// Flyfont – Preferences (Strg+,): Sample Strings, eigene Tastenkürzel, Appearance, Glyph Data
+// Ductus – Preferences (Strg+,): Sample Strings, eigene Tastenkürzel, Appearance, Glyph Data
 import { app, saveSettings, toast, commands, cmdById, changed } from './app.js';
 import { resetKeyMap, dialog } from './main.js';
 import { customGlyphDataDlg } from './glyphtools.js';

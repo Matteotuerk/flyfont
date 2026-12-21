@@ -16,7 +16,7 @@ rows = [
 ("Zeichnen","Doppelklick/Enter: Ecke ↔ Rund","Drawing paths",1,""),
 ("Zeichnen","Alt-Klick auf Linie → Kurve, Umschalt-Alt orthogonal","Drawing good paths",1,"Alt-Klick auf gerades Segment macht es zur Kurve, im Select- und im Draw-Werkzeug"),
 ("Zeichnen","Umschalt-Klick (Pen): Punkt an Extrem/Wendepunkt","Drawing good paths",1,""),
-("Zeichnen","Tab/Umschalt-Tab: nächster Punkt","Drawing good paths",0,""),
+("Zeichnen","Tab/Umschalt-Tab: nächster Punkt","Drawing good paths",1,"Punkte und Griffe in Pfadreihenfolge, auch Null-Griffe an Kurven"),
 ("Zeichnen","Segment ziehen (Kurve formen), Alt = Griffrichtung halten","Drawing good paths",1,""),
 ("Zeichnen","Strg+Alt-Ziehen/-Pfeile: Nudge (Kurve proportional)","Drawing good paths",1,""),
 ("Zeichnen","Alt-Ziehen grüner Punkt (G2 halten), Stern-Punkt (G2)","Drawing good paths",0.5,"Gleiten zwischen festen Griffen fertig, auch wenn Alt erst während des Ziehens gedrückt wird; Stern-Punkt (Glyphs 4) fehlt"),
@@ -51,9 +51,9 @@ rows = [
 ("Bauteile","Component from Selection (Namensdialog, alle kompatiblen Master)","Component tricks / Video",1,""),
 ("Bauteile","Recipes / Glyph-Rezepte (Add Glyphs mit =)","Recipes",1,"a+b=c, Anker-Platzierung, Ligaturen, Bereiche"),
 ("Spacing","LSB/RSB/Breite im Info-Feld, Metrik-Schlüssel =n, =|o, Rechnen","Spacing",1,""),
-("Spacing","Tastenkürzel LSB/RSB ändern, Glyphe in Breite verschieben","Spacing",0,""),
-("Spacing","Update Metrics (+ alle Master), == nur ein Master","Spacing",0.5,"== fehlt"),
-("Spacing","Transform Metrics (Relative)","Spacing",0,""),
+("Spacing","Tastenkürzel LSB/RSB ändern, Glyphe in Breite verschieben","Spacing",1,"Alt+Pfeil LSB, Strg+Pfeil RSB, Umschalt ×10, Strg+Alt+Pfeil verschiebt in der Breite"),
+("Spacing","Update Metrics (+ alle Master), == nur ein Master","Spacing",1,"==n gilt nur für den Master, in .glyphs als Ebenen-Schlüssel"),
+("Spacing","Transform Metrics (Relative)","Spacing",1,"LSB/RSB/Breite, relativ, zentrieren, alle Master, mehrere Glyphen"),
 ("Spacing","Vorschau unten (Größe, Weiß-auf-Schwarz, Spiegeln)","Spacing",0.5,""),
 ("Kerning","Kerning mit Tastatur (Paar links/rechts, Umschalt ×10)","Kerning",1,""),
 ("Kerning","Gruppen im Info-Feld, Schloss (Ausnahmen)","Kerning",1,"Schloss neben Kern macht/entfernt eine Ausnahme"),
@@ -73,8 +73,8 @@ rows = [
 ("Features","Klassen + Präfixe, Tokens","Tokens / Features",1,""),
 ("Features","Stylistic sets mit Namen","Stylistic sets",1,"Namen landen in der name-Tabelle"),
 ("Features","Lokalisierung (locl: Türkisch i, Katalanisch, Niederländisch IJ …)","Localize your font",1,"automatisch aus .loclXXX-Glyphen inkl. languagesystem"),
-("Features","Ziffern: Sätze, Brüche, Hoch/Tief, Null mit Strich","Figures",0.5,""),
-("Features","Ligaturen, Small Caps, All-Caps","Ligatures / Small caps",0.5,""),
+("Features","Ziffern: Sätze, Brüche, Hoch/Tief, Null mit Strich","Figures",1,"automatisch aus Endungen .tf/.osf/.tosf/.lf, frac aus .numr/.dnom, sups/subs/sinf auch über onesuperior/zeroinferior, ordn (1a → 1ª, No → №), zero"),
+("Features","Ligaturen, Small Caps, All-Caps","Ligatures / Small caps",1,"liga/dlig aus f_i und fi-Unicode, smcp/c2sc aus .sc, pcap/c2pc aus .pc, case aus .case, aalt gruppiert beim Grundzeichen"),
 ("Glyphen","Add Glyphs, Glyph Sets, Naming/Unicode (GlyphData)","Adding glyphs / Naming / Unicode",1,""),
 ("Glyphen","Batch renaming (Suchen/Ersetzen, Endungen)","Batch renaming",1,"Endung anfügen/entfernen/ersetzen, Liste alt=neu; Komponenten, Kerning, Features, Schlüssel werden mitgeändert"),
 ("Glyphen","Glyph Info-Fenster","Getting glyph names right",1,""),
@@ -116,7 +116,7 @@ rows = [
 ("Features","Features › Update-Knopf + Generate automatically je Feature","Features / Localize",1,""),
 ("Features","Compile-Knopf mit Fehlerzeile","Catalan / Features",1,""),
 ("Glyphen","Add Glyphs mit Rezepten (a+b=c, exclam=exclamdown)","Recipes / Spanish",1,""),
-("Glyphen","Duplicate Glyph (.001), Exports-Häkchen","Hangeul / Alternating",0.5,"Duplicate ja, Häkchen-Bedienung fehlt"),
+("Glyphen","Duplicate Glyph (.001), Exports-Häkchen","Hangeul / Alternating",1,"Duplicate .001; Export-Häkchen in der Listenansicht (auch für Auswahl), im Rechtsklick-Menü und Glyph › Export On/Off"),
 ("Farbe/Spezial","RTL-Schalter in der Edit-Ansicht, Positionsformen beim Tippen","Arabic",1,"View › Right to Left (automatisch bei arabischem/hebräischem Text), Pfeiltasten/Klick/Caret gespiegelt; View › Contextual Forms while Typing setzt .init/.medi/.fina nach Unicode-Verbindungsart"),
 ("Farbe/Spezial","Mark Cloud (Marks über Buchstaben in Vorschau)","Arabic",1,"View › Show Mark Cloud: an jeder Basisglyphe alle Marks mit passendem _Anker blass dahinter, bei Marks alle Basisglyphen"),
 ("Farbe/Spezial","Farbebenen (Color Palette Layer, Palette-Parameter), svg/iColor-Ebenen","Color fonts",0.5,"Farbebenen fertig; svg/iColor/volle-Farbe-Ebenen bleiben beim Speichern erhalten, aber noch nicht bearbeitbar"),
@@ -125,8 +125,8 @@ rows = [
 ("Skripte","Plugin Manager","Extending Glyphs",0,""),
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",1,""),
 ("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",1,"View › Show TrueType Pixels (Raster, Wasserfall, ClearType); Path › Add TrueType Stem/Align → TTStem/TTAnchor in der Datei, beim TTF-Export als Bytecode (MDAP/MIRP/IUP + cvt); Interpolate/Delta fehlen"),
-("Import","Symbol Template / SF Symbol Export","SF Symbol",0,""),
-("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
+("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",1,"View › Show Path Errors: rote Pfeile mit Erklärung (offen, Extrempunkt fehlt, Richtung, fast waagrecht/senkrecht, doppelte Punkte); Edit › Select Glyphs with Outline Errors"),
+("Import","Symbol Template / SF Symbol Export","SF Symbol",1,"File › Export Symbol Template…: SVG-Vorlage je Glyphe mit Ultralight/Regular/Black (S), Grundlinie/Capline, Ränder, Master-Zuordnung (raten nach Name/Achse); Import der Vorlage noch nicht"),
 ("Bauteile","Komponenten-Teil im Info-Feld: Name tauschen, X/Y, Skalierung, Drehung (wird gespeichert und exportiert)","Video Building Diacritics",1,""),
 ("Grundlagen","Sprachen-Filter (Latin + Untergruppen) mit Zählern, Missing Glyphs › Generate mit automatischen Akzenten (.case)","Video Building Diacritics",1,"nur Latin bisher"),
 ("Grundlagen","Find and Replace im Glyphennamen (Vorschau, Regex)","Video Building Diacritics",1,""),
@@ -144,10 +144,10 @@ areas = []
 for r in rows:
     if r[0] not in areas: areas.append(r[0])
 sym = {1:'✓',0.5:'◐',0:'○'}
-out = ["# Flyfont – Funktionsliste nach glyphsapp.com/learn","",
+out = ["# Ductus – Funktionsliste nach glyphsapp.com/learn","",
 f"**Stand:** {round(100*w/n)} % ({w:g} von {n} Punkten). ✓ fertig = 1, ◐ teilweise = ½, ○ fehlt = 0.","",
 "Quelle: 92 durchgearbeitete Tutorials (von 109) auf glyphsapp.com/learn, nur als Beschreibung genutzt. Gezählt werden Funktionen, die in Glyphs selbst stecken; Plug-ins und Skripte von Dritten sind nicht dabei. Installations- und Mac-Themen (Lizenz, Font-Cache, Abstürze, Glyphs Mini) fallen weg.","",
-"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Flyfont. Diese Punkte gehen schneller.",""]
+"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Ductus. Diese Punkte gehen schneller.",""]
 for a in areas:
     rs=[r for r in rows if r[0]==a]; aw=sum(r[3] for r in rs)
     out += [f"## {a} – {round(100*aw/len(rs))} %","","| | Funktion | Tutorial | Notiz |","|---|---|---|---|"]

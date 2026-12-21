@@ -1,4 +1,4 @@
-// Flyfont – sbix-Bildschrift (Apple-Farbbitmaps): die Bilder der Glyphen (Glyph › Add Image…) werden beim Export
+// Ductus – sbix-Bildschrift (Apple-Farbbitmaps): die Bilder der Glyphen (Glyph › Add Image…) werden beim Export
 // in den gewählten Pixelgrößen als PNG in eine sbix-Tabelle geschrieben. Einstellung im Fenster Color Palettes,
 // gespeichert als Parameter „Export sbix Table“ (Größen, z. B. „32 64 160“).
 import { app } from './app.js';

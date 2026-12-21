@@ -1,4 +1,4 @@
-// Flyfont – Menü „Filter“ (Round Corners, Roughen, Hatch Outline, Extrude, Rounded Font, Shape Order, Glyph as Image)
+// Ductus – Menü „Filter“ (Round Corners, Roughen, Hatch Outline, Extrude, Rounded Font, Shape Order, Glyph as Image)
 // und eigene Pfad-Befehle am Ende des Menüs „Path“ (Harmonize, Cursivy).
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.

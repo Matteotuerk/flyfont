@@ -1,4 +1,4 @@
-// Flyfont – Farbschriften wie in Glyphs: Farbebenen („Color Palette“-Ebenen, attr colorPalette = Index oder *),
+// Ductus – Farbschriften wie in Glyphs: Farbebenen („Color Palette“-Ebenen, attr colorPalette = Index oder *),
 // Paletten (Custom Parameter „Color Palettes“), Export als COLR/CPAL. Dazu bleiben alle übrigen Zusatz-Ebenen
 // eines Masters (SVG, sbix/iColor, volle Farbe, Sicherungskopien) beim Speichern erhalten.
 // Ablage: Master-Ebene L.assoc = [{ name, attr, raw, width, paths, components, anchors, editable }]
@@ -75,7 +75,7 @@ export function newColorLayer(FL, idx, copy = true) {
 export const colorLayers = (FL) => (FL && FL.assoc ? FL.assoc.filter((e) => e.editable && isColorLayer(e)) : []);
 
 // ---- Export: Konturen in Palettenfarben (wie Glyphs: Reihenfolge der Ebenen = Stapel von unten nach oben) ----
-// font: Flyfont-Font, liefert Konturen mit color/pal oder null, wenn die Glyphe keine Farbebenen hat
+// font: Ductus-Font, liefert Konturen mit color/pal oder null, wenn die Glyphe keine Farbebenen hat
 export function colorContours(font, g, m, depth = 0) {
   const FL = g.layers[m]; const cls = colorLayers(FL); if (!cls.length || depth > 6) return null;
   const pals = getPalettes(font.project); const pal0 = pals[0] || [];

@@ -1,4 +1,4 @@
-// Flyfont – TrueType-Ansicht in der Edit-Ansicht (wie das Pixelraster des TT-Instructors in Glyphs):
+// Ductus – TrueType-Ansicht in der Edit-Ansicht (wie das Pixelraster des TT-Instructors in Glyphs):
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
@@ -105,7 +105,7 @@ function renderBar() {
 function setPpem(v) { st().ppem = Math.max(6, Math.min(200, Math.round(v) || 16)); saveSettings(); changed('view'); }
 
 export function registerTTView() {
-  cmd('ttView', 'View', 'Show TrueType Pixels', '', () => { const S = st(); S.on = !S.on; saveSettings(); if (S.on && app.font.project.ttfAutohint && !ttfaAvailable()) toast('Pixels from the unhinted outline. ttfautohint runs in the Flyfont Windows app.', 'info', 3500); changed('view'); },
+  cmd('ttView', 'View', 'Show TrueType Pixels', '', () => { const S = st(); S.on = !S.on; saveSettings(); if (S.on && app.font.project.ttfAutohint && !ttfaAvailable()) toast('Pixels from the unhinted outline. ttfautohint runs in the Ductus Windows app.', 'info', 3500); changed('view'); },
     { checked: () => st().on, syn: 'truetype instructor pixel raster ppem cleartype grayscale hinting preview waterfall' });
   cmd('ttPpemUp', 'View', 'TrueType Pixels Larger', '', () => setPpem(st().ppem + 1), { enabled: () => st().on, hideDisabled: true });
   cmd('ttPpemDown', 'View', 'TrueType Pixels Smaller', '', () => setPpem(st().ppem - 1), { enabled: () => st().on, hideDisabled: true });

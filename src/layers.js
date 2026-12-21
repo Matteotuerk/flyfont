@@ -1,4 +1,4 @@
-// Flyfont – Ebenen einer Glyphe: Master-Ebenen und ihre Zusatz-Ebenen
+// Ductus – Ebenen einer Glyphe: Master-Ebenen und ihre Zusatz-Ebenen
 // Zwischen-Ebenen („Intermediate“, Brace {500}), Wechsel-Ebenen („Alternate“, Bracket [600‹]) und Sicherungen (Backup).
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
@@ -39,7 +39,7 @@ export function layerLoc(g, k) {
 const braceKey = (locs) => '{' + locs.map(fmtN).join(', ') + '}';
 const bracketKey = (master, min, max) => master + ' [' + (min != null && min !== '' ? fmtN(+min) : '') + (max != null && max !== '' ? '‹' + fmtN(+max) : '') + ']';
 
-// ---- Interpolation (Flyfont-Ebenen: Pfade, Komponenten, Anker, Breite) ----
+// ---- Interpolation (Ductus-Ebenen: Pfade, Komponenten, Anker, Breite) ----
 const numsOf = (L) => { const o = [L.width || 0]; for (const P of L.paths) for (const q of P.pts) o.push(q.a[0], q.a[1], q.l[0], q.l[1], q.r[0], q.r[1]); for (const c of L.components) o.push(+c.x || 0, +c.y || 0, c.sx != null ? +c.sx : 1, c.sy != null ? +c.sy : 1, +c.angle || 0); for (const a of L.anchors) o.push(a.x, a.y); return o; };
 function fromNums(T, v) {
   const L = { width: 0, paths: clone(T.paths), components: clone(T.components), anchors: clone(T.anchors) }; let k = 0; const n = () => Math.round(v[k++] * 100) / 100;
@@ -252,7 +252,7 @@ export function initLayers() {
 export function showAllMasters() {
   const t = curTab(); if (!t || t.type !== 'edit') return;
   const keysOn = t.keys && t.keys.length === t.text.length && t.keys.some(Boolean);
-  if (keysOn && t.allMasters) { // zweites Mal: wieder normale Zeile (Flyfont-Ergänzung)
+  if (keysOn && t.allMasters) { // zweites Mal: wieder normale Zeile (Ductus-Ergänzung)
     const text = [], keys = []; t.text.forEach((n, i) => { if (i > 0 && t.text[i - 1] === n && t.keys[i] && t.keys[i - 1] && n !== '\n') return; text.push(n); keys.push(null); });
     const act = t.text[t.active]; t.text = text; t.keys = null; t.allMasters = false; t.active = Math.max(0, text.indexOf(act)); t.cursor = Math.min(text.length, t.active + 1); changed('text'); return;
   }

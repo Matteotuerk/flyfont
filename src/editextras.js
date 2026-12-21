@@ -1,4 +1,4 @@
-// Flyfont – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
+// Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById } from './app.js';
 import { evHooks, evApi, insertText, layout } from './editview.js';

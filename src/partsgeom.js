@@ -1,4 +1,4 @@
-// Flyfont – Bauteile rechnen (ohne Oberfläche): Corner/Cap/Segment-Komponenten und Pinsel auf die Pfade einer Ebene anwenden
+// Ductus – Bauteile rechnen (ohne Oberfläche): Corner/Cap/Segment-Komponenten und Pinsel auf die Pfade einer Ebene anwenden
 import { pathToShape, shapeToPath, hintOut } from './glyphsio.js';
 import { applyCornerComponents, applyCapComponents, glyphsNodesToUfo, ufoToGlyphsNodes } from '../engine/corners.js';
 import { eraseOpenCornersUfo } from '../engine/opencorners.js';
