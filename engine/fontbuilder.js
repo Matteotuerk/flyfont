@@ -1251,7 +1251,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     p.moveTo(50, 0); p.lineTo(w - 50, 0); p.lineTo(w - 50, h); p.lineTo(50, h); p.close();
     p.moveTo(100, 50); p.lineTo(100, h - 50); p.lineTo(w - 100, h - 50); p.lineTo(w - 100, 50); p.close(); return p; })();
   // Export-Filter (Parameter „PreFilter“ / „Filter“ in Schrift oder Instanz)
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings);
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings, metrics);
   // offene Ecken entfernen wie Glyphs beim Export (Metriken bleiben unverändert)
   if (project.eraseOpenCorners !== false) {
     for (const g of exported) { if (!g.keepOpenCorners && g.contours.length) g.contours = g.contours.map((c) => eraseOpenCorners(c).contour); }
@@ -1260,7 +1260,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (opts.removeOverlap && project.removeOverlap !== false && !project.colorFont) {
     for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Überlappung in „' + g.name + '“ konnte nicht entfernt werden.'); } } }
   }
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings);
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings, metrics);
   UNI_OF = {}; for (const n in project.glyphSettings || {}) { const u = project.glyphSettings[n].unicode; if (u) { const v = parseInt(String(u).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) UNI_OF[normalizeName(n)] = v; } }
   let warned0 = false; const usedU = new Map(), dupU = [], explicitU = new Map();
   for (const g of exported) if (g.settings.unicode) for (const u of String(g.settings.unicode).split(/[ ,]+/)) { const v = parseInt(u.replace(/^U\+/i, ''), 16); if (!isNaN(v) && !explicitU.has(v)) explicitU.set(v, g.name); }

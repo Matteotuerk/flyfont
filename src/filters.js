@@ -90,8 +90,8 @@ function hatchDlg() {
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width.');
 }
 function extrudeDlg() {
-  filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'removeOverlap', label: 'Remove Overlap', type: 'chk', def: true }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, o)));
+  filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'dontSubtract', label: "Don't Subtract", type: 'chk', def: false }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, { ...o, subtract: !o.dontSubtract })));
 }
 function roundedFontDlg() {
   filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
@@ -194,7 +194,7 @@ export function registerFilters() {
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
-const CAPS = [[0, 'Butt'], [1, 'Round'], [3, 'Square']];
+const CAPS = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']]; // Werte wie Glyphs lineCap
 function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
 function strokePalette(pal) {
   if (!isEdit() || !activeLayer()) return '';
