@@ -149,6 +149,9 @@ E57. **Optical Size / Italic Style Linking**: Bei einer Instanz „Optical Size�
 E58. **Keep Kerning in one Lookup**: Bei einer Instanz einschalten und exportieren → alle Kerning-Paare (auch mit Akzenten) stehen in einem einzigen Lookup.
 E59. **Automatische Features wie Glyphs**: Zweier-Ligaturen wie c_t und T_h kommen in dlig, f_i/f_f_l/f_t und längere Wörter in liga, s_t.liga in liga. Ohne .numr/.dnom baut frac aus onehalf, threequarters usw. (1/2 → ½). Gibt es nur a.subs, nutzt sinf ihn mit (und umgekehrt).
 E60. **Skript-Beschreibung und Rückverweise**: Steht im Skript `__doc__ = """Text"""`, zeigt das Script-Menü den Text als Tooltip. Find and Replace mit Regular Expression: `^(\w+)\.smcp$` → `\1.sc` benennt a.smcp in a.sc um.
+E61. **Schriftinfo-Listen**: In Font Info › Masters oder Exports einen Eintrag nach oben/unten ziehen → Reihenfolge ändert sich (erster Master = Standard). Mit Strg/Umschalt mehrere Exporte wählen, „−“ löscht alle. Version: ▲/▼ neben dem Feld oder Pfeiltasten im Feld zählen 1.009 → 1.010.
+E62. **Notiz und Spec je Feature**: Features-Seite, auf liga klicken oder den Cursor in ein Feature setzen → Leiste mit „Spec“ (öffnet die OpenType-Beschreibung) und einem Notizfeld. Die Notiz bleibt beim Speichern als .glyphs erhalten.
+E63. **Viele Umriss-Dateien auf einmal**: In der Übersicht File › Import › Outlines from SVG, PDF or EPS… mehrere Dateien wählen (a.svg, b.eps …) oder hineinziehen → jede landet in der gleichnamigen Glyphe, fehlende werden gemeldet, ein Strg+Z nimmt alles zurück. EPS aus Illustrator oder einfachem PostScript geht auch einzeln in der Edit-Ansicht.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 

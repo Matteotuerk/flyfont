@@ -18,6 +18,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => window.__ff.runCmd('undo')); await sleep(100);
   const n2 = await F(() => { const a = window.__ff.app; return ['a', 'b'].map((n) => a.font.layer(n, a.master).paths.length); });
   ok(n2.join() === n0.join(), 'ein Strg+Z nimmt alle zurück');
+  /* EPS: Illustrator-Kürzel und PostScript mit relativen Befehlen */
+  const e = await F(async () => { const ai = '%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 200 200\n%%EndSetup\n10 10 m\n190 10 L\n190 100 l\n150 190 100 190 60 160 c\nh\nf\n%%Trailer\n';
+    const ps = '%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\n%%EndProlog\nnewpath 10 10 moveto 80 0 rlineto 0 80 rlineto -80 0 rlineto closepath fill\nshowpage\n%%Trailer\n';
+    const r1 = await window.__ffImportOutlines([new File([ai], 'a.eps'), new File([ps], 'b.eps')]); const a = window.__ff.app; const L = a.font.layer('b', a.master); const P = L.paths[L.paths.length - 1];
+    const La = a.font.layer('a', a.master); const Pa = La.paths[La.paths.length - 1];
+    return { r1, bn: P && P.pts.length, bx: P && P.pts.map((q) => q.a.join(',')).sort().join(' '), an: Pa && Pa.pts.length, curve: Pa && Pa.pts.some((q) => q.l[0] !== q.a[0] || q.r[0] !== q.a[0]) }; });
+  ok(e.r1.placed.join() === 'a,b' && e.an === 4 && e.curve, 'Illustrator-EPS (m L l c h f) mit Kurve ' + JSON.stringify(e));
+  ok(e.bn === 4 && e.bx === '10,10 10,90 90,10 90,90', 'PostScript-EPS mit rlineto/closepath: Quadrat 10–90');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

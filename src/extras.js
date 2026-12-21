@@ -57,7 +57,7 @@ export function registerExtras() {
   replaceCmd('open', 'File', 'Open…', 'Ctrl+O', () => IM.openAnyDialog(), { syn: 'open glyphs otf ttf woff ufo import font' });
   cmd('importFont', 'File', 'Font File (OTF, TTF, WOFF, UFOZ)…', '', () => IM.openAnyDialog(), { syn: 'import otf ttf woff opentype truetype' });
   cmd('importUFO', 'File', 'UFO or Glyphs Package Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder glyphspackage package open' });
-  cmd('importOutlines', 'File', 'Outlines from SVG or PDF…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai paths vector' });
+  cmd('importOutlines', 'File', 'Outlines from SVG, PDF or EPS…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai eps paths vector' });
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
   { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
   IM.initDrop();
