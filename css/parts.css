@@ -132,3 +132,10 @@
 .fpAll { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 0 2px 8px; }
 #fontView [data-cmd^="align"], #fontView [data-cmd="pathSubtract"], #fontView [data-cmd="pathIntersect"] { display: none; }
 .tRow.tMetric { display: block; } /* Ursprungs-Höhe: Auswahlfeld über die ganze Breite (Raster-Spalten machten es 32 px schmal) */
+/* Kerning-Fenster: Mehrfachauswahl, Minus-Knopf, Gruppen umbenennen (kernfloat.js) */
+.kfR.sel { background: #d6e4fb; } .kfR.sel.on { background: #c9dbfa; }
+.kfR { cursor: default; user-select: none; }
+.kfList:focus { outline: none; }
+.kfMinus { border: 1px solid #d5e2f7; background: #fff; border-radius: 5px; width: 24px; height: 22px; margin-right: 8px; cursor: pointer; color: #1f4fa8; }
+.kfMinus:disabled { color: #b8bec8; cursor: default; }
+[data-gname] { cursor: text; }
