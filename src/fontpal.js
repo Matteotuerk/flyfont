@@ -5,6 +5,8 @@ import { app, editFont, onChange, toast, cmdById, curTab, changed } from './app.
 import { pathsBounds } from './model.js';
 import { transformComponent } from './pathplus.js';
 import * as GW from '../engine/fontbuilder.js';
+import { evalMetric, keyFor } from './metrics.js';
+import { applyMetricValue } from './editview.js';
 
 const isFont = () => { const t = curTab(); return !!t && t.type === 'font'; };
 const sel = () => [...app.fontSel].filter((n) => app.font.glyph(n));
@@ -39,7 +41,23 @@ const BATCH = {
   reverse: ['Reverse Contours', (L) => { L.paths = L.paths.map(reverseP); }],
   decompose: ['Decompose Components', (L, f, nm, m) => { if (!L.components.length) return; const comps = L.components; L.components = []; const ownN = f.flatPaths(nm, m).length; L.components = comps; const add = f.flatPaths(nm, m).slice(ownN).map((P) => JSON.parse(JSON.stringify(P))); L.paths = L.paths.concat(add); L.components = []; }],
 };
+// ---- Handbuch B130/D11: Update Metrics wirkt auf die gewählten Glyphen (Übersicht) bzw. die aktive Glyphe, im aktuellen Master;
+// Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master ----
+let menuAlt = false;
+export function updateMetricsFor(names, allM) {
+  let n = 0; const ms = allM ? app.font.masters : [app.master];
+  editFont('Update Metrics', (f) => { for (const m of ms) for (const nm of names) { if (!f.glyph(nm)) continue; for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
+  toast(n ? n + ' value(s) updated from metrics keys' + (allM ? ' in all masters.' : ' in ' + app.master + '.') : 'No metrics keys found (e.g. =n in the LSB field).', n ? 'ok' : 'info');
+}
+function wrapUpdateMetrics() {
+  const c = cmdById.get('updateMetrics'); if (!c) return; const en0 = c.enabled;
+  const names = () => { if (isFont()) return sel(); const t = curTab(); const nm = t && t.text ? t.text[t.active] : null; return nm && app.font.glyph(nm) ? [nm] : []; };
+  c.enabled = () => (isFont() ? sel().length > 0 : !en0 || en0());
+  c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
+  for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; }, true); }
+}
 export function initFontPal() {
+  wrapUpdateMetrics();
   // Palette in die gerade sichtbare Ansicht hängen (sie steht im Edit-Bereich)
   const sb = document.getElementById('sidebar'), grip = document.getElementById('sideGrip'); if (!sb) return; const home = sb.parentNode;
   const place = () => { const fv = document.getElementById('fontView'); const want = isFont() ? fv : home; if (want && sb.parentNode !== want) { if (grip) want.appendChild(grip); want.appendChild(sb); } };
