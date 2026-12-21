@@ -1608,7 +1608,19 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     try {
       const ov = Math.abs(+vm('overshoot') || (project.overshoot !== undefined && project.overshoot !== '' ? +project.overshoot : 12)) || 0;
       const zone = (h) => (h > 0 ? [h, h + ov] : [h - ov, h]);
-      const blues = [[-ov, 0], zone(vm('xHeight')), zone(vm('capHeight')), zone(vm('ascender'))].filter((z, i, a) => z[1] > z[0] && a.findIndex((y) => y[0] === z[0]) === i);
+      /* Zonen wie Glyphs: Overshoot je Metrik (m.zones), zusätzliche Zonen aus eigenen Metriken (m.extraZones), Master-Parameter „Alignment Zones“ ersetzt alles */
+      const zvAt = (get) => { const tmp = '__zv'; const all = [project].concat(masters); for (const m of all) { const v = get(m); if (v != null && !isNaN(v)) m[tmp] = +v; } const r = vm(tmp); for (const m of all) delete m[tmp]; if (!isNaN(r)) return r; const f = masters.length ? get(masters[0]) : undefined; return f != null && !isNaN(f) ? +f : undefined; };
+      const zOv = (k, sign) => { const r = zvAt((m) => (m.zones && m.zones[k] != null ? +m.zones[k] : (m === project ? undefined : sign * ov))); return r == null ? sign * ov : r; };
+      const zoneK = (k) => { const h = vm(k); const o = Math.abs(zOv(k, 1)); return o ? [h, h + o] : null; };
+      const bo = Math.abs(zOv('baseline', -1));
+      let blues = [bo ? [-bo, 0] : null, zoneK('xHeight'), zoneK('capHeight'), zoneK('ascender')].filter(Boolean);
+      const exN = masters.length ? Math.min(...masters.map((m) => (m.extraZones || []).length)) : 0;
+      const exOther = [];
+      for (let i = 0; i < exN; i++) { const pos = zvAt((m) => (m.extraZones ? m.extraZones[i].pos : undefined)), sz = zvAt((m) => (m.extraZones ? m.extraZones[i].size : undefined)); if (pos == null || !sz) continue; const r = sz > 0 ? [pos, pos + sz] : [pos + sz, pos]; if (pos < 0) exOther.push(r); else blues.push(r); }
+      const mpAZ = (() => { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === 'Alignment Zones' && !c.disabled)); if (!has.length) return null; const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; return own(m).find((c) => c && c.name === 'Alignment Zones' && !c.disabled).value; })();
+      let azOther = null;
+      if (Array.isArray(mpAZ) && mpAZ.length) { blues = []; azOther = []; for (const z of mpAZ) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; if (!sz) continue; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (r[1] <= 0 && !(p0 === 0)) azOther.push(r); else blues.push(r); } }
+      blues = blues.sort((a, b) => a[0] - b[0]).filter((z, i, a) => z[1] > z[0] && a.findIndex((y) => y[0] === z[0]) === i);
       const measure = () => {
         const out = {};
         for (const n of ['l', 'I']) { const g = map[n]; if (g && g.contours.length === 1) { const b = bounds(g.contours); if (b) { out.v = Math.round(b.xMax - b.xMin); break; } } }
@@ -1628,7 +1640,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
           if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
       // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
       const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; }; const bpv = blueParams();
-      const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
+      const dOv = Math.abs(zOv('descender', -1));
+      const otherBlues = azOther ? azOther : (vm('descender') < 0 && dOv > 0 ? [[vm('descender') - dOv, vm('descender')]] : []).concat(exOther).sort((a, b) => a[0] - b[0]);
       const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
       if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
       const fuzz = bpv.blueFuzz; for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
