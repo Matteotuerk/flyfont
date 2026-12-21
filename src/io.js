@@ -85,7 +85,7 @@ export function exportFonts(opts) {
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
     const r = GW.buildFont(pj, raws, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
-    const pst = (b, o) => { try { return applyExportParams(b, pj, Object.assign({ instance: inst }, o)); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
+    const pst = (b, o) => { try { return applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
     if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
     const ttf = r.ttf ? pst(r.ttf) : null;

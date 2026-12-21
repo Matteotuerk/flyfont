@@ -120,6 +120,8 @@ export function applyExportParams(bytes, project, opts = {}) {
     }
     for (const c of (project.customParams || []).filter((x) => x && x.name === 'Name Table Entry' && !x.disabled)) for (const v of [].concat(c.value)) { const e = parseNameEntry(v); if (e) { setNameRec(recs, e.nid, e.text, e.pid, e.eid, e.lid); ch = true; } }
     if (opts.variable) { const fam = P('Variable Font Family Name'); if (fam) { const old = (recs.find((r) => r.pid === 3 && r.nid === 1) || {}); const oldFam = old.bytes ? decodeName(old) : ''; for (const nid of [1, 16]) if (recs.some((r) => r.nid === nid)) setNameRec(recs, nid, fam); for (const nid of [4, 6]) { const r = recs.find((x) => x.pid === 3 && x.nid === nid); if (r && oldFam) { const s = decodeName(r); setNameRec(recs, nid, nid === 6 ? s.replace(oldFam.replace(/\s+/g, ''), fam.replace(/\s+/g, '')) : s.replace(oldFam, fam)); } } ch = true; } }
+    /* Text-Tokens {{{…}}} in Namenseinträgen (z. B. Copyright {{{familyName}}}) */
+    for (const r of recs) { const t = decodeName(r); if (!t.includes('{{{')) continue; const nt = expandTextTokens(t, project, opts); r.bytes = r.pid === 1 ? macRoman(nt) : utf16(nt); ch = true; }
     if (ch) { tables.name = writeName(recs); touched = true; }
   }
   // name-IDs, die nicht in die Datei sollen („Prevent Name ID“)
@@ -151,6 +153,17 @@ export function applyExportParams(bytes, project, opts = {}) {
     if (ch) { tables['OS/2'] = os2; touched = true; }
   }
   return touched ? writeTables(flavor, tables) : bytes;
+}
+// Text-Tokens wie Glyphs: {{{familyName}}}, {{{styleName}}}, {{{fullName}}}, {{{versionMajor}}} …, Zahlwerte ({{{stem}}}) und {{{zero:width}}}
+export function expandTextTokens(text, project, opts = {}) {
+  const inst = opts.instance || {}; const fam = inst.familyName || project.familyName || ''; const style = inst.name || project.styleName || 'Regular';
+  const [maj, min] = String(project.version || '1.000').split('.');
+  const nums = {}; { const ms = project.masters || []; const loc = inst.loc != null ? +inst.loc : null; const m = loc == null ? ms[0] : ms.slice().sort((a, b) => Math.abs(+a.loc - loc) - Math.abs(+b.loc - loc))[0]; Object.assign(nums, project.masterNumberValues || {}, (m && m.numberValues) || {}); }
+  const V = { familyName: fam, styleName: style, fullName: (fam + ' ' + style).trim(), name: style, postscriptFontName: inst.postscriptFontName || (fam + '-' + style).replace(/\s+/g, ''), versionMajor: String(+maj || 0), versionMinor: String(+(min || 0)), versionString: 'Version ' + (+maj || 0) + '.' + String(+(min || 0)).padStart(3, '0'), buildNumber: '1',
+    designer: project.designer || '', designerURL: project.designerURL || '', manufacturer: project.manufacturer || '', manufacturerURL: project.manufacturerURL || '', copyright: project.copyright || '', license: project.license || '', licenseURL: project.licenseURL || '', unitsPerEm: String(project.unitsPerEm || 1000), date: project.date || '', year: String(new Date(project.date || Date.now()).getFullYear() || new Date().getFullYear()), weightClass: String(inst.weightClass || 400), widthClass: String(inst.widthClass || 5) };
+  return String(text).replace(/\{\{\{\s*([^}]+?)\s*\}\}\}/g, (all, k) => {
+    const gm = /^([^:]+):(width|LSB|RSB)$/.exec(k); if (gm) { const m = opts.metrics && opts.metrics[gm[1]]; if (!m) return all; return String(Math.round(gm[2] === 'width' ? m.advance : gm[2] === 'LSB' ? m.lsb : m.rsb)); }
+    if (k in V) return V[k]; if (k in nums) return String(nums[k]); if (project[k] != null && typeof project[k] !== 'object') return String(project[k]); return all; });
 }
 // Liste lokalisierter Werte → [{lid, value}]; Sprache als OT-Tag (DEU), „dflt“ = Englisch
 function locList(v) {

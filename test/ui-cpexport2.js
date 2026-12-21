@@ -30,6 +30,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   fv = dump(await exp([], { variable: true }));
   ok(py(fv[0], 'print(json.dumps([str(f["name"].getName(i.subfamilyNameID,3,1,0x409)) for i in f["fvar"].instances]))').includes('Ultra'), 'ohne Parameter bleibt die Instanz außerhalb drin');
   ok(py(fv[0], 'print(json.dumps("STAT" in f))') === true, 'STAT standardmäßig da');
+  // Text-Tokens in Namen
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.instances = P.instances.filter((i) => i.name !== 'Ultra'); });
+  [f] = dump(await exp([{ name: 'openTypeNameDescription', value: '{{{fullName}}}, A ist {{{A:width}}} breit, Version {{{versionMajor}}}.{{{versionMinor}}}, {{{unbekannt}}}' }], { otf: true, instances: [inst] }));
+  const d10 = py(f, 'print(json.dumps(N(10)))'); const aw = await p.evaluate(() => null);
+  ok(/^Glyphs Unit Test Sans Regular, A ist \d+ breit, Version \d+\.\d+, \{\{\{unbekannt\}\}\}$/.test(d10), 'Text-Tokens im Namen: ' + d10);
   // Instance Preview
   await p.evaluate(() => { const P = window.__ff.app.font.project; const i = P.instances.find((x) => x.name === 'Regular'); i.customParams = [{ name: 'Instance Preview', value: ['h', 'm'] }]; window.__ff.runCmd('fontInfo'); }); await sleep(200);
   await p.click('[data-page="instances"]'); await sleep(150);
