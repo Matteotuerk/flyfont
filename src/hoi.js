@@ -6,7 +6,7 @@
 import { app, changed, onChange, curTab, activeGlyphName, toast, snapshotLayer, recordLayer, saveSettings } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { hoiHook, masterLocs, interpolateGlyph } from './layers.js';
-import { pathsBounds } from './model.js';
+import { pathsBounds, compMatrix, transformPath, reversePath } from './model.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const axesP = () => { const a = app.font.project.axes || []; return a.length ? a : [{ name: 'Weight', tag: 'wght' }]; };
@@ -81,11 +81,16 @@ function applyHOI(name, locs, layer) {
 }
 
 // ---- Export: zusätzliche Zwischen-Ebenen (Brace) je HOI-Spanne, damit Variable Font und Instanzen der Kurve folgen ----
+// Glyphe an einer Achsenstelle mit aufgelösten Komponenten (Bestandteile ebenfalls mit HOI)
+function flatAt(name, locs, mk, depth = 0) {
+  const ip = interpolateGlyph(name, locs, { parts: true }); if (!ip) return []; const L = ip.layer; const out = L.paths.slice();
+  if (depth < 6) for (const c of L.components || []) { const sp = c.piece && Object.keys(c.piece).length ? app.font.smartPaths(c, mk) : null; const sub = sp || flatAt(c.ref, locs, mk, depth + 1); const t = compMatrix(c); const at = c.attr || {}; for (const P of sub) out.push(transformPath(+at.reverse ? reversePath(P) : P, t)); }
+  return out;
+}
 export function addHOIBraces(project, raws, steps = 8) {
   let n = 0; const byName = new Map(raws.map((r) => [r.name, r])); const S = project.glyphSettings || {};
   for (const g of app.font.glyphs) {
     if (!glyphHasHOI(g)) continue; const raw = byName.get(g.name); if (!raw) continue;
-    if (app.font.masters.some((m) => g.layers[m] && g.layers[m].components.length)) continue; /* Komponenten-Glyphen folgen ihren Teilen */
     const seen = new Set();
     axesP().forEach((_, ax) => {
       const tag = tagOf(ax); for (const m of app.font.project.masters) {
@@ -94,8 +99,9 @@ export function addHOIBraces(project, raws, steps = 8) {
         const hi = ms[i + 1].l;
         for (let k = 1; k < steps; k++) { const locs = l0.map((v, a) => (a === ax ? v + (hi[ax] - v) * k / steps : v)); const key = m.name + ' {' + locs.map((v) => +v.toFixed(3)).join(', ') + '}'; if (seen.has(key)) continue; seen.add(key);
           const ip = interpolateGlyph(g.name, locs, { parts: true }); if (!ip || ip.incompatible) continue; const IL = ip.layer;
-          raw.layers[key] = { contours: IL.paths.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: (IL.anchors || []).map((a) => ({ ...a })) };
-          const st = S[g.name]; if (st) { st.masterMetrics = st.masterMetrics || {}; const b = pathsBounds(IL.paths); st.masterMetrics[key] = b ? { lsb: String(b.xMin), rsb: String(IL.width - b.xMax), lsbNum: b.xMin, rsbNum: IL.width - b.xMax } : { width: String(IL.width) }; }
+          const flat = IL.components && IL.components.length ? flatAt(g.name, locs, m.name) : IL.paths; /* Pfade + Komponenten werden aufgelöst exportiert (model.toEngine): Zwischen-Ebene ebenso */
+          raw.layers[key] = { contours: flat.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: (IL.anchors || []).map((a) => ({ ...a })) };
+          const st = S[g.name]; if (st) { st.masterMetrics = st.masterMetrics || {}; const b = pathsBounds(flat); st.masterMetrics[key] = b ? { lsb: String(b.xMin), rsb: String(IL.width - b.xMax), lsbNum: b.xMin, rsbNum: IL.width - b.xMax } : { width: String(IL.width) }; }
           n++; }
       }
     });

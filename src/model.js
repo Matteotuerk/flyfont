@@ -136,9 +136,10 @@ export class Font {
       if (g.export === false) s.export = false;
       s.masterMetrics = {}; const comps = {}; let anyComp = false;
       const raw = { name: g.name, layers: {} };
+      const mixed = this.masters.some((m) => g.layers[m] && g.layers[m].paths.length && g.layers[m].components.length);
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        const flat = !opts.save && L.components.some((c) => c.attr && (+c.attr.mask || +c.attr.reverse)); // Mask/Reverse-Komponenten: aufgelöst exportieren
+        const flat = !opts.save && (mixed || L.components.some((c) => c.attr && (+c.attr.mask || +c.attr.reverse))); // Mask/Reverse-Komponenten und Glyphen mit Pfaden UND Komponenten: aufgelöst exportieren (sonst gingen die Komponenten verloren)
         const PP = flat ? this.flatPaths(g.name, m) : L.parts && L.parts.length && partsHook.apply ? withStrokes(partsHook.apply(this, g.name, m, L)) : withStrokes(L.paths); // Bauteile angewendet (Export)
         const cc = opts.save ? null : colorContours(this, g, m); if (cc) anyColor = true;
         raw.layers[m] = { contours: cc || PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
