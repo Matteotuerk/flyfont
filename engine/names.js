@@ -65,9 +65,10 @@ export function glyphInfo(name) {
   if (d) return { name, unicode: name === d.name ? d.unicode : null, category: d.category || 'Other', subCategory: d.subCategory || undefined, case: d.case || (b ? b.case || '' : ''), recipe: null, script: d.script };
   if (base.includes('_')) {
     // wie Glyphs/glyphsLib: besteht die Ligatur nur aus Akzenten (dieresiscomb_macroncomb), ist sie selbst ein Akzent
-    const parts = base.split('_'); const infos = parts.map((p) => glyphInfo(p));
+    const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); // Schrift-Endung gilt für alle Teile: k_ssa-deva = k-deva + ssa-deva
+    const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_'); const infos = parts.map((p) => glyphInfo(p));
     if (parts.length && infos.every((x) => x.category === 'Mark')) return { name, unicode: null, category: 'Mark', subCategory: infos[0].subCategory || 'Nonspacing', case: '', recipe: parts };
-    return { name, unicode: null, category: 'Letter', subCategory: 'Ligature', case: '', recipe: parts };
+    return { name, unicode: null, category: 'Letter', subCategory: sm && sm[2] === '-deva' ? 'Conjunct' : 'Ligature', case: '', recipe: parts, script: infos[0].script || undefined };
   }
   return { name, unicode: null, category: b ? b.c : 'Other', case: b ? b.case || '' : '', recipe: null };
 }

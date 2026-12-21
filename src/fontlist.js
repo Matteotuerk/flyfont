@@ -2,7 +2,7 @@
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
 import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames } from './fontview.js';
-import { applyMetricValue } from './editview.js';
+import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
 import * as GW from '../engine/fontbuilder.js';
 // Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
 export function nameCmp(a, b) {
@@ -30,8 +30,8 @@ const ALL_COLS = [
   { k: 'script', l: 'Script', w: 76, get: (g) => (GWI(g.name).script || '') },
   { k: 'subcat', l: 'Subcategory', w: 100, get: (g) => (GWI(g.name).subCategory || '') },
   { k: 'case', l: 'Case', w: 64, get: (g) => (GWI(g.name).case || '').replace(/^noCase$/, '') },
-  { k: 'lsb', l: 'LSB', w: 60, get: (g) => r1(app.font.lsb(g.name, app.master)), num: 1, edit: 1 },
-  { k: 'rsb', l: 'RSB', w: 60, get: (g) => r1(app.font.rsb(g.name, app.master)), num: 1, edit: 1 },
+  { k: 'lsb', l: 'LSB', w: 78, get: (g) => { const v = r1(app.font.lsb(g.name, app.master)); const key = shownKey(app.font, g.name, app.master, 'lsb'); return key ? key + ' (' + v + ')' : v; }, sortv: (g) => app.font.lsb(g.name, app.master), num: 1, edit: 1 },
+  { k: 'rsb', l: 'RSB', w: 78, get: (g) => { const v = r1(app.font.rsb(g.name, app.master)); const key = shownKey(app.font, g.name, app.master, 'rsb'); return key ? key + ' (' + v + ')' : v; }, sortv: (g) => app.font.rsb(g.name, app.master), num: 1, edit: 1 },
   { k: 'width', l: 'Width', w: 64, get: (g) => r1((g.layers[app.master] || {}).width), num: 1, edit: 1 },
   { k: 'leftGroup', l: 'Left Group', w: 100, get: (g) => g.leftGroup || '', edit: 1 },
   { k: 'rightGroup', l: 'Right Group', w: 100, get: (g) => g.rightGroup || '', edit: 1 },
@@ -76,7 +76,7 @@ function build() {
   if (!isList()) return; const order = new Map(app.font.glyphs.map((g, i) => [g.name, i]));
   rows = visibleNames().map((n) => app.font.glyph(n)).filter(Boolean);
   colsNow(); const col = COLS.find((c) => c.k === sortK) || COLS[0];
-  const val = (g) => (col.k === 'order' ? order.get(g.name) : col.k === 'color' ? ((g.extra && g.extra.color) ? COLORS.findIndex((c) => c[0] === g.extra.color) : 99) : col.get(g, order.get(g.name)));
+  const val = (g) => (col.k === 'order' ? order.get(g.name) : col.k === 'color' ? ((g.extra && g.extra.color) ? COLORS.findIndex((c) => c[0] === g.extra.color) : 99) : col.sortv ? col.sortv(g) : col.get(g, order.get(g.name)));
   rows.sort((a, b) => { const x = val(a), y = val(b); const nx = x === '' || x == null, ny = y === '' || y == null; if (nx !== ny) return nx ? 1 : -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : nameCmp(String(x), String(y))) * sortDir; });
   const tpl = COLS.map((c) => c.w + 'px').join(' ');
   $('#fontList').style.setProperty('--flCols', tpl);
@@ -114,7 +114,7 @@ function onEdit(e) {
   if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
   if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
-  if (k === 'lsb' || k === 'rsb' || k === 'width') { const n = +v; if (v === '' || isNaN(n)) { build(); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricValue(f, g.name, app.master, k, n)); build(); }
+  if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { build(); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); build(); } // Zahl oder Schlüssel (=o, =o+10, n) wie im Info-Feld
 }
 // Glyphen in der Reihenfolge vor „to“ verschieben (Glyphenreihenfolge der Schrift)
 export function moveGlyphs(names, to) {

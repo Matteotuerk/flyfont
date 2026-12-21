@@ -1,0 +1,43 @@
+// Automatische Devanagari-Features aus den Glyphennamen (wie Glyphs): Halbformen (k-deva), Reph (reph-deva),
+// Rakar (rakar-deva), Akhand-Ligaturen (k_ssa-deva, j_nya-deva) und Konjunkte (k_ka-deva, k_ra-deva …).
+// Liefert Regeln je Feature-Tag; das Zusammensetzen und die Sprachsysteme (dev2, deva) macht autoFeaCode.
+export const DEVA_ORDER = ['nukt', 'akhn', 'rphf', 'rkrf', 'blwf', 'half', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln'];
+const SUF = '-deva';
+const AKHAND = { k_ssa: ['ka', 'ssa'], j_nya: ['ja', 'nya'] };
+
+// Grundname ohne Endung und ohne -deva: 'ka-deva.ss01' -> null (nur Grundglyphen), 'k_ssa-deva' -> 'k_ssa'
+const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
+
+export function devaRules(names) {
+  const has = new Set(names); const D = (x) => x + SUF; const hasD = (x) => has.has(D(x));
+  const out = {}; const add = (t, l) => { (out[t] = out[t] || []).push(l); };
+  if (!hasD('halant')) return out;
+  const H = D('halant');
+  // Halbform k-deva gehört zu ka-deva (Konsonant ohne inhärentes a); auch Nukta-Formen (qa-deva -> q-deva)
+  const halfOf = {}; // Halbform-Kern -> voller Kern
+  for (const n of names) { const c = core(n); if (!c || c.includes('_') || c.endsWith('a') || !/^[a-z]+[A-Za-z]*$/.test(c)) continue; if (hasD(c + 'a')) halfOf[c] = c + 'a'; }
+  // nukt: Konsonant + Nukta -> vorkomponierte Nukta-Form (kaNukta-deva oder qa-deva …), wenn als Name vorhanden
+  if (hasD('nukta')) for (const n of names) { const c = core(n); if (c && c.endsWith('Nukta') && hasD(c.slice(0, -5))) add('nukt', 'sub ' + D(c.slice(0, -5)) + ' ' + D('nukta') + ' by ' + n + ';'); }
+  // akhn: k_ssa, j_nya aus Konsonant + Halant + Konsonant
+  for (const [lig, [a, b]] of Object.entries(AKHAND)) if (hasD(lig) && hasD(a) && hasD(b)) add('akhn', 'sub ' + D(a) + ' ' + H + ' ' + D(b) + ' by ' + D(lig) + ';');
+  // rphf: ra + halant am Silbenanfang -> reph
+  if (hasD('reph') && hasD('ra')) add('rphf', 'sub ' + D('ra') + ' ' + H + ' by ' + D('reph') + ';');
+  // blwf: halant + ra -> rakar (unten)
+  if (hasD('rakar') && hasD('ra')) add('blwf', 'sub ' + H + ' ' + D('ra') + ' by ' + D('rakar') + ';');
+  // half: Konsonant + Halant -> Halbform (auch Akhand-Halbformen k_ss-deva)
+  for (const h of Object.keys(halfOf).sort()) add('half', 'sub ' + D(halfOf[h]) + ' ' + H + ' by ' + D(h) + ';');
+  for (const [lig] of Object.entries(AKHAND)) { const hf = lig.slice(0, -1); if (hasD(hf) && hasD(lig)) add('half', 'sub ' + D(lig) + ' ' + H + ' by ' + D(hf) + ';'); }
+  // rkrf/pres: Konsonant + Rakar -> k_ra-deva; Halbformen + voller Konsonant -> Konjunkt (k_ka-deva, s_t_ra-deva …)
+  for (const n of names) { const c = core(n); if (!c || !c.includes('_') || AKHAND[c]) continue; const parts = c.split('_'); const last = parts[parts.length - 1], first = parts.slice(0, -1);
+    if (!first.every((p) => hasD(p))) continue;
+    if (last === 'ra' && hasD('rakar')) { // Konsonant mit Rakar: k_ra = ka + rakar
+      const full = first.length === 1 && halfOf[first[0]] ? halfOf[first[0]] : null;
+      if (full && hasD(full)) add('rkrf', 'sub ' + D(full) + ' ' + H + ' ' + D('ra') + ' by ' + n + ';'); // rkrf läuft vor blwf: Folge Konsonant + Halant + ra
+      else if (first.length > 1) { const lf = first[first.length - 1]; const fl = halfOf[lf]; if (fl && hasD(fl)) add('pres', 'sub ' + first.slice(0, -1).map(D).join(' ') + ' ' + D(fl) + ' ' + D('rakar') + ' by ' + n + ';'); }
+      continue; }
+    if (hasD(last)) add('pres', 'sub ' + first.map(D).join(' ') + ' ' + D(last) + ' by ' + n + ';');
+  }
+  // pres zuerst die längeren Folgen
+  if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
+  return out;
+}

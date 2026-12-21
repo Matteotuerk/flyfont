@@ -395,6 +395,16 @@ function placeMetricBox(act, preview) {
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
 export const fmt = (v) => String(Math.round(v * 10) / 10);
+// Eingabe wie im Info-Feld (Zahl, +10, =n, =|o, =n+5, ==n) für eine beliebige Glyphe anwenden (Listenansicht, Glyph-Info der Übersicht)
+export function applyMetricInput(f, name, master, k, raw) {
+  const val = String(raw).replace(/\s*\([^)]*\)\s*$/, '').trim(); if (val === '') return false; const g = f.glyph(name); const L = f.layer(name, master); if (!g || !L) return false; // „=o+10 (55)“: Ergebnis in Klammern ignorieren
+  const r = evalMetric(f, name, master, k, val); if (r == null || isNaN(r.value)) { toast('“' + val + '” is not a valid value. Examples: 50, +10, =n, =|o, =n+5', 'warn'); return false; }
+  g.keys = g.keys || {};
+  if (r.layer) L.keys = { ...(L.keys || {}), [k]: r.key };
+  else { if (r.key) g.keys[k] = r.key; else delete g.keys[k]; if (L.keys) { delete L.keys[k]; if (!Object.keys(L.keys).length) delete L.keys; } }
+  applyMetricValue(f, name, master, k, r.value); return true;
+}
+export { shownKey };
 export function setMetric(k, raw) {
   const name = activeGlyphName(); if (!name) return;
   const val = String(raw).trim(); if (val === '') { changed('layer'); return; }
