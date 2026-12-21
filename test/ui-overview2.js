@@ -60,6 +60,15 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => window.__ff.app.font.glyph('n.001').extra.category === 'Symbol'), 'Kategorie gespeichert');
   // Markierung: verwaister Metrik-Schlüssel
   ok(await F(() => { const g = window.__ff.app.font.glyph('n.001'); g.keys = { lsb: '=gibtsnicht' }; window.__ff.app.font.touch && window.__ff.app.font.touch(); return window.__ffov.metricState(g); }) === 'orphan', 'verwaister Schlüssel erkannt');
+  // Add Glyphs: vorhandene Rezept-Glyphe → Replace / Keep Existing
+  const addG = async (t) => { await F(() => { window.__ff.runCmd('addGlyphs'); }); await sleep(80); await F((t) => { document.getElementById('dlgAdd').value = t; document.querySelector('#dlgBtns .primary').click(); }, t); await sleep(150); };
+  await addG('n+A=nA.test'); ok(await F(() => window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.length === 2), 'Rezept baut Glyphe');
+  await F(() => { window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.pop(); });
+  await addG('n+A=nA.test'); ok(await F(() => document.getElementById('dlgTitle').textContent === 'Glyphs Already Exist'), 'Nachfrage bei vorhandener Glyphe');
+  await F(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Keep Existing').click()); await sleep(120);
+  ok(await F(() => window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.length === 1), 'Keep Existing lässt sie unverändert');
+  await addG('n+A=nA.test'); await F(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Replace').click()); await sleep(120);
+  ok(await F(() => window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.length === 2), 'Replace baut neu');
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.slice(0, 2).join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
