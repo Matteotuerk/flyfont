@@ -90,7 +90,7 @@ export function registerMarkCloud() {
 }
 
 // ---- CJK-Raster (Parameter „CJK Grid“ / „CJK Guide“, Font oder Master): Geviert-Box mit Teilung in der Edit-Ansicht ----
-function cpOf(name) {
+export function cpOf(name) {
   const p = app.font.project; const M = (p.masters || []).find((m) => m.name === app.master);
   const fromList = (l) => { const x = (l || []).find((c) => c && c.name === name && !c.disabled); return x ? +x.value : undefined; };
   const mv = M && (fromList(M.customParams) ?? fromList(M.raw && M.raw.customParameters)); return mv !== undefined ? mv : fromList(p.customParams);

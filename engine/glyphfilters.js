@@ -134,6 +134,16 @@ export function hatchOutline(paths, o = {}) {
     const off = k * step, c0 = [ox + nr[0] * (off - width / 2), oy + nr[1] * (off - width / 2)], c1 = [ox + nr[0] * (off + width / 2), oy + nr[1] * (off + width / 2)];
     bars.push(poly([add(c0, mul(d, -R)), add(c0, mul(d, R)), add(c1, mul(d, R)), add(c1, mul(d, -R))]));
   }
+  if (o.offsetPath === false || o.offsetPath === 0) { // „Offset Path“ aus (wie Glyphs): offene Schraffur-Linien statt Flächen
+    const segs = []; for (const P of closed) { const n = P.pts.length; for (let i = 0; i < n; i++) { const A = P.pts[i], B = P.pts[(i + 1) % n]; const ctl = [A.a, A.r || A.a, B.l || B.a, B.a]; let prev = A.a;
+      for (let k = 1; k <= 24; k++) { const t = k / 24, u = 1 - t; const q = [0, 1].map((j) => u * u * u * ctl[0][j] + 3 * u * u * t * ctl[1][j] + 3 * u * t * t * ctl[2][j] + t * t * t * ctl[3][j]); segs.push([prev, q]); prev = q; } } }
+    const lines = [];
+    for (let k = -Math.ceil(R / step); k <= Math.ceil(R / step); k++) { const c = [ox + nr[0] * k * step, oy + nr[1] * k * step]; const ts = [];
+      for (const [p, q] of segs) { const e = [q[0] - p[0], q[1] - p[1]]; const den = d[0] * e[1] - d[1] * e[0]; if (Math.abs(den) < 1e-12) continue; const w = [p[0] - c[0], p[1] - c[1]]; const t = (w[0] * e[1] - w[1] * e[0]) / den, s2 = (w[0] * d[1] - w[1] * d[0]) / den; if (s2 >= 0 && s2 < 1) ts.push(t); }
+      ts.sort((x, y) => x - y); for (let i = 0; i + 1 < ts.length; i += 2) { if (ts[i + 1] - ts[i] < 0.5) continue; const P0 = add(c, mul(d, ts[i])), P1 = add(c, mul(d, ts[i + 1])); lines.push({ closed: false, pts: [P0, P1].map((x) => ({ a: x.map((v) => Math.round(v * 100) / 100), l: null, r: null, smooth: false })) }); } }
+    for (const L of lines) for (const q of L.pts) { q.l = q.a.slice(); q.r = q.a.slice(); }
+    return lines.concat(paths.filter((P) => !P.closed).map(copyPath));
+  }
   let res = intersectContours(toC(closed), bars);
   if (+o.outline > 0) { // Umriss als Rand stehen lassen (Breite outline)
     const ring = []; for (const P of closed) ring.push(...strokeContour(P.pts, true, { width: 2 * +o.outline, height: 2 * +o.outline, pos: 0, join: 0 }));

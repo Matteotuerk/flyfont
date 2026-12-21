@@ -4,6 +4,7 @@ import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
 import { prepParams, postParams } from '../engine/moreparams.js';
+import { incompatible } from './compat.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
@@ -80,6 +81,11 @@ export function exportFonts(opts) {
   const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
   const files = []; const warnings = [];
+  /* Enforce Compatibility Check (wie Glyphs): alle Glyphen, auch nicht exportierte, müssen zwischen den Mastern kompatibel sein, sonst kein Export von Instanzen/Variable Font */
+  { const ec = cpValue(project, 'Enforce Compatibility Check'); if (ec != null && ec !== false && +ec !== 0 && app.font.masters.length > 1 && (opts.variable || (opts.instances || []).length)) {
+    const bad = app.font.glyphs.filter((g) => incompatible(g.name)).map((g) => g.name); if (bad.length) throw new Error('Enforce Compatibility Check: ' + bad.length + ' glyph(s) are not compatible between the masters: ' + bad.slice(0, 12).join(', ') + (bad.length > 12 ? ' …' : '') + '. Fix them (Glyph › Master Compatibility) or turn the parameter off.'); } }
+  /* Instanzen außerhalb der Master werden extrapoliert (wie Glyphs) – Hinweis, damit es nicht unbemerkt passiert */
+  if (project.masters.length > 1) { const ml = project.masters.map((m) => +m.loc); const lo = Math.min(...ml), hi = Math.max(...ml); for (const it of insts) if (it && !(it.locs && it.locs.length > 1) && (+it.loc < lo || +it.loc > hi)) warnings.push('Instance “' + it.name + '” (' + it.loc + ') lies outside the masters (' + lo + '–' + hi + ') and is extrapolated. Variable fonts cannot contain it.'); }
   if (opts.otf || opts.ttf || opts.woff || opts.woff2) for (const inst0 of insts) {
     // Instanz-Parameter: eigene Features/Klassen/Namen/Glyphen, Dateiname, Ordner, Format
     const pj = prepParams(buildProject(instanceProject(project, inst0))); const out = instanceOutput(inst0);

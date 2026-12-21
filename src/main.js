@@ -1,4 +1,5 @@
 // Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
+import { cpOf } from './scripts.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
@@ -414,12 +415,14 @@ function selTension() {
     vals.push(Math.round(100 * Math.hypot(A.r[0] - A.a[0], A.r[1] - A.a[1]) / da), Math.round(100 * Math.hypot(B.l[0] - B.a[0], B.l[1] - B.a[1]) / db)); } });
   if (!vals.length) return ''; const lo = Math.min(...vals), hi = Math.max(...vals); return lo === hi ? lo + ' %' : lo + '–' + hi + ' %';
 }
+/* Preview Ascender/Descender (Glyphs-Parameter, Master oder Schrift): Höhe des Vorschaubereichs */
+function previewProject() { const p = app.font.project; const a = cpOf('Preview Ascender'), d = cpOf('Preview Descender'); if (!(a > 0) && !(d < 0)) return p; return Object.assign(Object.create(p), a > 0 ? { ascender: a } : {}, d < 0 ? { descender: d } : {}); }
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
   cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const PO = previewOpts(); ctx.fillStyle = PO.invert ? '#000' : '#fff'; ctx.fillRect(0, 0, w, h);
   const mode = app.settings.previewMode || 'line';
   $('#previewModes').innerHTML = PREVIEW_MODES.map(([k, l]) => '<button class="' + (k === mode ? 'on' : '') + '" data-pm="' + k + '">' + l + '</button>').join('');
-  const t = curTab(); const p = app.font.project; const act = activeGlyphName();
+  const t = curTab(); const p = previewProject(); const act = activeGlyphName();
   { const AI = act && allInstancesItems(); if (AI) { renderVfBar($('#previewStrip'), drawPreview); /* Show All Instances: aktive Glyphe je Instanz */
     const rs = AI.map((x) => ({ ...x, g: glyphAt(act, x.locs) })).filter((x) => x.g); const gap = 60; const tw = rs.reduce((a, x) => a + x.g.width + gap, -gap);
     const s0 = Math.min((PO.px || h * 0.5) / (p.ascender - p.descender), (w - 140) / Math.max(1, tw)); const ox = 110 + Math.max(0, (w - 126 - tw * s0) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s0 - 6;
@@ -713,7 +716,7 @@ function removeOverlap() {
   editLayer('Remove Overlap', (L) => {
     const closed = L.paths.filter((P) => P.closed), open = L.paths.filter((P) => !P.closed);
     const res = GW.removeOverlap(closed.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })));
-    L.paths = res.map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map((v) => Math.round(v * 100) / 100), l: (q.l || q.a).map((v) => Math.round(v * 100) / 100), r: (q.r || q.a).map((v) => Math.round(v * 100) / 100), smooth: false })) })).concat(open);
+    L.paths = res.map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map((v) => Math.round(v * 100) / 100), l: (q.l || q.a).map((v) => Math.round(v * 100) / 100), r: (q.r || q.a).map((v) => Math.round(v * 100) / 100), smooth: false })) })).concat(open.filter((P) => P.pts.length > 1)); /* wie Glyphs: Streupunkte (Pfade mit einem Punkt) verschwinden */
     for (const P of L.paths) for (const q of P.pts) q.smooth = isSmoothNode(q);
     app.sel.clear();
   });

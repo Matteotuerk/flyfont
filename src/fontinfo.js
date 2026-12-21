@@ -67,7 +67,7 @@ const CP = [
   { n: "Don't use Production Names", d: 'Keep the readable glyph names in the exported font.', t: 'bool' },
   { n: 'Write lastChange', d: 'Store when each glyph was last changed.', t: 'bool' },
   { n: 'Propagate Anchors', d: 'Pass anchors from base glyphs on to composite glyphs on export.', t: 'bool' },
-  { n: 'Enforce Compatibility Check', d: 'Check master compatibility even for glyphs that do not export.', t: 'bool' },
+  { n: 'Enforce Compatibility Check', d: 'Check master compatibility for all glyphs, also those that do not export. While any glyph is incompatible, instances and variable fonts are not exported.', t: 'bool', fx: 1 },
   { n: 'Disable Subroutines', d: 'Do not compress CFF outlines with subroutines.', t: 'bool' },
   { n: 'Export kern Table', d: 'Also write an old-style kern table (for very old apps).', t: 'bool' },
   { n: 'Variable Font Family Name', d: 'Family name used only for the variable font export.', t: 'str' },
