@@ -2,7 +2,9 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints } from './ttinstruct.js';
+import { drawTTHints, ttUI } from './ttinstruct.js';
+import { ttContext } from './ttzones.js';
+import { simulateHints } from './ttsim.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
 import { evHooks } from './editview.js';
 import { exportFonts } from './io.js';
@@ -44,11 +46,19 @@ function rasterHinted(fam, ch, ppem, upm, width, sub) {
 const cache = new Map();
 export function rasterFor(name, ppem, mode) {
   const L = app.font.layer(name, app.master); if (!L) return null; const upm = +app.font.project.unitsPerEm || 1000;
-  const paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
+  let paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
   const g = app.font.glyph(name); const fam = hinted.face && g && g.unicode != null ? hinted.face : null;
-  const key = [name, app.master, ppem, sub, fam || '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
+  const man = !fam && (L.hints || []).some((h) => h.tt); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
+  const key = [name, app.master, ppem, sub, fam || '', man ? JSON.stringify(L.hints) : '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
   if (cache.has(key)) return cache.get(key); if (cache.size > 300) cache.clear();
-  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = !!fam; cache.set(key, r); return r;
+  if (man) { const hp = hintedPaths(name, ppem); if (hp) paths = hp; }
+  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = fam ? 'ttfa' : man ? 'manual' : false; cache.set(key, r); return r;
+}
+// gehinteter Umriss aus den eigenen TT-Anweisungen (Komponenten bleiben ungehintet)
+export function hintedPaths(name, ppem) {
+  const L = app.font.layer(name, app.master); if (!L || !(L.hints || []).some((h) => h.tt)) return null; const upm = +app.font.project.unitsPerEm || 1000;
+  const ctx = ttContext(app.master); const own = simulateHints(L.paths, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
+  return own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus
 function pixel(r, x, y, mode) {
@@ -59,7 +69,7 @@ function pixel(r, x, y, mode) {
   return [Math.round(255 * (1 - R)), Math.round(255 * (1 - G)), Math.round(255 * (1 - B)), 1];
 }
 export function drawTTView(ctx, name, width, T) {
-  const S = st(); if (!S.on || !name) return; ensureHinted(); const r = rasterFor(name, S.ppem, S.mode); if (!r) return;
+  const S = st(); const tool = app.tool === 'ttinstr'; ttUI.dir = tool ? S.dir !== 'x' : null; if (!tool) ttUI.sel = null; if (!(S.on || tool) || !name) return; ensureHinted(); const r = rasterFor(name, S.ppem, S.mode); if (!r) return;
   const upm = +app.font.project.unitsPerEm || 1000; const u = upm / S.ppem; // Einheiten je Pixel
   ctx.save();
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
@@ -72,13 +82,21 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) drawTTHints(ctx, AL, T);
+  const AL = activeLayer(); if (AL) { if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); }
+}
+
+// roter gehinteter Umriss (wie im Glyphs-Instructor)
+function drawHintedOutline(ctx, name, ppem, T) {
+  const hp = hintedPaths(name, ppem); if (!hp) return; ctx.save(); ctx.strokeStyle = 'rgba(214,40,40,0.9)'; ctx.lineWidth = 1.2; ctx.beginPath();
+  for (const P of hp) { if (!P.pts.length) continue; const n = P.pts.length; let a = T(P.pts[0].a); ctx.moveTo(a[0], a[1]);
+    for (let i = 1; i <= (P.closed === false ? n - 1 : n); i++) { const A = P.pts[i - 1], B = P.pts[i % n]; const c1 = T(A.r), c2 = T(B.l), b = T(B.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b[0], b[1]); } if (P.closed !== false) ctx.closePath(); }
+  ctx.stroke(); ctx.restore();
 }
 
 // ---- Leiste und Wasserfall ----
 function waterfallHTML(name) {
-  const S = st(); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : 'unhinted outline') + '</div>';
-  for (let ppem = 8; ppem <= 40; ppem += ppem < 20 ? 1 : 2) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span><canvas data-ttc="' + ppem + '"></canvas></div>';
+  const S = st(); const L = name && app.font.layer(name, app.master); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : L && (L.hints || []).some((x) => x.tt) ? 'manual hints' : 'unhinted outline') + '</div>';
+  for (let ppem = 8; ppem <= 80; ppem += ppem < 20 ? 1 : ppem < 40 ? 2 : 4) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span><canvas data-ttc="' + ppem + '"></canvas></div>';
   return h;
 }
 function paintWaterfall(name) {
@@ -92,15 +110,15 @@ function paintWaterfall(name) {
 let lastName = null;
 function renderBar() {
   const S = st(); const wrap = $('#editWrap'); if (!wrap) return; let bar = $('#ttBar'), wat = $('#ttWater');
-  const show = S.on && curTab() && curTab().type === 'edit';
+  const tool = app.tool === 'ttinstr'; const show = (S.on || tool) && curTab() && curTab().type === 'edit';
   if (!show) { if (bar) bar.hidden = true; if (wat) wat.hidden = true; return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'ttBar'; bar.className = 'ttBar'; wrap.appendChild(bar);
-    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } });
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } if (e.target.closest('[data-ttd]')) { st().dir = st().dir === 'x' ? 'y' : 'x'; saveSettings(); changed('view'); } });
     bar.addEventListener('change', (e) => { if (e.target.id === 'ttMode') { st().mode = e.target.value; saveSettings(); changed('view'); } if (e.target.id === 'ttPx') setPpem(+e.target.value); }); }
   if (!wat) { wat = document.createElement('div'); wat.id = 'ttWater'; wat.className = 'ttWater'; wrap.appendChild(wat); wat.addEventListener('click', (e) => { const r = e.target.closest('[data-ttw]'); if (r) setPpem(+r.dataset.ttw); }); }
-  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode;
+  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode + '|' + tool + '|' + S.dir;
   if (bar.dataset.sig !== sig) { bar.dataset.sig = sig; bar.innerHTML = '<input id="ttPx" type="number" min="6" max="200" value="' + S.ppem + '"><span>px</span><button data-ttp="1" title="Larger">▲</button><button data-ttp="-1" title="Smaller">▼</button>' +
-    '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button data-ttx="1" title="Hide the TrueType view">×</button>'; }
+    '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' + (tool ? '<button data-ttd="1" class="ttDir" title="Hint direction (X): ' + (S.dir === 'x' ? 'horizontal' : 'vertical') + '">' + (S.dir === 'x' ? '⇄ x' : '⇅ y') + '</button>' : '<button data-ttx="1" title="Hide the TrueType view">×</button>'); }
   const name = activeGlyphName(); wat.innerHTML = waterfallHTML(name); if (name) paintWaterfall(name); lastName = name;
 }
 function setPpem(v) { st().ppem = Math.max(6, Math.min(200, Math.round(v) || 16)); saveSettings(); changed('view'); }
@@ -122,6 +140,7 @@ function drawPixelLine(ctx, S) {
 }
 
 export function registerTTView() {
+  window.__ffTTV = { hintedPaths, rasterFor };
   setTimeout(() => { const old = cmdById.get('showPixel'); const i = old ? commands.indexOf(old) : -1;
     const c = cmd('showPixel', 'View', 'Show Pixel Preview', '', () => { app.settings.pixelPreview = !app.settings.pixelPreview; saveSettings(); changed('view'); }, { checked: () => !!app.settings.pixelPreview, syn: 'pixel preview raster small size ppem bitmap' });
     if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; } }, 0); // nach main.js (dort noch als „soon“ angelegt)

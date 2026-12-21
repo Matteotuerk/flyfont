@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sel([ext.lo]); await p.evaluate(() => { window.__ff.runCmd('addTTAnchor'); }); await sleep(100);
   await sel([ext.lo, ext.hi]); await p.evaluate(() => { window.__ff.runCmd('addTTStem'); }); await sleep(100);
   const h = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.filter((x) => x.tt); }); chk(h.length === 2 && h[1].tt === 'stem' && h[1].h === true, 'Align + Stem angelegt ' + JSON.stringify(h));
-  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/type = TTStem;/.test(txt) && /type = TTAnchor;/.test(txt), 'als TTStem/TTAnchor gespeichert');
+  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/type = TTStem;/.test(txt) && /type = TTSnap;/.test(txt), 'als TTStem/TTSnap gespeichert');
   await p.evaluate((t) => window.__ff.openText(t, 'R2.glyphs'), txt); await sleep(300);
   chk(JSON.stringify(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.filter((x) => x.tt); })) === JSON.stringify(h), 'wieder geladen gleich');
   // PostScript-Export bleibt unberührt
@@ -29,11 +29,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(async (a) => { try { const ff = new FontFace('TTI', new Uint8Array(a)); await ff.load(); return true; } catch (e) { return false; } }, bytes), 'Browser lädt die Schrift (OTS)');
   const py = "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/tti.ttf')\ng=f['glyf']['a']\nprint(f['cvt '].values[:], g.program.getAssembly(), f['maxp'].maxStackElements)";
   const out = execFileSync('/tmp/ttfa/v/bin/python', ['-c', py]).toString(); console.log(out.trim());
-  chk(/MDAP\[1\]/.test(out) && /MIRP\[01101\]/.test(out) && /IUP\[0\]/.test(out) && /SVTCA\[0\]/.test(out), 'Bytecode SVTCA/MDAP/MIRP/IUP in a');
-  chk(new RegExp('\\[' + Math.round(ext.hi[2] - ext.lo[2]) + '\\]').test(out), 'cvt enthält die Stammbreite ' + Math.round(ext.hi[2] - ext.lo[2]));
+  chk(/M[DI]AP\[1\]/.test(out) && /MIRP\[01101\]/.test(out) && /IUP\[0\]/.test(out) && /SVTCA\[0\]/.test(out), 'Bytecode SVTCA/MDAP/MIRP/IUP in a');
+  chk(new RegExp('[\\[ ]' + Math.round(ext.hi[2] - ext.lo[2]) + '\\]').test(out), 'cvt enthält die Stammbreite ' + Math.round(ext.hi[2] - ext.lo[2]));
   // Anzeige in der Pixelansicht
   await p.evaluate(() => { window.__ff.app.settings.ttView = { on: true, ppem: 16, mode: 'gray' }; window.__ff.openEdit(['a'], false); }); await sleep(400);
-  const purple = await p.evaluate(() => { const c = document.getElementById('editCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 110 && d[i] < 160 && d[i + 1] < 90 && d[i + 2] > 180) n++; return n; });
+  const purple = await p.evaluate(() => { const c = document.getElementById('editCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if ((d[i] > 110 && d[i] < 160 && d[i + 1] < 90 && d[i + 2] > 180) || (d[i] < 60 && d[i + 1] > 135 && d[i + 1] < 175 && d[i + 2] > 195)) n++; return n; });
   chk(purple > 30, 'TT-Hints in der Pixelansicht sichtbar ' + purple); await p.screenshot({ path: '/tmp/ffshots/ttinstruct.png' });
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

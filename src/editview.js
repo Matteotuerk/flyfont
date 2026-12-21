@@ -400,8 +400,18 @@ import * as MODEL from './model.js';
 import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
 
 // ---------- Maße unter der Glyphe ----------
+/* Info-Feld wie Glyphs direkt unter der aktuellen Glyphe (wandert mit Zoom/Scrollen, bleibt im Fenster sichtbar) */
+function placeInfoBox(act, preview) {
+  const ib = document.getElementById('infoBox'); if (!ib || ib.hidden) return;
+  if (!act || preview) { ib.style.visibility = preview ? 'hidden' : ''; return; } ib.style.visibility = '';
+  const v = V(), p = P(); const L = app.font.layer(act.name, app.master); if (!L) return;
+  const cx = v.ox + (act.x + L.width / 2) * v.s, y = v.oy - (act.y + p.descender) * v.s + 12;
+  const w = ib.offsetWidth || 430, h = ib.offsetHeight || 90;
+  ib.style.bottom = 'auto'; ib.style.left = Math.round(Math.min(Math.max(cx, w / 2 + 6), W - w / 2 - 6)) + 'px'; ib.style.top = Math.round(Math.min(Math.max(y, 6), H - h - 6)) + 'px';
+}
 function placeMetricBox(act, preview) {
   const box = document.getElementById('metricBox');
+  placeInfoBox(act, preview);
   if (!act || preview || !app.settings.showMetrics || app.settings.infoBox) { box.hidden = true; return; }
   const v = V(), p = P(); const L = app.font.layer(act.name, app.master);
   const x0 = v.ox + act.x * v.s, x1 = v.ox + (act.x + L.width) * v.s, y = v.oy - (act.y + p.descender) * v.s + 10;
