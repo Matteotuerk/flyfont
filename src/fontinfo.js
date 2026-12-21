@@ -23,6 +23,8 @@ export function openFontInfo(p) {
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
 }
+/* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
+export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }
 function pickMulti(set, i, cur, e) {
   if (e && (e.ctrlKey || e.metaKey)) { if (!set.size) set.add(cur); if (set.has(i) && set.size > 1) { set.delete(i); return i === cur ? [...set][0] : cur; } set.add(i); return i; }
   if (e && e.shiftKey) { set.clear(); for (let k = Math.min(cur, i); k <= Math.max(cur, i); k++) set.add(k); return i; }
@@ -240,7 +242,7 @@ function fontPage(p) {
   const ax = p.axes || [];
   let h = sect('General') + '<div class="fiGrid">' + field('Family Name', 'familyName', p.familyName, { wide: true }) +
     '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn" id="fiScale" title="Scale all outlines, metrics and kerning to the new size">Scale…</button></div></label>' +
-    field('Version', 'version', p.version, { hint: 'e.g. 1.000' }) +
+    field('Version', 'version', p.version, { hint: 'e.g. 1.000 · <button class="verStep" data-ver-step="1" title="Next minor version (↑ in the field)">▲</button><button class="verStep" data-ver-step="-1" title="Previous minor version (↓ in the field)">▼</button>' }) +
     '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
   h += fiHooks.fontSects.map((f) => f(p)).join('');
@@ -455,8 +457,10 @@ function bind() {
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
   bindListDrag();
+  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
   if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; showNoteBar(P(), featureAtLine(ta.value, ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
   root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
+    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
     if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }

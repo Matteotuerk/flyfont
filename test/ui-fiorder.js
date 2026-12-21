@@ -36,6 +36,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => document.getElementById('sheet').click()); await sleep(200);
   await F(() => window.__ff.runCmd('undo')); await sleep(200);
   { const st = await F(() => ({ m: window.__ff.app.font.masters, k: window.__ff.app.font.project.kerning.map((x) => x.value), hidden: document.getElementById('sheet').hidden })); ok(st.m.join() === ms0.join() && st.k[0] === -10, 'Strg+Z stellt Reihenfolge wieder her ' + JSON.stringify(st)); }
+  /* Version mit Pfeilen */
+  await F(() => { window.__ff.app.font.project.version = '1.009'; window.__ff.runCmd('fontInfo'); }); await sleep(200); await p.click('[data-page="font"]'); await sleep(150);
+  await p.click('[data-ver-step="1"]'); await sleep(80);
+  ok(await F(() => window.__ff.app.font.project.version === '1.010' && document.querySelector('[data-k="version"]').value === '1.010'), 'Version ▲ → 1.010');
+  await p.click('[data-k="version"]'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown'); await sleep(80);
+  ok(await F(() => window.__ff.app.font.project.version === '1.008'), '↓ im Feld zählt zurück');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();
