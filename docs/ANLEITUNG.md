@@ -69,6 +69,7 @@ F23. **Stems und Hint-Ersetzung:** File › Font Info › Masters › Stems: mit
 F24. **Volle Farbe, SVG, iColor:** Seitenleiste Color Layers › + Full: Formen bekommen eine eigene Füllfarbe (Feld Fill). + SVG bzw. + iColor › Picture… legt ein SVG- bzw. PNG-Bild in die Ebene. Beim Export entstehen COLR, eine SVG-Tabelle bzw. sbix in der Größe der iColor-Ebene.
 F25. **Pixelvorschau:** View › Show Pixel Preview zeigt die übrigen Glyphen der Textzeile gerastert (Größe wie in der TrueType-Ansicht).
 F26. **Symbol-Vorlage einlesen:** File › Import › Symbol Template (SVG)… eine Vorlage wählen (z. B. eine mit File › Export Symbol Template… erzeugte), Glyphennamen und Master je Gewicht prüfen, Import.
+F27. **TrueType Instructor:** in der Edit-Ansicht Umschalt+I drücken (Werkzeug ganz rechts). Unten rechts erscheinen Pixelgröße und Wasserfall. Zwei Punkte oben und unten wählen und A drücken (lila Snap), zwei Punkte eines Stamms wählen und S drücken (blauer Stem mit Pfeil), X drücken: Richtung wechselt, die vorigen Hints werden blass. Ein Abzeichen anklicken und Entf löscht nur diesen Hint. Rechtsklick › TrueType Autohint (Snap + Stem) setzt beides automatisch. Mit . und , die Pixelgröße ändern und das Raster beobachten.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 

@@ -2,7 +2,7 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints } from './ttinstruct.js';
+import { drawTTHints, ttUI } from './ttinstruct.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
 import { evHooks } from './editview.js';
 import { exportFonts } from './io.js';
@@ -59,7 +59,7 @@ function pixel(r, x, y, mode) {
   return [Math.round(255 * (1 - R)), Math.round(255 * (1 - G)), Math.round(255 * (1 - B)), 1];
 }
 export function drawTTView(ctx, name, width, T) {
-  const S = st(); if (!S.on || !name) return; ensureHinted(); const r = rasterFor(name, S.ppem, S.mode); if (!r) return;
+  const S = st(); const tool = app.tool === 'ttinstr'; ttUI.dir = tool ? S.dir !== 'x' : null; if (!tool) ttUI.sel = null; if (!(S.on || tool) || !name) return; ensureHinted(); const r = rasterFor(name, S.ppem, S.mode); if (!r) return;
   const upm = +app.font.project.unitsPerEm || 1000; const u = upm / S.ppem; // Einheiten je Pixel
   ctx.save();
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
@@ -92,15 +92,15 @@ function paintWaterfall(name) {
 let lastName = null;
 function renderBar() {
   const S = st(); const wrap = $('#editWrap'); if (!wrap) return; let bar = $('#ttBar'), wat = $('#ttWater');
-  const show = S.on && curTab() && curTab().type === 'edit';
+  const tool = app.tool === 'ttinstr'; const show = (S.on || tool) && curTab() && curTab().type === 'edit';
   if (!show) { if (bar) bar.hidden = true; if (wat) wat.hidden = true; return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'ttBar'; bar.className = 'ttBar'; wrap.appendChild(bar);
-    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } });
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } if (e.target.closest('[data-ttd]')) { st().dir = st().dir === 'x' ? 'y' : 'x'; saveSettings(); changed('view'); } });
     bar.addEventListener('change', (e) => { if (e.target.id === 'ttMode') { st().mode = e.target.value; saveSettings(); changed('view'); } if (e.target.id === 'ttPx') setPpem(+e.target.value); }); }
   if (!wat) { wat = document.createElement('div'); wat.id = 'ttWater'; wat.className = 'ttWater'; wrap.appendChild(wat); wat.addEventListener('click', (e) => { const r = e.target.closest('[data-ttw]'); if (r) setPpem(+r.dataset.ttw); }); }
-  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode;
+  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode + '|' + tool + '|' + S.dir;
   if (bar.dataset.sig !== sig) { bar.dataset.sig = sig; bar.innerHTML = '<input id="ttPx" type="number" min="6" max="200" value="' + S.ppem + '"><span>px</span><button data-ttp="1" title="Larger">▲</button><button data-ttp="-1" title="Smaller">▼</button>' +
-    '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><button data-ttx="1" title="Hide the TrueType view">×</button>'; }
+    '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' + (tool ? '<button data-ttd="1" class="ttDir" title="Hint direction (X): ' + (S.dir === 'x' ? 'horizontal' : 'vertical') + '">' + (S.dir === 'x' ? '⇄ x' : '⇅ y') + '</button>' : '<button data-ttx="1" title="Hide the TrueType view">×</button>'); }
   const name = activeGlyphName(); wat.innerHTML = waterfallHTML(name); if (name) paintWaterfall(name); lastName = name;
 }
 function setPpem(v) { st().ppem = Math.max(6, Math.min(200, Math.round(v) || 16)); saveSettings(); changed('view'); }

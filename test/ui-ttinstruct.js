@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(new RegExp('\\[' + Math.round(ext.hi[2] - ext.lo[2]) + '\\]').test(out), 'cvt enthält die Stammbreite ' + Math.round(ext.hi[2] - ext.lo[2]));
   // Anzeige in der Pixelansicht
   await p.evaluate(() => { window.__ff.app.settings.ttView = { on: true, ppem: 16, mode: 'gray' }; window.__ff.openEdit(['a'], false); }); await sleep(400);
-  const purple = await p.evaluate(() => { const c = document.getElementById('editCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 110 && d[i] < 160 && d[i + 1] < 90 && d[i + 2] > 180) n++; return n; });
+  const purple = await p.evaluate(() => { const c = document.getElementById('editCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if ((d[i] > 110 && d[i] < 160 && d[i + 1] < 90 && d[i + 2] > 180) || (d[i] < 60 && d[i + 1] > 135 && d[i + 1] < 175 && d[i + 2] > 195)) n++; return n; });
   chk(purple > 30, 'TT-Hints in der Pixelansicht sichtbar ' + purple); await p.screenshot({ path: '/tmp/ffshots/ttinstruct.png' });
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

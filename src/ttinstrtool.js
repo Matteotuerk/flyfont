@@ -1,0 +1,141 @@
+// Ductus – TrueType-Instructor-Werkzeug (Umschalt+I), Bedienung wie der TT-Instructor in Glyphs:
+// Punkte anklicken/aufziehen, dann Taste: A = Snap (Align), S = Stem, F = Shift, G = Interpolate, E = Delta.
+// X wechselt die Richtung (vertikal = y ↔ horizontal = x); Hints der anderen Richtung sind blass und nicht wählbar.
+// Klick auf ein Abzeichen wählt den Hint (Entf löscht ihn); . / + und , / - ändern die Pixelgröße.
+// Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
+import { app, activeLayer, activeGlyphName, editLayer, changed, toast, saveSettings, hooks, cmd, cmdById } from './app.js';
+import { EXTRA_TOOLS, toolHooks } from './tools.js';
+import { ttUI, addTT, addInterpolate, addDelta } from './ttinstruct.js';
+import { evApi } from './editview.js';
+
+const S = () => (app.settings.ttView = Object.assign({ on: false, ppem: 16, mode: 'gray' }, app.settings.ttView || {}));
+export const ttDir = () => S().dir !== 'x'; // true = vertikal (y-Richtung), Standard wie Glyphs
+export const ttToolOn = () => app.tool === 'ttinstr';
+let B = null; // Auswahlrahmen
+const same = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+const key = (r) => 'n:' + r[0] + ':' + r[1];
+function nearNode(L, p, tol) {
+  let best = null, bd = tol;
+  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const d = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (d <= bd) { bd = d; best = [ci, i]; } }));
+  return best;
+}
+function badgeAt(p) {
+  const it = evApi.activeItem(); if (!it) return -1; const [x, y] = evApi.toScreen(p, it);
+  for (let i = ttUI.badges.length - 1; i >= 0; i--) { const b = ttUI.badges[i]; if (x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2) return b.k; }
+  return -1;
+}
+function down(e, p, s) {
+  const L = activeLayer(); if (!L) return;
+  const k = badgeAt(p); if (k >= 0) { ttUI.sel = k; app.sel.clear(); B = null; changed('view'); return; }
+  ttUI.sel = null; const n = nearNode(L, p, 8 / s);
+  if (n) { const id = key(n); if (e.shiftKey) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); } else if (!app.sel.has(id)) { app.sel.clear(); app.sel.add(id); } B = null; changed('sel'); return; }
+  if (!e.shiftKey) app.sel.clear(); B = { a: p, b: p, add: e.shiftKey, base: new Set(app.sel) }; changed('sel');
+}
+function move(e, p) {
+  if (!B) return false; B.b = p; const L = activeLayer(); if (!L) return true;
+  const x0 = Math.min(B.a[0], p[0]), x1 = Math.max(B.a[0], p[0]), y0 = Math.min(B.a[1], p[1]), y1 = Math.max(B.a[1], p[1]);
+  app.sel = new Set(B.base); L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (q.a[0] >= x0 && q.a[0] <= x1 && q.a[1] >= y0 && q.a[1] <= y1) app.sel.add(key([ci, i])); }));
+  changed('sel'); return true;
+}
+function up() { if (!B) return false; B = null; changed('view'); return true; }
+function draw(ctx, T) {
+  if (!B) return; const a = T(B.a), b = T(B.b); ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.fillStyle = 'rgba(47,111,223,0.08)'; ctx.setLineDash([3, 3]);
+  ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.restore();
+}
+
+// ---- Befehle ----
+const selPts = () => { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') out.push([+s[1], +s[2]]); } return out; };
+// Punkte, die in dieser Richtung schon von einem Hint berührt sind (Ausgangspunkte für Shift)
+function touched(L, dir) {
+  const t = []; for (const h of L.hints || []) { if (!h.tt || !!h.h !== dir) continue; for (const r of [h.o, h.t, h.p]) if (r && h.tt !== 'delta') t.push(r); }
+  return t;
+}
+function addShift(dir) {
+  const L = activeLayer(); if (!L) return; const sn = selPts(); if (sn.length < 2) return toast('Select a hinted point and the points that should move with it.', 'warn', 3000);
+  const T = touched(L, dir); const o = sn.find((r) => T.some((x) => same(x, r)));
+  if (!o) return toast('Shift needs one point that already has a ' + (dir ? 'vertical' : 'horizontal') + ' hint (the origin).', 'warn', 3500);
+  const targets = sn.filter((r) => !same(r, o));
+  editLayer('Add TrueType Shift', (L2) => { L2.hints = L2.hints || []; for (const t of targets) if (!L2.hints.some((h) => h.tt === 'shift' && !!h.h === dir && same(h.t, t))) L2.hints.push({ tt: 'shift', h: dir, o: o.slice(0, 2), t: t.slice(0, 2) }); });
+}
+function addStems(dir) {
+  const sn = selPts(); if (sn.length === 2) return addTT('stem', dir);
+  toast('Select exactly two points for a stem: the first one is the origin, the arrow points to the second.', 'warn', 3500);
+}
+function removeSel() {
+  if (ttUI.sel == null) return false; const k = ttUI.sel; ttUI.sel = null;
+  editLayer('Remove TrueType Hint', (L) => { if (L.hints && L.hints[k] && L.hints[k].tt) L.hints.splice(k, 1); if (L.hints && !L.hints.length) delete L.hints; }); return true;
+}
+function reverseSel() {
+  const L = activeLayer(); const k = ttUI.sel; if (!L || k == null || !L.hints[k] || L.hints[k].tt !== 'stem') return;
+  editLayer('Reverse TrueType Stem', (L2) => { const h = L2.hints[k]; [h.o, h.t] = [h.t, h.o]; });
+}
+function setDir(d) { S().dir = d ? 'y' : 'x'; ttUI.sel = null; saveSettings(); changed('view'); }
+function ppem(d) { const s = S(); s.ppem = Math.max(6, Math.min(200, (s.ppem || 16) + d)); saveSettings(); changed('view'); }
+
+// Autohint (wie Glyphs: nur Snap + Stem): Punkte an Metrik-/Zonenlinien bekommen Snap, gegenüberliegende flache Kante einen Stem
+function flatNodes(L, dir) {
+  const c = dir ? 1 : 0, out = [];
+  L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => {
+    const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n]; const flat = (a, b) => Math.abs(a[c] - b[c]) < 0.5 && Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5;
+    const ln = (a, b) => Math.hypot(a.r[0] - a.a[0], a.r[1] - a.a[1]) < 0.01 && Math.hypot(b.l[0] - b.a[0], b.l[1] - b.a[1]) < 0.01;
+    const ok = flat(q.a, q.l) || flat(q.a, q.r) || ((P.closed || i > 0) && ln(pv, q) && flat(q.a, pv.a)) || ((P.closed || i < n - 1) && ln(q, nx) && flat(q.a, nx.a));
+    if (ok) out.push({ r: [ci, i], v: q.a[c], o: q.a[1 - c] }); }); });
+  return out;
+}
+function autohint() {
+  const L = activeLayer(); const p = app.font.project; if (!L) return; const dir = ttDir(); const F = flatNodes(L, dir); if (!F.length) return toast('No flat edges found for ' + (dir ? 'vertical' : 'horizontal') + ' hints.', 'info', 2500);
+  const m = (app.font.masters || []).find((x) => x.id === app.master) || {}; const upm = +p.unitsPerEm || 1000; const maxStem = upm * 0.25;
+  const lines = dir ? [0, +m.xHeight || +p.xHeight, +m.capHeight || +p.capHeight, +m.ascender || +p.ascender, +m.descender || +p.descender].filter((v) => v === 0 || v) : null;
+  const keep = (L.hints || []).filter((h) => !(h.tt && !!h.h === dir && (h.tt === 'anchor' || h.tt === 'stem')));
+  const add = []; const used = new Set(); const tag = (r) => r[0] + ':' + r[1];
+  // Snap: pro Kontur und Höhe ein Punkt; vertikal nur an Metriklinien (±Overshoot), horizontal der linke Rand jeder Kontur
+  const snaps = [];
+  if (dir) { for (const f of F) if (lines.some((y) => Math.abs(f.v - y) <= 25) && !snaps.some((s) => s.r[0] === f.r[0] && Math.abs(s.v - f.v) < 1)) snaps.push(f); }
+  else { const byC = new Map(); for (const f of F) { const b = byC.get(f.r[0]); if (!b || f.v < b.v) byC.set(f.r[0], f); } snaps.push(...byC.values()); }
+  for (const s of snaps) { add.push({ tt: 'anchor', h: dir, o: s.r.slice() }); used.add(tag(s.r)); }
+  // Stem: vom Snap-Punkt zur nächsten flachen Kante gegenüber (Überdeckung quer zur Richtung)
+  for (const s of snaps) {
+    let best = null, bd = maxStem;
+    for (const f of F) { if (used.has(tag(f.r))) continue; const d = Math.abs(f.v - s.v); if (d < 4 || d > bd) continue; if (Math.abs(f.o - s.o) > maxStem * 1.6) continue; best = f; bd = d; }
+    if (best) { add.push({ tt: 'stem', h: dir, o: s.r.slice(), t: best.r.slice() }); used.add(tag(best.r)); }
+  }
+  editLayer('TrueType Autohint', (L2) => { L2.hints = keep.concat(add); if (!L2.hints.length) delete L2.hints; });
+  toast(add.length + ' ' + (dir ? 'vertical' : 'horizontal') + ' hints added (Snap + Stem).', 'info', 2000);
+}
+
+function onKey(e) {
+  if (!ttToolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
+  if (document.querySelector('.dlg, .modal')) return;
+  const k = e.key; const dir = ttDir(); let done = true;
+  if (k === 'a' || k === 'A') addTT('anchor', dir);
+  else if (k === 's' || k === 'S') addStems(dir);
+  else if (k === 'f' || k === 'F') addShift(dir);
+  else if (k === 'g' || k === 'G') addInterpolate(dir);
+  else if (k === 'e' || k === 'E') { if (!dir) toast('Deltas are vertical only in the Instructor. Press X to switch the direction.', 'info', 3000); else addDelta(true); }
+  else if (k === 'x' || k === 'X') setDir(!dir);
+  else if (k === '.' || k === '+') ppem(1);
+  else if (k === ',' || k === '-') ppem(-1);
+  else if ((k === 'Delete' || k === 'Backspace') && ttUI.sel != null) removeSel();
+  else if (k === 'Escape' && ttUI.sel != null) { ttUI.sel = null; changed('view'); }
+  else done = false;
+  if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
+}
+
+export function initTTTool() {
+  EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
+  window.addEventListener('keydown', onKey, true);
+  const T = () => ttToolOn() && !!activeGlyphName();
+  cmd('ttAutohint', 'Path', 'TrueType Autohint (Snap + Stem)', '', autohint, { enabled: T, hideDisabled: true, syn: 'truetype instructor autohint' });
+  cmd('ttReverseStem', 'Path', 'Reverse TrueType Stem', '', reverseSel, { enabled: () => { const L = activeLayer(); return T() && ttUI.sel != null && L && L.hints && L.hints[ttUI.sel] && L.hints[ttUI.sel].tt === 'stem'; }, hideDisabled: true });
+  cmd('ttRemoveHint', 'Path', 'Remove TrueType Hint', '', removeSel, { enabled: () => T() && ttUI.sel != null, hideDisabled: true });
+  cmd('ttToggleDir', 'Path', 'Switch TrueType Hint Direction', '', () => setDir(!ttDir()), { enabled: T, hideDisabled: true });
+  hooks.ctx.push((d, ids) => {
+    if (d.where === 'font' || !ttToolOn()) return ids;
+    const sel = ttUI.sel != null ? ['ttReverseStem', 'ttRemoveHint', '-'] : [];
+    return sel.concat(['ttAutohint', 'removeTTHints', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || cmdById.get(x)));
+  });
+  window.__ffTT = { ttUI, ttDir, autohint, scr: (q) => evApi.toScreen(q, evApi.activeItem()) };
+}
+export const TT_TOOL = { id: 'ttinstr', label: 'TrueType Instructor (select points, then A: Snap · S: Stem · F: Shift · G: Interpolate · E: Delta · X: direction · . / , pixel size)', key: 'Shift+I' };
+export const TT_ICON = '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3 3.5 H17 M3 8.5 H17 M3 13.5 H17 M5.5 3 V17 M10.5 3 V17 M15.5 3 V17" stroke="currentColor" stroke-width="0.8" opacity="0.55"/><path d="M6.5 15.5 V6.5 H10 M6.5 6.5 H3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14.5" cy="14.5" r="2.2" fill="currentColor"/></svg>';

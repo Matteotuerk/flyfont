@@ -7,48 +7,62 @@ import { readTables, writeTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
 
 // ---- Bearbeiten ----
-function addTT(kind) {
+function addTT(kind, dir) {
   const sn = selNodes(); const L = activeLayer(); if (!L) return;
   if (kind === 'stem' && sn.length !== 2) return toast('Select exactly two points for a TrueType stem.', 'warn', 3000);
   if (kind === 'anchor' && !sn.length) return toast('Select one or more points to align to the pixel grid.', 'warn', 3000);
   const P = (k) => L.paths[k[0]].pts[k[1]].a;
   editLayer(kind === 'stem' ? 'Add TrueType Stem' : 'Add TrueType Align', (L2) => {
     L2.hints = L2.hints || [];
-    if (kind === 'stem') { const a = P(sn[0]), b = P(sn[1]); L2.hints.push({ tt: 'stem', h: Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
-    else for (const k of sn) if (!L2.hints.some((h) => h.tt === 'anchor' && h.o[0] === k[0] && h.o[1] === k[1])) L2.hints.push({ tt: 'anchor', h: true, o: k.slice(0, 2) });
+    if (kind === 'stem') { const a = P(sn[0]), b = P(sn[1]); L2.hints.push({ tt: 'stem', h: dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
+    else for (const k of sn) if (!L2.hints.some((h) => h.tt === 'anchor' && !!h.h === (dir != null ? dir : true) && h.o[0] === k[0] && h.o[1] === k[1])) L2.hints.push({ tt: 'anchor', h: dir != null ? dir : true, o: k.slice(0, 2) });
   });
 }
 // Interpolate: drei Punkte, der mittlere (entlang der Achse) wird zwischen den beiden äußeren eingepasst
-function addInterpolate() {
+function addInterpolate(dir) {
   const sn = selNodes(); const L = activeLayer(); if (!L) return; if (sn.length !== 3) return toast('Select three points: the middle one is interpolated between the other two.', 'warn', 3000);
   const P = (k) => L.paths[k[0]].pts[k[1]].a; const ys = sn.map(P); const spanY = Math.max(...ys.map((a) => a[1])) - Math.min(...ys.map((a) => a[1])), spanX = Math.max(...ys.map((a) => a[0])) - Math.min(...ys.map((a) => a[0]));
-  const h = spanY >= spanX; const c = h ? 1 : 0; const s = sn.map((k) => k.slice(0, 2)).sort((a, b) => P(a)[c] - P(b)[c]);
+  const h = dir != null ? dir : spanY >= spanX; const c = h ? 1 : 0; const s = sn.map((k) => k.slice(0, 2)).sort((a, b) => P(a)[c] - P(b)[c]);
   editLayer('Add TrueType Interpolate', (L2) => { (L2.hints = L2.hints || []).push({ tt: 'ip', h, o: s[0], t: s[2], p: s[1] }); });
 }
 // Delta: Punkte bei einer Pixelgröße um Achtelpixel verschieben (Feinkorrektur nach dem Runden)
-async function addDelta() {
+async function addDelta(dir) {
   const sn = selNodes(); if (!sn.length) return toast('Select the points to shift at one pixel size.', 'warn', 3000);
   const { dialog } = await import('./main.js'); const S = app.settings.ttView || {};
   const r = await dialog('Add TrueType Delta', '<div class="fiGrid"><label class="fi"><span>Pixel size (ppem, 9–56)</span><input id="tdPpem" type="number" min="9" max="56" value="' + (S.ppem || 16) + '"></label>' +
     '<label class="fi"><span>Shift (pixels, steps of 1/8)</span><input id="tdShift" type="number" step="0.125" min="-1" max="1" value="0.25"></label>' +
-    '<label class="fi"><span>Direction</span><select id="tdDir"><option value="y">Vertical (y)</option><option value="x">Horizontal (x)</option></select></label></div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
+    '<label class="fi"><span>Direction</span><select id="tdDir"><option value="y">Vertical (y)</option><option value="x"' + (dir === false ? ' selected' : '') + '>Horizontal (x)</option></select></label></div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const ppem = Math.round(+document.getElementById('tdPpem').value), v = Math.round(+document.getElementById('tdShift').value * 8) / 8, h = document.getElementById('tdDir').value === 'y';
   if (!(ppem >= 9 && ppem <= 56) || !v) return toast('Pixel size 9–56 and a shift other than 0, please.', 'warn');
   editLayer('Add TrueType Delta', (L2) => { L2.hints = L2.hints || []; for (const k of sn) { let x = L2.hints.find((y) => y.tt === 'delta' && !!y.h === h && y.o[0] === k[0] && y.o[1] === k[1]); if (!x) { x = { tt: 'delta', h, o: k.slice(0, 2), d: {} }; L2.hints.push(x); } x.d[ppem] = v; } });
 }
+export { addTT, addInterpolate, addDelta };
 function removeTT() { editLayer('Remove TrueType Hints', (L) => { L.hints = (L.hints || []).filter((h) => !h.tt); }); }
 const hasTT = (L) => !!(L && (L.hints || []).some((h) => h.tt));
 
 // ---- Anzeige (in der TrueType-Pixelansicht) ----
+// Abzeichen wie im TT-Instructor von Glyphs: Snap lila, Stem himmelblau, Shift dunkelblau, Interpolate grün, Delta orange;
+// Hinweise der anderen Richtung blass (im Werkzeug), gewählter Hinweis hervorgehoben
+export const TT_COL = { anchor: '#8a3fd1', stem: '#1f9ad6', shift: '#1f3fae', ip: '#1a9e75', delta: '#d9731a' };
+export const ttUI = { sel: null, badges: [], dir: null }; // dir: true = vertikal (y), false = horizontal (x); null = alle gleich stark
 export function drawTTHints(ctx, L, T) {
-  const hs = (L.hints || []).filter((h) => h.tt); if (!hs.length) return; const pt = (k) => L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
-  ctx.save(); ctx.strokeStyle = '#8a3fd1'; ctx.fillStyle = '#8a3fd1'; ctx.lineWidth = 1.5; ctx.font = '10px system-ui, sans-serif';
-  for (const h of hs) { const a = pt(h.o); if (!a) continue; const A = T(a);
-    if (h.tt === 'anchor') { ctx.beginPath(); ctx.moveTo(A[0], A[1] - (h.h ? 10 : 0)); ctx.lineTo(A[0], A[1] + (h.h ? 10 : 0)); ctx.moveTo(A[0] - (h.h ? 0 : 10), A[1]); ctx.lineTo(A[0] + (h.h ? 0 : 10), A[1]); ctx.stroke(); ctx.beginPath(); ctx.arc(A[0], A[1], 4, 0, 7); ctx.stroke(); continue; }
-    if (h.tt === 'delta') { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0] + (h.h ? 0 : 12), A[1] - (h.h ? 12 : 0)); ctx.stroke(); ctx.fillText('Δ ' + Object.entries(h.d || {}).map(([k, v]) => k + ':' + (v > 0 ? '+' : '') + v).join(' '), A[0] + 6, A[1] - 14); continue; }
-    if (h.tt === 'ip') { const b = pt(h.t), q = pt(h.p); if (!b || !q) continue; const B = T(b), Q = T(q); ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Q[0], Q[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.rect(Q[0] - 3.5, Q[1] - 3.5, 7, 7); ctx.stroke(); ctx.fillText('I', Q[0] + 6, Q[1] - 4); continue; }
-    const b = pt(h.t); if (!b) continue; const B = T(b); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.beginPath(); ctx.arc(B[0], B[1], 3, 0, 7); ctx.fill();
-    ctx.fillText('S ' + Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])), (A[0] + B[0]) / 2 + 4, (A[1] + B[1]) / 2); }
+  ttUI.badges = []; const hs = L.hints || []; if (!hs.some((h) => h.tt)) return; const pt = (k) => k && L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
+  ctx.save(); ctx.font = '600 10px system-ui, "Segoe UI", sans-serif'; ctx.lineWidth = 1.5;
+  const order = hs.map((h, k) => [h, k]).filter(([h]) => h.tt).sort((a, b) => (ttUI.dir == null ? 0 : (!!a[0].h === ttUI.dir) - (!!b[0].h === ttUI.dir)));
+  for (const [h, k] of order) { const a = pt(h.o); if (!a) continue; const A = T(a); const col = TT_COL[h.tt] || '#8a3fd1'; const dim = ttUI.dir != null && !!h.h !== ttUI.dir; const on = ttUI.sel === k;
+    ctx.globalAlpha = dim ? 0.28 : 1; ctx.strokeStyle = col; ctx.fillStyle = col;
+    let lab = '';
+    if (h.tt === 'anchor') { lab = 'Snap'; ctx.beginPath(); ctx.arc(A[0], A[1], 5, 0, 7); ctx.stroke(); }
+    else if (h.tt === 'delta') { lab = 'Δ ' + Object.entries(h.d || {}).map(([p, v]) => p + ':' + (v > 0 ? '+' : '') + v).join(' '); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0] + (h.h ? 0 : 12), A[1] - (h.h ? 12 : 0)); ctx.stroke(); }
+    else if (h.tt === 'ip') { const b = pt(h.t), q = pt(h.p); if (!b || !q) continue; const B = T(b), Q = T(q); lab = 'Interpolate'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Q[0], Q[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.rect(Q[0] - 3.5, Q[1] - 3.5, 7, 7); ctx.stroke(); }
+    else { const b = pt(h.t); if (!b) continue; const B = T(b); lab = h.tt === 'shift' ? 'Shift' : 'Stem ' + Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0]));
+      ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); const ang = Math.atan2(B[1] - A[1], B[0] - A[0]); // Pfeilspitze am Ziel
+      ctx.beginPath(); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0] - 8 * Math.cos(ang - 0.4), B[1] - 8 * Math.sin(ang - 0.4)); ctx.lineTo(B[0] - 8 * Math.cos(ang + 0.4), B[1] - 8 * Math.sin(ang + 0.4)); ctx.closePath(); ctx.fill(); }
+    // Abzeichen
+    const w = ctx.measureText(lab).width + 10, x = A[0] + 8, y = A[1] - 22; ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, 15, 7) : ctx.rect(x, y, w, 15); ctx.fill();
+    if (on) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.stroke(); ctx.strokeStyle = col; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 2.5, y - 2.5, w + 5, 20, 9) : ctx.rect(x - 2.5, y - 2.5, w + 5, 20); ctx.lineWidth = 1.5; ctx.stroke(); }
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(lab, x + 5, y + 8); ctx.lineWidth = 1.5;
+    if (!dim) ttUI.badges.push({ k, x, y, w, h: 15 }); }
   ctx.restore();
 }
 
@@ -65,12 +79,13 @@ const push = (vals) => { const out = []; for (let i = 0; i < vals.length; i += 8
 export function compileGlyph(hints, idxOf, cvtIdx) {
   const code = []; let maxStack = 0;
   for (const axis of [true, false]) { const hs = hints.filter((h) => !!h.h === axis); if (!hs.length) continue; code.push(axis ? 0x00 : 0x01); // SVTCA y / x
+    // in der Reihenfolge, in der sie angelegt wurden (wie Glyphs); Delta erst nach IUP
     for (const h of hs) { const o = idxOf(h.o); if (o == null) continue;
-      if (h.tt === 'anchor') { code.push(...push([o]), 0x2f); maxStack = Math.max(maxStack, 1); continue; } // MDAP[rnd]
-      if (h.tt === 'ip' || h.tt === 'delta') continue;
-      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); code.push(...push([o]), 0x2f, ...push([t, c]), 0xed); maxStack = Math.max(maxStack, 2); } // MIRP[min,rnd,black]
-    for (const h of hs) { if (h.tt !== 'ip') continue; const a = idxOf(h.o), b = idxOf(h.t), q = idxOf(h.p); if (a == null || b == null || q == null) continue; // Interpolate: SRP1/SRP2, IP, auf das Raster runden
-      code.push(...push([a]), 0x11, ...push([b]), 0x12, ...push([q]), 0x39, ...push([q]), 0x2f); maxStack = Math.max(maxStack, 1); }
+      if (h.tt === 'anchor') { code.push(...push([o]), 0x2f); maxStack = Math.max(maxStack, 1); continue; } // Snap: MDAP[rnd]
+      if (h.tt === 'delta') continue;
+      if (h.tt === 'ip') { const b = idxOf(h.t), q = idxOf(h.p); if (b == null || q == null) continue; code.push(...push([o]), 0x11, ...push([b]), 0x12, ...push([q]), 0x39); maxStack = Math.max(maxStack, 1); continue; } // Interpolate: SRP1/SRP2, IP
+      if (h.tt === 'shift') { const t = idxOf(h.t); if (t == null) continue; code.push(...push([o]), 0x11, ...push([t]), 0x33); maxStack = Math.max(maxStack, 1); continue; } // Shift: SRP1, SHP[rp1]
+      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); code.push(...push([o]), 0x2f, ...push([t, c]), 0xed); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd,black]
     code.push(axis ? 0x30 : 0x31); // IUP
     for (const h of hs) { if (h.tt !== 'delta') continue; const q = idxOf(h.o); if (q == null) continue; // Delta nach IUP: DELTAP1/2/3 (Basis 9 ppem, Schritt 1/8 px)
       for (const [pp, v] of Object.entries(h.d || {})) { const ppem = +pp, e = Math.max(-8, Math.min(8, Math.round(+v * 8))); if (!e || ppem < 9 || ppem > 56) continue; const band = Math.floor((ppem - 9) / 16);
