@@ -5,7 +5,7 @@ import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
-import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont, openRecent } from './io.js';
@@ -502,7 +502,7 @@ async function paste() {
 }
 // wie Glyphs: Strg+A wählt zuerst Pfade (und Anker), ein zweites Strg+A auch die Komponenten
 function pathOffE(P, ci) { return !!P.locked || (pathFocus.set != null && pathFocus.glyph === activeGlyphName() && !pathFocus.set.has(ci)); }
-function selectAllEdit() { const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => !pathOffE(P, ci) && P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i)));
+function selectAllEdit() { if (app.tool === 'text') { textSelectAll(); return; } const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => !pathOffE(P, ci) && P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i)));
   /* wie Glyphs: erst alle Pfade, beim zweiten Mal auch Anker und Komponenten */
   const had = first.size && [...first].every((k) => app.sel.has(k)); app.sel = new Set(first); if (!first.size || had) { L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); } changed('sel'); }
 // Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren

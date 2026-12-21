@@ -14,7 +14,7 @@ import { registerHangul } from './hangul.js';
 import { registerTTInstruct } from './ttinstruct.js';
 import { registerHinting } from './hinting.js';
 import { clone } from './model.js';
-import { draw as drawEdit } from './editview.js';
+import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
 import * as F from '../engine/glyphfilters.js';
@@ -37,6 +37,7 @@ function selPoints() { if (!isEdit()) return null; const m = new Map(); for (con
 
 // ---- Ziel: aktive Ebene oder gewählte Glyphen in der Übersicht ----
 function applyTo(label, fn) {
+  { const tn = isEdit() && textSelNames(); if (tn && tn.length) { let n = 0; /* wie Glyphs: im Text-Werkzeug markierte Glyphen */ editFont(label, (f) => { for (const nm of tn) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; fn(L, { paths: null, points: null }); n++; } }); return n; } }
   if (isEdit()) { const only = { paths: selPaths(), points: selPoints() }; let res; editLayer(label, (L) => { res = fn(L, L === activeLayer() ? only : { paths: null, points: null }); }); app.sel.clear(); return res; }
   const names = [...app.fontSel]; let n = 0;
   editFont(label, (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; fn(L, { paths: null, points: null }); n++; } });
@@ -64,8 +65,8 @@ function readForm(fields) { const o = {}; for (const f of fields) { const el = $
 async function filterDialog(id, title, fields, apply, hint) {
   if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
   const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
-  const L0 = isEdit() ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
-  const scope = isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
+  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
+  const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text, master “' + app.master + '”.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
   const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
