@@ -79,3 +79,18 @@
 #infoBox .ib-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4b5463; }
 #infoBox #ib_pname { cursor: pointer; }
 #infoBox .ib-f select { flex: 1; min-width: 0; border: 1px solid var(--line2); border-radius: 5px; background: #fff; font: 12px var(--font); padding: 1px 3px; color: inherit; }
+.vfBar .vfPlay { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line2); border-radius: 6px; background: #fff; color: var(--acc); cursor: pointer; padding: 0; }
+.vfBar .vfPlay:hover { background: #eaf1fc; }
+#infoBox .ib-smart { border: 1px solid #b9cdf0; background: #eaf1fc; color: #2f6fdf; border-radius: 9px; font: 600 10.5px var(--font); padding: 1px 8px; cursor: pointer; align-self: center; }
+#infoBox .ib-smart:hover { background: #dbe7fb; }
+/* Edit › Compare Fonts */
+#dialog.cfWide .dlgBox { width: min(860px, 94vw); }
+.cfHead { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: #4b5463; }
+.cfHead select { border: 1px solid var(--line2); border-radius: 6px; padding: 2px 4px; font: 12px var(--font); background: #fff; }
+.cfList { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.cfRow { display: grid; grid-template-columns: 120px 140px 1fr 1fr 92px; gap: 8px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.cfRow:last-child { border-bottom: 0; }
+.cfName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfKinds { color: #b04a3a; }
+.cfNone { color: #9aa3b2; }
+.cfList + .pbtn { margin-top: 8px; }

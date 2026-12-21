@@ -31,6 +31,8 @@ function field(label, key, val, opts = {}) {
   return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
 }
 const chk = (key, on, label, hint) => '<label class="chk"' + (hint ? ' title="' + esc(hint) + '"' : '') + '><input type="checkbox" data-k="' + key + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
+export const fiHooks = { masterSects: [] }; // weitere Master-Abschnitte aus eigenen Modulen (z. B. ttzones.js)
+export function fiRender() { render(); }
 const sect = (t, extra) => '<div class="fiSec"><h3>' + t + '</h3>' + (extra || '') + '</div>';
 
 // ---- Achsen: Standardachsen wie in der OpenType-Spezifikation ----
@@ -59,6 +61,7 @@ const CP = [
   { n: 'Export kern Table', d: 'Also write an old-style kern table (for very old apps).', t: 'bool' },
   { n: 'Variable Font Family Name', d: 'Family name used only for the variable font export.', t: 'str' },
   { n: 'Variable Font File Name', d: 'File name used only for the variable font export.', t: 'str' },
+  { n: 'Disable Masters', d: 'Leaves these masters out of this variable font (smaller design space). Master names, comma separated.', t: 'str' },
   { n: 'Feature for Feature Variations', d: 'Feature tag that carries alternate glyphs of bracket layers (default rvrn).', t: 'str' },
   { n: 'Filter', d: 'Runs a filter on every glyph during export.', t: 'str' },
   { n: 'PreFilter', d: 'Runs a filter before overlaps are removed during export.', t: 'str' },
@@ -68,6 +71,17 @@ const CP = [
   { n: 'Rename Glyphs', d: 'Swap glyphs on export, e.g. "a=a.ss01".', t: 'list' },
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'CJK Grid', d: 'Divides the em box into this many rows and columns in the Edit view (CJK, Hangeul).', t: 'num' },
+  { n: 'Color Palette for CPAL', d: 'Number of the color palette that is exported first (the default palette) in the CPAL table.', t: 'num' },
+  { n: 'Color Palette for SVG', d: 'Number of the color palette whose colors are used for the SVG table.', t: 'num' },
+  { n: 'Export COLR Table', d: 'Off: no COLR/CPAL table is written (for example when only the SVG or sbix table should carry the colors).', t: 'bool' },
+  { n: 'Export sbix Table', d: 'Off: no sbix bitmap table is written, even if glyphs have iColor layers or images.', t: 'bool' },
+  { n: 'SBIX to SVG', d: 'Writes the largest bitmap of each glyph (iColor layer or glyph image) as an image into the SVG table.', t: 'bool' },
+  { n: 'Ductus sbix Sizes', d: 'Pixel sizes for sbix bitmaps made from glyph images, e.g. 32 64 160 (iColor layers bring their own size). Set in Window › Color Palettes.', t: 'str' },
+  { n: 'TTFOvershootSuppressionBelowPPM', d: 'Below this pixel size (ppem), TrueType Snap hints flatten overshoots to the flat edge of their zone.', t: 'num' },
+  { n: 'TTZoneRoundingThreshold', d: 'Pixels added to positive TrueType zone positions before rounding, so zones round up sooner (xHeight: twice). Default 0.09375.', t: 'num' },
+  { n: 'TTMinimumDistance', d: 'Smallest length in pixels a hinted TrueType stem is drawn with. Default 0.25.', t: 'num' },
+  { n: 'TTFBlueFuzz', d: 'Extends every TrueType zone above and below by this many units. Default 1.', t: 'num' },
+  { n: 'gasp Table', d: 'Rendering ranges for TrueType: two sizes in ppem, e.g. 8, 20 (no hinting and symmetric smoothing below the first, hinting up to the second, symmetric smoothing with hinting above).', t: 'list' },
   { n: 'shoulderHeight', d: 'Height of the shoulder (headline) for Devanagari and similar scripts; shown as a line in the Edit view.', t: 'num' },
   { n: 'CJK Guide', d: 'Draws a centered square inside the em box; the value is its size in percent of the em.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
@@ -218,7 +232,7 @@ function mastersPage(p) {
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
     stemsSect(p, m, i) +
     numbersSect(p, m) +
-    vmetricsSect(p, m, i) +
+    vmetricsSect(p, m, i) + fiHooks.masterSects.map((f) => f(p, m, i)).join('') +
     cpSect(p) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
   return '<div class="fiSplit">' + side + main + '</div>';

@@ -13,8 +13,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(200);
   await p.evaluate(() => { window.__ff.runCmd('colorPalettes'); }); await sleep(300);
   await p.$eval('#cpSbix', (e) => { e.value = '40 100'; }); await p.click('#dlgBtns [data-i="1"]'); await sleep(200);
-  const cp = await p.evaluate(() => (window.__ff.app.font.project.customParams || []).find((x) => x.name === 'Export sbix Table')); chk(cp && cp.value === '40 100', 'Größen als Parameter ' + JSON.stringify(cp));
-  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/name = "Export sbix Table";\s*value = "40 100";/.test(txt), 'in der Datei gespeichert');
+  const cp = await p.evaluate(() => (window.__ff.app.font.project.customParams || []).find((x) => x.name === 'Ductus sbix Sizes')); chk(cp && cp.value === '40 100', 'Größen als Parameter ' + JSON.stringify(cp));
+  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/name = "Ductus sbix Sizes";\s*value = "40 100";/.test(txt), 'in der Datei gespeichert');
   // Export über das Export-Fenster (OTF)
   await p.evaluate(() => { window.__dl = []; const o = URL.createObjectURL; URL.createObjectURL = (bl) => { window.__dl.push(bl); return o(bl); }; window.__ff.runCmd('export'); }); await sleep(400);
   await p.evaluate(() => { document.querySelector('[data-ex-tab="otf"]').click(); document.querySelector('[name="exFl"][value="cff"]').checked = true; const c = document.querySelector('#exC'); if (c.checked) c.click(); const d = document.querySelector('#exD'); if (d && d.checked) d.click(); });

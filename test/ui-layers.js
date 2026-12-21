@@ -46,7 +46,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   await p.evaluate((n) => window.__ff.openEdit([n, 'a'].filter((x) => window.__ff.app.font.glyph(x)), true), g0); await sleep(200);
   await p.evaluate(() => window.__ff.runCmd('showAllMasters')); await sleep(200);
   const sa = await p.evaluate(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; return { text: t.text, keys: t.keys || [] }; });
-  console.log('Show all Masters:', JSON.stringify(sa)); ok(sa.keys.length === sa.text.length && new Set(sa.keys).size === 4, 'Jede Glyphe in allen Mastern');
+  console.log('Show all Masters:', JSON.stringify(sa)); ok(sa.keys.length === sa.text.length && new Set(sa.keys).size === 6 && sa.keys.slice(0, 6).join() === 'Light,Bold,Condensed Light,Condensed Bold,{40, 550},{75, 100}', 'Jede Glyphe in allen Mastern, danach Zwischen-Ebenen (Handbuch)');
   await p.screenshot({ path: '/tmp/ffshots/layers-1.png' });
   // Klick auf zweite Kopie → Master folgt
   const m2 = await p.evaluate(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; t.active = 1; window.__ff.changed('active'); return t.keys[1]; }); await sleep(200);

@@ -12,9 +12,9 @@ import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tool
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
 import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
-import { drawCompatLines } from './compat.js';
+import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -147,6 +147,7 @@ export function draw() {
     if (it.x * v.s + v.ox > W + 50 || (it.x + it.w) * v.s + v.ox < -50) continue;
     if (it.missing) { drawMissing(it, T); continue; }
     const isAct = act && it.i === act.i && !preview;
+    if (!preview) drawCompatBar(ctx, it.name, T); /* roter Balken bei nicht kompatiblen Mastern (compat.js) */
     if (isAct) drawActive(it, T);
     else {
       const fp = app.font.flatPaths(it.name, itemKey(it));
@@ -163,6 +164,8 @@ export function draw() {
     const lx = v.ox + (act.x + act.w) * v.s + 6; // names right of the glyph, like Glyphs (plus the value)
     for (const m of mlines) { const y = v.oy - (m.y + lineY) * v.s; const tx = m.label + ' ' + m.y; const w = ctx.measureText(tx).width; ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(lx - 2, y - 8, w + 6, 16); ctx.fillStyle = C.metricText; ctx.fillText(tx, lx + 1, y); }
   }
+  /* Zeilenende am Cursor: graues ¶ wie Glyphs */
+  if (app.tool === 'text' && t.text[t.cursor ?? t.text.length] === '\n') { const c = caretPos(t, items); ctx.fillStyle = 'rgba(120,130,150,0.7)'; ctx.font = Math.max(12, Math.round((p.xHeight || 500) * v.s * 0.9)) + 'px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('\u00b6', v.ox + c.x * v.s + 4, v.oy - c.y * v.s); }
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
@@ -308,7 +311,7 @@ function drawActive(it, T) {
   if (SH) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) {
       const B = T(q[s]); const on = app.sel.has('h:' + ci + ':' + i + ':' + s);
-      ctx.beginPath(); ctx.arc(B[0], B[1], on ? 3.6 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(B[0], B[1], (on ? 3.6 : 3) * NS(), 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
     }
   }));
   // Wie Glyphs: Punkt genau auf einer Metriklinie / im Overshoot-Bereich markieren (zwei eigene Zeichen)
@@ -334,7 +337,7 @@ function drawActive(it, T) {
   // Knoten
   if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
-    const r = on ? 4.5 : 3.8; ctx.beginPath();
+    const r = (on ? 4.5 : 3.8) * NS(); ctx.beginPath();
     if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
@@ -399,8 +402,18 @@ import * as MODEL from './model.js';
 import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
 
 // ---------- Maße unter der Glyphe ----------
+/* Info-Feld wie Glyphs direkt unter der aktuellen Glyphe (wandert mit Zoom/Scrollen, bleibt im Fenster sichtbar) */
+function placeInfoBox(act, preview) {
+  const ib = document.getElementById('infoBox'); if (!ib || ib.hidden) return;
+  if (!act || preview) { ib.style.visibility = preview ? 'hidden' : ''; return; } ib.style.visibility = '';
+  const v = V(), p = P(); const L = app.font.layer(act.name, app.master); if (!L) return;
+  const cx = v.ox + (act.x + L.width / 2) * v.s, y = v.oy - (act.y + p.descender) * v.s + 12;
+  const w = ib.offsetWidth || 430, h = ib.offsetHeight || 90;
+  ib.style.bottom = 'auto'; ib.style.left = Math.round(Math.min(Math.max(cx, w / 2 + 6), W - w / 2 - 6)) + 'px'; ib.style.top = Math.round(Math.min(Math.max(y, 6), H - h - 6)) + 'px';
+}
 function placeMetricBox(act, preview) {
   const box = document.getElementById('metricBox');
+  placeInfoBox(act, preview);
   if (!act || preview || !app.settings.showMetrics || app.settings.infoBox) { box.hidden = true; return; }
   const v = V(), p = P(); const L = app.font.layer(act.name, app.master);
   const x0 = v.ox + act.x * v.s, x1 = v.ox + (act.x + L.width) * v.s, y = v.oy - (act.y + p.descender) * v.s + 10;
@@ -445,7 +458,9 @@ export function applyMetricValue(font, name, master, k, v) {
 export function shiftAll(L, dx, dy = 0) { for (const Pp of L.paths) for (const q of Pp.pts) for (const s of ['a', 'l', 'r']) { q[s][0] += dx; q[s][1] += dy; } for (const a of L.anchors) { a.x += dx; a.y += dy; } for (const c of L.components) { c.x = (+c.x || 0) + dx; c.y = (+c.y || 0) + dy; } }
 
 // ---------- Treffer ----------
-const tol = () => 7 / V().s;
+const tol = () => 7 * Math.max(1, NS()) / V().s;
+/* Punktgröße aus den Einstellungen (Glyphs: Preferences › Appearance › Node size) */
+const NS = () => (+app.settings.nodeSize || 100) / 100;
 /* gesperrte Pfade (Lock Path) und Pfade außerhalb des Fokus (Focus on Selected Path) sind nicht wählbar und zeigen keine Punkte */
 export const focus = { glyph: null, set: null };
 export function pathOff(Pp, ci) { return !!(Pp && Pp.locked) || (focus.set != null && focus.glyph === activeGlyphName() && !focus.set.has(ci)); }
@@ -656,6 +671,7 @@ function moveDrag(d, p, shift) {
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
+  if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];

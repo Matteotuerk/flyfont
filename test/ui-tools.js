@@ -14,7 +14,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const n0 = (await L()).paths.length;
   // Werkzeugleiste: Reihenfolge
   const order = await p.evaluate(() => [...document.querySelectorAll('#tools [data-tool]')].map((x) => x.dataset.tool).join(','));
-  ok(order === 'select,draw,pencil,shape,rotate,pivot,scale,knife,annotate,hand,zoom,measure,text,hint', 'Werkzeuge in Glyphs-Reihenfolge (plus jujus Drehpunkt-Werkzeug nach Rotate, eigenes Hint-Werkzeug am Ende): ' + order);
+  ok(order === 'select,draw,pencil,shape,rotate,pivot,scale,knife,annotate,hand,zoom,measure,text,hint,ttinstr', 'Werkzeuge in Glyphs-Reihenfolge (plus jujus Drehpunkt-Werkzeug nach Rotate, Hint- und TrueType-Instructor-Werkzeug am Ende): ' + order);
   // Rechteck
   await p.evaluate(() => { window.__ff.setTool('shape'); window.__ff.app.settings.shapeKind = 'rect'; });
   await drag([100, 100], [300, 250]);

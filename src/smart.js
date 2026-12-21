@@ -43,6 +43,7 @@ function selSmart() {
 export function smartPaletteHTML() {
   const s = selSmart(); if (!s) return '';
   return '<div class="smartHead">' + esc(s.c.ref) + '</div>' + s.axes.map((a) => { const lo = Math.min(+a.bottom, +a.top), hi = Math.max(+a.bottom, +a.top); const v = s.c.piece && s.c.piece[a.name] != null ? +s.c.piece[a.name] : (a.masterPole === 'top' ? +a.top : +a.bottom);
+    if (lo === 0 && hi === 1) return '<div class="smartRow"><span title="' + esc(a.name) + '">' + esc(a.name) + '</span><label class="chk" title="On/off property (0 or 1)"><input type="checkbox" data-smartc="' + esc(a.name) + '"' + (v >= 0.5 ? ' checked' : '') + '> on</label></div>';
     return '<div class="smartRow"><span title="' + esc(a.name) + '">' + esc(a.name) + '</span><input type="range" data-smart="' + esc(a.name) + '" min="' + lo + '" max="' + hi + '" step="' + ((hi - lo) <= 10 ? 0.1 : 1) + '" value="' + v + '"><input class="num" data-smartn="' + esc(a.name) + '" value="' + fmtN(v) + '"></div>'; }).join('') +
     '<div class="prow"><button class="pbtn" data-smartreset title="Back to the master drawing">Reset</button><button class="pbtn" data-cmd="smartGlyphSettings2" title="Open the part glyph to change its properties">Edit Part…</button></div>';
 }
@@ -54,11 +55,13 @@ function setPiece(axis, v, final) {
   app.font.touch(); changed('layer');
   if (final) { const b = live; live = null; recordLayer('Smart Component', name, app.master, b); }
 }
+function showSmartPalette() { app.settings.palOpen = { ...(app.settings.palOpen || {}), smart: true }; if (!app.settings.sidebar) app.settings.sidebar = true; changed('view'); const el = document.querySelector('[data-pal="smart"]'); if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); } }
 export function initSmart() {
+  { const ib = document.getElementById('infoBox'); if (ib) ib.addEventListener('click', (e) => { if (e.target.closest('[data-ibsmart]')) { e.target.blur(); showSmartPalette(); } }); }
   hooks.sidebarBusy = () => !!live;
   const sb = document.getElementById('sidebar'); if (!sb) return;
   sb.addEventListener('input', (e) => { const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a || e.target.dataset.smartn) return; const n = sb.querySelector('[data-smartn="' + CSS.escape(a) + '"]'); if (n) n.value = e.target.value; setPiece(a, +e.target.value, false); });
-  sb.addEventListener('change', (e) => { const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a) return; const v = parseFloat(e.target.value); if (isNaN(v)) return; setPiece(a, v, true); });
+  sb.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.smartc) { setPiece(e.target.dataset.smartc, e.target.checked ? 1 : 0, true); return; } const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a) return; const v = parseFloat(e.target.value); if (isNaN(v)) return; setPiece(a, v, true); });
   sb.addEventListener('click', (e) => { if (!e.target.closest('[data-smartreset]')) return; const s = selSmart(); if (!s) return; const name = activeGlyphName(); const b = snapshotLayer(name, app.master); delete s.c.piece; recordLayer('Smart Component', name, app.master, b); });
   hooks.ctx.push((d, ids) => { if (d.where === 'font') return ids; const g = activeGlyphName() && app.font.glyph(activeGlyphName()); const out = ids.slice();
     if (selSmart()) out.push('-', 'smartSettings'); if (g && (g.name.startsWith('_') || smartAxesOf(g).length)) out.push('-', 'smartGlyphSettings'); return out; });
@@ -66,5 +69,5 @@ export function initSmart() {
 export function registerSmartCommands() {
   cmd('smartGlyphSettings', '', 'Show Smart Glyph Settings…', '', smartGlyphSettings, { enabled: () => !!activeGlyphName(), syn: 'smart component properties axes part' });
   cmd('smartGlyphSettings2', '', 'Edit Smart Part', '', () => { const s = selSmart(); if (s) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [s.c.ref], newTab: true } })); }, { enabled: () => !!selSmart() });
-  cmd('smartSettings', '', 'Show Smart Component Settings', '', () => { app.settings.palOpen = { ...(app.settings.palOpen || {}), smart: true }; changed('view'); const el = document.querySelector('[data-pal="smart"]'); if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); } }, { enabled: () => !!selSmart(), syn: 'smart component sliders properties' });
+  cmd('smartSettings', '', 'Show Smart Component Settings', '', showSmartPalette, { enabled: () => !!selSmart(), syn: 'smart component sliders properties' });
 }

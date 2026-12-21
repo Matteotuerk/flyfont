@@ -3,7 +3,7 @@
 // (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Ductus direkt aus seinem Modell – so geht nichts verloren.
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
-import { readTTExtra, writeTTExtra } from './ttformat.js';
+import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
@@ -100,8 +100,7 @@ export function readLayers(d, font) {
         if (['corner', 'cap', 'segment', 'brush'].includes(pk) && h.name) { const o = h.origin != null ? pairOf(h.origin) : null; const t = h.target != null && h.target !== '' && /^\s*[({]?\s*-?\d/.test(String(Array.isArray(h.target) ? h.target.join(',') : h.target)) ? pairOf(h.target) : null;
           const at = o && o.length === 2 ? hintRef(shapes, !!L.shapes, o) : null, to = at && t && t.length === 2 ? hintRef(shapes, !!L.shapes, t) : null;
           if (at || (pk === 'brush' && !o)) { const x = { type: pk, name: String(h.name) }; if (at) x.at = at; if (to) x.to = to; const rest = { ...h }; for (const k of ['type', 'name', 'origin', 'target']) delete rest[k]; if (h.target != null && !to) rest.target = h.target; if (Object.keys(rest).length) x.raw = rest; (FL.parts = FL.parts || []).push(x); continue; } }
-        if ((h.type === 'TTStem' || h.type === 'TTAnchor') && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)), t2 = h.type === 'TTStem' && h.target ? hintRef(shapes, !!L.shapes, pairOf(h.target)) : null; if (r && (h.type === 'TTAnchor' || t2)) { const x = { tt: h.type === 'TTStem' ? 'stem' : 'anchor', h: !!h.horizontal, o: r }; if (t2) x.t = t2; FL.hints.push(x); continue; } }
-        { const x = readTTExtra(h, (v) => hintRef(shapes, !!L.shapes, pairOf(v))); if (x) { FL.hints.push(x); continue; } } // TTInterpolate/TTDelta (ttinstruct.js)
+        { const x = readTTExtra(h, (v) => { const q = pairOf(v); return q && q.length === 2 ? hintRef(shapes, !!L.shapes, q) : null; }); if (x) { FL.hints.push(x); continue; } } // TTSnap/TTStem/TTShift/TTInterpolate/TTDelta (ttformat.js)
         if (/^(Top|Bottom)Ghost$/.test(h.type) && h.origin && Object.keys(h).every((k) => ['horizontal', 'origin', 'type', 'target'].includes(k))) { const r = hintRef(shapes, !!L.shapes, pairOf(h.origin)); if (r) { FL.hints.push({ h: true, o: r, ghost: h.type === 'TopGhost' ? 'top' : 'bottom' }); continue; } }
         const plain = Object.keys(h).every((k) => ['horizontal', 'origin', 'target', 'type'].includes(k)) && (!h.type || h.type === 'Stem');
         const o = plain && h.origin && pairOf(h.origin), t = plain && h.target && pairOf(h.target);
@@ -235,7 +234,7 @@ export function buildGlyphsText(font) {
       delete L.guides; delete L.guideLines;
       { const v3 = +d['.formatVersion'] >= 3; const pt = (q) => (v3 ? T(q[0], q[1]) : '{' + q[0] + ', ' + q[1] + '}'); const hs = [];
         for (const P of FL.parts || []) { const x = { ...(P.raw || {}), name: P.name, type: P.type[0].toUpperCase() + P.type.slice(1) }; const o = P.at && hintOut(FL, P.at); if (P.at && !o) continue; if (o) x.origin = pt(o); if (P.to) { const t = hintOut(FL, P.to); if (t) x.target = pt(t); } hs.push(x); }
-        for (const h of FL.hints || []) { if (h.raw) { hs.push(h.raw); continue; } if (h.tt === 'ip' || h.tt === 'delta') { const x = writeTTExtra(h, (r) => { const q = hintOut(FL, r); return q && pt(q); }); if (x) hs.push(x); continue; } if (h.tt) { const o = hintOut(FL, h.o), t = h.t && hintOut(FL, h.t); if (!o || (h.tt === 'stem' && !t)) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); if (t) x.target = pt(t); x.type = h.tt === 'stem' ? 'TTStem' : 'TTAnchor'; hs.push(x); continue; } if (h.ghost) { const o = hintOut(FL, h.o); if (o) hs.push({ horizontal: 1, origin: pt(o), type: h.ghost === 'top' ? 'TopGhost' : 'BottomGhost' }); continue; } const o = hintOut(FL, h.o), t = hintOut(FL, h.t); if (!o || !t) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); x.target = pt(t); if (h.typed !== false) x.type = 'Stem'; hs.push(x); }
+        for (const h of FL.hints || []) { if (h.raw) { hs.push(h.raw); continue; } if (h.tt) { const x = writeTTExtra(h, (r) => { const q = hintOut(FL, r); return q && pt(q); }, v3); if (x) hs.push(x); continue; } if (h.ghost) { const o = hintOut(FL, h.o); if (o) hs.push({ horizontal: 1, origin: pt(o), type: h.ghost === 'top' ? 'TopGhost' : 'BottomGhost' }); continue; } const o = hintOut(FL, h.o), t = hintOut(FL, h.t); if (!o || !t) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); x.target = pt(t); if (h.typed !== false) x.type = 'Stem'; hs.push(x); }
         if (hs.length) L.hints = hs; else delete L.hints; }
       if (FL.guides && FL.guides.length) { const v3 = +d['.formatVersion'] >= 3; const gk = v3 ? 'guides' : 'guideLines'; L[gk] = FL.guides.map((g) => { const o = {}; if (g.angle) o.angle = +g.angle; if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }); }
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
@@ -251,6 +250,6 @@ export function buildGlyphsText(font) {
   }
   writeAssocLayers(d, font, out);
   d.glyphs = out; writeLayerExtras(d, font);
-  writeZones(d, font); writeDims(d, font);
+  writeZones(d, font); writeDims(d, font); writeTTZones(d, font);
   return GW.stringifyPlist(d);
 }

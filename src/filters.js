@@ -19,6 +19,8 @@ import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
 import * as F from '../engine/glyphfilters.js';
 import { registerNodeView } from './nodeview.js';
+import { registerTTZones } from './ttzones.js';
+import { registerCtxMenu } from './ctxmenu.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -71,7 +73,7 @@ async function filterDialog(id, title, fields, apply, hint) {
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
   const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
-  run(); setLastFilter(run);
+  run(); setLastFilter(run, title.replace(/…$/, ''));
 }
 
 // ---------------- die Filter ----------------
@@ -89,8 +91,8 @@ function hatchDlg() {
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width.');
 }
 function extrudeDlg() {
-  filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'removeOverlap', label: 'Remove Overlap', type: 'chk', def: true }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, o)));
+  filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'dontSubtract', label: "Don't Subtract", type: 'chk', def: false }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, { ...o, subtract: !o.dontSubtract })));
 }
 function roundedFontDlg() {
   filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
@@ -189,11 +191,11 @@ export function registerFilters() {
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
   registerColor();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView();
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu();
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
-const CAPS = [[0, 'Butt'], [1, 'Round'], [3, 'Square']];
+const CAPS = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']]; // Werte wie Glyphs lineCap
 function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
 function strokePalette(pal) {
   if (!isEdit() || !activeLayer()) return '';

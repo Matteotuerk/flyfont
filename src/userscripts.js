@@ -176,7 +176,7 @@ async function installModules(list) {
 
 // ---------- Befehle ----------
 export function initUserScripts() {
-  replaceCmd('macroPanel', 'Window', 'Macro Panel', 'Ctrl+Alt+M', () => openMacroPanel(), { syn: 'python script console code run' });
+  replaceCmd('macroPanel', 'Window', 'Macro Panel', '', /* Glyphs ⌥⌘M fiele auf Strg+Alt+M = Update Metrics; Kürzel frei wählbar in den Einstellungen */ () => openMacroPanel(), { syn: 'python script console code run' });
   replaceCmd('pluginManager', 'Window', 'Plugin Manager…', '', () => openPluginManager(), { syn: 'plugins scripts modules extensions install python' });
   replaceCmd('installPython', 'Script', 'Install Python Runtime', '', async () => { toast('Loading Python…', 'info', 3000); try { const v = await pythonVersion(); toast('Python ' + v + ' is ready.', 'ok'); } catch (e) { toast('Python could not be loaded: ' + e.message, 'err', 6000); } }, { syn: 'python pyodide' });
   replaceCmd('runLastScript', 'Script', 'Run Last Script', 'Ctrl+Alt+R', () => { const n = app.settings.lastScript; if (!n) { toast('No script has been run yet.'); return; } runScriptFile(n); }, { enabled: () => !!app.settings.lastScript, syn: 'repeat again' });
