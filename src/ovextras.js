@@ -119,7 +119,9 @@ function tileMarks(ctx, g, r, cell, sel) {
   // Master nicht kompatibel
   if (isIncompat(g)) { ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x1 - 6, y + 6); ctx.lineTo(x1 - 3, y); ctx.lineTo(x1, y + 6); ctx.closePath(); ctx.stroke(); y += 10; }
   // Tags: kleines Etikett links oben
-  const tg = tagsOf(g); if (tg.length && cell >= 60) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; const t = tg[0] + (tg.length > 1 ? ' +' + (tg.length - 1) : ''); const w = Math.min(ctx.measureText(t).width + 6, r.w / 2); ctx.fillStyle = '#e3ecfb'; ctx.fillRect(r.x + 4, r.y + 4, w, 12); ctx.fillStyle = '#1f4fa8'; ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4, r.y + 4, w, 12); ctx.clip(); ctx.fillText(t, r.x + 7, r.y + 5.5); ctx.restore(); }
+  /* Unicode-Wert oben links (Einstellung „Display Unicode value“) */
+  let ty = r.y + 4; if (app.settings.cellUnicode && g.unicode != null && cell >= 48) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + 5, ty + 1); ty += 13; }
+  const tg = tagsOf(g); if (tg.length && cell >= 60) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; const t = tg[0] + (tg.length > 1 ? ' +' + (tg.length - 1) : ''); const w = Math.min(ctx.measureText(t).width + 6, r.w / 2); ctx.fillStyle = '#e3ecfb'; ctx.fillRect(r.x + 4, ty, w, 12); ctx.fillStyle = '#1f4fa8'; ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4, ty, w, 12); ctx.clip(); ctx.fillText(t, r.x + 7, ty + 1.5); ctx.restore(); }
   // Export aus: gestrichelter Ring wie ein „Verbot“-Zeichen unten rechts
   if (g.export === false) { const cx = r.x + r.w - 9, cy = r.y + cell - 9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.moveTo(cx - 3.2, cy + 3.2); ctx.lineTo(cx + 3.2, cy - 3.2); ctx.stroke(); }
 }

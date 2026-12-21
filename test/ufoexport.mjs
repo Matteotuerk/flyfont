@@ -39,5 +39,15 @@ print('glyphs', n, 'ops', pts, 'extralayers', L)`, ds ? path.join(out, ds) : '-'
   if (process.env.DBG) for (const g of bad.slice(0, 8)) console.log(g.name, sig(g), g2.byName.get(g.name) && sig(g2.byName.get(g.name)));
   ok(g2.glyphs.length === f.glyphs.length && !bad.length, path.basename(fp) + ': zurückgelesen ' + g2.glyphs.length + ' Glyphen, Ebenen/Pfade/Komponenten gleich' + (bad.length ? ' – abweichend: ' + bad.slice(0, 5).map((g) => g.name).join(' ') : ''));
 }
+// Optionen: nur ein Master, Produktionsnamen
+{ const fp = '/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs'; if (fs.existsSync(fp)) {
+  const d = GW.parsePlist(fs.readFileSync(fp, 'utf8')); const f = Font.fromEngine(GW.parseGlyphsFile(d)); readLayers(d, f);
+  const one = buildUFOFiles(f, { masters: ['Bold'] }); const ufos = [...new Set(one.map((x) => x.name.split('/')[0]))];
+  ok(ufos.length === 1 && /Bold\.ufo$/.test(ufos[0]) && !one.some((x) => x.name.endsWith('.designspace')), 'nur Master Bold: ' + ufos.join(','));
+  f.glyph('a').extra = { productionName: 'uniE0A1' };
+  const pr = buildUFOFiles(f, { masters: ['Regular'], productionNames: true }); const cont = new TextDecoder().decode(pr.find((x) => /glyphs\/contents\.plist$/.test(x.name)).data);
+  const adie = new TextDecoder().decode(pr.find((x) => /adieresis\.glif$/.test(x.name)).data);
+  ok(/<key>uniE0A1<\/key>/.test(cont) && !/<key>a<\/key>/.test(cont) && /base="uniE0A1"/.test(adie), 'Produktionsnamen in Glyphen und Komponenten');
+} }
 ok(zipStore([{ name: 'a/b.txt', data: new TextEncoder().encode('hallo') }]).length > 100, 'ZIP');
 process.exit(fails ? 1 : 0);

@@ -327,17 +327,32 @@ export function compileFeatures(code, opts) {
       if (!f.lookups.some((r) => r.idx === ref.idx)) f.lookups.push(ref);
     }
   };
+  // Variable Werte wie Glyphs: „10 (wdth:80) 20“ bzw. „<10 50 20 0 (wdth:80) 30 40 60 0>“ – für die Instanz an opts.location gewählt
+  const varLoc = () => { expect('('); let txt = ''; while (peek() !== ')' && peek() !== undefined) txt += next() + ' '; expect(')'); const loc = {}; for (const m of txt.replace(/\s*:\s*/g, ':').matchAll(/(\w{1,4}):(-?[\d.]+)/g)) loc[m[1]] = +m[2]; return loc; };
+  const pickVar = (groups) => { // groups: [{loc|null, nums}]
+    if (groups.length === 1) return groups[0].nums; const L = opts.location || null; if (!L || opts.variableFont) { varNote(); return groups[0].nums; }
+    const exact = groups.find((g) => g.loc && Object.keys(g.loc).every((k) => L[k] === g.loc[k])); if (exact) return exact.nums;
+    const tags = [...new Set(groups.flatMap((g) => (g.loc ? Object.keys(g.loc) : [])))];
+    if (tags.length === 1 && L[tags[0]] != null && opts.defaultLocation && opts.defaultLocation[tags[0]] != null) { const T = tags[0], x = L[T];
+      const pts = groups.map((g) => [g.loc ? g.loc[T] : opts.defaultLocation[T], g.nums]).sort((a, b) => a[0] - b[0]);
+      if (x <= pts[0][0]) return pts[0][1]; if (x >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+      for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) { const t = (x - pts[i][0]) / ((pts[i + 1][0] - pts[i][0]) || 1); return pts[i][1].map((v, k) => Math.round(v + ((pts[i + 1][1][k] ?? 0) - v) * t)); } }
+    return groups[0].nums;
+  };
+  let varNoted = false; const varNote = () => { if (!varNoted) { varNoted = true; warnings.push('Features: variable positioning values (… (wght:700) …) are used at the default location in the variable font; static instances get the interpolated value.'); } };
   const valueRecord = () => {
     if (peek() === '<') {
-      next(); const nums = [];
+      next(); const groups = [{ loc: null, nums: [] }];
       if (peek(1) === '>' && valueDefs[peek()]) { const v = valueDefs[next()]; expect('>'); return { ...v }; }
-      while (peek() !== '>' && peek() !== undefined) { const t = next(); if (t === 'NULL') { nums.push(0); continue; } if (isNaN(+t)) throw new Error('Value record “<' + t + '” not understood'); nums.push(+t); }
+      while (peek() !== '>' && peek() !== undefined) { if (peek() === '(') { groups.push({ loc: varLoc(), nums: [] }); continue; } const t = next(); const nums = groups[groups.length - 1].nums; if (t === 'NULL') { nums.push(0); continue; } if (isNaN(+t)) throw new Error('Value record “<' + t + '” not understood'); nums.push(+t); }
       expect('>');
+      const nums = pickVar(groups);
       if (nums.length === 1) return { xAdv: nums[0] };
       return { xPla: nums[0] || 0, yPla: nums[1] || 0, xAdv: nums[2] || 0, yAdv: nums[3] || 0 };
     }
     const t = next(); if (isNaN(+t)) throw new Error('Expected a number, found “' + t + '”');
-    return { xAdv: +t };
+    const groups = [{ loc: null, nums: [+t] }]; while (peek() === '(') { const loc = varLoc(); const u = next(); if (isNaN(+u)) throw new Error('Expected a number after (…), found “' + u + '”'); groups.push({ loc, nums: [+u] }); }
+    return { xAdv: pickVar(groups)[0] };
   };
   const valueDefs = {}, anchorDefs = {};
   const anchorRec = () => { expect('<'); expect('anchor'); const x = next(); if (x === 'NULL') { expect('>'); return null; } if (isNaN(+x)) { if (!anchorDefs[x]) throw new Error('Unknown anchor “' + x + '”'); expect('>'); return anchorDefs[x].slice(); } const y = next(); while (peek() !== '>') next(); expect('>'); return [+x, +y]; };
@@ -386,6 +401,7 @@ export function compileFeatures(code, opts) {
     plainSub(ctx, left.map((x) => x.glyphs), right);
   }
   function plainSub(ctx, left, right, targetLookup) {
+    if (left.length === 1 && right.length === 1 && right[0].length === 0) { const lk = targetLookup || useLookup(ctx, 'GSUB', 2); for (const g of left[0]) lk.rules.push([g, []]); return lk; } /* by NULL: Glyphe entfernen */
     if (left.length === 1 && right.length === 1) {
       const from = left[0]; let to = right[0];
       if (to.length === 1 && from.length > 1) to = from.map(() => right[0][0]);
@@ -423,7 +439,7 @@ export function compileFeatures(code, opts) {
     if (right) {
       // Inline-Ersetzung: anonymes Lookup
       const anon = { table: 'GSUB', kind: 0, flag: ctx.flag, markFilterSet: ctx.mfs, rules: [] }; L.GSUB.push(anon);
-      const kind = input.length > 1 ? 4 : right.length > 1 ? 2 : 1; anon.kind = kind;
+      const kind = input.length > 1 ? 4 : right.length > 1 || (right.length === 1 && right[0].length === 0) ? 2 : 1; anon.kind = kind;
       plainSub(ctx, input.map((x) => x.glyphs), right, anon);
       records.push([0, { lookup: anon }]);
     } else if (posValues) {
@@ -471,6 +487,7 @@ export function compileFeatures(code, opts) {
     const t = peek();
     if (t === ';') { next(); return; }
     if (t === 'sub' || t === 'substitute') { next(); return guard(() => subRule(ctx, false, false)); }
+    if (t === 'delete' || t === 'del') { next(); return guard(() => { const seq = readSeq(false); expect(';'); if (seq.some((x) => x.marked)) contextual(ctx, 'GSUB', seq, [[]]); else plainSub(ctx, seq.map((x) => x.glyphs), [[]]); }); } /* Glyphen löschen wie „sub … by NULL“ */
     if (t === 'rsub' || t === 'reversesub') { next(); return subRule(ctx, false, true); }
     if (t === 'ignore') { next(); const k = next(); return guard(() => (k === 'sub' || k === 'substitute' ? subRule(ctx, true) : posRule(ctx, true))); }
     if (t === 'pos' || t === 'position') { next(); return guard(() => posRule(ctx, false)); }

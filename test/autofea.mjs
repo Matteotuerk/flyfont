@@ -30,4 +30,14 @@ const sy = autoFeaCode('alaph-syriac alaph-syriac.fina alaph-syriac.fin2 alaph-s
 ok(/alaph-syriac\.fin2/.test(S('fin2')) && /alaph-syriac\.fin3/.test(S('fin3')) && /alaph-syriac\.med2/.test(S('med2')) && sy.langsys.some(([s]) => s === 'syrc'), 'Syrisch: med2/fin2/fin3 aus Endungen, Sprachsystem syrc');
 ok(/sub a by a\.unic/.test(S('unic')) && /sub A by A\.unic/.test(S('unic')), 'unic aus .unic');
 const order = sy.tags; ok(order.indexOf('fina') < order.indexOf('fin2') || !order.includes('fina'), 'Reihenfolge fina vor fin2: ' + order.join(' '));
+// Breiten, hlig, afrc, ornm, Kana, ital/ruby/vrt2 (Handbuch: Automatic Feature Generation)
+{ const nn = 'space emspace enspace A A.full a a.half B B.proportional C C.qartwidth D D.thirdwidth longs t longs_t f f_f.hist one two slash oneovertwo bullet A.ornm b b.ornm ka-kata ka-kata.proportional ka-kata.vert x x.vert y y.italic z z.ruby'.split(' ');
+  const w = autoFeaCode(nn, ''); const W = (t) => (w.rules[t] || []).join('\n');
+  ok(/sub A by A\.full/.test(W('fwid')) && /sub space by emspace/.test(W('fwid')) && /sub a by a\.half/.test(W('hwid')) && /sub space by enspace/.test(W('hwid')), 'fwid/hwid aus .full/.half, Leerzeichen breit');
+  ok(/B\.proportional/.test(W('pwid')) && /C\.qartwidth/.test(W('qwid')) && /D\.thirdwidth/.test(W('twid')), 'pwid/qwid/twid');
+  ok(/sub longs t by longs_t/.test(W('hlig')) && /sub f f by f_f\.hist/.test(W('hlig')) && !/longs_t/.test(W('liga')), 'hlig: longs und .hist-Ligaturen');
+  ok(/sub one slash two by oneovertwo/.test(W('afrc')), 'afrc aus Nut-Brüchen');
+  ok(/sub bullet from \[A\.ornm b\.ornm\]/.test(W('ornm')) && /sub A by A\.ornm/.test(W('ornm')), 'ornm über bullet und Buchstaben');
+  ok(/ka-kata\.proportional/.test(W('pkna')) && /ka-kata\.vert/.test(W('vkna')) && /x\.vert/.test(W('vrt2')) && /y\.italic/.test(W('ital')) && /z\.ruby/.test(W('ruby')), 'pkna/vkna/vrt2/ital/ruby');
+  let e = null; try { compileFeatures(w.code, { glyphNames: nn }); } catch (x) { e = x.message; } ok(!e, 'neuer Code kompiliert' + (e ? ': ' + e : '')); }
 process.exit(fails ? 1 : 0);

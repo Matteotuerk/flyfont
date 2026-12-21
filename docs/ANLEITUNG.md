@@ -137,6 +137,12 @@ E45. **Weitere Custom Parameters**: In der Schrift „Disable autohinting for gl
 E46. **Prädikate wie im Handbuch**: Im Feature-Code z. B. `@N = [a b c x];` und `sub [$[name in class(N) AND (case == lower OR name == B)]] by z;` → kompiliert ohne Warnung; AND bindet stärker als OR, NOT davor kehrt um, `"ipa" in tags` und `layer.anchors.top.y > 600` gehen auch.
 E47. **Feature-Code-Erweiterungen**: `language AZE TRK;` gilt für beide Sprachen; `sub @S by @L @R;` paart die Klassen der Reihe nach; ein Lookup darf mit `} ;` ohne Namen enden; Lookups außerhalb eines Features und später `lookup NAME;` im Feature gehen.
 E48. **Alt-Klick auf Token**: Im Feature-Code mit Alt auf `${pad*2}`, `${a:width}` oder `$[case == upper]` klicken → kleines Fenster mit dem Wert im aktuellen Master bzw. der Liste der passenden Glyphen.
+E49. **Automatische Features**: Glyphen wie `A.full`, `A.half`, `a.italic`, `longs_t` und `oneovertwo` anlegen, Font Info › Features › Update → es entstehen fwid, hwid, ital, hlig und afrc. „+ Feature › cpsp“ erzeugt Großbuchstaben-Abstände (@CPSP_Uppercase).
+E50. **delete und variable Werte**: `sub a by NULL;` bzw. `delete a;` kompiliert; `pos A V (wght:400) -20 (wght:700) -60;` ergibt je Instanz den passenden Wert.
+E51. **Text-Tokens**: Bei einer Instanz „Description“ oder einem Namen `{{{familyName}}} {{{styleName}}}` eintragen und exportieren → im Font steht der echte Name.
+E52. **Unicode in Kacheln**: Preferences › „Show Unicode in tiles“ → jede Kachel der Übersicht zeigt oben links den Unicode-Wert.
+E53. **UFO-Export-Optionen**: File › Export › UFO: einzelne Master abwählen, „Use Production Names“ benennt Glyphen, Komponenten, Kerning und Features um.
+E54. **PostScript-Hints beim Import**: Ein OTF mit Hinting öffnen → Font Info › Masters zeigt Overshoots aus den Zonen, Stämme (H/V) und blueScale/blueShift/blueFuzz, wenn sie vom Standard abweichen.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
