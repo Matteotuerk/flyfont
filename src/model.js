@@ -89,7 +89,7 @@ export class Font {
       let uni = info.unicode != null ? info.unicode : null;
       if (s.unicode) { const v = parseInt(String(s.unicode).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) uni = v; }
       const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '' };
-      if (s.export === false) g.export = false;
+      if (s.export === false) g.export = false; else if (s.export === true) g.export = true;
       for (const k of ['lsb', 'rsb', 'width']) if (typeof s[k] === 'string' && /^=/.test(s[k])) g.keys[k] = s[k];
       for (const k of Object.keys(raw ? raw.layers : {}).concat(Object.keys(s.components || {}))) if (!masters.includes(k) && !g.extraLayers) g.extraLayers = {};
       for (const m of masters) {
@@ -133,7 +133,7 @@ export class Font {
       if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
       const info = GW.glyphInfo(g.name) || {};
       if (g.unicode != null && g.unicode !== info.unicode) s.unicode = g.unicode.toString(16).toUpperCase().padStart(4, '0');
-      if (g.export === false) s.export = false;
+      if (g.export === false) s.export = false; else if (g.export === true) s.export = true;
       s.masterMetrics = {}; const comps = {}; let anyComp = false;
       const raw = { name: g.name, layers: {} };
       const mixed = this.masters.some((m) => g.layers[m] && g.layers[m].paths.length && g.layers[m].components.length);
@@ -218,6 +218,9 @@ export function compMatrix(c) {
   return [sx * co + kx * sx * si, ky * sx * co + sx * si, -sy * si + kx * sy * co, -ky * sy * si + sy * co, +c.x || 0, +c.y || 0];
 }
 // Richtung umkehren (Komponente mit „Reverse“)
+/* Handbuch B101: Glyphen mit „_“ am Anfang exportieren standardmäßig nicht (Häkchen aus); ausdrücklich angehakt = export: true */
+export const isExported = (g) => !!g && (g.export === true || (g.export !== false && !String(g.name).startsWith('_')));
+export const setExported = (g, on) => { if (String(g.name).startsWith('_')) { if (on) g.export = true; else delete g.export; } else if (on) delete g.export; else g.export = false; };
 export function reversePath(P) { return { ...P, pts: P.pts.slice().reverse().map((p) => ({ ...p, l: p.r, r: p.l })) }; }
 export function applyM(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
 export function transformPath(P, m) { return { closed: P.closed, pts: P.pts.map((p) => ({ a: applyM(m, p.a), l: applyM(m, p.l), r: applyM(m, p.r), smooth: p.smooth })) }; }

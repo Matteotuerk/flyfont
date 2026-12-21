@@ -12,7 +12,7 @@ const UI = '11px system-ui, "Segoe UI", sans-serif';
 const fmt = (v) => String(Math.round(v * 10) / 10);
 const rg = (v) => { const g = gridStep(); return g ? Math.round(v / g) * g : Math.round(v * 100) / 100; };
 const isEdit = () => { const t = curTab(); return t && t.type === 'edit'; };
-const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d9731a', annoBg: 'rgba(255,244,228,0.95)', pos: 'rgba(47,111,223,', neg: 'rgba(224,87,59,' };
+const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d9731a', annoBg: 'rgba(255,244,228,0.95)', pos: 'rgba(206,150,0,', neg: 'rgba(47,111,223,' /* wie Handbuch: negativ blau, positiv gelb */ };
 export const sel = { kind: null, k: null }; // own selection: 'anno' | 'mg' (global guide) | 'img'
 const clearSel = () => { sel.kind = null; sel.k = null; };
 let mouse = null; // glyph coordinates of the active item, last pointer position over the canvas

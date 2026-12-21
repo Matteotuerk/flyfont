@@ -7,6 +7,7 @@ import * as GW from '../engine/fontbuilder.js';
 import { isAutoAligned } from './compview.js';
 import { glyphProps } from './extrametrics.js';
 import { predicateMatches, predicateError } from '../engine/predicate.js';
+import { isExported, setExported } from './model.js';
 // Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
 export function nameCmp(a, b) {
   const ra = a.match(/\d+|\D+/g) || [], rb = b.match(/\d+|\D+/g) || [];
@@ -39,7 +40,7 @@ const ALL_COLS = [
   { k: 'leftGroup', l: 'Left Group', w: 100, get: (g) => g.leftGroup || '', edit: 1 },
   { k: 'rightGroup', l: 'Right Group', w: 100, get: (g) => g.rightGroup || '', edit: 1 },
   { k: 'keys', l: 'Metrics Keys', w: 110, get: (g) => ['lsb', 'width', 'rsb'].map((x) => (g.keys || {})[x] || '').filter(Boolean).join(' ') },
-  { k: 'export', l: 'Export', w: 54, get: (g) => g.export !== false },
+  { k: 'export', l: 'Export', w: 54, get: (g) => isExported(g) },
   { k: 'note', l: 'Note', w: 160, get: (g) => (g.extra && g.extra.note) || '', edit: 1 },
   { k: 'prod', l: 'Production Name', w: 130, get: (g) => (g.extra && g.extra.productionName) || GWI(g.name).production || g.name, edit: 1 },
   { k: 'sortName', l: 'Sort Name', w: 110, get: (g) => (g.extra && g.extra.sortName) || '', edit: 1 },
@@ -106,9 +107,9 @@ function paint(force) {
   if (!force && key === lastKey) return; lastKey = key;
   const order = new Map(app.font.glyphs.map((g, i) => [g.name, i]));
   let html = ''; for (let i = a; i < b; i++) { const g = rows[i]; const sel = app.fontSel.has(g.name); const col = g.extra && g.extra.color ? COLORS.find((c) => c[0] === g.extra.color) : null;
-    html += '<div class="flRow' + (sel ? ' sel' : '') + (g.export === false ? ' noex' : '') + '" data-row="' + esc(g.name) + '" style="top:' + i * RH + 'px" draggable="' + (sortK === 'order') + '">' + COLS.map((c) => {
+    html += '<div class="flRow' + (sel ? ' sel' : '') + (!isExported(g) ? ' noex' : '') + '" data-row="' + esc(g.name) + '" style="top:' + i * RH + 'px" draggable="' + (sortK === 'order') + '">' + COLS.map((c) => {
       if (c.k === 'color') return '<span class="flC"><i style="background:' + (col ? col[2] : 'transparent') + '"></i></span>';
-      if (c.k === 'export') return '<span class="flX"><input type="checkbox" data-fe="export"' + (g.export !== false ? ' checked' : '') + '></span>';
+      if (c.k === 'export') return '<span class="flX"><input type="checkbox" data-fe="export"' + (isExported(g) ? ' checked' : '') + '></span>';
       const v = c.get(g, order.get(g.name));
       if (c.edit && sel) return '<span class="' + (c.num ? 'num' : '') + '"><input data-fe="' + c.k + '" value="' + esc(v) + '" spellcheck="false"></span>';
       return '<span class="' + (c.num ? 'num' : '') + (c.k === 'char' ? ' flCh' : '') + '">' + esc(v) + '</span>'; }).join('') + '</div>'; }
@@ -124,7 +125,7 @@ function onDown(e) {
 }
 function onEdit(e) {
   const t = e.target; const k = t.dataset.fe; const r = t.closest('[data-row]'); if (!k || !r) return; const g = app.font.glyph(r.dataset.row); if (!g) return; const v = t.value != null ? t.value.trim() : '';
-  if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; if (t.checked) delete x.export; else x.export = false; } }); build(); return; }
+  if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; setExported(x, t.checked); } }); build(); return; }
   if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
   if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
@@ -197,7 +198,7 @@ function test(g, r) {
     case 'unicode': return (g.unicode != null) === (r.op === 'has one');
     case 'unicodeVal': { if (g.unicode == null) return false; const h = g.unicode.toString(16).toUpperCase().padStart(4, '0'); const q = v.toUpperCase().replace(/^(U\+|UNI|0X)/, ''); if (r.op === 'is') return h === q.padStart(4, '0'); if (r.op === 'begins with') return h.startsWith(q); const m = /^([0-9A-F]+)\s*[-:–]\s*([0-9A-F]+)$/.exec(q); return !!m && g.unicode >= parseInt(m[1], 16) && g.unicode <= parseInt(m[2], 16); }
     case 'production': { const pn = (g.extra && g.extra.productionName) || info.production || g.name; return r.op === 'is' ? pn === v : pn.includes(v); }
-    case 'export': return (g.export !== false) === yes;
+    case 'export': return isExported(g) === yes;
     case 'color': { const c = g.extra && g.extra.color; if (r.op === 'none') return !c; const col = COLORS.find((x) => lc(x[1]) === lc(v) || x[0] === v); return !!c && !!col && col[0] === c; }
     case 'tags': { const t = tagsOf(g); return r.op === 'is empty' ? !t.length : t.some((x) => lc(x).includes(lc(v))); }
     case 'note': { const n = (g.extra && g.extra.note) || ''; return r.op === 'is empty' ? !n : n.includes(v); }
