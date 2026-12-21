@@ -414,6 +414,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   const ssn = project.ssNames || {};
   for (const t of Object.keys(ssn)) if (ssn[t] && !fea.features.some((f) => f.tag === t)) fea.features.push({ tag: t, code: '# Automatic Code', automatic: true });
   for (const f of fea.features) if (ssn[f.tag]) f.labels = localized(ssn[f.tag]);
+  { const fn = project.featureNotes || {}; for (const f of fea.features) if (fn[f.tag]) f.notes = fn[f.tag]; for (const t of Object.keys(fn)) if (fn[t] && !fea.features.some((f) => f.tag === t)) fea.features.push({ tag: t, code: '# Automatic Code', automatic: true, notes: fn[t] }); }
   if (fea.features.length) doc.features = fea.features;
 
   // Instanzen
@@ -982,6 +983,7 @@ export function parseGlyphsFile(text, opts = {}) {
   for (const c of d.classes || []) if (!c.disabled) parts.push('@' + c.name + ' = [' + (c.code || '') + '];');
   // Automatische Features: den in der Datei gespeicherten Code übernehmen (wie fontmake); fehlende Tags erzeugt die Automatik
   for (const f of d.features || []) if (!f.disabled && (!f.automatic || (f.code && f.code.trim() && !/^#\s*Automatic Code\s*$/i.test(f.code.trim())))) parts.push('feature ' + (f.tag || f.name) + ' {\n' + (f.code || '') + '\n} ' + (f.tag || f.name) + ';');
+  for (const f of d.features || []) if (f.notes && String(f.notes).trim()) { project.featureNotes = project.featureNotes || {}; project.featureNotes[f.tag || f.name] = String(f.notes); }
   for (const f of d.features || []) { const lb = (f.labels || []).find((x) => x.language === 'dflt') || (f.labels || [])[0]; if (lb && /^ss\d\d$/.test(f.tag || '')) { project.ssNames = project.ssNames || {}; project.ssNames[f.tag] = String(lb.value); } }
   project.features = parts.join('\n\n');
   if ((d.features || []).some((f) => f.automatic)) warnings.push('Automatische Features aus Glyphs: gespeicherter Code übernommen. Wenn du Glyphen ergänzt, lösche das Feature im Features-Tab, dann erzeugt die Automatik es neu.');

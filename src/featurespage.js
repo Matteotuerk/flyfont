@@ -62,6 +62,7 @@ export function featuresPage(p, chk) {
   if (fea.pick === 'addCls') main += addClsBox();
   if (fea.pick === 'tokens') main += tokensBox();
   if (fea.pick === 'ckern') main += ckernBox();
+  main += '<div id="feaNoteBar" class="feaNoteBar" hidden></div>';
   main += '<div class="feaWrap"' + ((fea.sel && autoOnly.includes(fea.sel)) || (fea.sel === '__ls' && lsAuto) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(code) + '</textarea></div>';
   // Benannte Stylistic Sets
   const ss = [...new Set([...(a.tags || []), ...uf.map((f) => f.tag)].filter((t) => /^ss\d\d$/.test(t)))].sort();
@@ -119,6 +120,7 @@ export function featuresClick(t, p) {
   return false;
 }
 export function featuresInput(t, p) {
+  if (t.dataset.feaNote != null) { setFeatureNote(p, t.dataset.feaNote, t.value); return 'keep'; }
   if (t.dataset.ssname != null) { p.ssNames = p.ssNames || {}; if (t.value.trim()) p.ssNames[t.dataset.ssname] = t.value; else delete p.ssNames[t.dataset.ssname]; if (!Object.keys(p.ssNames).length) delete p.ssNames; return true; }
   if (/^ck(Before|Left|Right|After|Val)$/.test(t.id)) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); document.getElementById('ckPrev').textContent = r.line || ''; const m = document.getElementById('ckMsg'); m.textContent = r.err || ''; m.style.color = r.err ? 'var(--err)' : ''; return true; }
   return false;
@@ -147,3 +149,21 @@ document.addEventListener('input', (e) => { if (e.target.id !== 'feaTagQ') retur
 
 /* Capital Spacing (wie Glyphs über das Plus-Menü): Großbuchstaben etwas sperren, Wert nach UPM */
 function cpspCode(p) { const u = Math.max(1, Math.round((+p.unitsPerEm || 1000) / 200)); const hasCls = /@Uppercase\s*=/.test(p.features || ''); return (hasCls ? '' : '    @CPSP_Uppercase = [' + autoClass('Uppercase').join(' ') + '];\n') + '    pos ' + (hasCls ? '@Uppercase' : '@CPSP_Uppercase') + ' <' + u + ' 0 ' + 2 * u + ' 0>;\n'; }
+
+// ---- Notiz und Spezifikations-Link je Feature (wie Glyphs: Notes-Feld, Spec-Knopf) ----
+const SPEC_PAGES = [['ae', 'a', 'e'], ['fj', 'f', 'j'], ['ko', 'k', 'o'], ['pt', 'p', 't'], ['uz', 'u', 'z']];
+export function specURL(tag) {
+  const t = String(tag || '').toLowerCase(); if (!/^[a-z0-9]{4}$/.test(t)) return '';
+  if (/^ss\d\d$/.test(t)) return 'https://learn.microsoft.com/en-us/typography/opentype/spec/features_pt#tag-ss01---ss20';
+  if (/^cv\d\d$/.test(t)) return 'https://learn.microsoft.com/en-us/typography/opentype/spec/features_ae#tag-cv01---cv99';
+  const pg = SPEC_PAGES.find(([, a, b]) => t[0] >= a && t[0] <= b); return pg ? 'https://learn.microsoft.com/en-us/typography/opentype/spec/features_' + pg[0] + '#tag-' + t : '';
+}
+/* Feature an einer Zeile des Codes (1-basiert) */
+export function featureAtLine(code, line) { const f = userFeatures(code).find((x) => { const a = code.slice(0, x.start).split('\n').length, b = code.slice(0, x.end).split('\n').length; return line >= a && line <= b; }); return f ? f.tag : null; }
+export function showNoteBar(p, tag) {
+  const bar = document.getElementById('feaNoteBar'); if (!bar) return; if (!tag) { bar.hidden = true; bar.dataset.tag = ''; return; }
+  if (bar.dataset.tag === tag && !bar.hidden) return; bar.dataset.tag = tag; bar.hidden = false; const u = specURL(tag);
+  bar.innerHTML = '<b>' + esc(tag) + '</b><span class="muted">' + esc(feaName(tag)) + '</span>' + (u ? '<a class="pbtn" href="' + u + '" target="_blank" rel="noopener" title="Open the OpenType specification for this feature">Spec</a>' : '') +
+    '<input data-fea-note="' + esc(tag) + '" placeholder="Note for ' + esc(tag) + ' (saved in the file, not exported)" value="' + esc((p.featureNotes || {})[tag] || '') + '" spellcheck="false">';
+}
+export function setFeatureNote(p, tag, text) { p.featureNotes = p.featureNotes || {}; if (String(text).trim()) p.featureNotes[tag] = text; else delete p.featureNotes[tag]; if (!Object.keys(p.featureNotes).length) delete p.featureNotes; }
