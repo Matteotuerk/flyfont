@@ -73,15 +73,19 @@ function resize() {
 const P = () => app.font.project;
 export function lineHeight() { const p = P(); return Math.max(1200, (p.ascender - p.descender) * 1.25); }
 export function layout(t) {
-  const items = []; let x = 0, y = 0, prev = null;
+  const items = []; let x = 0, y = 0, prev = null, ls = 0; const TW = (+app.settings.textWidth || 0) * ((+app.font.project.unitsPerEm || 1000) / 1000);
   for (let i = 0; i < t.text.length; i++) {
     const n = nameAt(t, i); if (n === null) continue; // part of a ligature (Features button)
-    if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; continue; }
+    if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; ls = items.length; continue; }
     const g = app.font.glyph(n);
     const w = g ? (app.font.layer(n, tabKey(t, i) || app.master) || app.font.layer(n, app.master)).width : 500;
     const k = prev && g && t.kern !== false ? kernValue(app.font, prev, n, app.master) : 0;
     x += k;
-    items.push({ i, name: n, x, y, w, kern: k, missing: !g, ph: t.text[i] === PH });
+    /* Textbreite wie Glyphs (Einstellung in 1/1000 em, 0 = kein Umbruch): Umbruch nach dem letzten Leerzeichen der Zeile */
+    if (TW > 0 && x + w > TW && x > 0) { let j = items.length - 1; while (j >= ls && items[j].name !== 'space') j--;
+      if (j >= ls && j < items.length - 1) { const mv = items.splice(j + 1); y -= lineHeight(); let nx = 0; for (const m of mv) { if (nx === 0) m.kern = 0; m.x = nx + (nx === 0 ? 0 : m.kern); m.y = y; nx = m.x + m.w; items.push(m); } x = nx + k; ls = items.length - mv.length; }
+      else if (j < ls) { x = 0; y -= lineHeight(); ls = items.length; } }
+    items.push({ i, name: n, x, y, w, kern: x === 0 ? 0 : k, missing: !g, ph: t.text[i] === PH });
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
@@ -556,6 +560,7 @@ function onDbl(e) {
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
   }
   if (h && h.type === 'comp') { const c = activeLayer().components[h.k]; openGlyphInTab(c.ref, true); return; }
+  if (h && h.type === 'anchor') { window.dispatchEvent(new CustomEvent('ff-anchor-rename', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick auf Anker = umbenennen */
   if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent(e.altKey ? 'ff-guide-edit' : 'ff-guide-rot', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick dreht um 90°, Alt+Doppelklick = Werte */
   if (it && it.i !== t.active) { t.active = it.i; app.sel.clear(); changed('active'); }
 }
@@ -605,7 +610,7 @@ function selectDown(e, p, sp) {
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
-  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg')) mode = 'dup';
+  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
@@ -623,6 +628,7 @@ function duplicateSel(L) {
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
   for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'a') continue; const a = L.anchors[+s[1]]; if (!a) continue; let nm = a.name + '_'; while (L.anchors.some((x) => x.name === nm)) nm += '_'; const na = L.anchors.length; L.anchors.push({ ...clone(a), name: nm }); nsel.add('a:' + na); }
   if (nsel.size) app.sel = nsel;
 }
 function altSegClick(h, shift) {
@@ -809,7 +815,9 @@ function penDrag(d, p0, e) {
   const out = forward ? 'r' : 'l', inn = forward ? 'l' : 'r';
   // wie Glyphs: mit Alt nur den ausgehenden Griff ziehen – der eingehende bleibt, wo er beim Drücken war (Ecke)
   if (e.altKey) { if (!d.frozen) d.frozen = d.dragged && !d.closing ? q[inn].slice() : d.closing ? q[inn].slice() : d.start.slice(); q[out] = add(d.start, dv); q[inn] = d.frozen; q.smooth = false; }
-  else { d.frozen = null; q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = true; }
+  else if (e.ctrlKey && d.dragged) { /* wie Glyphs (⌘): nur der nächste Griff ändert die Länge, beide bleiben in einer Linie */
+    d.frozen = null; if (d.innLen == null) d.innLen = len(sub(q[inn], d.start)); const l = len(dv) || 1; q[out] = add(d.start, dv); q[inn] = [d.start[0] - dv[0] / l * d.innLen, d.start[1] - dv[1] / l * d.innLen]; q.smooth = true; }
+  else { d.frozen = null; d.innLen = null; q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = true; }
   d.dragged = true;
   changed('layer');
 }
