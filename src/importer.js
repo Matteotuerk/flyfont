@@ -10,6 +10,7 @@ import { inflate } from 'pako';
 
 const lower = (n) => String(n || '').toLowerCase();
 export const FONT_EXT = /\.(otf|ttf|woff)$/i;
+import { isTTC, chooseFromTTC } from './ttc.js';
 
 // ================= OTF / TTF / WOFF =================
 const P2 = (p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
@@ -142,11 +143,12 @@ export async function openFile(file, handle) {
   const n = lower(file.name);
   try {
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
+    if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
-    toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
+    toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
@@ -160,12 +162,13 @@ export async function openUFOFolder() {
 }
 export async function openAnyDialog() {
   if ('showOpenFilePicker' in window) {
-    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.otf', '.ttf', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.ttc,.otc,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
 }
 // Ablegen: Schriften, UFO-Ordner und Umriss-Dateien (vor dem einfachen .glyphs-Ablegen)
 export function initDrop() {
+  window.__ffOpenFile = openFile; /* für Tests und Skripte */
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
