@@ -3,6 +3,7 @@ import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
+import { compositePlan, compositeTTF } from '../engine/ttcomposite.js';
 import { prepParams, postParams, localInterpolationRaws } from '../engine/moreparams.js';
 import { incompatible } from './compat.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
@@ -90,6 +91,7 @@ export function download(name, data, type = 'application/octet-stream') {
 }
 
 // ---- Export ----
+const ttHinted = () => new Set(app.font.glyphs.filter((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt))).map((g) => g.name));
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
   // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
@@ -123,6 +125,8 @@ export function exportFonts(opts) {
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
     if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
     { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
+    /* TrueType-Komposits wie Glyphs (Handbuch P87/P88): Glyphen nur aus Komponenten als Verweise; Glyphen mit eigenen TT-Hints bleiben Umriss */
+    if (r.ttf) { try { const c = compositeTTF(r.ttf, r.names, compositePlan(pj, r.glyphs, { skip: ttHinted() })); r.ttf = c.ttf; } catch (e) { warnings.push('TrueType components: ' + e.message); } }
     const ttf = r.ttf ? pst(r.ttf) : null;
     if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
     const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
@@ -138,7 +142,7 @@ export function exportFonts(opts) {
       { const ob = cpValue(pj, 'Ignore out of bounds instances'); if (ob !== undefined && ob !== false && +ob !== 0) { /* benannte Instanzen außerhalb der Master weglassen */
         const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
         pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
-      pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
+      pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, { skip: ttHinted() }); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = postParams(applyExportParams(vf.ttf, pj, { variable: true }), pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };
