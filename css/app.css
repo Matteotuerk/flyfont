@@ -589,3 +589,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Master Icon Glyph Name (mastericon.js) */
 #masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
 .dirSeg button { padding: 3px 6px; display: flex; align-items: center; }
+#infoBox input.key.stale { color: #d23c3c; }
+.ib-upd { border: 0; background: #fdeaea; color: #d23c3c; border-radius: 4px; font-size: 11px; line-height: 1; padding: 2px 4px; margin-left: 2px; cursor: pointer; }
+.ib-upd:hover { background: #f9d4d4; }
