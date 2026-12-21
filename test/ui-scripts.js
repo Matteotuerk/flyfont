@@ -36,10 +36,11 @@ const PYO = '/tmp/pyo/package/';
   await F(() => { const t = document.querySelector('#mpCode'); t.value = 'x = 1\nprint(undefined_name)'; }); await p.click('#mpRun'); await sleep(800);
   ok(await F(() => /NameError/.test(document.querySelector('#mpOut .err:last-child').textContent) && /line 2/.test(document.querySelector('#mpOut .err:last-child').textContent)), 'Fehler rot mit Zeilennummer');
   // Script-Menü: Skript speichern, im Menü, ausführen, Run Last Script
-  await F(() => window.__ffus.store.write('Scripts', 'Spacing/Widen.py', '#MenuTitle: Widen All\nfor g in Glyphs.font.glyphs:\n    for L in g.layers:\n        if L.isMasterLayer: L.width = L.width + 10\n'));
+  await F(() => window.__ffus.store.write('Scripts', 'Spacing/Widen.py', '#MenuTitle: Widen All\n__doc__ = """\nAdds ten units to every width.\n"""\nfor g in Glyphs.font.glyphs:\n    for L in g.layers:\n        if L.isMasterLayer: L.width = L.width + 10\n'));
   await F(() => window.__ffus.reloadScripts(true)); await sleep(100);
   await p.click('.menuBtn[data-menu="Script"]').catch(() => {}); await sleep(100);
   ok(await F(() => /Widen All/.test(document.querySelector('#menuPop') ? document.querySelector('#menuPop').textContent : '') && /Spacing/.test(document.querySelector('#menuPop').textContent)), 'Script-Menü zeigt Ordner „Spacing“ › „Widen All“');
+  { const tt = await F(() => [...document.querySelectorAll('#menuPop button')].filter((x) => /Widen/.test(x.textContent) || x.title).map((x) => x.className + ':' + x.textContent + ':' + x.title)); ok(tt.some((x) => /Widen All:Adds ten units/.test(x)), '__doc__ als Beschreibung (Tooltip) ' + JSON.stringify(tt)); }
   await p.keyboard.press('Escape');
   const w0 = await F(() => window.__ff.app.font.layer('n', window.__ff.app.font.masters[0]).width);
   await F(() => { window.__ff.runCmd('us:Spacing/Widen.py'); }); await sleep(1500);

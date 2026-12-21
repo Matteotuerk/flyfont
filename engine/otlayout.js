@@ -662,6 +662,8 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
         else addFeature(tag, byTag[tag], s, l);
       }
     }
+    /* Optical Size: Feature „size“ ohne Lookups, nur mit FeatureParams, in allen Sprachsystemen */
+    if (table === 'GPOS' && compiled.sizeParams) { if (!langSys.size) langSys.set(lsKey('DFLT', 'dflt'), { script: 'DFLT', lang: 'dflt', features: [] }); for (const ls of [...langSys.values()]) addFeature('size', [], ls.script, ls.lang, compiled.sizeParams); }
     // Feature-Variationen (Bracket-Ebenen): leeres „rvrn“ in allen Sprachsystemen, je Bereich ein Ersatz mit Einzel-Ersetzung
     let fvars = null;
     if (table === 'GSUB' && opts.featureVariations && opts.featureVariations.length) {
@@ -679,7 +681,7 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
     // Lookup-Indizes je Feature sortiert (OpenType wendet sie in Lookup-Reihenfolge an)
     for (const f of features) f.lookups = [...new Set(f.lookups)].sort((a, b) => a - b);
     const used = binLookups.filter((l) => l.subtables.length).length;
-    if (!used) continue;
+    if (!used && !(table === 'GPOS' && compiled.sizeParams)) continue;
     // leere Lookups behalten (Indizes bleiben gültig), aber gültig machen: Lookup ohne Untertabellen ist erlaubt
     out[table] = writeLayoutTable(binLookups, features, [...langSys.values()].filter((l) => l.features.length || true), fvars, table === 'GPOS');
     out[table + 'features'] = [...new Set(features.map((f) => f.tag))];

@@ -143,6 +143,12 @@ E51. **Text-Tokens**: Bei einer Instanz „Description“ oder einem Namen `{{{f
 E52. **Unicode in Kacheln**: Preferences › „Show Unicode in tiles“ → jede Kachel der Übersicht zeigt oben links den Unicode-Wert.
 E53. **UFO-Export-Optionen**: File › Export › UFO: einzelne Master abwählen, „Use Production Names“ benennt Glyphen, Komponenten, Kerning und Features um.
 E54. **PostScript-Hints beim Import**: Ein OTF mit Hinting öffnen → Font Info › Masters zeigt Overshoots aus den Zonen, Stämme (H/V) und blueScale/blueShift/blueFuzz, wenn sie vom Standard abweichen.
+E55. **Kerning-Tabelle**: Window › Kerning › Zahnrad › Table View…: Zeilen mit Umschalt/Strg mehrfach wählen, „Set“ gibt allen einen Wert, „Delete“ löscht sie. Doppelklick auf eine @Gruppe benennt sie um (Glyphen und Paare ziehen mit). Bei mehreren Mastern „Copy into …“ übernimmt die Werte eines anderen Masters (alle oder nur die gewählten).
+E56. **Benannte Präfixe**: Eine .glyphs-Datei mit mehreren Präfixen öffnen → im Feature-Code steht vor jedem „# Prefix: Name“; Speichern legt sie wieder getrennt ab. Bei einer Instanz „Remove Prefixes“ = Name lässt ihn weg, „Replace Prefix“ = Name; Code ersetzt ihn.
+E57. **Optical Size / Italic Style Linking**: Bei einer Instanz „Optical Size“ = 120; 1; 90; 140; Text → das OTF hat ein size-Feature (Designgröße 12 pt, Bereich 9–14 pt, Menüname „Text“). Bei einer Variable-Font-Einstellung „Italic Style Linking“ an → im STAT verweist Regular (ital 0) auf die Kursive (ital 1).
+E58. **Keep Kerning in one Lookup**: Bei einer Instanz einschalten und exportieren → alle Kerning-Paare (auch mit Akzenten) stehen in einem einzigen Lookup.
+E59. **Automatische Features wie Glyphs**: Zweier-Ligaturen wie c_t und T_h kommen in dlig, f_i/f_f_l/f_t und längere Wörter in liga, s_t.liga in liga. Ohne .numr/.dnom baut frac aus onehalf, threequarters usw. (1/2 → ½). Gibt es nur a.subs, nutzt sinf ihn mit (und umgekehrt).
+E60. **Skript-Beschreibung und Rückverweise**: Steht im Skript `__doc__ = """Text"""`, zeigt das Script-Menü den Text als Tooltip. Find and Replace mit Regular Expression: `^(\w+)\.smcp$` → `\1.sc` benennt a.smcp in a.sc um.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
