@@ -102,6 +102,33 @@ function instHints(mh, contours) {
   const out = { ...mh }; for (const [k, c] of [['h', 1], ['v', 0]]) out[k] = (mh[k] || []).map((pr, n) => { const r = (mh.ref[k] || [])[n]; if (!r) return pr; const a = at(r[0], r[1], c), b = at(r[2], r[3], c); return a !== undefined && b !== undefined ? [a, b] : pr; });
   return out;
 }
+// Liegt ein Napf über dem Konturstart (letzte und erste Kurve), Kontur um einen Punkt drehen, damit beide Kurven hintereinander stehen
+export function flexRotate(cmds, depthMax = 7) {
+  if (!cmds) return cmds; const out = []; let i = 0; let changed = false;
+  while (i < cmds.length) { if (cmds[i].type !== 'M') { out.push(cmds[i]); i++; continue; }
+    let j = i + 1; while (j < cmds.length && cmds[j].type !== 'M') j++; const C = cmds.slice(i, j); const z = C[C.length - 1] && C[C.length - 1].type === 'Z';
+    const segs = C.slice(1, z ? -1 : undefined); const m = C[0]; const last = segs[segs.length - 1];
+    if (segs.length >= 3 && segs[0].type === 'C' && last.type === 'C' && Math.round(last.x) === Math.round(m.x) && Math.round(last.y) === Math.round(m.y)) {
+      const prev = segs[segs.length - 2]; const rot = [{ type: 'M', x: prev.x, y: prev.y }, last, ...segs.slice(0, -1)]; if (z) rot.push({ type: 'Z' });
+      if (findFlex(rot, depthMax).has(1) && !findFlex(C, depthMax).size) { out.push(...rot); changed = true; i = j; continue; } }
+    out.push(...C); i = j; }
+  return changed ? out : cmds;
+}
+// Stellen i (Befehl i und i+1 sind Kurven) für flex: Anfang und Ende auf gleicher Höhe (bzw. gleicher x-Lage), Mittelpunkt mit waagrechter
+// (senkrechter) Tangente, Tiefe 0 < d ≤ depthMax, alle Kontrollpunkte zwischen Anfangshöhe und Mittelpunkt
+export function findFlex(cmds, depthMax = 7, masks = null) {
+  const out = new Set(); if (!cmds) return out; let cx = 0, cy = 0; const R = Math.round;
+  for (let i = 0; i < cmds.length; i++) { const c = cmds[i], d = cmds[i + 1];
+    if (c.type === 'C' && d && d.type === 'C' && !(masks && masks[i + 1])) {
+      for (const k of [1, 0]) { const v0 = R(k ? cy : cx), vj = R(k ? c.y : c.x), v2 = R(k ? d.y : d.x);
+        const ctl = k ? [c.y1, c.y2, d.y1, d.y2] : [c.x1, c.x2, d.x1, d.x2]; const dep = Math.abs(vj - v0);
+        if (v0 !== v2 || dep === 0 || dep > depthMax) continue; if (R(k ? c.y2 : c.x2) !== vj || R(k ? d.y1 : d.x1) !== vj) continue;
+        const lo = Math.min(v0, vj), hi = Math.max(v0, vj); if (!ctl.every((v) => R(v) >= lo && R(v) <= hi)) continue;
+        const sp = Math.abs(R(k ? d.x : d.y) - R(k ? cx : cy)); if (sp < 2 * dep) continue; out.add(i); i++; break; } }
+    if (c.type === 'M' || c.type === 'L' || c.type === 'C' || c.type === 'Q') { const e = cmds[i]; cx = e.x; cy = e.y; }
+  }
+  return out;
+}
 export function bounds(contours) {
   let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
   for (const c of contours) for (const pt of flatten(c.pts, 16)) {
@@ -1496,6 +1523,9 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
+  // Flex-Hints wie Glyphs: flache Näpfe aus zwei Kurven (Enden auf gleicher Höhe, Tiefe ≤ blueShift) als flex-Befehl, damit sie bei kleinen Größen flach bleiben
+  if (project.psHinting !== false) { const bsv = (project.customParams || []).find((c) => c && c.name === 'blueShift' && !c.disabled); const depthMax = bsv && !isNaN(+bsv.value) ? +bsv.value : 7; let nf = 0;
+    for (const og of otGlyphs) { if (og.path && !og.psMasks) { const rc = flexRotate(og.path.commands, depthMax); if (rc !== og.path.commands) og.path.commands = rc; } const f = findFlex(og.path && og.path.commands, depthMax, og.psMasks); if (f.size) { og.psFlex = f; nf += f.size; } } if (nf) featLog.push('Flex'); }
   // Produktionsnamen in die Datei (CFF-Charset bzw. post), intern bleiben die lesbaren Namen
   const ogByName = new Map(otGlyphs.map((og) => [og.name, og]));
   const outNames = outputNames(project, otGlyphs.map((og) => og.name), (n) => S(n).productionName, (n) => { const og = ogByName.get(n); return og && og.unicode != null ? og.unicode : null; });
