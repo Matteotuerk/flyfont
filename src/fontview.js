@@ -206,12 +206,14 @@ const escH = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&':
 let infoSig = '';
 const TAGS = (g) => { const t = g.extra && g.extra.tags; return (Array.isArray(t) ? t : t ? String(t).split(/[\s,]+/) : []).filter(Boolean).join(', '); };
 const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/[\s,]+/).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
-export function renderInfo(force) {
-  const box = document.getElementById('fontInfo'); if (!box) return;
-  const names = [...app.fontSel]; const sig = names.join('\u0001') + '|' + app.master + '|' + app.font.glyphs.length;
-  if (!force && sig === infoSig) return; infoSig = sig;
+export const infoTargets = new Set(); /* weitere Ziele, z. B. das Fenster „Selection Info“ */
+export function renderInfo(force, target) {
+  if (!target) for (const t of infoTargets) if (t.isConnected && !t.closest('[hidden]')) renderInfo(force, t);
+  const box = target || document.getElementById('fontInfo'); if (!box) return; const win = !!target; /* win: Fenster „Selection Info“ (Edit › Info for Selection) */
+  const names = [...app.fontSel]; const sig = names.join('\u0001') + '|' + app.master + '|' + app.font.glyphs.length + '|' + app.font.rev;
+  if (!force && sig === (win ? box.dataset.sig : infoSig)) return; if (win) box.dataset.sig = sig; else infoSig = sig;
   if (document.activeElement && box.contains(document.activeElement) && !force) return;
-  if (!names.length) { box.innerHTML = ''; box.hidden = true; return; } box.hidden = false;
+  if (!names.length) { box.innerHTML = win ? '<div class="giNote">No glyphs selected.</div>' : ''; box.hidden = !win; return; } box.hidden = false;
   const gs = names.map((n) => app.font.glyph(n)).filter(Boolean); const miss = names.filter((n) => !app.font.glyph(n));
   const dots = (cur) => '<div class="giColors">' + COLORS.map((c, i) => '<button data-gi-color="' + c[0] + '" title="' + c[1] + '" style="--c:' + c[2] + '" class="' + (cur === c[0] ? 'on' : '') + '"></button>').join('') + '<button data-gi-color="" title="No color" class="none' + (!cur ? ' on' : '') + '">×</button></div>';
   if (!gs.length) { box.innerHTML = '<div class="giHead">' + (miss.length === 1 ? escH(miss[0]) : miss.length + ' glyphs') + '</div><div class="giNote">Not in the font yet.</div><button class="btn primary giAdd" data-gi-add>Add ' + (miss.length === 1 ? 'Glyph' : miss.length + ' Glyphs') + '</button>'; bindInfo(box, gs, miss); return; }
@@ -226,6 +228,7 @@ export function renderInfo(force) {
       '<div class="giRow three">' + f('lsb', 'LSB', common((g) => valOf(g, 'lsb'))) + f('width', 'Width', common((g) => valOf(g, 'width'))) + f('rsb', 'RSB', common((g) => valOf(g, 'rsb'))) + '</div>' +
       '<div class="giRow">' + f('leftGroup', 'Left Group', common((g) => g.leftGroup || '')) + f('rightGroup', 'Right Group', common((g) => g.rightGroup || '')) + '</div>' +
       f('tags', 'Tags', common((g) => TAGS(g))) +
+      '<details class="giMore"' + (app.settings.giMore || win ? ' open' : '') + '><summary>More</summary><div class="giRow">' + f('script', 'Script', common((g) => (g.extra && g.extra.script) || '')) + f('case', 'Case', common((g) => (g.extra && g.extra.case) || '')) + '</div><div class="giRow">' + f('category', 'Category', common((g) => (g.extra && g.extra.category) || '')) + f('subCategory', 'Subcategory', common((g) => (g.extra && g.extra.subCategory) || '')) + '</div>' + f('sortName', 'Sort Name', common((g) => (g.extra && g.extra.sortName) || '')) + '</details>' +
       '<label class="chk giEx"><input type="checkbox" data-gi-export' + (ex ? ' checked' : '') + '> Export</label>' + dots(same && c0 ? c0[0] : '') + (miss.length ? '<button class="btn giAdd" data-gi-add>Add ' + miss.length + ' missing</button>' : '');
     if (exMixed) box.querySelector('[data-gi-export]').indeterminate = true; bindInfo(box, gs, miss); return;
   }
@@ -237,9 +240,9 @@ export function renderInfo(force) {
     '<div class="giRow">' + f('leftGroup', 'Left Group', g.leftGroup || '', 'placeholder="–"') + f('rightGroup', 'Right Group', g.rightGroup || '', 'placeholder="–"') + '</div>' +
     '<label class="chk giEx"><input type="checkbox" data-gi-export' + (isExported(g) ? ' checked' : '') + '> Export</label>' + dots(c ? c[0] : '') +
     '<label class="giF wide"><span>Tags</span><input data-gi="tags" value="' + escH(TAGS(g)) + '" placeholder="–" spellcheck="false"></label>' +
-    (() => { const I = GW.glyphInfo(g.name) || {}; const X = g.extra || {}; const op = app.settings.giMore ? ' open' : '';
+    (() => { const I = GW.glyphInfo(g.name) || {}; const X = g.extra || {}; const op = app.settings.giMore || win ? ' open' : '';
       const o = (id, label, val, def, list) => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val || '') + '" placeholder="' + escH(def || '–') + '" spellcheck="false"' + (list ? ' list="' + list + '"' : '') + '></label>';
-      return '<details class="giMore"' + op + '><summary>More</summary><div class="giRow">' + o('productionName', 'Production', X.productionName, I.production || g.name) + o('script', 'Script', X.script, I.script) + '</div><div class="giRow">' + o('category', 'Category', X.category, I.category, 'giCats') + o('subCategory', 'Subcategory', X.subCategory, I.subCategory, 'giSubs') + '</div><div class="giRow">' + o('case', 'Case', X.case, I.case, 'giCases') + '</div>' +
+      return '<details class="giMore"' + op + '><summary>More</summary><div class="giRow">' + o('productionName', 'Production', X.productionName, I.production || g.name) + o('script', 'Script', X.script, I.script) + '</div><div class="giRow">' + o('category', 'Category', X.category, I.category, 'giCats') + o('subCategory', 'Subcategory', X.subCategory, I.subCategory, 'giSubs') + '</div><div class="giRow">' + o('case', 'Case', X.case, I.case, 'giCases') + o('sortName', 'Sort Name', X.sortName, '') + '</div>' +
         '<datalist id="giCats">' + ['Letter', 'Number', 'Punctuation', 'Symbol', 'Mark', 'Separator', 'Other'].map((x) => '<option value="' + x + '">').join('') + '</datalist><datalist id="giSubs">' + ['Uppercase', 'Lowercase', 'Smallcaps', 'Ligature', 'Nonspacing', 'Spacing', 'Modifier', 'Decimal Digit', 'Fraction', 'Currency', 'Math', 'Arrow', 'Space', 'Conjunct', 'Halfform'].map((x) => '<option value="' + x + '">').join('') + '</datalist><datalist id="giCases">' + ['upper', 'lower', 'smallCaps', 'minor', 'none'].map((x) => '<option value="' + x + '">').join('') + '</datalist></details>'; })() +
     '<label class="giF wide"><span>Note</span><textarea data-gi="note" rows="2" placeholder="–">' + escH((g.extra && g.extra.note) || '') + '</textarea></label>';
   bindInfo(box, gs, miss);
@@ -254,6 +257,7 @@ function bindInfo(box, gs, miss) {
     const k = t.dataset.gi; if (!k) return; const v = t.value.trim();
     if (gs.length > 1) { // Mehrfachauswahl: Gruppen und Metriken (auch Schlüssel wie =O) für alle
       if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
+      if (['script', 'category', 'subCategory', 'case', 'sortName'].includes(k)) { editFont('Glyph Info', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } } }); refresh(); return; }
       if ((k === 'leftGroup' || k === 'rightGroup') && groupNameError(v)) { toast(groupNameError(v), 'err'); renderInfo(true); return; }
       if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { for (const g of gs) { if (v) g[k] = v; else delete g[k]; } }); renderInfo(true); return; }
       if ((k === 'lsb' || k === 'rsb' || k === 'width') && v !== '') { editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => { for (const g of gs) applyMetricInput(f, g.name, app.master, k, v); }); draw(); }
@@ -263,7 +267,7 @@ function bindInfo(box, gs, miss) {
     if (k === 'unicode') { const r = parseUniText(v, app.font, g); if (r.err) { toast(r.err, 'err'); renderInfo(true); return; } editFont('Unicode', () => { setUnicodes(g, r.list); }); refresh(); return; }
     if ((k === 'leftGroup' || k === 'rightGroup') && groupNameError(v)) { toast(groupNameError(v), 'err'); renderInfo(true); return; }
     if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { g[k] = v; }); renderInfo(true); return; }
-    if (['productionName', 'script', 'category', 'subCategory', 'case'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
+    if (['productionName', 'script', 'category', 'subCategory', 'case', 'sortName'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
     if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
     if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { renderInfo(true); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); draw(); renderInfo(true); } // Zahl oder Schlüssel wie im Info-Feld

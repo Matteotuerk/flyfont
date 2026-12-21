@@ -1,5 +1,6 @@
 // Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
+import { guideShown } from './guidescope.js';
 import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
@@ -710,7 +711,7 @@ function magnetY(d, dv) {
 }
 /* Einrasten an Hilfslinien (juju: eigener Schalter, unabhängig vom Metrik-Magnet) */
 export function snapGuides() { const L = activeLayer(); const out = []; if (app.settings.guideSnap !== true || app.settings.showGuides === false) return out;
-  ((L && L.guides) || []).forEach((g, k) => out.push({ g, id: 'l' + k })); ((((app.font && app.font.project.masterGuides) || {})[app.master]) || []).forEach((g, k) => out.push({ g, id: 'm' + k })); return out; }
+  ((L && L.guides) || []).forEach((g, k) => out.push({ g, id: 'l' + k })); ((((app.font && app.font.project.masterGuides) || {})[app.master]) || []).forEach((g, k) => { if (guideShown(g)) out.push({ g, id: 'm' + k }); }); return out; }
 function guideSnapDv(d, dv, axis) {
   d.gSnap = null; const gs = snapGuides(); if (!gs.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null;
   for (const k of app.sel) { const s2 = k.split(':'); let q = null;

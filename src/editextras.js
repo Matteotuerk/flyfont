@@ -6,6 +6,8 @@ import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
 import { tracePath } from './geom.js';
+import { guideShown } from './guidescope.js';
+import { predicateError } from '../engine/predicate.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const UI = '11px system-ui, "Segoe UI", sans-serif';
@@ -93,6 +95,7 @@ function annoHit(L, p, s) { const tol = 8 / s; const as = L.annotations || [];
 evHooks.activeOver.push((ctx, it, T, L) => {
   // global guides (per master), red like Glyphs
   if (app.settings.showGuides !== false) (((app.font.project.masterGuides || {})[app.master]) || []).forEach((gd, k) => {
+    if (!guideShown(gd)) return; /* Bereich der globalen Hilfslinie (Info for Selection) */
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)]; const A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
     const on = sel.kind === 'mg' && sel.k === k, hot = (evApi.uiState().drag || {}).gSnap === 'm' + k; ctx.strokeStyle = on || hot ? '#2f6fdf' : COL.guideG; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
     ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.stroke();
@@ -233,7 +236,7 @@ function onDown(e) {
   if (app.tool !== 'select') { clearSel(); return; }
   const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
   const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
-  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideDist(g, p) < tol) : -1;
+  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && guideDist(g, p) < tol) : -1;
   if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
   const im = L.image; const el = im && imageEl(im);
   if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, el))) {
@@ -278,12 +281,13 @@ function onDbl(e) {
 async function editGlobalGuide(k) {
   const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g) return;
   const n = (id, lbl, v) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + fmt(v) + '">';
-  const r = await dialog('Global Guide', '<div class="ocGrid">' + n('ggX', 'X', g.x) + n('ggY', 'Y', g.y) + n('ggA', 'Angle °', g.angle || 0) + '<label>Name</label><input type="text" id="ggN" value="' + esc(g.name || '') + '"></div><label class="chk"><input type="checkbox" id="ggL"' + (g.locked ? ' checked' : '') + '> Locked</label><div class="hint">Global guides show in every glyph of this master.</div>',
+  const r = await dialog('Global Guide', '<div class="ocGrid">' + n('ggX', 'X', g.x) + n('ggY', 'Y', g.y) + n('ggA', 'Angle °', g.angle || 0) + '<label>Name</label><input type="text" id="ggN" value="' + esc(g.name || '') + '"><label>Glyphs</label><input type="text" id="ggF" spellcheck="false" placeholder="all glyphs" title="Show this guide only in glyphs that match, like a Smart Filter, e.g. case == &quot;upper&quot; or name BEGINSWITH &quot;a&quot;" value="' + esc(g.filter || '') + '"></div><label class="chk"><input type="checkbox" id="ggL"' + (g.locked ? ' checked' : '') + '> Locked</label><div class="hint">Global guides show in every glyph of this master, or only in the glyphs that match the rule.</div>',
     [{ label: 'Make Local', value: 'local' }, { label: 'Delete', value: 'del' }, { label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r === 'del') { editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1)); clearSel(); return; }
   if (r === 'local') { toLocal(k); return; }
   if (r !== 'ok') return; const v = (id) => document.getElementById(id).value;
-  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; });
+  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
+  { const fl = v('ggF').trim(); if (fl && predicateError(fl)) toast('Glyph rule not understood: ' + predicateError(fl), 'warn'); }
 }
 function toLocal(k) {
   const name = activeGlyphName(); const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g || !name) return;
@@ -388,6 +392,6 @@ export function drawMeasureGuide(ctx, gd, paths, T) {
 evHooks.activeOver.push((ctx, it, T, L) => {
   if (app.settings.showGuides === false || !L) return; const paths = app.font.flatPaths(it.name, app.master);
   for (const gd of (L.guides || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
-  for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
+  for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure && guideShown(gd)) drawMeasureGuide(ctx, gd, paths, T);
 });
 if (typeof window !== 'undefined') window.__ffMeasure = { crossings, splitOverlap };
