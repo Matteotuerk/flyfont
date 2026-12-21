@@ -72,31 +72,36 @@ function reverseSel() {
 function setDir(d) { S().dir = d ? 'y' : 'x'; ttUI.sel = null; saveSettings(); changed('view'); }
 function ppem(d) { const s = S(); s.ppem = Math.max(6, Math.min(200, (s.ppem || 16) + d)); saveSettings(); changed('view'); }
 
-// Autohint (wie Glyphs: nur Snap + Stem): Punkte an Metrik-/Zonenlinien bekommen Snap, gegenüberliegende flache Kante einen Stem
+// Autohint (wie Glyphs: nur Snap + Stem): Punkte in Zonen bekommen Snap, die gegenüberliegende Kante (andere Laufrichtung) einen Stem
 function flatNodes(L, dir) {
-  const c = dir ? 1 : 0, out = [];
+  const c = dir ? 1 : 0, o = 1 - c, out = [];
   L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => {
     const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n]; const flat = (a, b) => Math.abs(a[c] - b[c]) < 0.5 && Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5;
     const ln = (a, b) => Math.hypot(a.r[0] - a.a[0], a.r[1] - a.a[1]) < 0.01 && Math.hypot(b.l[0] - b.a[0], b.l[1] - b.a[1]) < 0.01;
-    const ok = flat(q.a, q.l) || flat(q.a, q.r) || ((P.closed || i > 0) && ln(pv, q) && flat(q.a, pv.a)) || ((P.closed || i < n - 1) && ln(q, nx) && flat(q.a, nx.a));
-    if (ok) out.push({ r: [ci, i], v: q.a[c], o: q.a[1 - c] }); }); });
+    const outF = flat(q.a, q.r) || ((P.closed || i < n - 1) && ln(q, nx) && flat(q.a, nx.a)), inF = flat(q.a, q.l) || ((P.closed || i > 0) && ln(pv, q) && flat(q.a, pv.a));
+    if (!outF && !inF) return; const t = outF ? (Math.hypot(q.r[0] - q.a[0], q.r[1] - q.a[1]) > 0.5 ? q.r[o] - q.a[o] : nx.a[o] - q.a[o]) : (Math.hypot(q.l[0] - q.a[0], q.l[1] - q.a[1]) > 0.5 ? q.a[o] - q.l[o] : q.a[o] - pv.a[o]);
+    out.push({ r: [ci, i], v: q.a[c], o: q.a[o], t: Math.sign(t) }); }); });
   return out;
 }
 function autohint() {
   const L = activeLayer(); const p = app.font.project; if (!L) return; const dir = ttDir(); const F = flatNodes(L, dir); if (!F.length) return toast('No flat edges found for ' + (dir ? 'vertical' : 'horizontal') + ' hints.', 'info', 2500);
-  const m = (app.font.masters || []).find((x) => x.id === app.master) || {}; const upm = +p.unitsPerEm || 1000; const maxStem = upm * 0.25;
-  const lines = dir ? [0, +m.xHeight || +p.xHeight, +m.capHeight || +p.capHeight, +m.ascender || +p.ascender, +m.descender || +p.descender].filter((v) => v === 0 || v) : null;
+  const mi = Math.max(0, (app.font.masters || []).indexOf(app.master)); const m = (p.masters || [])[mi] || {}; const upm = +p.unitsPerEm || 1000; const ov = +p.overshoot || 20;
+  const sv = (m.stemValues || p.stemValues || []).map(Number).filter((x) => x > 0).concat([+(m.stemH ?? p.stemH) || 0, +(m.stemV ?? p.stemV) || 0]).filter((x) => x > 0);
+  const maxStem = sv.length ? Math.max(...sv) * 1.6 : upm * 0.18, minStem = upm * 0.015;
+  const num = (k) => (m[k] != null ? +m[k] : p[k] != null ? +p[k] : null);
+  const tops = dir ? [num('xHeight'), num('capHeight'), num('ascender')].filter((v) => v != null) : [], bots = dir ? [0, num('descender')].filter((v) => v != null) : [];
+  const inZone = (v) => tops.some((y) => v >= y - 0.5 && v <= y + ov + 5.5) || bots.some((y) => v <= y + 0.5 && v >= y - ov - 5.5);
   const keep = (L.hints || []).filter((h) => !(h.tt && !!h.h === dir && (h.tt === 'anchor' || h.tt === 'stem')));
   const add = []; const used = new Set(); const tag = (r) => r[0] + ':' + r[1];
-  // Snap: pro Kontur und Höhe ein Punkt; vertikal nur an Metriklinien (±Overshoot), horizontal der linke Rand jeder Kontur
+  // Snap: vertikal Punkte in Zonen (eine je Kontur und Höhe), horizontal der linke Rand jeder Kontur
   const snaps = [];
-  if (dir) { for (const f of F) if (lines.some((y) => Math.abs(f.v - y) <= 25) && !snaps.some((s) => s.r[0] === f.r[0] && Math.abs(s.v - f.v) < 1)) snaps.push(f); }
+  if (dir) { for (const f of F) if (inZone(f.v) && !snaps.some((s) => s.r[0] === f.r[0] && Math.abs(s.v - f.v) < 1)) snaps.push(f); }
   else { const byC = new Map(); for (const f of F) { const b = byC.get(f.r[0]); if (!b || f.v < b.v) byC.set(f.r[0], f); } snaps.push(...byC.values()); }
   for (const s of snaps) { add.push({ tt: 'anchor', h: dir, o: s.r.slice() }); used.add(tag(s.r)); }
-  // Stem: vom Snap-Punkt zur nächsten flachen Kante gegenüber (Überdeckung quer zur Richtung)
+  // Stem: vom Snap-Punkt zur nächsten Kante mit entgegengesetzter Laufrichtung, quer überlappend
   for (const s of snaps) {
     let best = null, bd = maxStem;
-    for (const f of F) { if (used.has(tag(f.r))) continue; const d = Math.abs(f.v - s.v); if (d < 4 || d > bd) continue; if (Math.abs(f.o - s.o) > maxStem * 1.6) continue; best = f; bd = d; }
+    for (const f of F) { if (used.has(tag(f.r)) || f.t === s.t || !f.t || !s.t) continue; const d = Math.abs(f.v - s.v); if (d < minStem || d > bd) continue; if (Math.abs(f.o - s.o) > Math.max(2 * d, upm * 0.08)) continue; best = f; bd = d; }
     if (best) { add.push({ tt: 'stem', h: dir, o: s.r.slice(), t: best.r.slice() }); used.add(tag(best.r)); }
   }
   editLayer('TrueType Autohint', (L2) => { L2.hints = keep.concat(add); if (!L2.hints.length) delete L2.hints; });

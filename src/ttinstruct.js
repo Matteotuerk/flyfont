@@ -97,14 +97,17 @@ export function compileGlyph(hints, idxOf, cvtIdx) {
         code.push(...push([(((ppem - 9) % 16) << 4) | (e < 0 ? e + 8 : e + 7), q, 1]), [0x5d, 0x71, 0x72][band]); maxStack = Math.max(maxStack, 3); } } }
   return { code, maxStack };
 }
+export function stemValue(master) {
+  const P = app.font.project, mi = Math.max(0, app.font.masters.indexOf(master)), pm = (P.masters || [])[mi] || {}; const SD = P.stemDefs || [];
+  return (k) => { const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal); if (k === iH && (pm.stemH ?? P.stemH) != null) return +(pm.stemH ?? P.stemH); if (k === iV && (pm.stemV ?? P.stemV) != null) return +(pm.stemV ?? P.stemV); return +((pm.stemValues || P.stemValues || [])[k] || 0); };
+}
 export function instructTTF(bytes, master) {
   const { flavor, tables } = readTables(bytes); if (!tables.glyf || !tables.loca) return { bytes, n: 0 };
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const N = f.numGlyphs; const upm = f.unitsPerEm;
   const hv = new DataView(tables.head.buffer, tables.head.byteOffset, tables.head.byteLength); const long = hv.getInt16(50) === 1; const lv = new DataView(tables.loca.buffer, tables.loca.byteOffset, tables.loca.byteLength);
   const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
-  const P = app.font.project, mi = Math.max(0, app.font.masters.indexOf(master)), pm = (P.masters || [])[mi] || {}; const SD = P.stemDefs || [];
-  const stemVal = (k) => { const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal); if (k === iH && (pm.stemH ?? P.stemH) != null) return +(pm.stemH ?? P.stemH); if (k === iV && (pm.stemV ?? P.stemV) != null) return +(pm.stemV ?? P.stemV); return +((pm.stemValues || P.stemValues || [])[k] || 0); };
+  const stemVal = stemValue(master);
   const cvt = []; const cvtIdx = (h) => { const v = h._d; let k = cvt.indexOf(v); if (k < 0) { k = cvt.length; cvt.push(v); } return k; };
   const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = [];
   for (let gi = 0; gi < N; gi++) {

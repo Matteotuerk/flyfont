@@ -26,6 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sel([bot, top]); await p.keyboard.press('a'); await sleep(100);
   let h = await tt(); chk(h.length === 2 && h.every((x) => x.tt === 'anchor' && x.h === true), 'A = Snap (vertikal) für 2 Punkte');
   chk(await p.evaluate(() => window.__ff.app.tool) === 'ttinstr', 'A wechselt nicht zum Annotation-Werkzeug');
+  // roter Umriss: Snap-Punkte liegen bei 12 px genau auf dem Pixelraster, Pixel aus den eigenen Hints
+  { const r = await p.evaluate((q) => { const a = window.__ff.app; const upm = +a.font.project.unitsPerEm || 1000; const hp = window.__ffTTV.hintedPaths('a', 12); const y = hp[q[0]].pts[q[1]].a[1] * 12 / upm; const o = q[3] * 12 / upm; const rr = window.__ffTTV.rasterFor('a', 12, 'gray'); return { y, o, h: rr.hinted }; }, top);
+    chk(Math.abs(r.y - Math.round(r.y)) < 1e-6 && Math.abs(r.y - r.o) <= 0.5, 'gehinteter Umriss: Snap-Punkt auf ganzem Pixel (' + r.o.toFixed(2) + ' → ' + r.y + ')'); chk(r.h === 'manual', 'Pixelansicht nutzt die eigenen Hints'); }
   await sel([bot, mid]); await p.keyboard.press('s'); await sleep(100); h = await tt(); const st = h.find((x) => x.tt === 'stem');
   chk(st && st.h === true && st.o[0] === bot[0] && st.o[1] === bot[1], 'S = Stem, erster Punkt ist Ursprung');
   await sel([bot, top, mid]); await p.keyboard.press('g'); await sleep(100); h = await tt(); chk(h.some((x) => x.tt === 'ip' && x.h), 'G = Interpolate');

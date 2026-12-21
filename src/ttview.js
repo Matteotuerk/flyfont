@@ -2,7 +2,8 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints, ttUI } from './ttinstruct.js';
+import { drawTTHints, ttUI, stemValue } from './ttinstruct.js';
+import { simulateHints } from './ttsim.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
 import { evHooks } from './editview.js';
 import { exportFonts } from './io.js';
@@ -44,11 +45,19 @@ function rasterHinted(fam, ch, ppem, upm, width, sub) {
 const cache = new Map();
 export function rasterFor(name, ppem, mode) {
   const L = app.font.layer(name, app.master); if (!L) return null; const upm = +app.font.project.unitsPerEm || 1000;
-  const paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
+  let paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
   const g = app.font.glyph(name); const fam = hinted.face && g && g.unicode != null ? hinted.face : null;
-  const key = [name, app.master, ppem, sub, fam || '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
+  const man = !fam && (L.hints || []).some((h) => h.tt); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
+  const key = [name, app.master, ppem, sub, fam || '', man ? JSON.stringify(L.hints) : '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
   if (cache.has(key)) return cache.get(key); if (cache.size > 300) cache.clear();
-  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = !!fam; cache.set(key, r); return r;
+  if (man) { const hp = hintedPaths(name, ppem); if (hp) paths = hp; }
+  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = fam ? 'ttfa' : man ? 'manual' : false; cache.set(key, r); return r;
+}
+// gehinteter Umriss aus den eigenen TT-Anweisungen (Komponenten bleiben ungehintet)
+export function hintedPaths(name, ppem) {
+  const L = app.font.layer(name, app.master); if (!L || !(L.hints || []).some((h) => h.tt)) return null; const upm = +app.font.project.unitsPerEm || 1000;
+  const own = simulateHints(L.paths, L.hints, ppem, upm, stemValue(app.master)); if (!own) return null;
+  return own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus
 function pixel(r, x, y, mode) {
@@ -72,13 +81,21 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) drawTTHints(ctx, AL, T);
+  const AL = activeLayer(); if (AL) { if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); }
+}
+
+// roter gehinteter Umriss (wie im Glyphs-Instructor)
+function drawHintedOutline(ctx, name, ppem, T) {
+  const hp = hintedPaths(name, ppem); if (!hp) return; ctx.save(); ctx.strokeStyle = 'rgba(214,40,40,0.9)'; ctx.lineWidth = 1.2; ctx.beginPath();
+  for (const P of hp) { if (!P.pts.length) continue; const n = P.pts.length; let a = T(P.pts[0].a); ctx.moveTo(a[0], a[1]);
+    for (let i = 1; i <= (P.closed === false ? n - 1 : n); i++) { const A = P.pts[i - 1], B = P.pts[i % n]; const c1 = T(A.r), c2 = T(B.l), b = T(B.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b[0], b[1]); } if (P.closed !== false) ctx.closePath(); }
+  ctx.stroke(); ctx.restore();
 }
 
 // ---- Leiste und Wasserfall ----
 function waterfallHTML(name) {
-  const S = st(); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : 'unhinted outline') + '</div>';
-  for (let ppem = 8; ppem <= 40; ppem += ppem < 20 ? 1 : 2) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span><canvas data-ttc="' + ppem + '"></canvas></div>';
+  const S = st(); const L = name && app.font.layer(name, app.master); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : L && (L.hints || []).some((x) => x.tt) ? 'manual hints' : 'unhinted outline') + '</div>';
+  for (let ppem = 8; ppem <= 80; ppem += ppem < 20 ? 1 : ppem < 40 ? 2 : 4) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span><canvas data-ttc="' + ppem + '"></canvas></div>';
   return h;
 }
 function paintWaterfall(name) {
@@ -122,6 +139,7 @@ function drawPixelLine(ctx, S) {
 }
 
 export function registerTTView() {
+  window.__ffTTV = { hintedPaths, rasterFor };
   setTimeout(() => { const old = cmdById.get('showPixel'); const i = old ? commands.indexOf(old) : -1;
     const c = cmd('showPixel', 'View', 'Show Pixel Preview', '', () => { app.settings.pixelPreview = !app.settings.pixelPreview; saveSettings(); changed('view'); }, { checked: () => !!app.settings.pixelPreview, syn: 'pixel preview raster small size ppem bitmap' });
     if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; } }, 0); // nach main.js (dort noch als „soon“ angelegt)
