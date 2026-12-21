@@ -30,6 +30,21 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   fv = dump(await exp([], { variable: true }));
   ok(py(fv[0], 'print(json.dumps([str(f["name"].getName(i.subfamilyNameID,3,1,0x409)) for i in f["fvar"].instances]))').includes('Ultra'), 'ohne Parameter bleibt die Instanz außerhalb drin');
   ok(py(fv[0], 'print(json.dumps("STAT" in f))') === true, 'STAT standardmäßig da');
+  /* Italic Style Linking: STAT bekommt ital-Achse mit Format-3-Wert 0 → 1 */
+  fv = dump(await exp([{ name: 'Italic Style Linking', value: 1 }], { variable: true }));
+  const isl = py(fv[0], 'S=f["STAT"].table\nax=[a.AxisTag for a in S.DesignAxisRecord.Axis]\nv=[(x.Format,ax[x.AxisIndex],x.Value,getattr(x,"LinkedValue",None),x.Flags,str(f["name"].getName(x.ValueNameID,3,1,0x409))) for x in S.AxisValueArray.AxisValue]\nprint(json.dumps({"ax":ax,"v":v}))');
+  ok(isl.ax.includes('ital') && isl.v.some((x) => x[0] === 3 && x[1] === 'ital' && x[2] === 0 && x[3] === 1 && x[4] === 2 && x[5] === 'Regular'), 'Italic Style Linking → STAT ital 0→1: ' + JSON.stringify(isl));
+  ok(isl.v.some((x) => x[0] === 1 && x[1] === 'wght'), 'wght-Werte bleiben');
+  /* Keep Kerning in one Lookup: Paare mit Marke landen im selben Lookup */
+  const kl = async (cps) => { await p.evaluate(() => { const P = window.__ff.app.font.project; P.kerning = [{ left: 'A', right: 'h', value: -30, mv: {} }, { left: 'h', right: 'dieresis', value: -20, mv: {} }]; const g = window.__ff.app.font.glyph('dieresis'); g.extra = Object.assign({}, g.extra, { category: 'Mark', subCategory: 'Nonspacing' }); window.__ff.changed('font'); });
+    const [ff] = dump(await exp(cps, { otf: true, instances: [inst] })); return py(ff, 'G=f["GPOS"].table\nfr=[r for r in G.FeatureList.FeatureRecord if r.FeatureTag=="kern"]\nprint(json.dumps(len(fr[0].Feature.LookupListIndex) if fr else 0))'); };
+  { const n = await kl([]); ok(n === 2, 'Kerning normal in zwei Lookups: ' + n); }
+  ok(await kl([{ name: 'Keep Kerning in one Lookup', value: 1 }]) === 1, 'Keep Kerning in one Lookup → ein Lookup');
+  await p.evaluate(() => { window.__ff.app.font.project.kerning = []; });
+  /* Optical Size → GPOS size (fontTools zeigt Punkt statt Zehntelpunkt) */
+  [f] = dump(await exp([{ name: 'Optical Size', value: '120; 1; 90; 140; Text' }], { otf: true, instances: [inst] }));
+  const osz = py(f, 'G=f["GPOS"].table\nfr=[r for r in G.FeatureList.FeatureRecord if r.FeatureTag=="size"]\np=fr[0].Feature.FeatureParams if fr else None\nprint(json.dumps(None if not p else {"ds":p.DesignSize,"sid":p.SubfamilyID,"lo":p.RangeStart,"hi":p.RangeEnd,"nm":str(f["name"].getName(p.SubfamilyNameID,3,1,0x409)),"kern":any(r.FeatureTag=="kern" for r in G.FeatureList.FeatureRecord)}))');
+  ok(osz && osz.ds === 12 && osz.sid === 1 && osz.lo === 9 && osz.hi === 14 && osz.nm === "Text", 'Optical Size → size-Feature: ' + JSON.stringify(osz));
   // Text-Tokens in Namen
   await p.evaluate(() => { const P = window.__ff.app.font.project; P.instances = P.instances.filter((i) => i.name !== 'Ultra'); });
   [f] = dump(await exp([{ name: 'openTypeNameDescription', value: '{{{fullName}}}, A ist {{{A:width}}} breit, Version {{{versionMajor}}}.{{{versionMinor}}}, {{{unbekannt}}}' }], { otf: true, instances: [inst] }));

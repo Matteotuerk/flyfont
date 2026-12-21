@@ -103,8 +103,11 @@ function pick(i) { const g = hits[i]; const inp = document.getElementById('ib_cr
 let init = false;
 export function initCompAttr() {
   hooks.palettes.push(compPalette);
-  const ac = cmdById.get('addComponent'); if (ac) ac.run = () => addComponentPicker(false);
-  cmd('addComponentAll', '', 'Add Component in all Masters', 'Ctrl+Alt+Shift+C', () => addComponentPicker(true), { enabled: ac && ac.enabled, syn: 'component all masters' });
+  /* Handbuch B132: in der Übersicht wirkt Add Component auf alle gewählten Glyphen */
+  const fsel = () => { const t = app.tabs[app.tab]; return t && t.type === 'font' ? [...app.fontSel].filter((n) => app.font.glyph(n)) : null; };
+  const ac = cmdById.get('addComponent'); const en0 = ac && ac.enabled;
+  if (ac) { ac.run = () => addComponentPicker(false, fsel()); ac.enabled = () => !!(fsel() || []).length || (!en0 || en0()); }
+  cmd('addComponentAll', '', 'Add Component in all Masters', 'Ctrl+Alt+Shift+C', () => addComponentPicker(true, fsel()), { enabled: ac && ac.enabled, syn: 'component all masters' });
   if (init) return; init = true;
   const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
   document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });
@@ -124,12 +127,12 @@ function anchorHost(L, nm, m = app.master) {
   for (let j = L.components.length - 1; j >= 0; j--) { const h = compAnchors(L.components[j], m).find((b) => b.name === nm); if (h) return h; }
   return null;
 }
-export async function addComponentPicker(allMasters = false) {
-  const t = app.tabs[app.tab]; const self = t && t.text ? t.text[t.active] : null; if (!self || !app.font.glyph(self)) return;
+export async function addComponentPicker(allMasters = false, targets = null) {
+  const t = app.tabs[app.tab]; const multi = targets && targets.length ? targets : null; const self = multi ? null : t && t.text ? t.text[t.active] : null; if (!multi && (!self || !app.font.glyph(self))) return;
   let list = [], hi = 0;
   const find = (q) => { q = q.trim(); const byChar = [...q].length === 1 ? app.font.glyphForChar(q) : null; const ql = q.toLowerCase();
     const sc = (g) => (g.name === byChar ? 5 : !ql ? 1 : g.name.toLowerCase() === ql ? 4 : g.name.toLowerCase().startsWith(ql) ? 3 : g.name.toLowerCase().includes(ql) ? 2 : 0);
-    return app.font.glyphs.filter((g) => g.name !== self).map((g) => [g, sc(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 40).map((x) => x[0]); };
+    return app.font.glyphs.filter((g) => g.name !== self && !(multi && multi.length === 1 && multi[0] === g.name)).map((g) => [g, sc(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 40).map((x) => x[0]); };
   const render = () => { const box = document.getElementById('acList'); if (!box) return; box.innerHTML = list.length ? list.map((g, i) => '<div class="cpRow' + (i === hi ? ' on' : '') + '" data-ac="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>'; const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' }); };
   list = find(''); hi = 0;
   const onKey = (e) => { if (e.target.id !== 'acSearch') return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (list.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; render(); } } };
@@ -145,6 +148,9 @@ export async function addComponentPicker(allMasters = false) {
     for (const a of C.anchors) if (a.name[0] === '_') { const h = anchorHost(L, a.name.slice(1), m); if (h) { x = h.x - a.x; y = h.y - a.y; break; } }
     L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (!L.paths.length && L.components.length === 1) L.width = C.width;
   };
+  if (multi) { let n = 0;
+    editFont('Add Component', (f) => { for (const nm of multi) { if (nm === ref) continue; const g = f.glyph(nm); if (!g) continue; for (const m of allMasters ? f.masters : [app.master]) if (g.layers[m]) { put(g.layers[m], m); n++; } } });
+    toast('Component “' + ref + '” added to ' + multi.filter((x) => x !== ref).length + ' glyph(s)' + (allMasters ? ' in all masters.' : '.'), 'ok'); return; }
   if (allMasters) { // wie Glyphs mit Alt: in allen Mastern (Strg+Alt+Umschalt+C)
     editFont('Add Component', (f) => { const g = f.glyph(self); for (const m of f.masters) if (g.layers[m]) put(g.layers[m], m); });
   } else editLayer('Add Component', (L) => put(L, app.master));

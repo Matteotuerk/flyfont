@@ -38,13 +38,15 @@ function unregisterMine() {
   for (const k of Object.keys(MENU_SPEC)) MENU_SPEC[k] = MENU_SPEC[k].filter((x) => !(typeof x === 'string' && myIds.has(x)) && !(x && x.usSub));
   for (const id of myIds) { const c = cmdById.get(id); const i = commands.indexOf(c); if (i >= 0) commands.splice(i, 1); cmdById.delete(id); } myIds.clear();
 }
-function reg(id, menu, label, run, keys = '') { cmd(id, menu, label, keys, run, { syn: 'script plugin python ' + label }); myIds.add(id); return id; }
+/* __doc__ = """…""" im Skript = Beschreibung (Tooltip im Menü), wie Glyphs */
+export const docOf = (f) => { const m = /^__doc__\s*=\s*("""|''')([\s\S]*?)\1/m.exec(f.code) || /^__doc__\s*=\s*(["'])(.*?)\1/m.exec(f.code); return m ? m[2].trim() : ''; };
+function reg(id, menu, label, run, keys = '', tip = '') { cmd(id, menu, label, keys, run, { syn: 'script plugin python ' + label + (tip ? ' ' + tip : ''), tip: tip || undefined }); myIds.add(id); return id; }
 export async function reloadScripts(quiet) {
   [scripts, plugins] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
   unregisterMine();
   // Skripte: oberste Ebene direkt, Unterordner als Untermenü, alles am Ende des Script-Menüs
   const top = [], subs = {};
-  for (const f of scripts.filter((x) => /\.py$/i.test(x.name))) { const id = reg('us:' + f.name, 'Script', titleOf(f), () => runScriptFile(f.name)); const parts = f.name.split('/'); if (parts.length > 1) (subs[parts[0]] = subs[parts[0]] || []).push(id); else top.push(id); }
+  for (const f of scripts.filter((x) => /\.py$/i.test(x.name))) { const id = reg('us:' + f.name, 'Script', titleOf(f), () => runScriptFile(f.name), '', docOf(f)); const parts = f.name.split('/'); if (parts.length > 1) (subs[parts[0]] = subs[parts[0]] || []).push(id); else top.push(id); }
   const list = MENU_SPEC.Script; if (top.length || Object.keys(subs).length) { list.push('-'); for (const k of Object.keys(subs).sort()) list.push({ sub: k, items: subs[k], usSub: true }); list.push(...top); }
   // Erweiterungen: Filter ins Filter-Menü, allgemeine ins Script-Menü (jeweils am Ende)
   const dis = app.settings.disabledPlugins || [];

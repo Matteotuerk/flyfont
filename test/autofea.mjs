@@ -30,6 +30,15 @@ const sy = autoFeaCode('alaph-syriac alaph-syriac.fina alaph-syriac.fin2 alaph-s
 ok(/alaph-syriac\.fin2/.test(S('fin2')) && /alaph-syriac\.fin3/.test(S('fin3')) && /alaph-syriac\.med2/.test(S('med2')) && sy.langsys.some(([s]) => s === 'syrc'), 'Syrisch: med2/fin2/fin3 aus Endungen, Sprachsystem syrc');
 ok(/sub a by a\.unic/.test(S('unic')) && /sub A by A\.unic/.test(S('unic')), 'unic aus .unic');
 const order = sy.tags; ok(order.indexOf('fina') < order.indexOf('fin2') || !order.includes('fina'), 'Reihenfolge fina vor fin2: ' + order.join(' '));
+/* liga/dlig wie Glyphs: f-Ligaturen in liga, andere lateinische in dlig, .liga erzwingt liga */
+{ const w = autoFeaCode('f i l t c s T h f_i f_f_l f_t c_t s_t.liga T_h'.split(' '), ''); const W = (t) => (w.rules[t] || []).join('\n');
+  ok(/sub f i by f_i/.test(W('liga')) && /sub f f l by f_f_l/.test(W('liga')) && /sub f t by f_t/.test(W('liga')), 'f-Ligaturen in liga');
+  ok(/sub c t by c_t/.test(W('dlig')) && /sub T h by T_h/.test(W('dlig')) && !/c_t/.test(W('liga')), 'andere lateinische Ligaturen in dlig');
+  ok(/sub s t by s_t\.liga/.test(W('liga')), '.liga erzwingt liga'); }
+/* frac aus fertigen Brüchen, subs/sinf teilen */
+{ const w = autoFeaCode('one two three four slash fraction onehalf threequarters a a.subs b b.sinf'.split(' '), ''); const W = (t) => (w.rules[t] || []).join('\n');
+  ok(/sub one fraction two by onehalf/.test(W('frac')) && /sub one slash two by onehalf/.test(W('frac')) && /sub three fraction four by threequarters/.test(W('frac')), 'frac aus onehalf/threequarters');
+  ok(/sub a by a\.subs/.test(W('sinf')) && /sub b by b\.sinf/.test(W('subs')), 'subs/sinf teilen sich Glyphen'); }
 // Breiten, hlig, afrc, ornm, Kana, ital/ruby/vrt2 (Handbuch: Automatic Feature Generation)
 { const nn = 'space emspace enspace A A.full a a.half B B.proportional C C.qartwidth D D.thirdwidth longs t longs_t f f_f.hist one two slash oneovertwo bullet A.ornm b b.ornm ka-kata ka-kata.proportional ka-kata.vert x x.vert y y.italic z z.ruby'.split(' ');
   const w = autoFeaCode(nn, ''); const W = (t) => (w.rules[t] || []).join('\n');

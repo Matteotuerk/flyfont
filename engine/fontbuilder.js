@@ -860,7 +860,9 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
+      /* wie Glyphs: Zierligaturen aus zwei lateinischen Buchstaben (c_t, s_t, T_h) ohne .liga-Endung kommen in dlig; f-Ligaturen und längere Wörter (Icon-Ligaturen wie h_e_a_r_t) bleiben in liga */
+      const latinDlig = !sm && !suf && parts.length === 2 && parts.every((p) => /^[a-zA-Z]$/.test(p)) && parts[0] !== 'f';
+      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' || latinDlig ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
     // Ligaturen mit eigenem Unicode ohne Unterstrich (fi, fl, ffi …): Bestandteile aus der Unicode-Zerlegung, wie Glyphs
@@ -931,6 +933,14 @@ export function autoFeaCode(names, userCode, skipTags) {
     code += "lookup FRAC_den {\n  sub [fraction " + den + '] [' + num + "]' by [" + den + '];\n} FRAC_den;';
     add('frac', code);
   }
+  /* frac ohne .numr/.dnom: fertige Bruchglyphen (onehalf, threequarters …) aus Ziffer, Schräg-/Bruchstrich, Ziffer */
+  if (!DIG.length) { const DW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+    const DEN = { half: 'two', third: 'three', thirds: 'three', quarter: 'four', quarters: 'four', fifth: 'five', fifths: 'five', sixth: 'six', sixths: 'six', seventh: 'seven', sevenths: 'seven', eighth: 'eight', eighths: 'eight', ninth: 'nine', ninths: 'nine' };
+    const bars = ['fraction', 'slash'].filter((b) => has.has(b)); const fr = [];
+    for (const n of names) { const m = /^(one|two|three|four|five|six|seven|eight|nine)(half|thirds?|quarters?|fifths?|sixths?|sevenths?|eighths?|ninths?)$/.exec(n); if (m && has.has(m[1]) && has.has(DEN[m[2]])) for (const b of bars) fr.push('sub ' + m[1] + ' ' + b + ' ' + DEN[m[2]] + ' by ' + n + ';'); }
+    if (fr.length) add('frac', fr.join('\n')); }
+  /* subs und sinf teilen sich ihre Glyphen, wenn nur eine der beiden Endungen da ist (wie Glyphs) */
+  for (const n of names) { const m = /^(.+)\.(subs|sinf)$/.exec(n); if (!m || !has.has(m[1])) continue; const other = m[2] === 'subs' ? 'sinf' : 'subs'; if (!has.has(m[1] + '.' + other)) add(other, 'sub ' + m[1] + ' by ' + n + ';'); }
   // sups/subs/sinf mit den Unicode-Hoch-/Tiefziffern (onesuperior, zeroinferior …), wenn keine .sups/.subs-Variante da ist
   const DN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
   for (const d of DN) { if (!has.has(d)) continue;
@@ -1492,6 +1502,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const id = 256 + i; ssNameRecords.push({ id, text: ssAll[t] });
     const w = new W(); w.u16(0); w.u16(id); compiled.ssParams[t] = w.bytes();
   });
+  /* Optical Size (Glyphs-Parameter): „Designgröße; Subfamily-ID; von; bis; Menüname“ (Größen in Zehntelpunkt) → GPOS-Feature „size“ */
+  { const os = (project.customParams || []).find((c) => c && c.name === 'Optical Size' && !c.disabled);
+    if (os && os.value !== undefined && os.value !== '') { const parts = String(os.value).split(';').map((x) => x.trim()); const [ds, sid, lo, hi] = parts.slice(0, 4).map((x) => Math.round(+x || 0)); const menu = parts.slice(4).join(';').trim();
+      if (ds > 0) { let nid = 0; if (menu && (sid || lo || hi)) { nid = 256 + ssNameRecords.length; ssNameRecords.push({ id: nid, text: menu }); }
+        const w = new W(); w.u16(ds); w.u16(sid); w.u16(nid); w.u16(sid || nid ? lo : 0); w.u16(sid || nid ? hi : 0); compiled.sizeParams = w.bytes(); }
+      else warnings.push('Optical Size: expected "design size; subfamily ID; range start; range end; name" (sizes in tenths of a point).'); } }
 
   // 6. Kerning + Mark-Positionierung + Cursive (GPOS, automatisch wie in Glyphs)
   const kernList = (project.kerning || []).map((k) => ({ ...k, value: kernValueAt(k, masters, instLocs || instLoc) }));

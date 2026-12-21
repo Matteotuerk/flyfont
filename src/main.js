@@ -33,6 +33,7 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
+import { fontPaletteHTML, transformFonts, initFontPal } from './fontpal.js';
 import { initPathPlus, transformComponent } from './pathplus.js';
 import { initG2 } from './g2.js';
 import { compAnchors, placeOn } from './compview.js';
@@ -149,7 +150,7 @@ function renderMenus() { $('#menus').innerHTML = MENUS.map((m) => '<button class
 let openMenu = null;
 function miHTML(c) {
   const dis = c.enabled && !c.enabled(); const lbl = typeof c.label === 'function' ? c.label() : c.label;
-  return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
+  return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
 }
 function menuHTML(items) {
   let html = ''; let pendingSep = false;
@@ -348,7 +349,7 @@ function infoChange(e) {
 
 // =============== Seitenleiste ===============
 function renderSidebar() {
-  const sb = $('#sidebar'); if (sb.hidden || !isEdit()) return; if (hooks.sidebarBusy && hooks.sidebarBusy()) return; // Regler wird gerade gezogen
+  const sb = $('#sidebar'); if (sb.hidden || !(isEdit() || isFont())) return; /* Palette auch in der Übersicht (fontpal.js) */ if (hooks.sidebarBusy && hooks.sidebarBusy()) return; // Regler wird gerade gezogen
   const open = app.settings.palOpen || { layers: true, transform: true, anchors: true };
   const pal = (id, title, body) => '<section class="pal' + (open[id] === false ? ' closed' : '') + '" data-pal="' + id + '"><button class="palH">' + title + '</button><div class="palB">' + body + '</div></section>';
   const name = activeGlyphName(); const g = name && app.font.glyph(name);
@@ -400,6 +401,7 @@ function renderSidebar() {
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
+  if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
   sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
@@ -493,6 +495,7 @@ function selectAllEdit() { const L = activeLayer(); if (!L) return; const first 
   const had = first.size && [...first].every((k) => app.sel.has(k)); app.sel = new Set(first); if (!first.size || had) { L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); } changed('sel'); }
 // Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren
 function transformSel(label, fn) {
+  if (isFont()) return transformFonts(label, fn, originOf); /* Übersicht: alle gewählten Glyphen (fontpal.js) */
   editLayer(label, (L) => {
     const whole = !app.sel.size; const si = whole ? null : selectionInfo();
     const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }; if (!b) return;
@@ -506,7 +509,7 @@ function transformSel(label, fn) {
   });
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
-function flipDir(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -1154,7 +1157,9 @@ async function findReplaceDlg() {
 function frPlan(names, find, rep, rx) {
   if (!find) return { list: [] }; let re;
   try { re = rx ? new RegExp(find, 'g') : new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'); } catch (e) { return { err: 'Invalid regular expression: ' + e.message, list: [] }; }
-  const list = []; for (const n of names) { const m = n.replace(re, rep); if (m !== n && m) list.push([n, m]); } return { list };
+  /* Regex: Rückverweise wie Glyphs als \1, \2 (JS-Schreibweise $1 geht auch); ohne Regex wird der Text wörtlich eingesetzt */
+  const r2 = rx ? String(rep).replace(/\\(\d)/g, '$$$1') : () => rep;
+  const list = []; for (const n of names) { const m = n.replace(re, r2); if (m !== n && m) list.push([n, m]); } return { list };
 }
 // Zuletzt benutzte Textfelder (Features-Code, Notizen …) für Find/Replace merken
 let lastField = null; document.addEventListener('focusin', (e) => { if (e.target && e.target.tagName === 'TEXTAREA') lastField = e.target; });
@@ -1286,8 +1291,8 @@ async function offsetCurveDlg() {
 }
 async function compFromSelDlg() {
   const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
-  const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; const guess = '';
-  const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; let guess = '_part.' + src.split('.')[0]; for (let i = 1; app.font.glyph(guess); i++) guess = '_part.' + src.split('.')[0] + '.' + i;
+  const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false"><div class="hint">Names starting with an underscore are not exported.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const nm = ($('#dlgCfs').value || '').trim();
   if (!/^[A-Za-z_.][\w.\-]*$/.test(nm)) return toast('Please use a valid glyph name (letters, digits, . _ -).', 'warn');
   if (app.font.glyph(nm)) return toast('A glyph “' + nm + '” already exists. Choose another name.', 'warn');
@@ -1495,7 +1500,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

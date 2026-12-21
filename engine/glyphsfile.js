@@ -410,7 +410,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   // Feature-Code aufteilen: Klassen, Präfix, Features
   const fea = splitFea(project.features || '');
   if (fea.classes.length) doc.classes = fea.classes;
-  if (fea.prefix.trim()) doc.featurePrefixes = [{ name: 'Präfix', code: fea.prefix.trim() }];
+  if (fea.prefix.trim()) doc.featurePrefixes = splitPrefixes(fea.prefix);
   const ssn = project.ssNames || {};
   for (const t of Object.keys(ssn)) if (ssn[t] && !fea.features.some((f) => f.tag === t)) fea.features.push({ tag: t, code: '# Automatic Code', automatic: true });
   for (const f of fea.features) if (ssn[f.tag]) f.labels = localized(ssn[f.tag]);
@@ -452,6 +452,13 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   return { text: stringifyPlist(doc), warnings, glyphCount: doc.glyphs.length, masterCount: masters.length };
 }
 
+// Präfix-Text an „# Prefix: Name“ in benannte Präfixe teilen (Text davor = „Präfix“)
+export function splitPrefixes(text) {
+  const out = []; const re = /(^|\n)# Prefix: ([^\n]+)\n/g; let last = 0, name = 'Präfix', m;
+  const push = (code) => { code = code.replace(/^\s+|\s+$/g, ''); if (code || name !== 'Präfix') out.push({ name, code }); };
+  while ((m = re.exec(text))) { push(text.slice(last, m.index)); name = m[2].trim(); last = re.lastIndex; }
+  push(text.slice(last)); return out;
+}
 // Feature-Code in Klassen, Präfix und einzelne Features zerlegen (wie die Felder in Glyphs' Schriftinfo)
 export function splitFea(code) {
   const classes = [], features = [];
@@ -970,7 +977,8 @@ export function parseGlyphsFile(text, opts = {}) {
 
   // Feature-Code
   const parts = [];
-  for (const p of d.featurePrefixes || []) if (!p.disabled && !p.automatic) parts.push(p.code || '');
+  { const pf = (d.featurePrefixes || []).filter((p) => !p.disabled && !p.automatic); /* Namen als Kommentar „# Prefix: Name“ behalten (wie Glyphs' .fea), damit Remove/Replace Prefix und das Speichern sie wiederfinden */
+    for (const p of pf) parts.push(p.name && !(pf.length === 1 && /^(Präfix|Prefix)$/.test(p.name)) ? '# Prefix: ' + p.name + '\n' + (p.code || '') : (p.code || '')); }
   for (const c of d.classes || []) if (!c.disabled) parts.push('@' + c.name + ' = [' + (c.code || '') + '];');
   // Automatische Features: den in der Datei gespeicherten Code übernehmen (wie fontmake); fehlende Tags erzeugt die Automatik
   for (const f of d.features || []) if (!f.disabled && (!f.automatic || (f.code && f.code.trim() && !/^#\s*Automatic Code\s*$/i.test(f.code.trim())))) parts.push('feature ' + (f.tag || f.name) + ' {\n' + (f.code || '') + '\n} ' + (f.tag || f.name) + ';');
