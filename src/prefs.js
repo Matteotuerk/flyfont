@@ -1,13 +1,13 @@
 // Ductus – Preferences (Strg+,): Sample Strings, eigene Tastenkürzel, Appearance, Glyph Data
 import { app, saveSettings, toast, commands, cmdById, changed } from './app.js';
-import { resetKeyMap, dialog } from './main.js';
+import { resetKeyMap, dialog, MENU_SPEC } from './main.js';
 import { customGlyphDataDlg } from './glyphtools.js';
 import { DRAW_COLOR_DEFAULTS } from './editview.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const PAGES = [['samples', 'Sample Strings'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'], ['glyphdata', 'Glyph Data']];
-let page = 'samples', root = null, rec = null, q = '';
+let page = 'samples', root = null, rec = null, q = '', kf = 'all'; const kClosed = new Set();
 
 // ---- Sample Strings ----
 export const DEFAULT_SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
@@ -56,13 +56,17 @@ export function setShortcut(id, keys) {
 export function conflicts(keys, id) { const out = []; if (!keys) return out; for (const k of keys.split(',').filter(Boolean)) for (const c of commands) if (c.id !== id && c.keys.split(',').includes(k)) out.push(c); return out; }
 const pretty = (k) => (k || '').split(',').filter(Boolean).map((x) => x.replace(/ArrowLeft/g, '←').replace(/ArrowRight/g, '→').replace(/ArrowUp/g, '↑').replace(/ArrowDown/g, '↓').replace(/Backspace/g, '⌫').replace(/Delete/g, 'Del').replace(/Comma/g, ',').replace(/Plus/g, '+').replace(/Minus/g, '−')).join(' / ');
 const lbl = (c) => (typeof c.label === 'function' ? c.label() : c.label);
+/* Befehle, die in einem Menü stehen (Filter „Menu“ / „Commands“ wie Glyphs) */
+function menuIds() { const ids = new Set(); const walk = (items) => { for (const it of (typeof items === 'function' ? items() : items) || []) { if (typeof it === 'string') ids.add(it); else if (it && it.sub && typeof it.items !== 'function') walk(it.items); } }; for (const k in MENU_SPEC) walk(MENU_SPEC[k]); return ids; }
 function shortcutsPage() {
   const ov = app.settings.shortcuts || {};
-  const list = commands.filter((c) => c.menu && !c.todo && (!q || (lbl(c) + ' ' + c.menu + ' ' + c.keys).toLowerCase().includes(q.toLowerCase())));
+  const inMenu = menuIds();
+  const list = commands.filter((c) => c.menu && !c.todo && (!q || (lbl(c) + ' ' + c.menu + ' ' + c.keys).toLowerCase().includes(q.toLowerCase())) &&
+    (kf === 'all' || (kf === 'custom' ? ov[c.id] !== undefined : kf === 'menu' ? inMenu.has(c.id) : !inMenu.has(c.id))));
   const menus = [...new Set(list.map((c) => c.menu))];
-  return '<div class="pfTop"><input id="pfQ" placeholder="Search commands or keys…" value="' + esc(q) + '" spellcheck="false"><span class="muted">' + Object.keys(ov).length + ' changed</span><button class="pbtn" id="pfResetAll"' + (Object.keys(ov).length ? '' : ' disabled') + '>Reset All</button></div>' +
+  return '<div class="pfTop"><input id="pfQ" placeholder="Search commands or keys…" value="' + esc(q) + '" spellcheck="false"><span class="pfFilt">' + [['all', 'All'], ['custom', 'Customized'], ['menu', 'Menu'], ['cmds', 'Commands']].map(([k, l]) => '<button data-kf="' + k + '" class="' + (kf === k ? 'on' : '') + '">' + l + '</button>').join('') + '</span><span class="muted">' + Object.keys(ov).length + ' changed</span><button class="pbtn" id="pfResetAll"' + (Object.keys(ov).length ? '' : ' disabled') + '>Reset All</button></div>' +
     '<div class="hint">Click a shortcut, then press the new keys. Esc cancels, the × button removes the shortcut. Changed shortcuts are shown in blue.</div>' +
-    menus.map((m) => '<div class="fiGrpT">' + esc(m) + '</div>' + list.filter((c) => c.menu === m).map((c) => { const cf = conflicts(c.keys, c.id).filter((x) => x.when === c.when || !x.when || !c.when);
+    menus.map((m) => '<div class="fiGrpT pfGrp' + (kClosed.has(m) && !q ? ' closed' : '') + '" data-kg="' + esc(m) + '">' + esc(m) + ' <span class="muted">' + list.filter((c) => c.menu === m).length + '</span></div>' + (kClosed.has(m) && !q ? [] : list.filter((c) => c.menu === m)).map((c) => { const cf = conflicts(c.keys, c.id).filter((x) => x.when === c.when || !x.when || !c.when);
       return '<div class="pfRow' + (ov[c.id] !== undefined ? ' changed' : '') + '"><span>' + esc(lbl(c)) + '</span><button class="pfKey' + (rec === c.id ? ' rec' : '') + '" data-rec="' + c.id + '">' + (rec === c.id ? 'Press keys…' : esc(pretty(c.keys)) || '<i>none</i>') + '</button><button class="pbtn" data-clear="' + c.id + '" title="Remove shortcut">×</button><button class="pbtn" data-reset="' + c.id + '" title="Back to the default (' + esc(pretty(c.defKeys)) + ')"' + (ov[c.id] !== undefined ? '' : ' disabled') + '>↺</button>' + (cf.length ? '<em class="pfConf">also used by ' + esc(cf.slice(0, 2).map(lbl).join(', ')) + '</em>' : '') + '</div>'; }).join('')).join('');
 }
 // ---- Appearance ----
@@ -113,6 +117,8 @@ function render() {
   root.onclick = (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button') || e.target; const D = t.dataset || {};
     if (t.id === 'pfColReset') { delete app.settings.drawColors; saveSettings(); changed('view'); render(); return; }
     if (D.pp) { page = D.pp; rec = null; render(); return; }
+    if (D.kf) { kf = D.kf; render(); return; }
+    { const g = e.target.closest('[data-kg]'); if (g) { const m = g.dataset.kg; if (kClosed.has(m)) kClosed.delete(m); else kClosed.add(m); render(); return; } }
     if (D.rec) { rec = rec === D.rec ? null : D.rec; render(); root.focus(); return; }
     if (D.clear) { setShortcut(D.clear, ''); render(); return; }
     if (D.reset) { setShortcut(D.reset, null); render(); return; }
