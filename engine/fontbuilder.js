@@ -35,6 +35,7 @@ export { proofPDF } from './proof.js';
 export { pathCommand, reverseContour, correctDirection, makeFirstNode, duplicateNode, addExtremesPath, tidyUp, openCorner, reconnectNodes, makeCorner, roundCorners, offsetPaths, roughen, hatchOutline, extrude, roundedFont, shapeOrder } from './pathops.js';
 import { expandTokens } from './tokens.js';
 import { loclCode } from './autolocl.js';
+import { outputNames } from './prodnames.js';
 export { expandTokens, evalNumberExpression } from './tokens.js';
 
 export const DEFAULT_PROJECT = {
@@ -1474,7 +1475,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
+  // Produktionsnamen in die Datei (CFF-Charset bzw. post), intern bleiben die lesbaren Namen
+  const ogByName = new Map(otGlyphs.map((og) => [og.name, og]));
+  const outNames = outputNames(project, otGlyphs.map((og) => og.name), (n) => S(n).productionName, (n) => { const og = ogByName.get(n); return og && og.unicode != null ? og.unicode : null; });
+  const niceNames = otGlyphs.map((og) => og.name); otGlyphs.forEach((og, i) => { og.name = outNames[i]; });
   let otf = new Uint8Array(font.toArrayBuffer());
+  otGlyphs.forEach((og, i) => { og.name = niceNames[i]; });
   const extra = {};
   if (layout.GSUB) extra.GSUB = layout.GSUB;
   if (layout.GPOS) extra.GPOS = layout.GPOS;
@@ -1540,7 +1546,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     let ttf = new Uint8Array(fe.write({ type: 'ttf' }));
     const ot = readTables(otf).tables, keep = {};
     for (const t of ['GSUB', 'GPOS', 'GDEF', 'COLR', 'CPAL', 'SVG ']) if (ot[t]) keep[t] = ot[t];
-    keep.post = makePostV2(names, project.italicAngle);
+    keep.post = makePostV2(outNames, project.italicAngle);
     ttf = setTables(ttf, keep);
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));
     patchVerticalMetrics(ttf, vmet);
