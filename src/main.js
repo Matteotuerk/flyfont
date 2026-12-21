@@ -196,7 +196,7 @@ window.addEventListener('ff-context', (e) => {
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
   /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
-  const layerOnly = d.where === 'layers'; const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
+  const layerOnly = d.where === 'layers' && !d.noColor; /* Filtermenü der Layers-Palette: nur die Optionen (Handbuch) */ const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
   if (LC && (layerOnly || gn.length)) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="ctxLayerCol"' + (layerOnly || d.alt ? '' : ' hidden') + '><div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
     const setL = (idx) => (d.where === 'font' ? editFont('Layer Color', (f) => { for (const n of gn) { const L = f.layer(n, app.master); if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
     [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => setL(idx));

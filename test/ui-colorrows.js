@@ -19,6 +19,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = await p.evaluate((k) => { const a = window.__ff.app; const g = a.font.glyph('A'); const FL = g.layers[a.master]; return { gone: !g.layers[k], n: (FL.assoc || []).length, name: FL.assoc && FL.assoc[0].name, sub: a.subLayer, rows: [...document.querySelectorAll('.layerRow.lyColor')].map((r) => r.textContent + (r.classList.contains('on') ? '*' : '')) }; }, key);
   chk(st.gone && st.n === 1 && st.name === 'Color 0', 'Ebene ist jetzt Farbebene „Color 0“ des Masters ' + JSON.stringify(st));
   chk(st.rows.length === 1 && /Color 0\*/.test(st.rows[0]), 'Layers-Liste zeigt die Farbebene eingerückt und aktiv');
+  // P-D33: Farbfeld rechts → Palettenfarbe wählen
+  await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams = (pj.customParams || []).concat([{ name: 'Color Palettes', value: [['255,0,0,255', '0,0,255,255']] }]); window.__ff.changed('layer'); }); await sleep(200);
+  const sw = await p.$('.layerRow.lyColor .clSw'); chk(!!sw, 'Farbfeld rechts vom Ebenennamen');
+  if (sw) { await sw.click(); await sleep(200); const its = await p.$$eval('#ctxMenu .mi', (els) => els.map((e) => e.textContent.trim())); chk(its.length >= 3, 'Palettenfarben zur Wahl ' + its.join('|'));
+    await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => /^1\s/.test(e.textContent.trim())).click()); await sleep(200);
+    chk(await p.evaluate(() => { const a = window.__ff.app; const X = a.font.layer('A', a.master).assoc[0]; return X.attr.colorPalette === 1 && X.name === 'Color 1'; }), 'Farbe 1 gesetzt, Ebene heißt „Color 1“'); }
+  const sigM = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .ctxHead')].filter((x) => !x.closest('[hidden]')).map((x) => x.textContent).join());
   // Farbebene per Kontextmenü in iColor wandeln
   const cr = await (await p.$('.layerRow.lyColor')).boundingBox();
   await p.mouse.click(cr.x + 20, cr.y + cr.height / 2, { button: 'right' }); await sleep(200);

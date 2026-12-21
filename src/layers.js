@@ -296,7 +296,7 @@ export function layerFilterMenu(x, y) {
     { label: 'Only Show Layers from Current Master', checked: !!S.lyOnlyCur, run: () => tog('lyOnlyCur') },
     { label: 'Hide Backup Layers', checked: !!S.lyHideBackup, run: () => tog('lyHideBackup') },
   ];
-  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
+  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y, noColor: true } }));
 }
 function initLayerGrip(sb) {
   sb.addEventListener('pointerdown', (e) => {

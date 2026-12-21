@@ -137,7 +137,12 @@ function onLayerRow(e) {
   e.preventDefault(); e.stopPropagation(); const m = r.dataset.cmaster, i = +r.dataset.ci; const n = activeGlyphName(); const FL = n && app.font.layer(n, m); const S = FL && (FL.assoc || [])[i]; if (!S) return;
   if (e.type === 'contextmenu') { const items = [...KINDS.map(([k, l]) => ({ label: l, checked: (k === 'cpal' && isColorLayer(S)) || (k === 'full' && +((S.attr || {}).color) === 1) || (k === 'svg' && /^SVG/.test(kindOf(S))) || (k === 'sbix' && /^iColor/.test(kindOf(S))), run: () => toColorKind(k, { master: m, i }) })), '-',
       { label: 'Delete Layer', run: () => { editFont('Delete Layer', (f) => { const L = f.layer(n, m); if (L && L.assoc) { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; } }); app.subLayer = null; changed('layer'); } }];
-    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: e.clientX, y: e.clientY } })); return; }
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: e.clientX, y: e.clientY, noColor: true } })); return; }
+  /* Handbuch: Farbfeld rechts vom Ebenennamen → Farbe aus der Palette wählen (oder * = Textfarbe) */
+  if (e.type === 'click' && e.target.closest('.clSw') && isColorLayer(S)) { const pals = getPalettes(app.font.project); const cur = colorIndexOf(S); const r = e.target.getBoundingClientRect();
+    const items = (pals[0] || []).map((c, k) => ({ label: k + '  ' + c.hex, checked: cur === k, run: () => setIdx(k) })).concat(['-', { label: '* (text color)', checked: cur === '*', run: () => setIdx('*') }]);
+    function setIdx(v) { editFont('Color Layer Color', (f) => { const L = f.layer(n, m); const X = L && (L.assoc || [])[i]; if (!X) return; X.attr = { ...(X.attr || {}), colorPalette: v }; X.name = 'Color ' + v; }); changed('layer'); }
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: r.left, y: r.bottom + 2, noColor: true } })); return; }
   if (!S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info');
   if (app.master !== m) { app.master = m; changed('master'); } app.subLayer = { name: n, master: m, i }; app.sel.clear(); changed('layer');
 }
