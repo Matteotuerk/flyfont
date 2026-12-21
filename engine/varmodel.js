@@ -129,3 +129,6 @@ export function sourceWeights(srcLocs, target, defIdx = 0) {
   cache.set(k, w);
   return w;
 }
+
+// Achsen-Zuordnung aus dem Parameterwert {Tag: {User: Design}}; Achsen ohne Eintrag behalten base
+export function mappingsFromParam(value, axes, base) { const out = (base || []).slice(); let any = false; (axes || []).forEach((ax, a) => { const m = value && value[ax.tag]; if (m && typeof m === 'object' && Object.keys(m).length) { out[a] = Object.keys(m).map((u) => [+u, +m[u]]).sort((x, y) => x[0] - y[0]); any = true; } }); return any || (base || []).length ? out : undefined; }

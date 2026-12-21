@@ -4,6 +4,7 @@
 import { app, changed } from './app.js';
 import { dialog } from './main.js';
 import { fiRender } from './fontinfo.js';
+export { mappingsFromParam } from '../engine/varmodel.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => v !== null && v !== undefined && v !== '' && !isNaN(+v);
@@ -37,8 +38,8 @@ export function recomputeAxisMappings(p) {
 }
 
 // Startzeilen je Achse: Parameter, sonst bisherige Zuordnung, sonst Master (extern bzw. Design-Wert)
-function rowsFor(p, a) {
-  const ax = p.axes[a]; const cp = amParam(p); const m = cp && cp.value && cp.value[ax.tag];
+function rowsFor(p, a, tgt) {
+  const ax = p.axes[a]; const cp = amParam(tgt || p); const m = cp && cp.value && cp.value[ax.tag];
   if (m && typeof m === 'object' && Object.keys(m).length) return Object.keys(m).map((u) => [+u, +m[u]]);
   const cur = p.axisMappings && p.axisMappings[a]; if (cur && cur.length) return cur.map((x) => x.slice());
   return fromMasters(p, a);
@@ -65,9 +66,9 @@ function drawGraph(cv, rows) {
   ctx.save(); ctx.translate(11, H - pad); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'left'; ctx.fillText(d0 + ' … ' + d1 + ' design', 0, 0); ctx.restore();
 }
 
-export async function openAxisMappings() {
+export async function openAxisMappings(tgt) { /* tgt: Variable-Font-Einstellung (eigene customParams) oder leer = ganze Schrift */
   const p = app.font && app.font.project; if (!p || !(p.axes || []).length) return;
-  const rows = p.axes.map((_, a) => rowsFor(p, a));
+  const rows = p.axes.map((_, a) => rowsFor(p, a, tgt));
   const body = () => '<div class="amWrap">' + p.axes.map((ax, a) => '<div class="amAxis" data-am-axis="' + a + '"><div class="amHead"><b>' + esc(ax.name) + '</b> <em>' + esc(ax.tag) + '</em>' +
     '<button class="pbtn" data-am-add="' + a + '" title="Add point">+ Point</button><button class="pbtn" data-am-masters="' + a + '" title="One point per master (external value → design value)">From Masters</button></div>' +
     '<div class="amRow"><canvas class="amCv" data-am-cv="' + a + '" width="220" height="150"></canvas><div class="amList"><div class="amTh"><span>User</span><span>Design</span><span></span></div>' +
@@ -75,7 +76,7 @@ export async function openAxisMappings() {
     '</div></div></div>').join('') + '<div class="hint">User values are what apps show on the slider; design values are the master coordinates. Leave an axis with fewer than two points to map it straight.</div></div>';
   const draw = () => document.querySelectorAll('[data-am-cv]').forEach((cv) => drawGraph(cv, rows[+cv.dataset.amCv]));
   const refresh = () => { document.querySelector('#dlgBody').innerHTML = body(); draw(); };
-  const pr = dialog('Axis Mappings', body(), [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove Mappings', value: 'remove' }, { label: 'OK', value: 'ok', primary: true }], {
+  const pr = dialog(tgt ? 'Axis Mappings – ' + (tgt.name || 'Variable Font') : 'Axis Mappings', body(), [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove Mappings', value: 'remove' }, { label: 'OK', value: 'ok', primary: true }], {
     onInput: (e) => { const t = e.target; const s = t.dataset.amU || t.dataset.amD; if (!s) return; const [a, k] = s.split(':').map(Number); rows[a][k][t.dataset.amU ? 0 : 1] = t.value; draw(); },
   });
   const B = document.querySelector('#dlgBody');
@@ -86,17 +87,18 @@ export async function openAxisMappings() {
   draw();
   const res = await pr; B.onclick = null;
   if (res !== 'ok' && res !== 'remove') return;
-  p.customParams = (p.customParams || []).filter((x) => !(x && x.name === 'Axis Mappings'));
+  const own = tgt || p; own.customParams = (own.customParams || []).filter((x) => !(x && x.name === 'Axis Mappings'));
   if (res === 'ok') {
     const v = {}; p.axes.forEach((ax, a) => { const r = rows[a].filter((x) => num(x[0]) && num(x[1])); if (r.length >= 2) { v[ax.tag] = {}; r.sort((x, y) => x[0] - y[0]).forEach(([u, d]) => { v[ax.tag][String(+u)] = +d; }); } });
-    if (Object.keys(v).length) p.customParams.push({ name: 'Axis Mappings', value: v });
+    if (Object.keys(v).length) own.customParams.push({ name: 'Axis Mappings', value: v });
   }
+  if (tgt) { changed && changed(); fiRender(); return; }
   if (res === 'remove') p.axisMappings = undefined;
   recomputeAxisMappings(p);
   changed && changed(); fiRender();
 }
 
 export function initAxisMap() {
-  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#fiAxMap')) { e.preventDefault(); openAxisMappings(); } });
+  document.addEventListener('click', (e) => { if (!e.target.closest) return; if (e.target.closest('#fiAxMap')) { e.preventDefault(); openAxisMappings(); return; } const b = e.target.closest('[data-vfmap]'); if (b) { e.preventDefault(); const v = (app.font.project.vfSettings || [])[+b.dataset.vfmap]; if (v) openAxisMappings(v); } });
   window.__ffAM = { openAxisMappings, recomputeAxisMappings, setExt };
 }
