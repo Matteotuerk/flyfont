@@ -6,6 +6,7 @@ import { svgOutlines, placeOutlines } from './importer.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
 import { glyphInfo } from '../engine/fontbuilder.js';
+import { TPL, guessMasters } from './sfsymbol.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -115,7 +116,39 @@ function exportIconSheet() {
   toast('Icon webfont: ' + s.files.map((x) => x.name).join(', ') + ' (' + s.icons.length + ' icons).', 'ok', 5000);
 }
 
+// ---- Symbol-Vorlage importieren (Gegenstück zu File › Export Symbol Template): Gruppen Ultralight-S/Regular-S/Black-S → Master ----
+const SYM_W = ['Ultralight', 'Regular', 'Black'];
+export function importSymbolText(text, name, map) {
+  const doc = new DOMParser().parseFromString(text, 'image/svg+xml'); if (doc.querySelector('parsererror')) throw new Error('No valid SVG found.');
+  const num = (id, k, def) => { const e = doc.getElementById(id); const v = e ? parseFloat(e.getAttribute(k)) : NaN; return isFinite(v) ? v : def; };
+  const base = num('Baseline-S', 'y1', TPL.base), cap = num('Capline-S', 'y1', TPL.cap); const root = doc.documentElement; const W0 = root.getAttribute('width') || TPL.w, H0 = root.getAttribute('height') || TPL.h;
+  const f = app.font; const done = [];
+  const order = SYM_W.filter((w) => w !== 'Regular').concat(['Regular']); // gleicher Master für mehrere Gewichte: Regular gewinnt
+  const res = [];
+  for (const w of order) { const grp = doc.getElementById(w + '-S'); const mname = map[w]; if (!grp || !mname) continue; const m = f.project.masters.find((x) => x.name === mname); if (!m) continue;
+    const out = svgOutlines('<svg xmlns="http://www.w3.org/2000/svg" width="' + W0 + '" height="' + H0 + '">' + new XMLSerializer().serializeToString(grp) + '</svg>');
+    const capH = +(m.capHeight ?? f.project.capHeight) || 700; const sc = (base - cap) / capH; if (!(sc > 0)) continue;
+    let lm = num('left-margin-' + w + '-S', 'x1', NaN), rm = num('right-margin-' + w + '-S', 'x1', NaN);
+    if (!isFinite(lm) || !isFinite(rm)) { let x0 = Infinity, x1 = -Infinity; for (const P of out.paths) for (const q of P.pts) { x0 = Math.min(x0, q.a[0]); x1 = Math.max(x1, q.a[0]); } const pad = 50 * sc; lm = x0 - pad; rm = x1 + pad; }
+    const tf = (p) => [Math.round(((p[0] - lm) / sc) * 100) / 100, Math.round(((base - p[1]) / sc) * 100) / 100];
+    const paths = out.paths.map((P) => ({ closed: P.closed !== false, pts: P.pts.map((q) => ({ a: tf(q.a), l: tf(q.l || q.a), r: tf(q.r || q.a), smooth: !!q.smooth })) })); // Spiegeln an y dreht die Richtung schon richtig herum
+    res.push({ master: mname, paths, width: Math.round((rm - lm) / sc) }); done.push(w);
+  }
+  if (!res.length) throw new Error('No symbol groups (Ultralight-S, Regular-S, Black-S) found in this file.');
+  editFont('Import Symbol Template', (F) => { const g = F.glyph(name) || F.addGlyph(name); for (const r of res) { const L = g.layers[r.master]; if (!L) continue; L.paths = r.paths; L.components = []; L.width = r.width; } });
+  return done;
+}
+async function importSymbolDlg() {
+  if (!app.font) return toast('Open or create a font first.', 'warn');
+  const file = await new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg'; inp.onchange = () => res(inp.files[0] || null); inp.click(); }); if (!file) return;
+  const ms = app.font.project.masters; const g = guessMasters(); const nm0 = file.name.replace(/\.svg$/i, '').replace(/[^A-Za-z0-9._-]+/g, '') || 'symbol';
+  const sel = (w) => '<label>' + w + '</label><select data-sfi="' + w + '"><option value="">– not imported –</option>' + ms.map((m) => '<option' + (m.name === g[w] ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select>';
+  const r = await dialog('Import Symbol Template', '<div class="ocGrid"><label>Glyph name</label><input id="sfiN" value="' + esc(nm0) + '">' + SYM_W.map(sel).join('') + '</div><p class="ocHint">Reads the size S symbols of a symbol template (Ultralight, Regular, Black) into the chosen masters. The template’s cap line is scaled to each master’s cap height; the margins become the sidebearings.</p>', [{ label: 'Cancel' }, { label: 'Import', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const map = {}; for (const w of SYM_W) map[w] = $('[data-sfi="' + w + '"]').value; const name = $('#sfiN').value.trim() || nm0;
+  try { const done = importSymbolText(await file.text(), name, map); toast('Imported ' + done.join(', ') + ' into “' + name + '”.', 'ok'); } catch (e) { toast(e.message, 'warn', 4000); }
+}
 export function registerIcons() {
+  cmd('importSymbolTemplate', 'File', 'Symbol Template (SVG)…', '', () => importSymbolDlg(), { enabled: () => !!app.font, syn: 'sf symbol svg template import ultralight regular black' });
   cmd('importIcons', 'File', 'Icons (SVG)…', '', () => importIconsDlg(), { enabled: () => !!app.font, syn: 'icon font svg import private use area pua ligature' });
   cmd('exportIconSheet', 'File', 'Export Icon Webfont…', '', exportIconSheet, { enabled: () => !!app.font, syn: 'icon font webfont css html cheat sheet woff' });
 }

@@ -64,7 +64,7 @@ export function setPrivateDict(cff, priv) {
 
 // Stämme pro Glyphe (einfaches Autohinting wie „Autohint“ in Glyphs): gegenläufige waagrechte bzw. senkrechte Kanten
 // paaren, die sich überlappen, und daraus nicht-überlappende hstem/vstem-Hinweise bilden.
-export function findStems(commands, maxStem) {
+export function findStems(commands, maxStem, overlap = false) {
   const hE = [], vE = []; let x = 0, y = 0, sx = 0, sy = 0;
   const addH = (yy, a, b, dir) => hE.push({ p: yy, a: Math.min(a, b), b: Math.max(a, b), dir });
   const addV = (xx, a, b, dir) => vE.push({ p: xx, a: Math.min(a, b), b: Math.max(a, b), dir });
@@ -99,15 +99,41 @@ export function findStems(commands, maxStem) {
     }
     cands.sort((a, b) => a.score - b.score);
     const chosen = [];
+    if (overlap) { // mit Hint-Ersetzung: Stämme dürfen sich überlappen, jede Kante nur einmal
+      const used = new Set(); for (const c of cands) { if (c.hi <= c.lo || used.has('l' + c.lo) || used.has('h' + c.hi) || chosen.some((s) => s.lo === c.lo && s.hi === c.hi)) continue; used.add('l' + c.lo); used.add('h' + c.hi); chosen.push(c); if (chosen.length >= 24) break; }
+    } else
     for (const c of cands) { if (c.hi <= c.lo) continue; if (chosen.some((s) => !(c.hi < s.lo || c.lo > s.hi))) continue; chosen.push(c); if (chosen.length >= 12) break; }
     return chosen.sort((a, b) => a.lo - b.lo);
   };
   return { h: pair(hE, 1), v: pair(vE, -1) };
 }
 // Charstring-Operationen (für den angepassten opentype.js-Schreiber): hstem/vstem mit relativen Werten
-export function stemOps(st, lsbShift = 0) {
+// Hint-Ersetzung (hintmask) wie beim Autohint von Glyphs/AFDKO: überlappende Stämme werden nie gleichzeitig aktiv.
+// Gibt null zurück, wenn sich keine Stämme überlappen (dann reichen hstem/vstem), sonst { masks: {Befehlsindex: [Bytes]} }.
+const lohi = (s) => [Math.min(s.lo, s.hi), Math.max(s.lo, s.hi)];
+export function hintMasks(commands, st) {
+  const all = st.h.map((s) => ({ s, d: 'h' })).concat(st.v.map((s) => ({ s, d: 'v' }))); const n = all.length; if (!n) return null;
+  const clash = (a, b) => { if (a.d !== b.d) return false; const [a0, a1] = lohi(a.s), [b0, b1] = lohi(b.s); return a0 <= b1 + 0.5 && b0 <= a1 + 0.5; };
+  let any = false; for (let i = 0; i < n && !any; i++) for (let j = i + 1; j < n; j++) if (clash(all[i], all[j])) { any = true; break; }
+  if (!any) return null;
+  const pts = commands.map((c) => (c.type === 'Z' ? null : [c.x, c.y]));
+  const needs = (i) => { const p = pts[i]; if (!p) return []; const o = []; all.forEach((h, k) => { const [a, b] = lohi(h.s); const v = h.d === 'h' ? p[1] : p[0]; if (Math.abs(v - a) < 1 || Math.abs(v - b) < 1) o.push(k); }); return o; };
+  const fits = (set, k) => !set.some((j) => clash(all[j], all[k]));
+  const masks = {}; let cur = null;
+  for (let i = 0; i < commands.length; i++) {
+    const nd = needs(i); if (cur && nd.every((k) => cur.includes(k))) continue;
+    // neue Maske: zuerst die hier nötigen Stämme, dann vorausschauend weitere, solange nichts kollidiert; alte ohne Konflikt bleiben
+    const set = []; for (const k of nd) if (fits(set, k)) set.push(k);
+    for (let j = i + 1; j < commands.length; j++) { let stop = false; for (const k of needs(j)) { if (set.includes(k)) continue; if (fits(set, k)) set.push(k); else stop = true; } if (stop) break; }
+    if (cur) for (const k of cur) if (!set.includes(k) && fits(set, k)) set.push(k);
+    for (let k = 0; k < n; k++) if (!set.includes(k) && fits(set, k) && !all.some((x, j) => j !== k && clash(x, all[k]))) set.push(k); // Stämme ohne Konflikt immer an
+    const bytes = new Array(Math.ceil(n / 8)).fill(0); for (const k of set) bytes[k >> 3] |= 0x80 >> (k & 7); masks[i] = bytes; cur = set;
+  }
+  return { masks };
+}
+export function stemOps(st, lsbShift = 0, hm = false) {
   const ops = [];
   const emit = (list, opName, opVal, shift) => { if (!list.length) return; let prev = 0; for (const s of list) { ops.push({ name: 'v', type: 'NUMBER', value: s.lo + shift - prev }); ops.push({ name: 'w', type: 'NUMBER', value: s.hi - s.lo }); prev = s.hi + shift; } ops.push({ name: opName, type: 'OP', value: opVal }); };
-  emit(st.h, 'hstem', 1, 0); emit(st.v, 'vstem', 3, lsbShift);
+  emit(st.h, hm ? 'hstemhm' : 'hstem', hm ? 18 : 1, 0); emit(st.v, hm ? 'vstemhm' : 'vstem', hm ? 23 : 3, lsbShift);
   return ops;
 }

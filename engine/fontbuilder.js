@@ -11,7 +11,7 @@ import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
-import { makePrivateDict, setPrivateDict, findStems, stemOps } from './pshint.js';
+import { makePrivateDict, setPrivateDict, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
 export { parseUFO, parseDesignspace, parseXMLPlist, readUFO } from './ufo.js';
@@ -1463,10 +1463,11 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (colorTables && !colorTables.v1) { font.tables.colr = colorTables.colr; font.tables.cpal = colorTables.cpal; }
 
   // Stämme pro Glyphe (wie „Autohint“ in Glyphs) direkt in die CFF-Charstrings
-  if (project.psHinting !== false) for (const og of otGlyphs) if (og.__manHints) { og.psHints = stemOps(og.__manHints); }
+  const withMasks = (og, st) => { const hm = og.path ? hintMasks(og.path.commands, st) : null; og.psHints = stemOps(st, 0, !!hm); if (hm) og.psMasks = hm.masks; };
+  if (project.psHinting !== false) for (const og of otGlyphs) if (og.__manHints) withMasks(og, og.__manHints);
   if (project.psHinting !== false && project.psStemHints !== false) {
     const maxStem = (+project.unitsPerEm || 1000) * 0.3; let nh = 0;
-    for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem); if (st.h.length || st.v.length) { og.psHints = stemOps(st); nh++; } }
+    for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
   let otf = new Uint8Array(font.toArrayBuffer());
@@ -1499,7 +1500,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       };
       const auto = measure();
       const sv = +vm('stemV') || auto.v, sh = +vm('stemH') || auto.h;
-      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh, stdVW: sv });
+      // alle Stämme aus Schriftinfo › Masters › Stems → StemSnapH/V (wie Glyphs), Werte für die Instanz interpoliert
+      const snap = { h: [], v: [] }; (project.stemDefs || []).forEach((sd, k) => { const tmp = '__stem' + k; const all = [project].concat(masters); for (const m of all) { const v = (m.stemValues || (m === project ? null : project.stemValues) || [])[k]; if (v !== undefined) m[tmp] = +v; }
+        const val = vm(tmp); for (const m of all) delete m[tmp]; if (val > 0) snap[sd.horizontal ? 'h' : 'v'].push(Math.round(val)); });
+      for (const [k, v] of [['h', sh], ['v', sv]]) if (v > 0 && !snap[k].includes(Math.round(v))) snap[k].unshift(Math.round(v));
+      const sortSnap = (a) => [...new Set(a)].sort((x, y) => x - y).slice(0, 12);
+      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }

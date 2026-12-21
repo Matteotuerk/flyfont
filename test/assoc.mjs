@@ -1,0 +1,5 @@
+import fs from 'fs'; import * as GW from '../engine/fontbuilder.js'; import { Font } from '../src/model.js'; import { buildGlyphsText, readBackgrounds, readLayers } from '../src/glyphsio.js';
+import { readAssocLayers } from '../src/colorfont.js'; import { readLayerExtras } from '../src/layerextras.js';
+for (const fp of process.argv.slice(2)) { const t0 = fs.readFileSync(fp, 'utf8'); const d = GW.parsePlist(t0); const f = Font.fromEngine(GW.parseGlyphsFile(d)); readLayers(d, f); readBackgrounds(d, f); try { readAssocLayers(d, f); readLayerExtras(d, f); } catch (e) { console.log(e.message); }
+  const t = buildGlyphsText(f); for (const k of ['sbixSize = 128', 'svg = 1', 'imagePath = files/Smily.svg', 'color = 1']) console.log(fp.split('/').pop(), k, (t0.split(k).length - 1), '→', (t.split(k).length - 1));
+  for (const g of f.glyphs) for (const [k, L] of Object.entries(g.layers)) if (L.meta || L.assoc) console.log(g.name, k, JSON.stringify(L.meta || {}).slice(0, 120), L.assoc ? L.assoc.map((e) => e.name + '/' + JSON.stringify(e.attr) + '/' + e.editable).join(';') : ''); }

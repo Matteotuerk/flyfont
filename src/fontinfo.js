@@ -127,6 +127,14 @@ function vmetricsSect(p, m, i) {
     '<label class="chk" title="Sets the OS/2 flag: apps use the typo values for line spacing (recommended)"><input type="checkbox" data-k="useTypoMetrics"' + (p.useTypoMetrics !== false ? ' checked' : '') + '> Use Typo Metrics</label></div>' +
     '<div class="hint">Grey numbers are calculated on export (typo = ascender/descender with a line gap to 120 %, hhea = typo with the gap on top, win = covers the tallest and deepest glyph). Type a number to set your own value for this master.</div>';
 }
+// Stems wie Glyphs: beliebig viele benannte waagrechte/senkrechte Stämme, Wert je Master (StemSnap beim Export)
+function stemsSect(p, m, i) {
+  const SD = p.stemDefs || []; if (!SD.length) return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiGrid">' + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div>';
+  const vals = m.stemValues || p.stemValues || []; const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal);
+  const val = (k) => (k === iH && m.stemH != null ? m.stemH : k === iV && m.stemV != null ? m.stemV : vals[k] ?? '');
+  return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiTable stems">' +
+    SD.map((st, k) => '<div class="fiTr"><span class="pill" title="' + (st.horizontal ? 'Horizontal stem' : 'Vertical stem') + (st.filter ? ' · ' + esc(st.filter) : '') + '">' + (st.horizontal ? '⇕ ' : '⇔ ') + '<input class="stemName" data-stem-name="' + k + '" value="' + esc(st.name) + '" spellcheck="false"></span><input data-m="' + i + '" data-f="stem:' + k + '" value="' + esc(val(k)) + '"><button class="pbtn" data-stem-del="' + k + '" title="Remove this stem (all masters)">−</button></div>').join('') + '</div>';
+}
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
   const side = sideList(p.masters.map((x) => ({ name: x.name, sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
@@ -136,7 +144,7 @@ function mastersPage(p) {
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => mf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (m.locs || [m.loc])[k] ?? m.loc)).join('') + '</div>' +
     sect('Metrics') + '<div class="fiTable met"><div class="fiTh"><span></span><span>Position</span><span>Overshoot</span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
-    sect('Stems') + '<div class="fiGrid">' + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div>' +
+    stemsSect(p, m, i) +
     vmetricsSect(p, m, i) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
   return '<div class="fiSplit">' + side + main + '</div>';
@@ -267,6 +275,14 @@ function bind() {
   root.querySelector('#fiHelp').onclick = async () => { const { dialog } = await import('./main.js'); const h = HELP[page] || []; dialog((PAGES.find((x) => x[0] === page) || [, ''])[1] + ' · Help', '<div class="fiHelpTxt">' + h.map((x) => '<p>' + x + '</p>').join('') + '</div>', [{ label: 'OK', primary: true }]); };
   root.querySelector('.shTabs').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) { page = b.dataset.page; cpPick = null; render(); } };
   root.ondblclick = (e) => { if (e.target.closest('[data-cp-sel]')) { const add = root.querySelector('.cpDesc [data-cp-pick]'); if (add && !add.disabled) add.click(); } };
+  if (!root._stems) root._stems = true, root.addEventListener('click', (e) => { const p = app.font.project; const add = e.target.closest('[data-stem-add]'), del = e.target.closest('[data-stem-del]'); if (!add && !del) return; e.stopPropagation();
+    if (!p.stemDefs || !p.stemDefs.length) { // bisherige zwei Felder in die Liste übernehmen
+      p.stemDefs = []; const has = (k) => p[k] != null || p.masters.some((x) => x[k] != null); if (has('stemV')) p.stemDefs.push({ name: 'Vertical', horizontal: false }); if (has('stemH')) p.stemDefs.push({ name: 'Horizontal', horizontal: true });
+      for (const m of p.masters) m.stemValues = p.stemDefs.map((x) => +((x.horizontal ? m.stemH ?? p.stemH : m.stemV ?? p.stemV) || 0)); }
+    if (add) { const h = add.dataset.stemAdd === 'h'; const n = p.stemDefs.filter((x) => x.horizontal === h).length; p.stemDefs.push({ name: (h ? 'hStem' : 'vStem') + n, horizontal: h }); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); while (m.stemValues.length < p.stemDefs.length) m.stemValues.push(0); } }
+    if (del) { const k = +del.dataset.stemDel; const sd = p.stemDefs[k]; const first = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal) === k; p.stemDefs.splice(k, 1); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); m.stemValues.splice(k, 1); if (first) { const nk = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal); const key = sd.horizontal ? 'stemH' : 'stemV'; if (nk >= 0) m[key] = m.stemValues[nk]; else delete m[key]; } } if (!p.stemDefs.length) delete p.stemDefs; }
+    delete p.stemValues; changed('font'); render(); }, true);
+  if (!root._stemName) root._stemName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-stem-name]'); if (!t) return; const sd = (app.font.project.stemDefs || [])[+t.dataset.stemName]; if (sd && t.value.trim()) { sd.name = t.value.trim(); changed('font'); } }, true);
   if (!root._cpEdit) root._cpEdit = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-edit]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); if (!inp) return;
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
@@ -317,6 +333,8 @@ function bind() {
     if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
       if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; const b = root.querySelector('[data-sel-m="' + t.dataset.m + '"] b'); if (b) b.textContent = nn; }
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = m.locs || [m.loc]; l[k] = +t.value; m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; }
+      else if (f.startsWith('stem:')) { const k = +f.slice(5); const SD = p.stemDefs || []; const v = (m.stemValues || p.stemValues || []).slice(); while (v.length < SD.length) v.push(0); v[k] = +t.value || 0; m.stemValues = v;
+        if (SD[k] && SD.findIndex((x) => x.horizontal === SD[k].horizontal) === k) { if (t.value === '') delete m[SD[k].horizontal ? 'stemH' : 'stemV']; else m[SD[k].horizontal ? 'stemH' : 'stemV'] = +t.value; } }
       else if (f.startsWith('z_')) { m.zones = Object.assign(zonesOf(p, m.name), m.zones || {}); m.zones[f.slice(2)] = +t.value || 0; if (m.zones.xHeight) m.overshoot = Math.abs(m.zones.xHeight); }
       else { if (t.value === '') delete m[f]; else if (!isNaN(+t.value)) m[f] = +t.value; } }
     if (t.dataset.vf != null) { const v = p.vfSettings[+t.dataset.vf], f = t.dataset.f; if (f === 'active') v.active = t.checked; else if (f === 'name') v.name = t.value; else if (f === 'params') v.customParams = t.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i2 = l.indexOf('='); const n = (i2 < 0 ? l : l.slice(0, i2)).trim(); const val = i2 < 0 ? '' : l.slice(i2 + 1).trim(); return { name: n, value: /^-?\d+(\.\d+)?$/.test(val) ? +val : val }; }); return; }

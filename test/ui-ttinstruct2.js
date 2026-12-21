@@ -1,0 +1,38 @@
+// TrueType Interpolate und Delta: anlegen, als TTInterpolate/TTDelta speichern und laden, Bytecode SRP1/SRP2/IP und DELTAP1
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = require('fs'); const { execFileSync } = require('child_process');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'R.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
+  let ok = true; p.setDefaultTimeout(15000); const chk = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) ok = false; };
+  await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(200);
+  const sel = (keys) => p.evaluate((keys) => { const a = window.__ff.app; a.sel.clear(); for (const k of keys) a.sel.add('n:' + k[0] + ':' + k[1]); window.__ff.changed('sel'); }, keys);
+  const ext = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.master); const all = []; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => all.push([ci, i, q.a[1]]))); all.sort((x, y) => x[2] - y[2]); return { lo: all[0], hi: all[all.length - 1], mid: all.find((x) => x[2] > all[0][2] + 100 && x[2] < all[all.length - 1][2] - 100) }; });
+  await sel([ext.lo, ext.hi]); await p.evaluate(() => { window.__ff.runCmd('addTTAnchor'); }); await sleep(100);
+  await sel([ext.hi, ext.mid, ext.lo]); await p.evaluate(() => { window.__ff.runCmd('addTTInterpolate'); }); await sleep(100);
+  await sel([ext.mid]); await p.evaluate(() => { window.__ff.runCmd('addTTDelta'); }); await sleep(300);
+  await p.evaluate(() => { document.getElementById('tdPpem').value = 12; document.getElementById('tdShift').value = -0.25; }); await p.click('#dlgBtns [data-i="1"]'); await sleep(200);
+  const h = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.filter((x) => x.tt); });
+  const ip = h.find((x) => x.tt === 'ip'), de = h.find((x) => x.tt === 'delta');
+  chk(ip && ip.h && JSON.stringify(ip.p) === JSON.stringify(ext.mid.slice(0, 2)) && JSON.stringify(ip.o) === JSON.stringify(ext.lo.slice(0, 2)), 'Interpolate: mittlerer Punkt zwischen den äußeren ' + JSON.stringify(ip));
+  chk(de && de.h && de.d[12] === -0.25, 'Delta bei 12 ppem −0,25 px ' + JSON.stringify(de));
+  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/type = TTInterpolate;/.test(txt) && /type = TTDelta;/.test(txt) && /other1 = /.test(txt), 'als TTInterpolate/TTDelta gespeichert');
+  await p.evaluate((t) => window.__ff.openText(t, 'R2.glyphs'), txt); await sleep(300);
+  chk(JSON.stringify(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.filter((x) => x.tt); })) === JSON.stringify(h), 'wieder geladen gleich');
+  await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(200);
+  await p.evaluate(() => { window.__dl = []; const o = URL.createObjectURL; URL.createObjectURL = (bl) => { window.__dl.push(bl); return o(bl); }; window.__ff.runCmd('export'); }); await sleep(400);
+  await p.evaluate(() => { document.querySelector('[data-ex-tab="otf"]').click(); document.querySelector('[name="exFl"][value="ttf"]').checked = true; const h = document.querySelector('#exH'); if (!h.checked) h.click(); const c = document.querySelector('#exC'); if (c.checked) c.click(); const d = document.querySelector('#exD'); if (d && d.checked) d.click(); });
+  await p.click('#dlgBtns [data-i="1"]'); for (let i = 0; i < 40; i++) { await sleep(250); if (await p.evaluate(() => window.__dl.length)) break; } await sleep(300);
+  const bytes = await p.evaluate(async () => Array.from(new Uint8Array(await window.__dl[0].arrayBuffer())));
+  fs.writeFileSync('/tmp/ffshots/tti2.ttf', Buffer.from(bytes));
+  chk(await p.evaluate(async (a) => { try { const ff = new FontFace('TTI2', new Uint8Array(a)); await ff.load(); return true; } catch (e) { return false; } }, bytes), 'Browser lädt die Schrift (OTS)');
+  const py = "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/tti2.ttf')\ng=f['glyf']['a']\nprint(g.program.getAssembly())";
+  const out = execFileSync('/tmp/ttfa/v/bin/python', ['-c', py]).toString(); console.log(out.trim().replace(/\n/g, ' '));
+  chk(/SRP1\[ ?\]/.test(out) && /SRP2\[ ?\]/.test(out) && /IP\[ ?\]/.test(out), 'Bytecode SRP1/SRP2/IP');
+  chk(/DELTAP1\[ ?\]/.test(out) && /IUP\[0\][\s\S]*DELTAP1/.test(out), 'DELTAP1 nach IUP');
+  await p.evaluate(() => { window.__ff.app.settings.ttView = { on: true, ppem: 12, mode: 'gray' }; window.__ff.changed('view'); }); await sleep(300); await p.screenshot({ path: '/tmp/ffshots/ttinstruct2.png' });
+  chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
+  console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
+})();
