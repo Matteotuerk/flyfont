@@ -14,7 +14,7 @@ import { openFontInfo } from './fontinfo.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { toolReset } from './tools.js';
 import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
-import { openKerning, adjustKern, setKern } from './kerning.js';
+import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.js';
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
@@ -236,17 +236,18 @@ function renderInfo() {
   const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
   const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
+  const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || val;
   const sub2 = (k, val) => (shownKey(app.font, name, app.master, k) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
   let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
-  html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
+  html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null || !kLe ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + (shownKey(app.font, name, app.master, 'lsb') ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
     '<span class="ib-mx"><input id="ib_rsb" class="' + (shownKey(app.font, name, app.master, 'rsb') ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
-    '<input id="ib_kr" class="ib-k" value="' + (kR == null ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
+    '<input id="ib_kr" class="ib-k" value="' + (kR == null || !kRe ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
     '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
@@ -315,7 +316,7 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
-  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
