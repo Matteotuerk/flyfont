@@ -592,3 +592,15 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #infoBox input.key.stale { color: #d23c3c; }
 .ib-upd { border: 0; background: #fdeaea; color: #d23c3c; border-radius: 4px; font-size: 11px; line-height: 1; padding: 2px 4px; margin-left: 2px; cursor: pointer; }
 .ib-upd:hover { background: #f9d4d4; }
+#findIns { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); z-index: 8; width: 320px; background: #fff; border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 8px 28px rgba(40,80,150,.14); font-size: 13px; }
+#findIns .fiHd { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 4px; }
+#findIns .fiScope { display: inline-flex; gap: 2px; background: #eef3fb; border-radius: 6px; padding: 2px; }
+#findIns .fiScope button { border: 0; background: transparent; font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 4px; color: inherit; }
+#findIns .fiScope button.on { background: #fff; box-shadow: 0 0 0 1px #d6deea; }
+#findIns input { width: calc(100% - 20px); margin: 4px 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; outline: 0; }
+#findIns input:focus { border-color: var(--acc); }
+#findIns ul { list-style: none; margin: 0; padding: 4px 6px; max-height: 260px; overflow: auto; }
+#findIns li { display: flex; justify-content: space-between; padding: 3px 7px; border-radius: 5px; cursor: default; user-select: none; }
+#findIns li em { font-style: normal; color: var(--mut); font-size: 11px; }
+#findIns li.on { background: var(--accSoft); color: var(--accInk); }
+#findIns .fiFt { padding: 4px 10px 8px; font-size: 11px; }
