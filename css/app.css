@@ -562,3 +562,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .fitCur { text-align: center; font-size: 11px; margin: 2px 0 4px; }
 .tMetric select { width: 100%; font-size: 11px; margin: 4px 0 2px; }
 .tOrigin button.dim { opacity: 0.35; }
+.fiSideList button.dropAt { box-shadow: inset 0 2px 0 var(--acc, #2f6fdf); }
+.fiSideList button.dragging { opacity: .5; }
+.verStep { border: 0; background: none; color: var(--accInk); cursor: pointer; padding: 0 2px; font-size: 10px; }
