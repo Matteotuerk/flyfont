@@ -18,5 +18,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const y = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a[1]; });
     chk(want ? y === xh : y !== xh, (want ? 'rastet ein' : 'bleibt frei') + ' bei ' + off + ' px, Raster ' + grid + ': y=' + y + ' (x-Höhe ' + xh + ')');
   }
+  { // Umschalt waagrecht nahe der Linie: y bleibt, kein Springen auf die Linie
+    await p.evaluate((xh) => { const a = window.__ff.app; a.font.project.gridSpacing = 1; const L = a.font.layer('A', a.master); L.paths = [{ closed: false, pts: [{ a: [100, xh - 4], l: [100, xh - 4], r: [100, xh - 4] }, { a: [300, 100], l: [300, 100], r: [300, 100] }] }]; a.sel.clear(); window.__ff.changed(); }, xh); await sleep(100);
+    const sc = await p.evaluate((xh) => window.__ff.screenOf([100, xh - 4]), xh);
+    await p.mouse.move(sc[0], sc[1]); await p.mouse.down(); await p.keyboard.down('Shift');
+    for (const [x, yy] of [[20, -3], [50, 2], [90, -5], [120, -2]]) { await p.mouse.move(sc[0] + x, sc[1] + yy, { steps: 3 }); }
+    await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100);
+    const q = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a; });
+    chk(q[1] === xh - 4 && q[0] > 100, 'Umschalt waagrecht bleibt waagrecht trotz Magnet: ' + q.join(','));
+    // Umschalt senkrecht rastet weiter ein
+    await p.mouse.move(sc[0] + 0, sc[1]); const s2 = await p.evaluate(() => { const a = window.__ff.app; const q = a.font.layer('A', a.master).paths[0].pts[0].a; return window.__ff.screenOf(q); });
+    await p.mouse.move(s2[0], s2[1]); await p.mouse.down(); await p.keyboard.down('Shift'); await p.mouse.move(s2[0] + 1, s2[1] - 2, { steps: 3 }); await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100);
+    const q2 = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a; });
+    chk(q2[1] === xh && q2[0] === q[0], 'Umschalt senkrecht rastet an der Linie ein: ' + q2.join(','));
+  }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
 })();
