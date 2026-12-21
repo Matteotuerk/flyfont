@@ -1,6 +1,7 @@
 // Ductus – TrueType-Autohinting mit dem externen Programm ttfautohint (GPL, darum nicht eingebaut:
 // die Windows-App ruft das separat installierte Programm auf). Window › TrueType Autohint… stellt es ein,
 // der Export (TTF und Webfont) hintet dann jede statische TrueType-Datei damit.
+import { applyTTTables } from './ttasm.js';
 import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { exportFonts } from './io.js';
 import { makeWOFF } from '../engine/fontbuilder.js';
@@ -53,19 +54,28 @@ export function buildOptions(v, rest) {
 export async function ttfaVersion(exe) { const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.'); return inv('ttfautohint_version', { exe: exe || null }); }
 export async function ttfaRun(bytes, opts) {
   const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.');
-  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || null, args: splitArgs(opts || ''), font: Array.from(bytes) });
+  // Glyphs-Parameter „TTFAutohint control instructions“ (Text, eine Anweisung je Zeile) → Steuerdatei für ttfautohint (-m)
+  const c = (app.font.project.customParams || []).find((x) => x && x.name === 'TTFAutohint control instructions' && !x.disabled); const control = c ? [].concat(c.value).join('\n') : null;
+  const bp = (app.font.project.customParams || []).find((x) => x && x.name === 'TTFAutohint binary path' && !x.disabled); /* Glyphs-Parameter: eigenes ttfautohint */
+  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || (bp ? String(bp.value) : null), args: splitArgs(opts || ''), font: Array.from(bytes), control });
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
 
 // Nach dem Export: statische TrueType-Dateien (auch WOFF) hinten
-export async function postExport(res, opts) { return sbixPostExport(manualTT(await ttfaPost(res, opts), opts), opts); }
+export async function postExport(res, opts) { return sbixPostExport(ttTables(manualTT(await ttfaPost(res, opts), opts), opts), opts); }
+// Glyphs-Parameter fpgm/prep Table Assembly, cvt Table in die TrueType-Dateien (nicht nach ttfautohint)
+function ttTables(res, opts) {
+  if (res.ttfAutohinted || opts.variable) return res;
+  for (const f of res.files) { const isT = /\.ttf$/i.test(f.name); if (!isT) continue; try { const nb = applyTTTables(f.data, !!res.ttInstructed); if (nb !== f.data) { f.data = nb; const w = res.files.find((x) => x.name === f.name.replace(/\.ttf$/i, '.woff')); if (w) w.data = makeWOFF(nb); } } catch (e) { (res.warnings = res.warnings || []).push('TrueType tables: ' + e.message); } }
+  return res;
+}
 // Eigene TrueType-Anweisungen (Path › Add TrueType Stem/Align), wenn ttfautohint nicht gelaufen ist
 /* „Export TrueType Hints“ = 0 in der Schrift oder der (ersten) Instanz: keine TrueType-Anweisungen */
 const ttOff = (opts) => [app.font.project.customParams, opts.instances && opts.instances[0] && opts.instances[0].customParams].some((l) => (l || []).some((c) => c && !c.disabled && c.name === 'Export TrueType Hints' && (c.value === false || !+c.value)));
 function manualTT(res, opts) {
   if (ttOff(opts) || res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
   if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
-  const master = opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name) ? opts.instances[0].name : app.font.masters[0];
+  const master = app.font.hintMaster(); /* Glyphs: Hints aus dem ersten Master bzw. „Get Hints From Master“, per Punktreihenfolge auf jede Instanz übertragen */
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
   const done = new Map(); for (const f of ttfs) { const r = instructTTF(f.data, master); (res.warnings = res.warnings || []).push(...(r.warnings || [])); if (r.n) done.set(f.name.replace(/\.ttf$/i, ''), r.bytes); res.ttInstructed = (res.ttInstructed || 0) + r.n; }
   for (const f of res.files) { const h = done.get(f.name.replace(/\.(ttf|woff)$/i, '')); if (!h) continue; if (/\.ttf$/i.test(f.name)) f.data = h; else if (/\.woff$/i.test(f.name)) f.data = makeWOFF(h); }

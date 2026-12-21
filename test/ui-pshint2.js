@@ -32,8 +32,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const py = `from fontTools.ttLib import TTFont
 from fontTools.pens.recordingPen import RecordingPen
 f=TTFont('/tmp/ffshots/hm.otf'); cff=f['CFF '].cff; td=cff.topDictIndex[0]; cs=td.CharStrings; pr=td.Private
-for n in ['hmtest','hmman']:
-  c=cs[n]; c.decompile(); pen=RecordingPen(); cs[n].draw(pen)
+cm=f.getBestCmap()
+for n,u in [('hmtest',0xE100),('hmman',0xE101)]:
+  gn=cm[u]; c=cs[gn]; c.decompile(); pen=RecordingPen(); cs[gn].draw(pen)
   print(n, 'hintmask' in c.program, 'hstemhm' in c.program, len(pen.value))
 print('snapH', getattr(pr,'StemSnapH',None), 'StdHW', getattr(pr,'StdHW',None))
 bad=0
