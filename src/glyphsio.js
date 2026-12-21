@@ -7,6 +7,7 @@ import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
+import { quadOfSeg } from './quadratic.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const same = (a, b) => Math.abs(a[0] - b[0]) < 0.001 && Math.abs(a[1] - b[1]) < 0.001;
@@ -24,16 +25,20 @@ export function shapeToPath(sh) {
   for (const n of nodes) {
     if (n.t[0] === 'o') { off.push([n.x, n.y]); continue; }
     const p = { a: [n.x, n.y], l: [n.x, n.y], r: [n.x, n.y], smooth: n.t.endsWith('s') }; if (n.d) nodeDataIn(p, n.d);
-    if (off.length >= 2) { if (pts.length) { pts[pts.length - 1].r = off[0]; p.l = off[off.length - 1]; } else { lead = off; p.l = off[off.length - 1]; } }
+    if (off.length >= 2 && n.t[0] === 'q' && pts.length) { const el = (a, q) => [a[0] + (q[0] - a[0]) * 2 / 3, a[1] + (q[1] - a[1]) * 2 / 3]; let prev = pts[pts.length - 1]; /* TrueType: gedachte Mittelpunkte zwischen Off-Curves */
+      for (let j = 0; j < off.length - 1; j++) { const m = [(off[j][0] + off[j + 1][0]) / 2, (off[j][1] + off[j + 1][1]) / 2]; const mp = { a: m, l: el(m, off[j]), r: el(m, off[j + 1]), smooth: true }; prev.r = el(prev.a, off[j]); pts.push(mp); prev = mp; }
+      p.l = el(p.a, off[off.length - 1]); }
+    else if (off.length >= 2) { if (pts.length) { pts[pts.length - 1].r = off[0]; p.l = off[off.length - 1]; } else { lead = off; p.l = off[off.length - 1]; } }
     else if (off.length === 1) { const prev = pts[pts.length - 1]; if (prev) { prev.r = [prev.a[0] + (off[0][0] - prev.a[0]) * 2 / 3, prev.a[1] + (off[0][1] - prev.a[1]) * 2 / 3]; p.l = [p.a[0] + (off[0][0] - p.a[0]) * 2 / 3, p.a[1] + (off[0][1] - p.a[1]) * 2 / 3]; } }
     pts.push(p); off = [];
   }
   if (closed && pts.length) {
     if (lead) pts[pts.length - 1].r = lead[0];
     if (off.length >= 2) { pts[pts.length - 1].r = off[0]; pts[0].l = off[off.length - 1]; }
+    else if (off.length === 1) { const a = pts[pts.length - 1], b = pts[0], q = off[0]; a.r = [a.a[0] + (q[0] - a.a[0]) * 2 / 3, a.a[1] + (q[1] - a.a[1]) * 2 / 3]; b.l = [b.a[0] + (q[0] - b.a[0]) * 2 / 3, b.a[1] + (q[1] - b.a[1]) * 2 / 3]; } /* quadratisch über den Start */
     pts.unshift(pts.pop()); // Glyphs: letzter Knoten = Startpunkt
   }
-  const P = { closed, pts }; if (+sh.locked) P.locked = true; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; return P;
+  const P = { closed, pts }; if (nodes.some((x) => x.t[0] === 'q')) P.quad = true; if (+sh.locked) P.locked = true; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; return P;
 }
 // Knoten-Daten (name, userData) bleiben erhalten; Super-Smooth (G2, Stern-Punkt) als userData-Merker
 const G2KEY = 'com.ductus.superSmooth';
@@ -42,15 +47,16 @@ function nodeDataOut(p) { if (!p.nd && !p.g2) return null; const d = p.nd ? JSON
 // ---- Pfad → Knoten ----
 export function pathToShape(P) {
   const pts = P.pts, n = pts.length, nodes = [];
-  const kind = (p, curve) => (curve ? 'c' : 'l') + (p.smooth ? 's' : '');
+  const kind = (p, curve) => (curve ? (curve === 'q' ? 'q' : 'c') : 'l') + (p.smooth ? 's' : '');
+  const qOf = (prev, p) => P.quad && quadOfSeg(prev.a, prev.r, p.l, p.a); /* TrueType-Kurve: ein Off-Curve-Punkt (quadratic.js) */
   const T = (x, y, k, p) => { const d = p && nodeDataOut(p); return d ? T0(x, y, k, d) : T0(x, y, k); };
   if (P.closed) {
-    for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
+    for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; let curve = !same(prev.r, prev.a) || !same(p.l, p.a); const q = curve && qOf(prev, p); if (q) { curve = 'q'; nodes.push(T(r3(q[0]), r3(q[1]), 'o')); } else if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
     return withAttr(P, { closed: 1, nodes });
   }
   if (!n) return withAttr(P, { closed: 0, nodes });
   nodes.push(T(r3(pts[0].a[0]), r3(pts[0].a[1]), 'l', pts[0]));
-  for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
+  for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; let curve = !same(prev.r, prev.a) || !same(p.l, p.a); const q = curve && qOf(prev, p); if (q) { curve = 'q'; nodes.push(T(r3(q[0]), r3(q[1]), 'o')); } else if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
   return withAttr(P, { closed: 0, nodes });
 }
 // Strich-Attribute (Kontur) wie Glyphs 3 vor closed/nodes

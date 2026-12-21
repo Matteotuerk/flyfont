@@ -2,6 +2,7 @@
 // mit Auswahl (nur gewählte Pfade), ohne Auswahl (ganze Ebene), in der Übersicht für alle gewählten Glyphen,
 // „for all Masters“ (Strg+Alt+Umschalt+R / +T) und Runden aufs Raster.
 import { app, editLayer, editFont, toast, cmd, cmdById, curTab } from './app.js';
+import { pathToQuadratic, pathToCubic } from './quadratic.js';
 import * as GW from '../engine/fontbuilder.js';
 import { gridStep } from './textline.js';
 import { compMatrix, transformPath, clone as cloneM, reversePath } from './model.js';
@@ -34,8 +35,17 @@ export function runPathCommand(c, allMasters) {
   toast(label + ': ' + n + ' layer(s)' + (ns.length > 1 ? ' in ' + ns.length + ' glyphs' : '') + '.', 'ok', 2500);
 }
 
+// Path › Other › Convert to Quadratic / Cubic (quadratic.js): ausgewählte Pfade, sonst alle; in der Übersicht alle gewählten Glyphen
+function convertCurves(fn, label) {
+  const ns = names(); if (!ns.length) { toast('Select glyphs first.', 'info'); return; }
+  const conv = (L, sel) => { const pick = sel ? new Set([...sel].filter((k) => k[0] === 'n').map((k) => +k.split(':')[1])) : new Set(); let n = 0; L.paths = L.paths.map((P, ci) => { if (pick.size && !pick.has(ci)) return P; if (!P.pts.some((q, i) => i || P.closed)) return P; n++; return fn(P); }); return n; };
+  if (!isFont()) { let n = 0; editLayer(label, (L) => { n = conv(L, app.sel); }); app.sel.clear(); toast(label + ': ' + n + ' path(s).', 'ok', 2200); return; }
+  let n = 0; editFont(label, (f) => { for (const nm of ns) { const L = f.layer(nm, app.master); if (L && L.paths.length) n += conv(L, null); } });
+  toast(label + ': ' + n + ' path(s) in ' + ns.length + ' glyph(s).', 'ok', 2500);
+}
 export function initPathPlus() {
   const en = () => names().length > 0;
+  for (const [id, fn, lab] of [['toQuadratic', pathToQuadratic, 'Convert to Quadratic'], ['toCubic', pathToCubic, 'Convert to Cubic']]) { const x = cmdById.get(id); if (!x) continue; delete x.todo; delete x.disabledMsg; x.enabled = en; x.run = () => convertCurves(fn, lab); }
   for (const [id, c] of [['correctDirection', 'direction'], ['tidy', 'tidy'], ['addExtremes', 'extremes']]) { const x = cmdById.get(id); if (x) { x.run = () => runPathCommand(c, false); x.enabled = en; } }
   // Glyphs: ⌘⌥⇧R = Correct Path Direction for all Masters (Reverse Contours hat dort kein Kürzel)
   const rev = cmdById.get('reverse'); if (rev && rev.keys === 'Ctrl+Alt+Shift+R') rev.keys = '';
