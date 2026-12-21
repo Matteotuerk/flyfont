@@ -42,6 +42,11 @@ bp=BoundsPen(f.getGlyphSet()); f.getGlyphSet()['a'].draw(bp); print('W', round(b
   fs.writeFileSync('/tmp/ffshots/hmt.ttf', Buffer.from(tb));
   const o2 = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/hmt.ttf')\nprint(list(f['cvt '].values[:2]), ' '.join(f['fpgm'].program.getAssembly()).replace('\\t',' '), '|', ' '.join(f['prep'].program.getAssembly()[-4:]), '|', f['maxp'].maxFunctionDefs)"]).toString().trim(); console.log(o2);
   chk(/^\[10, 20\]/.test(o2) && /FDEF/.test(o2) && /ENDF/.test(o2) && /CALL/.test(o2.split('|')[1]) && /\| 1$/.test(o2), 'cvt Table zuerst, fpgm/prep aus Assembly, maxFunctionDefs');
+  // Autohint für mehrere Glyphen aus der Schriftübersicht (TT und PS)
+  await p.evaluate(() => { window.__ff.runCmd('fontTab'); }); await sleep(200);
+  const mh = await p.evaluate(() => { const a = window.__ff.app; const f = a.font; for (const n of ['A', 'a']) f.layer(n, a.master).hints = []; a.fontSel = new Set(['A', 'a']); window.__ff.runCmd('ttAutohintGlyphs'); const t = ['A', 'a'].map((n) => (f.layer(n, a.master).hints || []).filter((h) => h.tt).length);
+    window.__ff.runCmd('psAutohintGlyphs'); const ps = ['A', 'a'].map((n) => (f.layer(n, a.master).hints || []).filter((h) => !h.tt && !h.ghost).length); return { t, ps }; });
+  chk(mh.t.every((x) => x > 0) && mh.ps.every((x) => x > 0), 'TT- und PS-Autohint für alle gewählten Glyphen ' + JSON.stringify(mh));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
