@@ -131,25 +131,37 @@ async function saveMacroAsScript() {
 
 // ---------- Plugin Manager ----------
 const EXAMPLE_FILTER = '#MenuTitle: Offset Outlines Example\n# Example filter: moves the outlines of the selected glyphs.\nfrom GlyphsApp import *\nfrom GlyphsApp.plugins import *\n\nclass MoveOutlines(FilterWithDialog):\n    dialogFields = [(\'dx\', \'Move X\', 10), (\'dy\', \'Move Y\', 0)]\n\n    def settings(self):\n        self.menuName = Glyphs.localize({\'en\': \'Move Outlines\'})\n\n    def filter(self, layer, inEditView, customParameters):\n        layer.applyTransform((1, 0, 0, 1, customParameters.get(\'dx\', 10), customParameters.get(\'dy\', 0)))\n';
-let pmTab = 'plugins';
+let pmTab = 'plugins', pmQuery = '', pmState = 'all'; const pmUpdates = new Map();
+function pmApplyFilter(box) { const q = pmQuery.trim().toLowerCase(); let n = 0; box.querySelectorAll('.pmRow[data-pm-text]').forEach((r) => { const show = (!q || r.dataset.pmText.includes(q)) && (pmState === 'all' || r.dataset.pmState === pmState); r.hidden = !show; if (show) n++; }); let e = box.querySelector('.pmNone'); if (!e) { e = document.createElement('div'); e.className = 'pmEmpty pmNone'; e.textContent = 'Nothing matches.'; const l = box.querySelector('.pmList'); if (l) l.appendChild(e); } e.hidden = !!n || !box.querySelector('.pmRow[data-pm-text]'); }
+export { pmUpdates };
 export async function openPluginManager(tab) {
   if (tab) pmTab = tab;
   [scripts, plugins] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
   const dis = app.settings.disabledPlugins || [];
-  const row = (kind, f, extra) => '<div class="pmRow"><div class="pmName"><b>' + esc(kind === 'Plugins' ? (pluginClasses(f.code).map((c) => c.menuName).join(', ') || f.name) : titleOf(f)) + '</b><em>' + esc(f.name) + '</em></div>' + (extra || '') + '<button class="btn" data-pm-del="' + esc(kind + '|' + f.name) + '">Remove</button></div>';
+  const src = app.settings.pmSources || {};
+  const row = (kind, f, extra) => { const title = kind === 'Plugins' ? (pluginClasses(f.code).map((c) => c.menuName).join(', ') || f.name) : titleOf(f); const doc = docOf(f); const key = kind + '|' + f.name; const up = pmUpdates.get(key);
+    return '<div class="pmRow" data-pm-text="' + esc((title + ' ' + f.name + ' ' + doc + ' ' + (src[key] || '')).toLowerCase()) + '" data-pm-state="' + (kind === 'Plugins' && dis.includes(f.name) ? 'off' : 'on') + '"><div class="pmName"><b>' + esc(title) + '</b><em>' + esc(f.name) + (doc ? ' · ' + esc(doc.split('\n')[0]) : '') + (src[key] ? ' · <span title="' + esc(src[key]) + '">from URL</span>' : '') + '</em></div>' + (up ? '<button class="btn primary" data-pm-update="' + esc(key) + '" title="A newer version is available at the link it was installed from">Update</button>' : '') + (extra || '') + '<button class="btn" data-pm-del="' + esc(key) + '">Remove</button></div>'; };
   const tabs = [['plugins', 'Plugins'], ['scripts', 'Scripts'], ['modules', 'Modules']];
   let body = '<div class="seg pmTabs">' + tabs.map(([k, l]) => '<button class="segB' + (pmTab === k ? ' on' : '') + '" data-pm-tab="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (pmTab !== 'modules') body += '<div class="pmFilter"><input id="pmSearch" placeholder="Search name, description, link…" spellcheck="false" value="' + esc(pmQuery) + '">' + (pmTab === 'plugins' ? '<select id="pmState"><option value="all">All</option><option value="on"' + (pmState === 'on' ? ' selected' : '') + '>Active</option><option value="off"' + (pmState === 'off' ? ' selected' : '') + '>Inactive</option></select>' : '') + (Object.keys(src).some((k) => k.startsWith(pmTab === 'plugins' ? 'Plugins|' : 'Scripts|')) ? '<button class="btn" data-pm-check>Check for Updates</button>' : '') + '</div>';
   if (pmTab === 'plugins') body += '<div class="pmList">' + (plugins.map((f) => row('Plugins', f, '<label class="chk"><input type="checkbox" data-pm-on="' + esc(f.name) + '"' + (dis.includes(f.name) ? '' : ' checked') + '> Active</label>')).join('') || '<div class="pmEmpty">No plugins installed yet.</div>') + '</div><div class="pmActs"><button class="btn" data-pm-install="Plugins">Install from File…</button><button class="btn" data-pm-url="Plugins">Install from URL…</button><button class="btn" data-pm-example>Add Example Filter</button>' + (tauri() ? '<button class="btn" data-pm-folder="Plugins">Open Plugins Folder</button>' : '') + '</div><div class="hint">A plugin is a Python file with a class based on FilterWithoutDialog, FilterWithDialog or GeneralPlugin (module GlyphsApp.plugins). Filters appear at the end of the Filter menu.</div>';
   if (pmTab === 'scripts') body += '<div class="pmList">' + (scripts.map((f) => row('Scripts', f)).join('') || '<div class="pmEmpty">No scripts yet. Write one in Window › Macro Panel and choose “Save as Script…”, or import .py files.</div>') + '</div><div class="pmActs"><button class="btn" data-pm-install="Scripts">Import Scripts…</button><button class="btn" data-pm-url="Scripts">Install from URL…</button><button class="btn" data-pm-folder="Scripts">Open Scripts Folder</button></div><div class="hint">Scripts appear at the end of the Script menu; a first line “#MenuTitle: Name” sets the menu name, folders become submenus.</div>';
   if (pmTab === 'modules') body += '<div class="pmList">' + ((app.settings.pyModules || []).map((m) => '<div class="pmRow"><div class="pmName"><b>' + esc(m) + '</b><em>installed when Python starts</em></div><button class="btn" data-pm-mod-del="' + esc(m) + '">Remove</button></div>').join('') || '<div class="pmEmpty">No extra Python modules.</div>') + '</div><div class="pmActs"><input id="pmMod" placeholder="Module name from PyPI, e.g. fontTools" spellcheck="false"><button class="btn" data-pm-mod-add>Add Module</button></div>' +
     '<label class="fl">Python runtime folder (optional)<input id="pmBase" value="' + esc(app.settings.pyodideBase || '') + '" placeholder="' + esc(PYODIDE_CDN) + '" spellcheck="false"></label><div class="hint">Only pure-Python modules work. Python is loaded the first time a script runs (from the internet unless a folder is set).</div>';
   const pr = dialog('Plugin Manager', '<div class="pm">' + body + '</div>', [{ label: 'Done', primary: true }], { onInput: (e) => { if (e.target.id === 'pmBase') { app.settings.pyodideBase = e.target.value.trim(); saveSettings(); } } });
   const box = document.querySelector('.pm'); if (!box) return pr;
+  pmApplyFilter(box);
+  box.addEventListener('input', (e) => { if (e.target.id === 'pmSearch') { pmQuery = e.target.value; pmApplyFilter(box); } });
+  box.addEventListener('change', (e) => { if (e.target.id === 'pmState') { pmState = e.target.value; pmApplyFilter(box); } });
   box.addEventListener('click', async (e) => {
     const t = e.target; const D = t.dataset || {};
     if (D.pmTab) { document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(D.pmTab), 30); return; }
-    if (D.pmDel) { const [kind, name] = D.pmDel.split('|'); await store.remove(kind, name); await reloadScripts(true); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
+    if (D.pmDel) { const [kind, name] = D.pmDel.split('|'); await store.remove(kind, name); if (app.settings.pmSources && app.settings.pmSources[D.pmDel]) { delete app.settings.pmSources[D.pmDel]; saveSettings(); } pmUpdates.delete(D.pmDel); await reloadScripts(true); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
     if (D.pmInstall) { const kind = D.pmInstall; const files = await pickPy(); for (const f of files) await store.write(kind, f.name, await f.text()); if (files.length) { await reloadScripts(true); toast(files.length + ' file(s) installed.', 'ok'); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); } return; }
+    if (D.pmCheck != null) { t.disabled = true; t.textContent = 'Checking…'; let n = 0; for (const [key, u] of Object.entries(app.settings.pmSources || {})) { const [kind, name] = key.split('|'); const f = (kind === 'Plugins' ? plugins : scripts).find((x) => x.name === name); if (!f) continue;
+        try { const res = await fetch(u, { cache: 'no-store' }); if (!res.ok) continue; const code = await res.text(); if (code !== f.code) { pmUpdates.set(key, code); n++; } else pmUpdates.delete(key); } catch (er) { /* offline */ } }
+      toast(n ? n + ' update' + (n === 1 ? '' : 's') + ' available.' : 'Everything is up to date.', n ? 'info' : 'ok'); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
+    if (D.pmUpdate) { const [kind, name] = D.pmUpdate.split('|'); const code = pmUpdates.get(D.pmUpdate); if (code != null) { await store.write(kind, name, code); pmUpdates.delete(D.pmUpdate); await reloadScripts(true); toast('Updated “' + name + '”.', 'ok'); } document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
     if (D.pmUrl) { const kind = D.pmUrl; document.querySelector('#dlgBtns .primary').click(); setTimeout(() => installFromURL(kind), 30); return; }
     if (D.pmExample != null) { await store.write('Plugins', 'MoveOutlines.py', EXAMPLE_FILTER); await reloadScripts(true); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
     if (D.pmFolder) { if (!(await store.openFolder(D.pmFolder))) toast('In the browser version, scripts are stored inside the browser. Use “Import…” and “Remove” here to manage them.', 'info', 5000); return; }
@@ -166,7 +178,7 @@ async function installFromURL(kind) {
   if (r !== 'ok') { openPluginManager(); return; }
   const u = rawURL(document.getElementById('pmUrlIn').value || ''); if (!/^https:\/\/.+\.py(\?.*)?$/i.test(u)) { toast('Please give an https link to a .py file.', 'warn'); openPluginManager(); return; }
   try { const res = await fetch(u); if (!res.ok) throw new Error('HTTP ' + res.status); const code = await res.text(); const name = decodeURIComponent(u.split('?')[0].split('/').pop());
-    await store.write(kind, name, code); await reloadScripts(true); toast('Installed “' + name + '”.', 'ok'); }
+    await store.write(kind, name, code); app.settings.pmSources = Object.assign({}, app.settings.pmSources, { [kind + '|' + name]: u }); saveSettings(); await reloadScripts(true); toast('Installed “' + name + '”.', 'ok'); }
   catch (e) { toast('Could not download: ' + e.message, 'err', 5000); }
   openPluginManager();
 }
@@ -187,4 +199,4 @@ export function initUserScripts() {
   addToMenu('Script', ['reloadScripts']);
   setTimeout(() => { reloadScripts(true).catch(() => {}); }, 0);
 }
-if (typeof window !== 'undefined') window.__ffus = { store, reloadScripts, openMacroPanel, openPluginManager, pluginClasses, fieldsOf, runPython, titleOf, rawURL, runScriptFile: (n) => runScriptFile(n) };
+if (typeof window !== 'undefined') window.__ffus = { pmUpdates, store, reloadScripts, openMacroPanel, openPluginManager, pluginClasses, fieldsOf, runPython, titleOf, rawURL, runScriptFile: (n) => runScriptFile(n) };

@@ -330,7 +330,7 @@ function drawActive(it, T) {
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)], A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
-    const on = app.sel.has('g:' + k); ctx.strokeStyle = on ? C.sel : 'rgba(26,150,140,0.85)'; ctx.lineWidth = on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    const on = app.sel.has('g:' + k), hot = ui.drag && ui.drag.gSnap === 'l' + k; ctx.strokeStyle = on || hot ? C.sel : 'rgba(26,150,140,0.85)'; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; /* eingerastet: kräftig */ ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
     if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
@@ -642,7 +642,10 @@ function selectDown(e, p, sp) {
   // Ziehen-Varianten wie Glyphs: Alt = Punkt gleitet / Griffwinkel bleibt / Duplikat; Strg+Alt = Nudge bzw. Gegengriff gleich lang
   const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
   const curveSeg = h.type === 'seg' && !isLine(segOf(L.paths[h.ci], h.i));
-  if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
+  /* wie Glyphs: Alt-Ziehen an einer bestehenden Auswahl (mehrere Punkte, ganzer Pfad, Komponente) dupliziert sie */
+  const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))));
+  if (dupSel) mode = 'dup';
+  else if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
@@ -685,7 +688,8 @@ function altSegClick(h, shift) {
 function altSegStart(d) {
   const L = activeLayer(), h = d.h, Pp = L.paths[h.ci], n = Pp.pts.length;
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
-  if (!isLine(segOf(Pp, h.i))) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n)); startMove(d.start, 'segKeep', { ci: h.ci, i: h.i, t: h.t }, before); }
+  const whole = Pp.pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i)); /* ganze Form markiert: Alt-Ziehen dupliziert auch an einer Kurve */
+  if (!isLine(segOf(Pp, h.i)) && !whole) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n)); startMove(d.start, 'segKeep', { ci: h.ci, i: h.i, t: h.t }, before); }
   else { if (!Pp.pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i))) { app.sel.clear(); Pp.pts.forEach((_, i) => app.sel.add('n:' + h.ci + ':' + i)); } duplicateSel(L); startMove(d.start, 'dup', null, before); ui.drag.label = 'Duplicate'; }
   changed('sel');
 }
@@ -704,6 +708,23 @@ function magnetY(d, dv) {
   d.magY = by;
   return best == null || Math.abs(best) < 1e-9 ? dv : [dv[0], dv[1] + best];
 }
+/* Einrasten an Hilfslinien (juju: eigener Schalter, unabhängig vom Metrik-Magnet) */
+export function snapGuides() { const L = activeLayer(); const out = []; if (app.settings.guideSnap !== true || app.settings.showGuides === false) return out;
+  ((L && L.guides) || []).forEach((g, k) => out.push({ g, id: 'l' + k })); ((((app.font && app.font.project.masterGuides) || {})[app.master]) || []).forEach((g, k) => out.push({ g, id: 'm' + k })); return out; }
+function guideSnapDv(d, dv, axis) {
+  d.gSnap = null; const gs = snapGuides(); if (!gs.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null;
+  for (const k of app.sel) { const s2 = k.split(':'); let q = null;
+    if (s2[0] === 'n') { const o = d.orig.paths[+s2[1]] && d.orig.paths[+s2[1]].pts[+s2[2]]; q = o && o.a; }
+    else if (s2[0] === 'a') { const o = (d.orig.anchors || [])[+s2[1]]; q = o && [o.x, o.y]; }
+    if (!q) continue; const x = q[0] + dv[0], y = q[1] + dv[1];
+    for (const { g, id } of gs) { const a = (+g.angle || 0) * Math.PI / 180, nx = -Math.sin(a), ny = Math.cos(a); const dist = (x - g.x) * nx + (y - g.y) * ny; if (Math.abs(dist) > tol) continue;
+      let c = [-dist * nx, -dist * ny];
+      if (axis === 'x') { if (Math.abs(nx) < 1e-6) continue; c = [-dist / nx, 0]; if (Math.abs(c[0]) > tol) continue; }
+      if (axis === 'y') { if (Math.abs(ny) < 1e-6) continue; c = [0, -dist / ny]; if (Math.abs(c[1]) > tol) continue; }
+      if (d.magY != null && Math.abs(c[1]) > 1e-9) continue; /* Metriklinie hat schon eingerastet: Hilfslinie darf y nicht mehr ändern */
+      const m = Math.hypot(c[0], c[1]); if (best == null || m < best.m) best = { m, c, id }; } }
+  if (!best) return dv; d.gSnap = best.id; return [dv[0] + best.c[0], dv[1] + best.c[1]];
+}
 // gleicher Magnet für neue Punkte des Zeichenstifts
 function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const y of snapYs()) if (Math.abs(y - p[1]) <= tol && (b == null || Math.abs(y - p[1]) < Math.abs(b - p[1]))) b = y; return b == null ? p : [p[0], b]; }
 function moveDrag(d, p, shift) {
@@ -718,6 +739,7 @@ function moveDrag(d, p, shift) {
   if (d.noSnap) compSnapOff();
   if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
+  d.gSnap = null; if (!d.handleKey && !d.noSnap && app.settings.guideSnap === true) dv = guideSnapDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Einrasten an Hilfslinien (eigener Schalter) */
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];
@@ -996,6 +1018,16 @@ function scaleDrag(d, p, e) {
   const px = hx + p[0] - d.start[0], py = hy + p[1] - d.start[1];
   let sx = fx == null || Math.abs(hx - ox) < 1e-6 ? 1 : (px - ox) / (hx - ox), sy = fy == null || Math.abs(hy - oy) < 1e-6 ? 1 : (py - oy) / (hy - oy);
   if (e.shiftKey) { if (fx == null) sx = sy; else if (fy == null) sy = sx; else { const m = Math.abs(sx) > Math.abs(sy) ? sx : sy; sx = sy = m; } }
+  d.magY = null; d.gSnap = null;
+  if (!e.ctrlKey) { /* Einrasten beim Skalieren am Rahmen: bewegte Kante an Metriklinien/Overshoot (Snap) und an Hilfslinien (eigener Schalter) – juju */
+    const tol = MAGNET_PX / curTab().view.s, gsn = snapGuides();
+    const ys = (app.settings.metricMagnet !== false ? snapYs().map((v) => ({ v, id: null })) : []).concat(gsn.filter((o) => Math.abs(((+o.g.angle || 0) % 180 + 180) % 180) < 1e-6).map((o) => ({ v: o.g.y, id: o.id })));
+    const xs = gsn.filter((o) => Math.abs(((+o.g.angle || 0) % 180 + 180) % 180 - 90) < 1e-6).map((o) => ({ v: o.g.x, id: o.id }));
+    const fit = (vals, lo, hi, o, sc) => { let best = null; for (const E of [lo, hi]) { if (Math.abs(E - o) < 1e-6) continue; const cur = o + (E - o) * sc; for (const t of vals) { const dd = t.v - cur; if (Math.abs(dd) <= tol && (best == null || Math.abs(dd) < Math.abs(best.dd))) best = { dd, s: (t.v - o) / (E - o), v: t.v, id: t.id }; } } return best; };
+    const by = fy == null ? null : fit(ys, b.y0, b.y1, oy, sy), bx = fx == null ? null : fit(xs, b.x0, b.x1, ox, sx);
+    if (e.shiftKey) { const pk = by && (!bx || Math.abs(by.dd) <= Math.abs(bx.dd)) ? by : bx; if (pk) { sx = sy = pk.s; if (pk === by) { if (pk.id == null) d.magY = pk.v; else d.gSnap = pk.id; } else d.gSnap = pk.id; } }
+    else { if (by) { sy = by.s; if (by.id == null) d.magY = by.v; else d.gSnap = by.id; } if (bx) { sx = bx.s; d.gSnap = bx.id; } }
+  }
   d.sc = [sx, sy];
   const g = gridStep(); const S = (q) => [round(ox + (q[0] - ox) * sx, g), round(oy + (q[1] - oy) * sy, g)]; const Sf = (q) => [ox + (q[0] - ox) * sx, oy + (q[1] - oy) * sy];
   const L = activeLayer(); L.paths = clone(d.orig.paths); L.anchors = clone(d.orig.anchors); L.components = clone(d.orig.components);

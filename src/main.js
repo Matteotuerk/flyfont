@@ -1,6 +1,7 @@
 // Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
+import { drawColorGlyph } from './colorfont.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
@@ -66,6 +67,7 @@ const hasGlyph = () => !!activeGlyphName() && !!app.font.glyph(activeGlyphName()
 
 // =============== Werkzeuge ===============
 const ICON = {
+  infoPanel: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="3.5" width="14" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="5.5" y="11" width="9" height="3.2" rx="1" fill="currentColor"/></svg>',
   pencil: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 16 L5 12 L13.5 3.5 L16.5 6.5 L8 15 Z M12 5 L15 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   shape: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="3" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12.5" cy="12.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
   pivot: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M16 9.5 A6 6 0 1 0 10.5 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.2 13.4 L10.5 16 L13.4 18.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.3V7.6M10 12.4V13.7M6.3 10H7.6M12.4 10H13.7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
@@ -142,7 +144,9 @@ window.addEventListener('ff-open', (e) => openEdit(e.detail.names, e.detail.newT
 // =============== Ansicht-Knöpfe ===============
 function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
-  $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) : '';
+  /* wie Glyphs: ⓘ oben links öffnet die Schriftinfo; Info-Feld bzw. Glyph-Info hat einen eigenen Schalter */
+  const fi = '<button class="vbtn" data-cmd="fontInfo" data-tip="Font Info – font name, masters, exports" data-key="' + keyOf('fontInfo') + '">' + ICON.info + '</button>';
+  $('#viewBtns').innerHTML = isFont() ? fi + b('g', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Show glyph info (bottom left)', ICON.infoPanel) : isEdit() ? fi + b('g', 'toggleInfo', app.settings.infoBox, 'Show info box', ICON.infoPanel) : fi;
   /* Glyphs 4: Palettenknopf oben rechts, Vorschau-Auge unten links */ $('#sideBtnBox').innerHTML = isEdit() || isFont() ? b('s', 'toggleSidebar', app.settings.sidebar, 'Palette (sidebar)', ICON.side) : ''; $('#pvEye').classList.toggle('on', !!app.settings.preview);
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
   $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
@@ -469,7 +473,8 @@ function drawPreview() {
   const ox = base + (t.pvPan || 0), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
   pvHits = items.map((it) => { const a = ox + it.x * s, b = ox + (it.x + it.w) * s; return PO.flipH ? { x0: w - b, x1: w - a, name: it.name } : { x0: a, x1: b, name: it.name }; });
   ctx.save(); previewMirror(ctx, w / 2, h / 2);
-  ctx.beginPath(); for (const it of items) { for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
+  const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
+  ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
   if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#7fa8ff' : '#2f6fdf'; ctx.fill('nonzero'); }
   ctx.restore();
@@ -992,6 +997,7 @@ function registerCommands() {
   const fg = () => app.font.layer(activeGlyphName(), app.master);
   cmd('bgClear', 'Path', 'Clear Background', '', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Clear Background', (L) => { delete L.background; }); app.bgEdit = was; app.sel.clear(); }, { enabled: () => E() && !!(fg() && fg().background) });
   cmd('metricMagnet', 'View', 'Snap Points to Metric Lines', '', () => { app.settings.metricMagnet = app.settings.metricMagnet === false; saveSettings(); { const b = document.querySelector('#btnMagnet'); if (b) b.classList.toggle('on', app.settings.metricMagnet !== false); } toast(app.settings.metricMagnet === false ? 'Points no longer snap to the metric lines.' : 'Points snap to the metric lines and overshoot edges (14 px).', 'ok', 1800); }, { checked: () => app.settings.metricMagnet !== false, syn: 'magnet einrasten metric lines baseline x-height' });
+  cmd('guideSnap', 'View', 'Snap to Guides', '', () => { app.settings.guideSnap = app.settings.guideSnap !== true; saveSettings(); { const b = document.querySelector('#btnGuideSnap'); if (b) b.classList.toggle('on', app.settings.guideSnap === true); } toast(app.settings.guideSnap ? 'Points and the selection frame snap to guides.' : 'No snapping to guides.', 'ok', 1800); }, { checked: () => app.settings.guideSnap === true, syn: 'guides hilfslinien einrasten snap magnet' });
   cmd('toggleSmooth', 'Path', 'Toggle Corner / Smooth', 'Enter', toggleSmooth, { enabled: S, when: 'edit' });
   cmd('toggleSmoothKeep', '', 'Toggle Corner / Smooth (keep shape)', 'Alt+Enter', () => editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const q = L.paths[ci].pts[i]; q.smooth = !q.smooth; } }), { enabled: S, when: 'edit' });
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
@@ -1147,7 +1153,7 @@ export const MENU_SPEC = {
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
   Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'forceExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', 'pathMask', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
-  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled', 'shapeOrder'],
+  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'guideSnap', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
   Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
@@ -1311,17 +1317,19 @@ async function offsetCurveDlg() {
   const L0 = activeLayer(); if (!L0 || !L0.paths.length) return toast('This layer has no paths to offset.', 'warn');
   const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: false, cap: 0 }, app.settings.offsetCurve || {});
   const only = (() => { const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; })();
-  const before = clone(L0.paths);
-  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
+  const before = clone(L0.paths); let lockOC = st.lock != null ? !!st.lock : st.v === '' || st.v == null; /* Schloss wie Glyphs: H gilt für beide */
+  const LOCK_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocL').classList.contains('on') ? '' : $('#ocV').value.trim(), lock: $('#ocL').classList.contains('on'), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
   const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; $('#ocC').disabled = !o.stroke; $('#ocK').disabled = o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
-  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><input type="number" id="ocV" value="' + st.v + '" placeholder="same">' +
+  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><div class="ocV"><input type="number" id="ocV" value="' + (lockOC ? st.h : st.v) + '"' + (lockOC ? ' disabled' : '') + '><button type="button" id="ocL" class="ocLock' + (lockOC ? ' on' : '') + '" title="Lock: use the horizontal value for both directions">' + LOCK_SVG + '</button></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
     '<label>Cap Style</label><select id="ocC">' + [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']].map(([k, l]) => '<option value="' + k + '"' + (+st.cap === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label></div>' +
     '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';
-  setTimeout(preview, 30);
+  setTimeout(() => { preview(); const lb = $('#ocL'); if (!lb) return; const sync = () => { const on = lb.classList.contains('on'); $('#ocV').disabled = on; if (on) $('#ocV').value = $('#ocH').value; };
+    lb.onclick = () => { lb.classList.toggle('on'); sync(); preview(); }; $('#ocH').addEventListener('input', sync); }, 30);
   const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { onInput: () => { $('#ocPv').textContent = $('#ocP').value + ' %'; preview(); } });
   const o = $('#ocH') ? read() : st; L0.paths = before; drawEdit();
   if (r !== 'ok') return;
@@ -1468,7 +1476,7 @@ function renderStatus() {
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
-  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : ''; }
 }

@@ -237,11 +237,13 @@ function lineX(p1, p2, p3, p4) { const d1 = sub(p2, p1), d2 = sub(p4, p3); const
 // ---------------- Cursivy ----------------
 // Schrägstellen mit Kurvenkorrektur: Rundungen werden um ihren Mittelpunkt zusätzlich gedreht (wie eine geschriebene Kursive),
 // Stämme bleiben gerade. angle in Grad, origin y (Standard halbe x-Höhe). strength 0..1 (Anteil der Drehung statt Scherung).
-export function cursivyPaths(paths, angle, oy = 0, strength = 0.5) {
-  const t = Math.tan((angle * Math.PI) / 180); const rot = Math.atan(t) * strength;
+// stem (optional, Stammdicke des Masters): schmale Formen in Stammbreite drehen nicht mit, breite Rundungen voll (wie Glyphs, das die Stems nutzt).
+export function cursivyPaths(paths, angle, oy = 0, strength = 0.5, stem = 0) {
+  const t = Math.tan((angle * Math.PI) / 180);
   const shear = (p) => [p[0] + (p[1] - oy) * t, p[1]];
   return paths.map((P) => {
-    const out = copyPath(P);
+    const out = copyPath(P); let x0 = Infinity, x1 = -Infinity; for (const q of P.pts) { x0 = Math.min(x0, q.a[0]); x1 = Math.max(x1, q.a[0]); }
+    const w = x1 - x0; const k = stem > 0 && w > 0 ? Math.max(0, Math.min(1, (w - 1.2 * stem) / (1.8 * stem))) : 1; const rot = Math.atan(t) * strength * k;
     out.pts.forEach((q, i) => {
       const o = P.pts[i]; const A = shear(o.a);
       // Griffe: waagrechte Griffe (an senkrechten Extrempunkten) zusätzlich drehen, damit die Rundung schräg „mitläuft“

@@ -19,6 +19,19 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => { const ta = document.getElementById('feaCode'); const i = ta.value.indexOf('sub a by b'); ta.focus(); ta.setSelectionRange(i, i); ta.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await sleep(120);
   const bar2 = await F(() => { const b2 = document.getElementById('feaNoteBar'); return { t: b2.dataset.tag, u: b2.querySelector('a').href }; });
   ok(bar2.t === 'ss01' && /features_pt#tag-ss01---ss20$/.test(bar2.u), 'Cursor in ss01: Leiste folgt ' + JSON.stringify(bar2));
+  /* eigene Snippets: Auswahl sichern, wieder einfügen, löschen; .plist lesen */
+  await F(() => { const ta = document.getElementById('feaCode'); const i = ta.value.indexOf('sub f i by f_i;'); ta.focus(); ta.setSelectionRange(i, i + 'sub f i by f_i;'.length); }); await sleep(50);
+  await p.click('#feaSnip'); await sleep(120);
+  await p.click('#snipTitle'); await p.keyboard.type('f-i'); await p.keyboard.press('Enter'); await sleep(120);
+  ok(await F(() => (window.__ff.app.settings.feaSnippets || []).some((x) => x.title === 'f-i' && x.code === 'sub f i by f_i;')), 'Auswahl als eigenes Snippet gesichert');
+  await F(() => { const ta = document.getElementById('feaCode'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }); await p.click('#feaSnip'); await sleep(120);
+  ok(await F(() => /My Snippets/.test(document.getElementById('feaSnipMenu').textContent)), 'Menü zeigt „My Snippets“');
+  await F(() => document.querySelector('[data-snip-own="0"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))); await sleep(100);
+  ok(await F(() => (document.getElementById('feaCode').value.match(/sub f i by f_i;/g) || []).length === 2), 'eigenes Snippet eingefügt');
+  await p.click('#feaSnip'); await sleep(120); await F(() => document.querySelector('[data-snip-del="0"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))); await sleep(100);
+  ok(await F(() => !(window.__ff.app.settings.feaSnippets || []).length), 'Snippet gelöscht');
+  await p.keyboard.press('Escape').catch(() => {});
+  ok(await F(() => { const l = window.__ffSnip.parseSnippetPlist('<?xml version="1.0"?><plist version="1.0"><array><dict><key>title</key><string>Kern</string><key>code</key><string>pos A V -50;</string></dict></array></plist>'); const d = window.__ffSnip.parseSnippetPlist('<plist><dict><key>Zwei</key><string>sub a by b;</string></dict></plist>'); return l[0].title === 'Kern' && l[0].code === 'pos A V -50;' && d[0].title === 'Zwei'; }), 'Snippet-.plist (Liste und Wörterbuch) gelesen');
   await F(() => document.getElementById('sheet').click()); await sleep(150);
   /* .glyphs hin und zurück */
   const back = await F(async () => { const t = window.__ff.glyphsText(); const s = typeof t === 'string' ? t : t.text; window.__ff.app.font.project.featureNotes = null; await window.__ff.openText(s, 'n.glyphs'); await new Promise((r) => setTimeout(r, 300)); return { has: /notes = "?Nur f-Ligaturen/.test(s), n: window.__ff.app.font.project.featureNotes }; });

@@ -46,3 +46,32 @@ export function applyTTTables(bytes, instructed) {
     up(14, 2); up(16, 16); up(18, 64); up(20, defs); up(24, 256); up(26, Math.max(f.length, (tables.prep || []).length)); }
   return writeTables(flavor, tables);
 }
+// Disassembler (Gegenstück zu assemble): Bytes → Listing in derselben Schreibweise, damit importierte TrueType-Tabellen als Parameter erhalten bleiben
+const NAME = {}; for (const k in OPS) { const nb = BITS[k] || 0; for (let v = 0; v < (1 << nb); v++) NAME[OPS[k] + v] = nb ? k + '[' + (nb === 1 ? String(v) : v.toString(2).padStart(nb, '0')) + ']' : k; }
+for (let n = 1; n <= 8; n++) { NAME[0xb0 + n - 1] = 'PUSHB[' + (n - 1) + ']'; NAME[0xb8 + n - 1] = 'PUSHW[' + (n - 1) + ']'; }
+for (let v = 0; v < 32; v++) { NAME[0xc0 + v] = 'MDRP[' + v.toString(2).padStart(5, '0') + ']'; NAME[0xe0 + v] = 'MIRP[' + v.toString(2).padStart(5, '0') + ']'; }
+export function disassemble(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []); const out = []; let i = 0, ind = 0;
+  const line = (s) => out.push('  '.repeat(Math.max(0, ind)) + s);
+  while (i < b.length) {
+    const op = b[i++];
+    if (op === 0x40 || op === 0x41 || (op >= 0xb0 && op <= 0xbf)) { const w = op === 0x41 || op >= 0xb8; const n = op === 0x40 || op === 0x41 ? b[i++] : (op & 7) + 1; const vals = [];
+      for (let k = 0; k < n && i < b.length; k++) { if (w) { let v = (b[i] << 8) | b[i + 1]; if (v > 32767) v -= 65536; vals.push(v); i += 2; } else vals.push(b[i++]); }
+      line((w ? 'PUSHW[ ] ' : 'PUSHB[ ] ') + vals.join(' ')); continue; }
+    const nm = NAME[op]; if (!nm) { line('/* unknown 0x' + op.toString(16) + ' */'); continue; }
+    if (nm === 'EIF' || nm === 'ENDF' || nm === 'ELSE') ind--;
+    line(nm);
+    if (nm === 'IF' || nm === 'FDEF' || nm === 'IDEF' || nm === 'ELSE') ind++;
+  }
+  return out.join('\n');
+}
+// Beim Öffnen einer TrueType-Schrift: fpgm, prep und cvt als Parameter übernehmen (Handbuch F88)
+export function ttTablesToParams(tables) {
+  const cps = []; const u8 = (t) => (t instanceof Uint8Array ? t : t && t.buffer ? new Uint8Array(t.buffer, t.byteOffset, t.byteLength) : null);
+  const fp = u8(tables.fpgm), pp = u8(tables.prep), cv = u8(tables['cvt ']);
+  if (fp && fp.length) cps.push({ name: 'fpgm Table Assembly', value: disassemble(fp) });
+  if (pp && pp.length) cps.push({ name: 'prep Table Assembly', value: disassemble(pp) });
+  if (cv && cv.length >= 2) { const vals = []; for (let i = 0; i + 1 < cv.length; i += 2) { let v = (cv[i] << 8) | cv[i + 1]; if (v > 32767) v -= 65536; vals.push(v); } cps.push({ name: 'cvt Table', value: '(' + vals.join(', ') + ')' }); }
+  return cps;
+}
+if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { TTASM: { assemble, disassemble } });

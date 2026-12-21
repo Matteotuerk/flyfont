@@ -94,7 +94,7 @@ evHooks.activeOver.push((ctx, it, T, L) => {
   // global guides (per master), red like Glyphs
   if (app.settings.showGuides !== false) (((app.font.project.masterGuides || {})[app.master]) || []).forEach((gd, k) => {
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)]; const A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
-    const on = sel.kind === 'mg' && sel.k === k; ctx.strokeStyle = on ? '#2f6fdf' : COL.guideG; ctx.lineWidth = on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    const on = sel.kind === 'mg' && sel.k === k, hot = (evApi.uiState().drag || {}).gSnap === 'm' + k; ctx.strokeStyle = on || hot ? '#2f6fdf' : COL.guideG; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
     ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.stroke();
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });

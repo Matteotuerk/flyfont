@@ -8,6 +8,7 @@ import { tracePath } from './geom.js';
 import { masterLocs } from './layers.js';
 import { glyphAt } from './vfpreview.js';
 import { vertMetrics } from './scripts.js';
+import { drawColorGlyph } from './colorfont.js';
 
 let el = null;
 const S = () => { const s = (app.settings.textPreview = app.settings.textPreview || { text: 'Hamburgefonstiv', size: 48, master: '', invert: false });
@@ -117,7 +118,7 @@ function insertPattern(i) {
 function source(font, m) {
   if (/^i:\d+$/.test(m)) { const ins = (font.project.instances || [])[+m.slice(2)]; const locs = ins && masterLocs(ins);
     if (locs) return { label: ins.name || '', w: (n) => (glyphAt(n, locs) || { width: 0 }).width, paths: (n) => (glyphAt(n, locs) || { paths: [] }).paths, kern: (a, b) => kernValue(font, a, b, app.master), vm: (n) => vertMetrics(n, app.master) }; m = app.master; }
-  return { label: m, w: (n) => font.layer(n, m).width, paths: (n) => font.flatPaths(n, m), kern: (a, b) => kernValue(font, a, b, m), vm: (n) => vertMetrics(n, m) };
+  return { label: m, master: m, w: (n) => font.layer(n, m).width, paths: (n) => font.flatPaths(n, m), kern: (a, b) => kernValue(font, a, b, m), vm: (n) => vertMetrics(n, m) };
 }
 function lineLayout(src, names) { const items = []; let x = 0, prev = null; for (const n of names) { const k = prev ? src.kern(prev, n) : 0; x += k; const w = src.w(n); items.push({ name: n, x, w }); x += w; prev = n; } items.width = x; return items; }
 /* Zeilen: Zeilenumbrüche im Text + Umbruch an Wortgrenzen nach Fensterbreite */
@@ -152,8 +153,8 @@ export function draw() {
       const y0 = pad + lab;
       for (const ln of b.ls) { const cx = x - colW; let top = 0; ctx.beginPath();
         for (const n of ln) { const vm = b.src.vm(n); const w = b.src.w(n); const ox = cx + (upm * sc - w * sc) / 2 + (colW - upm * sc) / 2; const base = y0 + (top + p.ascender - vm.vo) * sc;
-          for (const P of b.src.paths(n)) tracePath(ctx, P, (q) => [ox + q[0] * sc, base - q[1] * sc]); top += vm.adv; }
-        ctx.fillStyle = ink; ctx.fill('nonzero'); x -= colW; }
+          const T = (q) => [ox + q[0] * sc, base - q[1] * sc]; if (!(b.src.master && !s.invert && drawColorGlyph(ctx, font, n, b.src.master, T, tracePath))) { ctx.beginPath(); for (const P of b.src.paths(n)) tracePath(ctx, P, T); ctx.fillStyle = ink; ctx.fill('nonzero'); } top += vm.adv; }
+        x -= colW; }
       x -= 6;
     }
     return;
@@ -162,7 +163,8 @@ export function draw() {
   for (const b of blocks) {
     if (lab) { ctx.fillStyle = labC; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = rtl ? 'right' : 'left'; ctx.fillText(b.src.label, rtl ? W - pad : pad, y + 11); ctx.textAlign = 'left'; y += lab; }
     for (const ln of b.ls) { const items = lineLayout(b.src, rtl ? ln.slice().reverse() : ln); const base = y + p.ascender * sc * 1.05; const x0 = rtl ? W - pad - items.width * sc : pad;
-      ctx.beginPath(); for (const it of items) for (const P of b.src.paths(it.name)) tracePath(ctx, P, (q) => [x0 + (q[0] + it.x) * sc, base - q[1] * sc]);
+      const col = new Set(); if (b.src.master && !s.invert) for (const it of items) if (drawColorGlyph(ctx, font, it.name, b.src.master, (q) => [x0 + (q[0] + it.x) * sc, base - q[1] * sc], tracePath)) col.add(it); /* Farbschrift farbig */
+      ctx.beginPath(); for (const it of items) { if (col.has(it)) continue; for (const P of b.src.paths(it.name)) tracePath(ctx, P, (q) => [x0 + (q[0] + it.x) * sc, base - q[1] * sc]); }
       ctx.fillStyle = ink; ctx.fill('nonzero'); y += lh; }
   }
 }

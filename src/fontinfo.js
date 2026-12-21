@@ -155,6 +155,7 @@ const CP = [
 ];
 // Master- und Instanz-Parameter (Schriftinfo › Masters bzw. Exports, eigener Abschnitt „Custom Parameters“)
 const CPM = [
+  ['Alignment Zones', 'PostScript alignment zones of this master, replacing the zones from the metrics. One entry per zone: position and size, e.g. 520 12 (negative size = zone below).', 'list'],
   ['Master Color', 'Color of this master in the master switcher (red, green, blue, alpha; 0–255).', 'list'],
   ['Master Color Dark', 'Master color used in dark mode.', 'list'],
   ['Master Background Color', 'Background color of the Edit view for this master.', 'list'],

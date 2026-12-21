@@ -6,6 +6,7 @@ import { clone } from './model.js';
 import { dialog } from './main.js';
 import { getPalettes, setPalettes, colorIndexOf, isColorLayer, newColorLayer, colorLayers, newExtraLayer, extraKind, glyphsRGBA } from './colorfont.js';
 import { pickImage, addImageFile } from './editextras.js';
+import { gradientRows, initGradientUI } from './gradientui.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -40,7 +41,7 @@ function colorPalette(pal) {
 function extraTools(S) {
   const k = S && S.editable ? extraKind(S) : null; if (!k) return '';
   if (k === 'full') { const sel = selPaths(S); const P = (S.paths || [])[sel[0]]; const c = (P && glyphsRGBA((P.attr || {}).fillColor)) || { hex: '#000000', a: 1 };
-    return '<div class="prow clFill"><span>Fill' + (sel.length ? ' (' + sel.length + ' selected)' : ' (all shapes)') + '</span><input type="color" data-cl="fill" value="' + c.hex + '" title="Fill color of the selected shapes"><input type="number" min="0" max="100" data-cl="fillA" value="' + Math.round(c.a * 100) + '" title="Opacity %"></div>'; }
+    return '<div class="prow clFill"><span>Fill' + (sel.length ? ' (' + sel.length + ' selected)' : ' (all shapes)') + '</span><input type="color" data-cl="fill" value="' + c.hex + '" title="Fill color of the selected shapes"><input type="number" min="0" max="100" data-cl="fillA" value="' + Math.round(c.a * 100) + '" title="Opacity %"></div>' + gradientRows(S); }
   const im = S.image; return '<div class="prow clFill"><span>' + (im ? esc(im.path || 'picture') : 'No picture yet') + '</span><button class="pbtn" data-cl="img" title="Place a picture in this layer (' + (k === 'svg' ? 'SVG' : 'PNG') + ')">Picture…</button></div>';
 }
 function selPaths(S) { const out = new Set(); for (const key of app.sel) { const x = key.split(':'); if (x[0] === 'n' && S.paths[+x[1]]) out.add(+x[1]); } return [...out]; }
@@ -110,5 +111,5 @@ let init = false;
 export function registerColor() {
   hooks.palettes.push(colorPalette);
   cmd('colorPalettes', 'Window', 'Color Palettes…', '', paletteDialog, { syn: 'colr cpal color font palette colour' });
-  if (!init) { init = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', onEvent); sb.addEventListener('change', onEvent); } }
+  if (!init) { init = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', onEvent); sb.addEventListener('change', onEvent); } initGradientUI(); }
 }
