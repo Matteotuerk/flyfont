@@ -57,3 +57,10 @@ export function initAnchorContext() {
     editLayer('Anchor Context', (L) => { const a = L.anchors[k]; if (!a) return; if (v) a.context = v; else delete a.context; }); });
   sb.addEventListener('keydown', (e) => { if (e.target.closest && e.target.closest('[data-ancctx]')) e.stopPropagation(); });
 }
+/* Rechtsklick auf gewählte Anker: nur Anker-Befehle (keine Pfad-Befehle wie Reverse Contours) */
+hooks.ctx.push((d, ids) => {
+  if (d.where === 'font' || d.items || !app.sel.size || ![...app.sel].every((k) => k[0] === 'a')) return ids; const k = [...app.sel][0].split(':')[1];
+  const keep = ['cut', 'copy', 'paste', 'duplicate', 'delete'];
+  const base = ids.filter((x) => typeof x === 'string' && keep.includes(x));
+  return base.concat(['-', ...(app.sel.size === 1 ? [{ label: 'Rename Anchor', run: () => renameAnchorInline(+k) }] : []), 'addAnchor', '-', 'flipH', 'flipV'].filter((x) => typeof x !== 'string' || x === '-' || cmdById.has(x)));
+});

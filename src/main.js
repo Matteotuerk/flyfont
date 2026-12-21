@@ -39,6 +39,7 @@ import { renameAnchorInline, initAnchorEdit, initAnchorContext } from './anchore
 import { initMasterBar } from './masterbar.js';
 import { initPreviewPanel } from './pvpanel.js';
 import { initSelectionInfo } from './selinfo.js';
+import { openComponentInLine } from './compnav.js';
 import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
@@ -270,8 +271,9 @@ function renderInfo() {
   // Layout like the classic glyph info panel: name on top, kerning | LSB ⌖ RSB | kerning, group | width | group
   const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
-  const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
-  const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
+  const rtlK = !!t.rtl && !t.vertical; /* RTL: links sitzt die logisch nächste Glyphe, Paare sind Rechts-nach-links-Paare */
+  const kL = rtlK ? (okN(nextN) ? kernValue(app.font, name, nextN, app.master, true) : null) : okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = rtlK ? (okN(prevN) ? kernValue(app.font, prevN, name, app.master, true) : null) : okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
+  const kLe = kL != null && !!(rtlK ? findEntry(name, nextN, true) : findEntry(prevN, name)), kRe = kR != null && !!(rtlK ? findEntry(prevN, name, true) : findEntry(name, nextN));
   const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || (auto && val !== '' ? 'auto' : val);
   const stl = staleSides(app.font, name, app.master); const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
@@ -366,7 +368,7 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { if (/^auto$/i.test(v)) return renderInfo(); setMetric(id.slice(3), v); return; }
-  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
   if (id === 'ib_hdx' || id === 'ib_hdy') { const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
@@ -1019,6 +1021,7 @@ function registerCommands() {
   todo('transformMetrics', 'Glyph', 'Transform Metrics');
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
+  cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
   cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
@@ -1329,8 +1332,8 @@ function updateGlyphInfo() {
   toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
 }
 /* Handbuch D55: aktueller Master; Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master (neue Glyphen immer alle Master) */
-function createComposite() {
-  const allM = takeMenuAlt() || !!app.settings.allMasters;
+function createComposite(all) {
+  const allM = all === true || takeMenuAlt() || !!app.settings.allMasters;
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set(); let none = 0;
   editFont('Create Composite', (f) => { for (const nm of names) { const g0 = f.glyph(nm); const fresh = !g0 || f.masters.every((m) => !g0.layers[m] || (!g0.layers[m].paths.length && !g0.layers[m].components.length)); const r = buildComposite(f, nm, allM || fresh ? null : [app.master]); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
   toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
@@ -1604,7 +1607,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }

@@ -257,11 +257,11 @@ function cubicExtrema(a, b, c, d) {
 }
 
 // Kerning-Wert zwischen zwei Glyphen in einem Master (Gruppen wie Glyphs: @Gruppe)
-export function kernValue(font, left, right, master) {
+export function kernValue(font, left, right, master, rtl) { /* rtl: Rechts-nach-links-Paar (logische Reihenfolge; erste Glyphe über ihre linke Gruppe) */
   const L = font.glyph(left), R = font.glyph(right); if (!L || !R) return 0;
-  const lk = ['@' + (L.rightGroup || '\u0000'), left], rk = ['@' + (R.leftGroup || '\u0000'), right];
+  const lk = ['@' + ((rtl ? L.leftGroup : L.rightGroup) || '\u0000'), left], rk = ['@' + ((rtl ? R.rightGroup : R.leftGroup) || '\u0000'), right];
   let best = null, score = -1;
-  for (const k of font.project.kerning || []) {
+  for (const k of font.project.kerning || []) { if (!!k.rtl !== !!rtl) continue;
     const li = lk.indexOf(k.left), ri = rk.indexOf(k.right); if (li < 0 || ri < 0) continue;
     const sc = li + ri; if (sc > score) { score = sc; best = k; }
   }

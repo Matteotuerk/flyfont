@@ -509,15 +509,20 @@ function scaleTo(newUpm) {
   toast('Font scaled from ' + old + ' to ' + newUpm + ' units per em.', 'ok');
 }
 const NUMK = new Set(['unitsPerEm', 'gridSpacing', 'gridSubdivision', 'nudgeStep', 'shiftStep', 'bigStep', 'overshoot', 'italicAngle']);
-export function mergeOtherFont(f2) { const p = P(); let added = 0, missing = 0;
-  for (const m2 of f2.project.masters) { const m = clone(m2); let n = m.name, k = 2; while (p.masters.some((x) => x.name === n)) n = m2.name + ' ' + k++; m.name = n; p.masters.push(m); added++;
+export function mergeOtherFont(f2, only) { const p = P(); let added = 0, missing = 0;
+  for (const m2 of f2.project.masters) { if (only && !only.includes(m2.name)) continue; const m = clone(m2); let n = m.name, k = 2; while (p.masters.some((x) => x.name === n)) n = m2.name + ' ' + k++; m.name = n; p.masters.push(m); added++;
     for (const g2 of f2.glyphs) { const L = g2.layers[m2.name]; if (!L) continue; const g = app.font.glyph(g2.name); if (g) g.layers[n] = clone(L); else missing++; }
     for (const k2 of f2.project.kerning || []) { const v = k2.mv ? k2.mv[m2.name] : k2.value; if (v == null) continue; const e = (p.kerning = p.kerning || []).find((x) => x.left === k2.left && x.right === k2.right); if (e) { e.mv = e.mv || {}; e.mv[n] = v; } } }
   for (const g of app.font.glyphs) for (const m of p.masters) if (!g.layers[m.name]) { const src = g.layers[p.masters[0].name]; if (src) g.layers[m.name] = clone(src); }
   selM = p.masters.length - 1; return { added, missing }; }
 async function addOtherFont() { const { loadFontFromText } = await import('./io.js'); const pick = () => new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs'; inp.onchange = () => res(inp.files[0]); inp.click(); });
   const f = await pick(); if (!f) return; let f2; try { f2 = loadFontFromText(await f.text(), f.name); } catch (e) { toast(String(e.message || e)); return; }
-  const r = mergeOtherFont(f2); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
+  /* Glyphs: Liste der Master der anderen Schrift, Mehrfachwahl, OK/Cancel */
+  const escF = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const { dialog } = await import('./main.js'); const ms = f2.project.masters.map((m) => m.name);
+  const ok = await dialog('Add Other Font', '<p class="dlgHint">Masters of “' + escF(f.name) + '” – choose the ones to add to this font:</p><div class="aofList">' + ms.map((n, i) => '<label class="chk"><input type="checkbox" data-aof="' + i + '" checked> ' + escF(n) + '</label>').join('') + '</div>', [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (ok !== 'ok') return; const only = ms.filter((_, i) => { const c = document.querySelector('[data-aof="' + i + '"]'); return c && c.checked; }); if (!only.length) return;
+  const r = mergeOtherFont(f2, only); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
 function addMasterEmpty(p) { const m0 = p.masters[selM] || p.masters[0]; let n = 'New Master', k = 2; while (p.masters.some((x) => x.name === n)) n = 'New Master ' + k++;
   /* Handbuch: neuer, leerer Master – alle Ebenen leer, Metriken auf Standardwerten */
   const m = { name: n, loc: (+m0.loc || 0) + 100, ascender: 800, capHeight: 700, xHeight: 500, descender: -200, italicAngle: 0 }; if (m0.locs) m.locs = m0.locs.map((v, j) => (j === 0 ? m.loc : v));
