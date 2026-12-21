@@ -1284,8 +1284,8 @@ async function offsetCurveDlg() {
 }
 async function compFromSelDlg() {
   const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
-  const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; const guess = '';
-  const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; let guess = '_part.' + src.split('.')[0]; for (let i = 1; app.font.glyph(guess); i++) guess = '_part.' + src.split('.')[0] + '.' + i;
+  const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false"><div class="hint">Names starting with an underscore are not exported.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const nm = ($('#dlgCfs').value || '').trim();
   if (!/^[A-Za-z_.][\w.\-]*$/.test(nm)) return toast('Please use a valid glyph name (letters, digits, . _ -).', 'warn');
   if (app.font.glyph(nm)) return toast('A glyph “' + nm + '” already exists. Choose another name.', 'warn');

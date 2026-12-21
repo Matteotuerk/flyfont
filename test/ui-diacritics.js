@@ -42,7 +42,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { window.__ff.openEdit('a'); }); await sleep(200);
   const before = await p.evaluate(() => { const f = window.__ff.app.font; return f.masters.map((m) => f.layer('a', m).paths.length); });
   await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('n:0:0'); window.__ff.changed('sel'); window.__ff.runCmd('compFromSel'); }); await sleep(150);
-  await p.evaluate(() => { document.querySelector('#dlgCfs').value = '_part.test'; }); await p.keyboard.press('Enter'); await sleep(200);
+  ok(await p.evaluate(() => /^_part\./.test(document.querySelector('#dlgCfs').value)), 'Namensvorschlag _part.…'); await p.evaluate(() => { document.querySelector('#dlgCfs').value = '_part.test'; }); await p.keyboard.press('Enter'); await sleep(200);
   const after = await p.evaluate(() => { const f = window.__ff.app.font; return { g: !!f.glyph('_part.test'), n: f.masters.map((m) => f.layer('a', m).paths.length + '/' + f.layer('a', m).components.map((c) => c.ref).join(',')), p: f.masters.map((m) => f.layer('_part.test', m).paths.length) }; });
   ok(after.g && after.p.every((x) => x === 1), 'Component from Selection legt _part.test mit dem Pfad an (' + JSON.stringify(after.p) + ')');
   ok(after.n.every((x, i) => x.startsWith((before[i] - 1) + '/') && x.includes('_part.test')), 'Quelle nutzt es als Komponente in allen Mastern (' + after.n + ')');
