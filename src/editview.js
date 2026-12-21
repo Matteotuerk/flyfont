@@ -170,6 +170,7 @@ export function draw() {
     if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
   }
   // Auswahlrahmen
+  if (ui.drag && ui.drag.kind === 'zoomrect') { const a = ui.drag.start, b = ui.drag.cur; if (Math.abs(b[0] - a[0]) > 5 || Math.abs(b[1] - a[1]) > 5) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(Math.min(a[0], b[0])) + 0.5, Math.round(Math.min(a[1], b[1])) + 0.5, Math.round(Math.abs(b[0] - a[0])), Math.round(Math.abs(b[1] - a[1]))); ctx.setLineDash([]); } }
   if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur && ui.drag.lassoS) {
     ctx.fillStyle = C.band; ctx.strokeStyle = C.bandLine; ctx.lineWidth = 1; ctx.beginPath(); ui.drag.lassoS.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke();
   } else if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur) {
@@ -467,9 +468,10 @@ function itemAt(e) { const w = world(e); const t = curTab(); const items = layou
 function onDown(e) {
   if (!isVisible()) return; cv.setPointerCapture(e.pointerId); document.activeElement && document.activeElement.blur && document.activeElement !== document.body && document.activeElement.blur();
   const t = curTab(); const r = cv.getBoundingClientRect(); const sp = [e.clientX - r.left, e.clientY - r.top];
+  const zoomMode = ui.space && ui.spaceZoom ? ui.spaceZoom : app.tool === 'zoom' && e.button === 0 && !ui.space ? (e.altKey ? 'out' : 'in') : null; /* Zoom-Werkzeug oder Strg+Leertaste: Klick zoomt, Ziehen zoomt auf den Bereich (wie Glyphs) */
+  if (zoomMode) { ui.drag = { kind: 'zoomrect', start: sp, cur: sp, out: zoomMode === 'out' || e.altKey }; return; }
   if (e.button === 1 || ui.space || app.tool === 'hand') { ui.drag = { kind: 'pan', start: sp, ox: t.view.ox, oy: t.view.oy }; ui.spaceUsed = true; return; }
   if (e.button !== 0) return;
-  if (app.tool === 'zoom') { zoomAt(sp, e.altKey ? 1 / 1.6 : 1.6); return; }
   if (app.tool === 'text') { placeCaret(e); return; }
   // Klick auf eine andere Glyphe der Zeile → aktivieren (wie Doppelklick in Glyphs; einfacher Klick reicht bei leerer Stelle)
   const it = itemAt(e); const act = activeItem();
@@ -487,6 +489,7 @@ function onMove(e) {
   const d = ui.drag; if (d) ui.lastMoveEv = { clientX: e.clientX, clientY: e.clientY };
   if (ui.toolActive && EXTRA_TOOLS.has(app.tool)) { toolMove(e, local(e)); draw(); return; }
   if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; ui.mouseS = sp; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
+  if (d.kind === 'zoomrect') { d.cur = sp; draw(); return; }
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
   const p = local(e);
   if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
@@ -503,6 +506,9 @@ function onUp(e) {
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
   if (d.kind === 'pivot') { draw(); return; }
+  if (d.kind === 'zoomrect') { const a = d.start, b = d.cur; const w = Math.abs(b[0] - a[0]), h = Math.abs(b[1] - a[1]);
+    if (w < 6 && h < 6) { zoomAt(a, d.out ? 1 / 1.6 : 1.6); return; }
+    const v = V(); const f = d.out ? Math.max(w / W, h / H) : Math.min(W / Math.max(w, 1), H / Math.max(h, 1)); const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; zoomAt(c, f); v.ox += W / 2 - c[0]; v.oy += H / 2 - c[1]; draw(); return; }
   if (d.kind === 'rotate' && d.clickSet && !d.moved) { setPivotAt(d.start, d.box, e.altKey); return; }
   if (d.kind === 'rotate') { if (d.moved) recordLayer('Rotate', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
@@ -536,7 +542,7 @@ export function zoomAt(sp, f) { const t = curTab(); const v = t.view; const ns =
 export function zoomBy(f) { zoomAt([W / 2, H / 2], f); }
 const ROT_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"white\" stroke-width=\"4\"/><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"#1f4fae\" stroke-width=\"1.8\"/><path d=\"M14 3l4 3-4 3z M2 12l3 4 3-4z\" fill=\"#1f4fae\" stroke=\"white\" stroke-width=\"0.8\"/></svg>') + '") 12 12, crosshair';
 function cursorFor(h) {
-  const c = EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
+  const c = EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : ui.space && ui.spaceZoom ? (ui.spaceZoom === 'out' ? 'zoom-out' : 'zoom-in') : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
   let cc = c; // Griffe des Auswahlrahmens: Pfeil-Cursor in Zugrichtung (wie Glyphs)
   if (app.tool === 'pivot' && !ui.space) cc = ui.pivotS && ui.mouseS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6 ? 'move' : ROT_CURSOR;
   if (app.tool === 'select' && !ui.space && ui.boxH && ui.mouseS) { if (ui.pivotS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6) cc = 'move'; else if (rotZone(ui.mouseS)) cc = ROT_CURSOR; const bh = ui.boxH.find((b) => Math.hypot(b.x - ui.mouseS[0], b.y - ui.mouseS[1]) <= 4.5); if (bh) cc = bh.ix === 1 ? 'ns-resize' : bh.iy === 1 ? 'ew-resize' : (bh.ix === 0) === (bh.iy === 0) ? 'nwse-resize' : 'nesw-resize'; }
@@ -842,7 +848,7 @@ export function ensureVisible() {
 }
 
 // ---------- Leertaste: Vorschau + Hand ----------
-export function setSpace(on) { if (ui.drag && ui.drag.kind === 'pen') { ui.drag.spaceMove = on; ui.drag.spaceLast = null; return; } if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
+export function setSpace(on, zoom) { ui.spaceZoom = on ? zoom || null : null; if (ui.drag && ui.drag.kind === 'pen') { ui.drag.spaceMove = on; ui.drag.spaceLast = null; return; } if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
 export function spaceState() { return ui.space; }
 export function openGlyphInTab(name, newTab) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [name], newTab } })); }
 function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Glyphs)
