@@ -36,11 +36,11 @@ import { compAnchors, placeOn } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
 import { initScaler } from './scaler.js';
 import { initAngled } from './angledhandles.js';
+import { initTTTool, TT_TOOL, TT_ICON } from './ttinstrtool.js';
 import { initAutoSpacer } from './autospacer.js';
 import { initWordOMat } from './wordomat.js';
 import { initSmartHandles } from './smarthandles.js';
 import { initCompareFonts } from './comparefonts.js';
-import { initTTTool, TT_TOOL, TT_ICON } from './ttinstrtool.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
@@ -132,7 +132,7 @@ function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
   $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
-  $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
+  $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
 const keyOf = (id) => { const c = cmdById.get(id); return c ? c.keys.split(',')[0] : ''; };
 
@@ -893,6 +893,7 @@ function registerCommands() {
   // Path
   cmd('reverse', 'Path', 'Reverse Contours', 'Ctrl+Alt+Shift+R', () => editLayer('Reverse Contours', (L) => { const ids = app.sel.size ? selPathIdx() : L.paths.map((_, i) => i); for (const ci of ids) L.paths[ci] = reverseP(L.paths[ci]); app.sel.clear(); }), { enabled: E });
   cmd('correctDirection', 'Path', 'Correct Path Direction', 'Ctrl+Shift+R', () => pathCmd('Correct Path Direction', 'direction'), { enabled: E });
+  cmd('correctDirectionAll', 'Path', 'Correct Path Direction for all Masters', '', () => { const k = app.settings.allMasters; app.settings.allMasters = true; try { pathCmd('Correct Path Direction', 'direction'); } finally { app.settings.allMasters = k; } }, { enabled: E });
   cmd('roundCoords', 'Path', 'Round Coordinates', '', roundCoords, { enabled: E });
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
@@ -942,7 +943,7 @@ function registerCommands() {
   cmd('alignRight', 'Path', 'Align Right', '', () => align('right'), { enabled: S });
   cmd('alignCenterY', 'Path', 'Align Vertical Centers', '', () => align('cy'), { enabled: S });
   // Filter
-  cmd('rerunFilter', 'Filter', 'Rerun Last Filter', 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
+  cmd('rerunFilter', 'Filter', () => (lastFilterName ? 'Rerun: ' + lastFilterName : 'Rerun Last Filter'), 'Ctrl+R', () => { if (lastFilter) lastFilter(); }, { enabled: () => isEdit() && !!lastFilter });
   // Change Case (Seitenleiste wie Glyphs): ganze Textzeile in Groß-/Kleinbuchstaben/Titel
   const caseOf = (n, up) => { const g = app.font.glyph(n); const u = g && g.unicode != null ? g.unicode : (GW.glyphInfo(n.split('.')[0]) || {}).unicode;
     const suf = n.includes('.') ? n.slice(n.indexOf('.')) : '';
@@ -995,7 +996,7 @@ function registerCommands() {
   toggle('showMetricNames', 'View', 'Show Metrics Names', '', 'showMetricNames');
   toggle('showAnchors', 'View', 'Show Anchors', '', 'showAnchors');
   cmd('toggleInfo', 'View', 'Show Info', 'Ctrl+Shift+I', () => { if (isFont()) app.settings.fontInfoPanel = app.settings.fontInfoPanel === false; else app.settings.infoBox = !app.settings.infoBox; saveSettings(); renderViewBtns(); renderInfo(); changed('view'); }, { checked: () => (isFont() ? app.settings.fontInfoPanel !== false : !!app.settings.infoBox) });
-  toggle('showBackground', 'View', 'Show Background', 'Ctrl+Alt+B', 'showBackground');
+  toggle('showBackground', 'View', 'Show Background', 'Ctrl+Shift+B', 'showBackground');
   todo('showImage', 'View', 'Show Image');
   toggle('showGuides', 'View', 'Show Guides', 'Ctrl+Shift+L', 'showGuides');
   todo('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L');
@@ -1008,7 +1009,7 @@ function registerCommands() {
   toggle('showMasters', 'View', 'Show Master Compatibility', 'Ctrl+Alt+N', 'showMasters', null, { syn: 'masters compare overlay interpolation' });
   todo('showPixel', 'View', 'Show Pixel Preview');
   todo('showGroups', 'View', 'Show Group Members');
-  todo('showSpeedPunk', 'View', 'Show Curvature');
+  todo('showSpeedPunk', 'View', 'Show Curvature', 'Ctrl+Shift+X');
   toggle('showStems', 'View', 'Show Stem Thickness', 'Alt+S', 'showStems');
   cmd('fullscreen', 'View', 'Enter Full Screen', 'F11', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); });
   // Script
@@ -1045,9 +1046,9 @@ export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
-  Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
+  Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
-  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled'],
+  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
   Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
@@ -1167,8 +1168,8 @@ function createComposite() {
 }
 // Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
 // ---- Filter › Offset Curve (wie Glyphs: Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible) ----
-let lastFilter = null;
-export function setLastFilter(f) { lastFilter = f; }
+let lastFilter = null, lastFilterName = '';
+export function setLastFilter(f, name) { lastFilter = f; lastFilterName = name || ''; }
 function smoothFlags(P) { P.pts.forEach((q) => { const a = sub(q.l, q.a), b = sub(q.r, q.a); const la = len(a), lb = len(b); q.smooth = la > 0.01 && lb > 0.01 && Math.abs(a[0] * b[1] - a[1] * b[0]) / (la * lb) < 0.02 && (a[0] * b[0] + a[1] * b[1]) < 0; }); return P; }
 export function offsetLayerPaths(L, o, only) {
   const h = +o.h || 0, v = o.v === '' || o.v == null ? h : +o.v || 0; const out = []; let skipped = 0;
@@ -1210,7 +1211,7 @@ async function offsetCurveDlg() {
   if (r !== 'ok') return;
   app.settings.offsetCurve = o; saveSettings();
   const run = () => { let sk = 0; editLayer('Offset Curve', (L) => { sk += offsetLayerPaths(L, o, only && L === activeLayer() ? only : null); }); if (sk) toast('Some open paths were left as they are: stroking needs a Horizontal value above 0.', 'warn', 3500); };
-  run(); lastFilter = run;
+  run(); lastFilter = run; lastFilterName = 'Offset Curve';
 }
 async function compFromSelDlg() {
   const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
@@ -1309,11 +1310,12 @@ async function showWelcome() {
   const auto = await getAutosave(); const w = $('#welcome');
   const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
   w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
-    (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' automatisch gesichert</span></button>' : '') +
+    (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' · autosaved</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
     '</div><div class="wcKeys"><div><span>Find command</span><kbd>Ctrl K</kbd></div><div><span>Select / Draw / Text</span><span><kbd>V</kbd> <kbd>P</kbd> <kbd>T</kbd></span></div><div><span>Preview (hold)</span><kbd>Space</kbd></div><div><span>Info panel</span><kbd>Ctrl Shift I</kbd></div><div><span>Open glyph</span><span>Double-click / <kbd>Enter</kbd></span></div><div><span>All shortcuts</span><kbd>F1</kbd></div></div>' +
-    '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p></div>';
+    '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p><label class="chk" style="justify-content:center;margin-top:6px;font-size:12px;color:var(--mut)"><input type="checkbox" id="wcStartup"' + (app.settings.welcomeOnStart !== false ? ' checked' : '') + '> Show this window on startup</label></div>';
+  { const c = w.querySelector('#wcStartup'); if (c) c.onchange = () => { app.settings.welcomeOnStart = c.checked; saveSettings(); }; }
   w.hidden = false;
   w.onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return; e.preventDefault(); const a = b.dataset.w; hideWelcome(); if (a === 'restore') restoreAutosave(auto); if (a === 'new') newFontDlg(); if (a === 'open') openDialog(); };
 }
@@ -1367,6 +1369,11 @@ function bind() {
     const d = e.target.closest('.msDrop'); if (!d) return; e.stopPropagation(); const gA = activeGlyphName() && app.font.glyph(activeGlyphName());
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
+  { const g = $('#pvGrip'); let d = null; /* Vorschau-Leiste höher/niedriger ziehen, Text wächst mit (wie Glyphs) */
+    g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { y: e.clientY, h: $('#previewStrip').getBoundingClientRect().height }; g.classList.add('on'); });
+    g.addEventListener('pointermove', (e) => { if (!d) return; const h = Math.max(70, Math.min(520, Math.round(d.h - (e.clientY - d.y)))); $('#previewStrip').style.height = h + 'px'; app.settings.previewH = h; drawPreview(); });
+    g.addEventListener('pointerup', () => { if (!d) return; d = null; g.classList.remove('on'); saveSettings(); });
+    g.addEventListener('dblclick', () => { delete app.settings.previewH; $('#previewStrip').style.height = ''; saveSettings(); drawPreview(); }); }
   { const g = $('#sideGrip'); let d = null; // Seitenleiste breiter/schmaler ziehen, Breite wird gemerkt
     g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { x: e.clientX, w: $('#sidebar').getBoundingClientRect().width }; g.classList.add('on'); });
     g.addEventListener('pointermove', (e) => { if (!d) return; const w = Math.max(180, Math.min(520, Math.round(d.w - (e.clientX - d.x)))); $('#sidebar').style.width = w + 'px'; app.settings.sideW = w; });
@@ -1399,7 +1406,7 @@ function bind() {
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); onChange(() => updateCompatPanel());
-  app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
+  app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }
 init();
