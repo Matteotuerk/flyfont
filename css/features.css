@@ -199,3 +199,8 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .kfG { font-weight: 700; color: #1f3f8a; } .kfN { color: #6b6a1f; }
 .kfFoot { display: flex; align-items: center; padding: 6px 8px 6px 12px; border-top: 1px solid #e6edf8; color: #5a6270; } .kfFoot i { color: #8a93a3; }
 #kfMenu button { display: block; width: 100%; text-align: left; padding: 4px 10px; border: 0; background: none; border-radius: 5px; cursor: pointer; } #kfMenu button:hover { background: #e3ecfb; }
+.tpWin { width: 520px; height: 260px; max-height: none; left: 120px; top: 120px; right: auto; }
+.tpBar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #e6edf8; }
+.tpBar #tpText { flex: 1; min-width: 80px; } .tpBar #tpSize { width: 90px; } .tpBar label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.tpBody { flex: 1; overflow: auto; border-radius: 0 0 10px 10px; } .tpBody canvas { display: block; }
+.tpGrip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, #c3d3ee 50%); border-radius: 0 0 10px 0; }
