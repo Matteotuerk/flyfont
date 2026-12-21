@@ -37,7 +37,10 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
   if (el) { const O = T([im.x, im.y]), X = T([im.x + Math.cos((im.angle || 0) * Math.PI / 180), im.y + Math.sin((im.angle || 0) * Math.PI / 180)]);
     const s = Math.hypot(X[0] - O[0], X[1] - O[1]); const ang = Math.atan2(X[1] - O[1], X[0] - O[0]);
     ctx.save(); ctx.globalAlpha = im.alpha ?? 0.5; ctx.translate(O[0], O[1]); ctx.rotate(ang); ctx.scale(s * im.sx, s * im.sy); ctx.translate(0, -el.naturalHeight); ctx.drawImage(el, 0, 0); ctx.restore(); }
-  else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4); ctx.restore(); }
+  else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4);
+    /* Warnsymbol wie Glyphs: Datei fehlt (Doppelklick → Relink…) */ const c0 = T(cs[0]), c2 = T(cs[2]); const cx = (c0[0] + c2[0]) / 2, cy = (c0[1] + c2[1]) / 2, r = 16;
+    ctx.setLineDash([]); ctx.fillStyle = '#fff4d6'; ctx.strokeStyle = '#d68910'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 1.1, cy + r * 0.8); ctx.lineTo(cx - r * 1.1, cy + r * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b06d00'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', cx, cy + 3); ctx.restore(); }
   if (sel.kind === 'img') { ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); }
 });
 async function pickImage() {
@@ -59,7 +62,8 @@ export async function imageSettings() {
   const n = (id, lbl, v, step = 1) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + v + '" step="' + step + '">';
   const body = '<div class="ocGrid">' + n('imX', 'X', fmt(im.x)) + n('imY', 'Y', fmt(im.y)) + n('imSX', 'Scale X %', fmt(im.sx * 100), 0.5) + n('imSY', 'Scale Y %', fmt(im.sy * 100), 0.5) + n('imA', 'Angle °', fmt(im.angle || 0), 0.5) + n('imO', 'Opacity %', Math.round((im.alpha ?? 0.5) * 100), 5) + '</div>' +
     '<label class="chk"><input type="checkbox" id="imL"' + (im.locked ? ' checked' : '') + '> Locked (cannot be moved by accident)</label><div class="hint">' + esc(im.path || '') + (im.data ? '' : ' – the picture file is not embedded and cannot be shown') + '</div>';
-  const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Relink…', value: 'relink' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  if (r === 'relink') { const f = await pickImage(); if (!f) return; const data = await readURL(f); editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { path: f.name, data }); }); toast('Image linked: ' + f.name + ' (saved next to the file name, like Glyphs; Ductus also keeps it inside the file).', 'ok', 3500); return; }
   if (r === 'del') { editLayer('Remove Image', (L2) => { delete L2.image; }); clearSel(); return; }
   if (r === 'fit') { const el = imageEl(im); const p = app.font.project; const h = el ? el.naturalHeight : 100; const s = (p.ascender - p.descender) / h; editLayer('Fit Image', (L2) => Object.assign(L2.image, { x: 0, y: p.descender, sx: s, sy: s, angle: 0 })); return; }
   if (r !== 'ok') return; const v = (id) => +document.getElementById(id).value;
