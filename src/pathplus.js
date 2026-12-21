@@ -15,7 +15,7 @@ function applyTo(L, c, sel) {
   const anySel = sel && [...sel].some((k) => k[0] === 'n');
   const paths = L.paths.map((P, ci) => ({ closed: P.closed, pts: P.pts.map((q, i) => ({ a: q.a, l: q.l, r: q.r, smooth: q.smooth, sel: anySel && sel.has('n:' + ci + ':' + i) ? 'a' : '' })) }));
   const r = GW.pathCommand(paths, c);
-  const g = gridStep(); const round = c === 'extremes' && g >= 1;
+  const g = gridStep(); const round = (c === 'extremes' || c === 'extremesForce') && g >= 1;
   const before = new Set(L.paths.map((P) => JSON.stringify(P.pts.map((q) => q.a))));
   L.paths = r.paths.map((P) => { const pts = P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: !!q.smooth }));
     // neue Extrempunkte liegen wie in Glyphs auf dem Raster (Griffe gleiten mit)
@@ -23,7 +23,7 @@ function applyTo(L, c, sel) {
     return { closed: P.closed !== false, pts }; });
   return r.info || '';
 }
-const LABEL = { direction: 'Correct Path Direction', tidy: 'Tidy up Paths', extremes: 'Add Extremes' };
+const LABEL = { direction: 'Correct Path Direction', tidy: 'Tidy up Paths', extremes: 'Add Extremes', extremesForce: 'Force Extremes' };
 export function runPathCommand(c, allMasters) {
   const ns = names(); if (!ns.length) { toast('Select glyphs first.', 'info'); return; }
   const label = LABEL[c] + (allMasters ? ' for all Masters' : '');
@@ -42,6 +42,7 @@ export function initPathPlus() {
   cmd('correctDirectionAll', 'Path', 'Correct Path Direction for all Masters', 'Ctrl+Alt+Shift+R', () => runPathCommand('direction', true), { enabled: en, syn: 'direction all masters' });
   cmd('tidyAll', 'Path', 'Tidy up Paths for all Masters', 'Ctrl+Alt+Shift+T', () => runPathCommand('tidy', true), { enabled: en, syn: 'redundant points all masters' });
   cmd('decomposeAll', 'Glyph', 'Decompose Components in all Masters', 'Ctrl+Alt+Shift+D', decomposeAllMasters, { enabled: () => names().length > 0, syn: 'decompose all masters components' });
+  cmd('forceExtremes', 'Path', 'Force Extremes', '', () => runPathCommand('extremesForce', false), { enabled: en, syn: 'extremes short segments force' }); /* Glyphs: Alt-Variante von Add Extremes, auch bei sehr kurzen Stücken */
   cmd('addExtremesAll', 'Path', 'Add Extremes for all Masters', '', () => runPathCommand('extremes', true), { enabled: en });
 }
 

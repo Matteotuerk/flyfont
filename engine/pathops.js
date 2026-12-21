@@ -49,9 +49,9 @@ export function duplicateNode(P, k) {
   pts.splice(k, 1, a, b); return { ...P, pts };
 }
 // ---- Extrempunkte ----
-export function addExtremesPath(P) {
-  if (P.closed) return { ...P, pts: addExtremes(P.pts.map(cp)).map((q) => ({ ...q, sel: q.sel || '' })) };
-  const loop = addExtremes(P.pts.map(cp).concat([cp(P.pts[P.pts.length - 1])])); // offener Pfad: letztes Segment nicht schließen
+export function addExtremesPath(P, force) {
+  if (P.closed) return { ...P, pts: addExtremes(P.pts.map(cp), force).map((q) => ({ ...q, sel: q.sel || '' })) };
+  const loop = addExtremes(P.pts.map(cp).concat([cp(P.pts[P.pts.length - 1])]), force); // offener Pfad: letztes Segment nicht schließen
   const end = P.pts[P.pts.length - 1]; const i = loop.findIndex((q, j) => j > 0 && same(q.a, end.a) && j >= loop.length - 3);
   return { ...P, pts: loop.slice(0, i > 0 ? i + 1 : loop.length - 1) };
 }
@@ -271,6 +271,7 @@ export function pathCommand(paths, cmd, o = {}) {
   else if (cmd === 'reverse') { let c = 0; forSel((P) => { c++; return reverseContour(P); }); info = c + ' Pfad(e) umgekehrt'; }
   else if (cmd === 'first') { let c = 0; out = out.map((P) => { const k = P.pts.findIndex((q) => q.sel === 'a'); if (k < 0) return P; c++; return makeFirstNode(P, k); }); info = c ? 'Startpunkt gesetzt' : 'Bitte einen Punkt auswählen.'; }
   else if (cmd === 'duplicate') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a') { Q = duplicateNode(Q, k); c++; } return Q; }); info = c + ' Knoten dupliziert'; }
+  else if (cmd === 'extremesForce') { let before = 0, after = 0; forSel((P) => { before += P.pts.length; const Q = addExtremesPath(P, true); after += Q.pts.length; return Q; }); info = (after - before) + ' extreme point(s) added (forced)'; }
   else if (cmd === 'extremes') { let before = 0, after = 0; forSel((P) => { before += P.pts.length; const Q = addExtremesPath(P); after += Q.pts.length; return Q; }); info = (after - before) + ' Extrempunkt(e) eingefügt'; }
   else if (cmd === 'tidy') { let c = 0; forSel((P) => { const r = tidyUp(P); c += r.removed; return r.path; }); info = c + ' überflüssige(r) Punkt(e) entfernt'; }
   else if (cmd === 'open') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a' && !Q.pts[k].smooth && (Q.closed || (k > 0 && k < Q.pts.length - 1))) { Q = openCorner(Q, k, +o.extend || 20); c++; } return Q; }); info = c ? c + ' Ecke(n) geöffnet' : 'Bitte Eckpunkte auswählen.'; }

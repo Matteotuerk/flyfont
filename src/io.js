@@ -6,6 +6,7 @@ import { makeWOFF2 } from '../engine/woff2.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
+import { mappingsFromParam } from '../engine/varmodel.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -102,6 +103,7 @@ export function exportFonts(opts) {
       { const ob = cpValue(pj, 'Ignore out of bounds instances'); if (ob !== undefined && ob !== false && +ob !== 0) { /* benannte Instanzen außerhalb der Master weglassen */
         const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
         pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
+      { const am = v && (v.customParams || []).find((c) => c && c.name === 'Axis Mappings' && !c.disabled); if (am) pj = { ...pj, axisMappings: mappingsFromParam(am.value, pj.axes, pj.axisMappings) }; } /* Axis Mappings nur für diese Variable-Font-Einstellung */
       const vf = GW.buildVariableFont(pj, raws, {}); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }

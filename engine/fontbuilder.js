@@ -111,24 +111,24 @@ function splitCubic(p0, p1, p2, p3, t) {
   const a = L(p0, p1), b = L(p1, p2), c = L(p2, p3), d = L(a, b), e = L(b, c), f = L(d, e);
   return [[p0, a, d, f], [f, e, c, p3]];
 }
-function extremaT(p0, p1, p2, p3) {
+function extremaT(p0, p1, p2, p3, force) { const lo = force ? 1e-4 : 0.02, hi = 1 - lo;
   const ts = [];
   for (let k = 0; k < 2; k++) {
     const a = -p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k], b = 2 * (p0[k] - 2 * p1[k] + p2[k]), c = p1[k] - p0[k];
     const roots = [];
     if (Math.abs(a) < 1e-9) { if (Math.abs(b) > 1e-9) roots.push(-c / b); }
     else { const D = b * b - 4 * a * c; if (D >= 0) { const s = Math.sqrt(D); roots.push((-b + s) / (2 * a), (-b - s) / (2 * a)); } }
-    for (const t of roots) if (t > 0.02 && t < 0.98) ts.push(t);
+    for (const t of roots) if (t > lo && t < hi) ts.push(t);
   }
-  return ts.sort((x, y) => x - y).filter((t, i, arr) => i === 0 || t - arr[i - 1] > 0.02);
+  return ts.sort((x, y) => x - y).filter((t, i, arr) => i === 0 || t - arr[i - 1] > (force ? 1e-4 : 0.02));
 }
-export function addExtremes(pts) {
+export function addExtremes(pts, force) {
   // Segmente einzeln teilen; Ergebnis als neue Punktliste
   const n = pts.length, out = pts.map((p) => ({ a: p.a, l: p.l, r: p.r }));
   const result = [];
   for (let i = 0; i < n; i++) {
     const p = out[i], q = out[(i + 1) % n];
-    const ts = extremaT(p.a, p.r, q.l, q.a);
+    const ts = extremaT(p.a, p.r, q.l, q.a, force);
     result.push(p);
     if (!ts.length) continue;
     let seg = [p.a, p.r, q.l, q.a], consumed = 0, last = p;
@@ -220,7 +220,10 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   const anchors = (base.anchors || []).map((a) => ({ name: a.name, x: nx(), y: nx() }));
   return { ...base, contours, anchors, width: base.width != null ? nx() : base.width };
 }
-export function bracketInfo(name) {
+// Wechsel-Ebene, die zugleich Zwischen-Ebene ist (Handbuch E49): „Master {150} [600‹]“ → brace [150]
+const braceOfMaster = (o) => { const b = /^(.*?)\s*\{\s*(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*)\s*\}\s*$/.exec(o.master); if (b) { o.master = b[1].trim(); o.brace = b[2].split(',').map((x) => +x.trim()); } return o; };
+export function bracketInfo(name) { const r = bracketInfo0(name); return r ? braceOfMaster(r) : r; }
+function bracketInfo0(name) {
   let m = BRACKET_RE.exec(name);
   if (m) return { master: m[1].trim(), min: m[2] != null ? +m[2] : -Infinity, max: m[3] != null ? +m[3] : Infinity };
   m = BRACKET_AX_RE.exec(name); if (!m) return null;
@@ -236,11 +239,11 @@ export function bracketActive(b, value) {
   return v >= b.min && v <= b.max;
 }
 export function specialLayersOf(raw) {
-  const out = { braces: [], brackets: [] };
+  const out = { braces: [], brackets: [], braceAlts: [] };
   for (const k in raw.layers || {}) {
     const L = raw.layers[k]; if (!L || !(L.contours || []).length && !(L.anchors || []).length) continue;
     const b = braceLocs(k); if (b) { out.braces.push({ name: k, loc: b[0], locs: b }); continue; }
-    const r = bracketInfo(k); if (r) out.brackets.push({ name: k, ...r });
+    const r = bracketInfo(k); if (r) { if (r.brace) out.braceAlts.push({ name: k, ...r, loc: r.brace[0], locs: r.brace }); else out.brackets.push({ name: k, ...r }); }
   }
   return out;
 }
@@ -251,6 +254,10 @@ export function interpolateRaw(raw, masters, value, warnings, noBrackets) {
     // aktive Bracket-Ebenen ersetzen die Master-Ebene gleichen Namens
     const active = sp.brackets.filter((b) => bracketActive(b, value));
     if (active.length) { layers = Object.assign({}, layers); for (const b of active) if (layers[b.master] || masters.some((m) => m.name === b.master)) layers[b.master] = raw.layers[b.name]; }
+  }
+  /* Wechsel-Form aktiv: statt der normalen Zwischen-Ebenen gelten die Zwischen-Ebenen der Wechsel-Form (gleicher Bereich) */
+  if (sp.braceAlts.length && value != null && !noBrackets && sp.brackets.some((b) => bracketActive(b, value))) {
+    const alts = sp.braceAlts.filter((b) => bracketActive(b, value)); return interpolateRaw({ ...raw, layers: Object.assign(Object.fromEntries(Object.entries(layers).filter(([k]) => !braceLocs(k) && !bracketInfo(k))), Object.fromEntries(alts.map((b) => ['{' + b.locs.join(', ') + '}', raw.layers[b.name]]))) }, masters, value, warnings, true);
   }
   if (Array.isArray(value)) return interpolateND(raw, layers, masters, sp, value, warnings);
   let avail = masters.filter((m) => layers[m.name]);
