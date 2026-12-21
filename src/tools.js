@@ -132,7 +132,10 @@ function shapePath(a, b, oval, fromCenter, square) {
 // Pixel-Werkzeug (Variante des Pencil, src/pixeltool.js) hängt sich hier ein
 export const pixelHooks = { on: () => false, down: null, move: null, up: null };
 export const EXTRA_TOOLS = new Set(['pencil', 'shape', 'rotate', 'scale', 'knife', 'measure', 'annotate']);
+// Weitere Werkzeuge aus eigenen Modulen (z. B. hinttool.js): toolHooks[id] = { down, move, up, draw }
+export const toolHooks = {};
 export function toolDown(e, p, scale) {
+  if (toolHooks[app.tool]) return toolHooks[app.tool].down(e, p, scale);
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.down(e, p);
   const tool = app.tool; const L = activeLayer(); if (!L) return;
   if (tool === 'annotate') { toast('Annotations come in a later Ductus version.', 'info', 2000); return; }
@@ -142,6 +145,7 @@ export function toolDown(e, p, scale) {
   if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
 }
 export function toolMove(e, p) {
+  if (toolHooks[app.tool]) return toolHooks[app.tool].move(e, p);
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.move(e, p);
   if (!D) return false; const L = activeLayer(); if (!L) return false;
   if (app.tool === 'pencil') { D.pts.push(p); return true; }
@@ -161,6 +165,7 @@ export function toolMove(e, p) {
 }
 function constrain(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l]; }
 export function toolUp(e, p, scale) {
+  if (toolHooks[app.tool]) return toolHooks[app.tool].up(e, p, scale);
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.up(e, p);
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
@@ -172,6 +177,7 @@ export function toolUp(e, p, scale) {
 }
 // ---------- overlay ----------
 export function drawToolOverlay(ctx, T, scale) {
+  if (toolHooks[app.tool] && toolHooks[app.tool].draw) return toolHooks[app.tool].draw(ctx, T, scale);
   if (!D) return; const font = '11px system-ui, "Segoe UI", sans-serif';
   if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
   if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
