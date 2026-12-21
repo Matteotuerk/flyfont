@@ -20,7 +20,7 @@ R = [
 ("Punkte","Doppelklick Segment","Doppelklick","ganzen Pfad wählen",1,""),
 ("Punkte","Doppelklick Punkt / Return","Doppelklick / Enter","Ecke ↔ Rund",1,""),
 ("Punkte","⌥ + Return","Alt + Enter","Ecke→Rund ohne Formänderung",1,""),
-("Punkte","⌥⇧Return / ⇧ + Doppelklick","Alt+Umschalt+Enter / Umschalt + Doppelklick","Super-Smooth (G2)",0,"kommt"),
+("Punkte","⌥⇧Return / ⇧ + Doppelklick","Alt+Umschalt+Enter / Umschalt + Doppelklick","Super-Smooth (G2)",1,"auch Umschalt+Enter (wie learn: Shift-Return); Stern-Punkt"),
 ("Punkte","⌥ + Klick auf Gerade","Alt + Klick","Gerade → Kurve",1,""),
 ("Punkte","⇧⌥ + Klick auf Gerade","Umschalt+Alt + Klick","Gerade → Kurve mit waagrechten/senkrechten Griffen",1,""),
 ("Punkte","⇧ + Klick (Zeichenstift)","Umschalt + Klick","Punkt am nächsten Extrem/Wendepunkt",1,""),
