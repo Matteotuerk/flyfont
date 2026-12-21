@@ -891,7 +891,7 @@ function registerCommands() {
   todo('interpolateBg', 'Path', 'Interpolate with Background');
   const fg = () => app.font.layer(activeGlyphName(), app.master);
   cmd('bgClear', 'Path', 'Clear Background', '', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Clear Background', (L) => { delete L.background; }); app.bgEdit = was; app.sel.clear(); }, { enabled: () => E() && !!(fg() && fg().background) });
-  cmd('metricMagnet', 'View', 'Snap Points to Metric Lines', '', () => { app.settings.metricMagnet = app.settings.metricMagnet === false; saveSettings(); toast(app.settings.metricMagnet === false ? 'Points no longer snap to the metric lines.' : 'Points snap to the metric lines (14 px).', 'ok', 1800); }, { checked: () => app.settings.metricMagnet !== false, syn: 'magnet einrasten metric lines baseline x-height' });
+  cmd('metricMagnet', 'View', 'Snap Points to Metric Lines', '', () => { app.settings.metricMagnet = app.settings.metricMagnet === false; saveSettings(); { const b = document.querySelector('#btnMagnet'); if (b) b.classList.toggle('on', app.settings.metricMagnet !== false); } toast(app.settings.metricMagnet === false ? 'Points no longer snap to the metric lines.' : 'Points snap to the metric lines and overshoot edges (14 px).', 'ok', 1800); }, { checked: () => app.settings.metricMagnet !== false, syn: 'magnet einrasten metric lines baseline x-height' });
   cmd('toggleSmooth', 'Path', 'Toggle Corner / Smooth', 'Enter', toggleSmooth, { enabled: S, when: 'edit' });
   cmd('toggleSmoothKeep', '', 'Toggle Corner / Smooth (keep shape)', 'Alt+Enter', () => editLayer('Toggle Corner / Smooth', (L) => { for (const [ci, i] of selNodes()) { const q = L.paths[ci].pts[i]; q.smooth = !q.smooth; } }), { enabled: S, when: 'edit' });
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
@@ -1306,7 +1306,7 @@ function renderStatus() {
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
-  $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); $('#zoomLabel').textContent = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : '';
 }

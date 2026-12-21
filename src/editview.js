@@ -137,6 +137,7 @@ export function draw() {
     if (m.over) { const y2 = v.oy - (m.y + m.over + lineY) * v.s; ctx.fillStyle = C.zone; ctx.fillRect(x0, Math.min(y, y2), x1 - x0, Math.abs(y2 - y)); }
     const hot = ui.drag && ui.drag.magY === m.y; // eingerastet: Linie kräftig blau
     ctx.strokeStyle = hot ? 'rgba(47,111,223,0.95)' : C.metric; ctx.lineWidth = hot ? 2 : 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.lineWidth = 1;
+    if (m.over && ui.drag && ui.drag.magY === m.y + m.over) { const y3 = Math.round(v.oy - (m.y + m.over + lineY) * v.s) + 0.5; ctx.strokeStyle = 'rgba(47,111,223,0.95)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0, y3); ctx.lineTo(x1, y3); ctx.stroke(); ctx.lineWidth = 1; }
   }
   // Glyphen
   for (const it of items) {
@@ -371,6 +372,10 @@ function drawActive(it, T) {
       ctx.stroke(); ctx.setLineDash([]);
     }
   }
+  /* markierte Segmente (beide Endpunkte gewählt): blaue Linie direkt entlang der Kontur, egal wie markiert (Klick, Doppel-/Dreifachklick, Rahmen, Strg+A) */
+  if (app.sel.size && app.tool !== 'text') { ctx.beginPath(); let any = false;
+    L.paths.forEach((Pp, ci) => { const n = Pp.pts.length; for (let i = 0; i < n; i++) { if (!Pp.closed && i === n - 1) break; if (!app.sel.has('n:' + ci + ':' + i) || !app.sel.has('n:' + ci + ':' + ((i + 1) % n))) continue; const sg = segOf(Pp, i); const a0 = T(sg[0]), c1 = T(sg[1]), c2 = T(sg[2]), b0 = T(sg[3]); ctx.moveTo(a0[0], a0[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b0[0], b0[1]); any = true; } });
+    if (any) { ctx.strokeStyle = 'rgba(47,111,223,0.55)'; ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1; } }
   // Hover-Hervorhebung
   if (ui.hover && ui.hover.type === 'seg' && app.tool !== 'text') {
     const Pp = L.paths[ui.hover.ci]; if (Pp) { const s = segOf(Pp, ui.hover.i); ctx.beginPath(); const a0 = T(s[0]), c1 = T(s[1]), c2 = T(s[2]), b0 = T(s[3]); ctx.moveTo(a0[0], a0[1]); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b0[0], b0[1]); ctx.strokeStyle = 'rgba(47,111,223,0.55)'; ctx.lineWidth = 3; ctx.stroke(); }
@@ -615,15 +620,17 @@ function startMove(p, mode, extra, before) {
 }
 const MAGNET_PX = 14;
 // Magnet: liegt ein gezogener Punkt (y) bis 14 Bildschirmpixel neben einer Metriklinie, springt er genau darauf
+/* Einrast-Ziele: die 5 Metriklinien und die äußere Kante jeder Overshoot-Zone (juju) */
+function snapYs() { const out = []; for (const m of metricLines()) { out.push(m.y); if (m.over) out.push(m.y + m.over); } return out; }
 function magnetY(d, dv) {
-  d.magY = null; const ys = metricLines().map((m) => m.y); if (!ys.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null, by = null;
+  d.magY = null; const ys = snapYs(); if (!ys.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null, by = null;
   for (const k of app.sel) { const s2 = k.split(':'); if (s2[0] !== 'n') continue; const q = d.orig.paths[+s2[1]] && d.orig.paths[+s2[1]].pts[+s2[2]]; if (!q) continue;
     const ny = q.a[1] + dv[1]; for (const y of ys) { const dd = y - ny; if (Math.abs(dd) <= tol && (best == null || Math.abs(dd) < Math.abs(best))) { best = dd; by = y; } } }
   d.magY = by;
   return best == null || Math.abs(best) < 1e-9 ? dv : [dv[0], dv[1] + best];
 }
 // gleicher Magnet für neue Punkte des Zeichenstifts
-function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const m of metricLines()) if (Math.abs(m.y - p[1]) <= tol && (b == null || Math.abs(m.y - p[1]) < Math.abs(b - p[1]))) b = m.y; return b == null ? p : [p[0], b]; }
+function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const y of snapYs()) if (Math.abs(y - p[1]) <= tol && (b == null || Math.abs(y - p[1]) < Math.abs(b - p[1]))) b = y; return b == null ? p : [p[0], b]; }
 function moveDrag(d, p, shift) {
   let dv = sub(p, d.start);
   d.moved = true;
