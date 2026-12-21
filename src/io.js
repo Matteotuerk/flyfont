@@ -10,6 +10,7 @@ import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } fro
 import { readTTZones } from './ttformat.js';
 import { mappingsFromParam } from '../engine/varmodel.js';
 import { mergeImports } from './importfont.js';
+import { extractMorx } from '../engine/morx.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -94,6 +95,7 @@ export function download(name, data, type = 'application/octet-stream') {
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
   const warnings0 = []; mergeImports(project, raws, warnings0); /* Import Font / Import Master */
+  project.__morx = extractMorx(project); /* Präfix „morx“ (AAT, MIF) */
   // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
   if (opts.noHints) { project.psHinting = false; project.psStemHints = false; }
   else if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }

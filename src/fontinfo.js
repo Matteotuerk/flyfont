@@ -73,6 +73,8 @@ const CP = [
   { n: 'Import Font', d: 'On export, glyphs from another .glyphs file are added (only names this font does not have; their kerning comes along). Choose… remembers the file; in the Windows app a full path also works.', t: 'str' },
   { n: 'Export Mac Name Table Entries', d: 'Mac (platform 1) entries are written to the name table by default; switch this off to leave them out.', t: 'bool' },
   { n: 'Compatible name Table', d: 'Writes a legacy Mac name table for older Mac apps (family plus style as the Mac family name, Regular as style). Can confuse other apps such as Microsoft Office: use with care.', t: 'bool' },
+  { n: 'Export AAT', d: 'AAT code from a prefix named “morx” (MIF notation) is compiled into a morx table by default; switch this off for a pure OpenType font.', t: 'bool', fx: 1 },
+  { n: 'Export morx Table', d: 'Writes the morx table built from the prefix named “morx” (MIF notation; Ductus compiles Noncontextual subtables itself, no Apple tools needed).', t: 'bool', fx: 1 },
   { n: 'ROS', d: 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', t: 'str', fx: 1 },
   { n: 'vendorID', d: 'Four-letter vendor code written to the OS/2 table.', t: 'str', fx: 1, get: (p) => p.vendorID, set: (p, v) => { p.vendorID = String(v).slice(0, 4); }, del: (p) => { delete p.vendorID; } },
   { n: 'TTFAutohint options', d: 'Options for the external ttfautohint program when exporting TrueType.', t: 'str', fx: 1, get: (p) => p.ttfAutohintOptions, set: (p, v) => { p.ttfAutohintOptions = String(v); p.ttfAutohint = true; }, del: (p) => { delete p.ttfAutohintOptions; } },
@@ -182,6 +184,7 @@ const CPM = [
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
+  ['Export AAT', 'Switch off to leave out the morx table (AAT) for this instance.', 'bool'],
   ['Export Mac Name Table Entries', 'Switch off to leave out the Mac (platform 1) name entries for this instance.', 'bool'],
   ['Compatible name Table', 'Legacy Mac name table for this instance (family plus style as the Mac family name).', 'bool'],
   ['ROS', 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', 'str'],
