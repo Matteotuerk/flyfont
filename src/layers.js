@@ -4,7 +4,7 @@
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
 import { clone, newLayer, partsHook } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
-import { sourceWeights, locsOf } from '../engine/varmodel.js';
+import { sourceWeights, locsOf, virtualMasters } from '../engine/varmodel.js';
 import { dialog } from './main.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,8 +99,11 @@ export function addBackupLayer() {
 }
 async function locDialog(title, defLocs, hint) {
   const ax = axesOf();
-  const body = '<p class="dlgHint">' + hint + '</p>' + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
-  const r = await dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return null;
+  const VM = virtualMasters(app.font.project);
+  const body = '<p class="dlgHint">' + hint + '</p>' + (VM.length ? '<div class="dlgRow vmPick"><span>Virtual Master</span>' + VM.map((v, k) => '<button class="pbtn" data-vm="' + k + '" title="Put the layer at this virtual master">' + esc(v.label) + '</button>').join('') + '</div>' : '') + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
+  const pr = dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]);
+  const B = document.querySelector('#dlgBody'); B.onclick = (e) => { const t = e.target.closest('[data-vm]'); if (!t) return; const v = VM[+t.dataset.vm]; ax.forEach((_, i) => { const el = B.querySelector('[data-ax="' + i + '"]'); if (el && v.locs[i] != null) el.value = fmtN(v.locs[i]); }); };
+  const r = await pr; B.onclick = null; if (r !== 'ok') return null;
   return ax.map((_, i) => +(document.querySelector('#dlgBody [data-ax="' + i + '"]') || {}).value);
 }
 // Zwischen-Ebene (Brace): Ort abfragen, gleich richtig interpoliert anlegen und auswählen (Glyphs: erst kopieren, dann Re-Interpolate)
@@ -108,8 +111,13 @@ export async function addIntermediateLayer(locs) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name);
   const ms = app.font.project.masters; const cur = masterLocs(masterObj(app.master)); const i0 = ms.findIndex((m) => m.name === app.master);
   const other = masterLocs(ms[i0 + 1] || ms[i0 - 1] || masterObj(app.master)); const mid = cur.map((v, i) => Math.round((v + other[i]) / 2));
+  { const vm = virtualMasters(app.font.project).find((v) => !g.layers[braceKey(v.locs)]); if (vm && !locs) { mid.length = 0; mid.push(...vm.locs); } } /* Virtual Master: dort fehlt die Ebene noch */
   if (!locs) locs = await locDialog('Add Intermediate Layer', mid, 'Where in the design space should this glyph get an extra drawing? The new layer is interpolated there right away, so you can start correcting it.');
   if (!locs || locs.some((v) => isNaN(v))) return;
+  { const ak = activeKey && activeKey(); const bi = ak && GW.bracketInfo(ak); if (bi && !bi.brace) { /* aktive Wechsel-Ebene: Zwischen-Ebene der Wechsel-Form (Handbuch E49) */
+    const key2 = ak.replace(/\s*\[/, ' ' + braceKey(locs) + ' ['); if (g.layers[key2]) { selectLayer(key2); return; }
+    change('Add Intermediate Layer', name, (gg) => { const L = clone(gg.layers[ak]); L.meta = { kind: 'bracket', master: bi.master }; gg.layers[key2] = L; });
+    selectLayer(key2); toast('Intermediate layer ' + braceKey(locs) + ' of the alternate “' + layerLabel(g, ak) + '” added. It only counts where the alternate is active.', 'ok', 5000); return; } }
   const key = braceKey(locs); if (g.layers[key]) { selectLayer(key); toast('This glyph already has a layer at ' + key + '.', 'info'); return; }
   const ip = interpolateGlyph(name, locs);
   change('Add Intermediate Layer', name, (gg) => { const L = clone(ip && ip.layer ? ip.layer : gg.layers[app.master]); L.meta = { kind: 'brace', master: app.master }; gg.layers[key] = L; });
@@ -119,14 +127,27 @@ export async function addIntermediateLayer(locs) {
 // Wechsel-Ebene (Bracket): ab welchem Achsenwert die andere Form gilt
 export async function addAlternateLayer(range) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); const ax = axesOf()[0];
+  if (!range && axesOf().length > 1) { // mehrere Achsen: Bereich je Achse (leer = ohne Grenze), Schlüssel „Master [wght 600‹; wdth ‹80]“
+    const ml = masterLocs(masterObj(app.master)); const AX = axesOf();
+    const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside a region of the design space. Fill in only the axes that matter; empty = no limit. All empty = “[]”, active everywhere (use it with the parameter “Feature for Feature Variations”, e.g. ss01).</p>' +
+      AX.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' from</span><input data-brmin="' + i + '" value="' + (i === 0 ? fmtN(ml[0]) : '') + '" style="width:70px"> up to <input data-brmax="' + i + '" value="" style="width:70px"></label>').join('');
+    const r = await dialog('Add Alternate Layer', body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+    const rules = AX.map((a, i) => [a, document.querySelector('[data-brmin="' + i + '"]').value.trim(), document.querySelector('[data-brmax="' + i + '"]').value.trim()]).filter((x) => x[1] !== '' || x[2] !== '');
+    if (rules.some((x) => (x[1] !== '' && isNaN(+x[1])) || (x[2] !== '' && isNaN(+x[2])))) { toast('Enter numbers for the axis limits.', 'warn'); return; }
+    const key = !rules.length ? app.master + ' []' : app.master + ' [' + rules.map(([a, lo, hi]) => (a.tag || 'wght').trim() + ' ' + (lo !== '' ? fmtN(+lo) : '') + (hi !== '' ? '‹' + fmtN(+hi) : '')).join('; ') + ']';
+    if (g.layers[key]) { selectLayer(key); return; }
+    change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
+    selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added.', 'ok', 4000); return;
+  }
   if (!range) {
     const ml = masterLocs(masterObj(app.master))[0];
-    const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside an axis range – for example a “$” without the bar through it in heavy weights. Leave a field empty for “no limit”.</p>' +
+    const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside an axis range – for example a “$” without the bar through it in heavy weights. Leave a field empty for “no limit”; both empty = “[]”, active everywhere (use it with the parameter “Feature for Feature Variations”, e.g. ss01).</p>' +
       '<label class="dlgRow"><span>' + esc(ax.name || ax.tag) + ' from</span><input id="brMin" value="' + fmtN(ml) + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value=""></label>';
     const r = await dialog('Add Alternate Layer', body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return;
     range = [document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim()];
   }
-  if ((range[0] !== '' && isNaN(+range[0])) || (range[1] !== '' && isNaN(+range[1])) || (range[0] === '' && range[1] === '')) { toast('Enter at least one number for the axis range.', 'warn'); return; }
+  if ((range[0] !== '' && isNaN(+range[0])) || (range[1] !== '' && isNaN(+range[1]))) { toast('Enter numbers for the axis range.', 'warn'); return; }
+  /* beide leer = „[]“ ohne Grenzen: gilt überall, sinnvoll mit dem Parameter „Feature for Feature Variations“ (z. B. ss01) */
   const key = bracketKey(app.master, range[0], range[1]); if (g.layers[key]) { selectLayer(key); return; }
   change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
   selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added. Draw the other shape here; it must stay compatible with the other alternate layers.', 'ok', 5000);
@@ -156,7 +177,8 @@ export async function renameLayer(key) {
   const nn = document.getElementById('lyName').value.trim(); if (!nn) return;
   // Glyphs-Schreibweise im Namen wandelt die Art: „{500}“ → Zwischen-Ebene, „[600]“ → Wechsel-Ebene
   if (GW.braceLocs(nn)) return convertLayer(key, 'brace', GW.braceLocs(nn));
-  const bm = /^\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
+  const bm = /^(?:.*?\s)?\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
+  const rb = /^(?:.*?\s)?\]\s*(-?[\d.]+)\s*\]$/.exec(nn); if (rb) return convertLayer(key, 'bracket', ['', rb[1]]); /* Glyphs-2-Schreibweise „]140]“ = gilt unterhalb 140 */
   change('Rename Layer', name, (gg) => { gg.layers[key].meta.name = nn; });
 }
 function rekey(name, key, nk) {
@@ -260,7 +282,10 @@ export function showAllMasters() {
   const src = t.text.length ? t.text : [];
   // nur die Glyphen der aktuellen Zeile bzw. alle, wenn sie kurz ist
   let a = t.active; const actName = src[a];
-  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
+  // wie Glyphs: nach den Mastern auch die Zwischen- und Wechsel-Ebenen der Glyphe
+  const extraKeys = (n) => { const g = app.font.glyph(n); if (!g) return []; const ks = Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && (g.layers[k].meta.kind === 'brace' || g.layers[k].meta.kind === 'bracket'));
+    const br = ks.filter((k) => g.layers[k].meta.kind === 'brace').sort((x, y) => (layerLoc(g, x)[0] || 0) - (layerLoc(g, y)[0] || 0)); return br.concat(ks.filter((k) => g.layers[k].meta.kind === 'bracket').sort()); };
+  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms.concat(extraKeys(n))) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
   t.text = text; t.keys = keys; t.allMasters = true; t.active = a; t.cursor = Math.min(text.length, a + 1);
   changed('text'); toast('Showing “' + (actName || '') + '” and the rest of the line in all ' + ms.length + ' masters. Choose the command again to go back.', 'info', 3500);
 }

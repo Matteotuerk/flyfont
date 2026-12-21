@@ -12,9 +12,16 @@ import * as IM from './importer.js';
 import * as EX from './editextras.js';
 import { initSymbolTemplate } from './sfsymbol.js';
 import { initUserScripts } from './userscripts.js';
+import { initOverviewExtras } from './ovextras.js';
+import { initFeaImport } from './feaimport.js';
+import { initGlyphsPackage } from './glyphspackage.js';
+import { initFontProps } from './fontprops.js';
+import { initExtraMetrics } from './extrametrics.js';
+import { initMetricsIO } from './metricsio.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
+import { toggleKerningFloat } from './kernfloat.js';
 import { changed, onChange } from './app.js';
 
 // Befehl ersetzen (gleiche Stelle in der Befehlsliste, gleiches Menü), sonst neu anlegen
@@ -49,19 +56,25 @@ export function registerExtras() {
   // Import
   replaceCmd('open', 'File', 'Open…', 'Ctrl+O', () => IM.openAnyDialog(), { syn: 'open glyphs otf ttf woff ufo import font' });
   cmd('importFont', 'File', 'Font File (OTF, TTF, WOFF, UFOZ)…', '', () => IM.openAnyDialog(), { syn: 'import otf ttf woff opentype truetype' });
-  cmd('importUFO', 'File', 'UFO or Designspace Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder' });
+  cmd('importUFO', 'File', 'UFO or Glyphs Package Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder glyphspackage package open' });
   cmd('importOutlines', 'File', 'Outlines from SVG or PDF…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai paths vector' });
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
   { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
   IM.initDrop();
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   initUserScripts();
+  initOverviewExtras();
+  initFeaImport();
+  initGlyphsPackage();
+  initFontProps();
+  initExtraMetrics();
+  initMetricsIO();
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
   cmd('prevSample', 'Edit', 'Previous Sample Text', '', () => PR.stepSample(-1), { syn: 'sample string previous' });
   cmd('preferences', 'Edit', 'Preferences…', 'Ctrl+Comma', () => PR.openPrefs(), { syn: 'settings options shortcuts keys appearance sample strings' });
-  addToMenu('Edit', ['nextSample', 'prevSample', 'preferences']);
+  addToMenu('Edit', ['preferences']); /* Next/Previous Sample Text stehen schon unter Edit › Other */
   cmd('sortGlyphs', 'Glyph', 'Sort Glyphs…', '', () => FL.sortGlyphsDlg(), { syn: 'glyph order reorder sort alphabetical unicode' });
   cmd('addFilter', 'Glyph', 'Add Sidebar Filter…', '', () => FL.filterDlg(null), { syn: 'smart filter list sidebar custom' });
   cmd('toggleListView', 'View', 'Font View as List', '', () => { app.settings.fontListView = !app.settings.fontListView; saveSettings(); FL.showFontList(); }, { checked: () => !!app.settings.fontListView, syn: 'list table spacing sidebearings' });
@@ -78,7 +91,8 @@ export function registerExtras() {
   cmd('showKerning', 'View', 'Show Kerning', '', () => { app.settings.showKerning = app.settings.showKerning === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showKerning !== false, syn: 'kerning marks colors pairs' });
   cmd('showRulers', 'View', 'Show Rulers', '', () => { app.settings.showRulers = !app.settings.showRulers; saveSettings(); changed('view'); }, { checked: () => !!app.settings.showRulers, syn: 'ruler guides drag' });
   cmd('guideGlobal', 'Path', 'Make Guide Global / Local', '', () => EX.toggleGlobal(), { syn: 'guide global master local' });
-  replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => openKerningWindow(), { syn: 'pairs spacing exceptions clean up compress' });
+  replaceCmd('kerning', 'Window', 'Kerning', 'Ctrl+Alt+K', () => toggleKerningFloat(), { syn: 'pairs spacing exceptions clean up compress floating' });
+  replaceCmd('kerningTable', '', 'Kerning Table…', '', () => openKerningWindow(), { syn: 'kerning pairs table filter exceptions' });
   replaceCmd('newFromSets', 'File', 'New from Glyph Sets…', null, () => newFromGlyphSets(), { syn: 'new font scripts languages latin greek cyrillic regions' });
   addToMenu('Glyph', ['imageSettings']); addToMenu('View', ['showKerning', 'showRulers']); addToMenu('Path', ['guideGlobal']);
   setTimeout(() => { EX.initEditExtras(); FP.initFeatureButton(); onChange(() => FP.updateFeatureButton()); }, 0);

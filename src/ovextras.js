@@ -1,0 +1,166 @@
+// Ductus – Schriftübersicht wie Glyphs: Glyphen kopieren/einfügen (auch zwischen Dateien), Paste Special,
+// Copy Glyph Names in mehreren Formaten, Tags pro Glyphe, Markierungen in den Kacheln
+import { app, editFont, toast, curTab, hooks } from './app.js';
+import { commands, cmdById } from './app.js';
+import { replaceCmd } from './extras.js';
+import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers } from './fontview.js';
+import { keyFor, evalMetric, sideValue } from './metrics.js';
+import { filterMatch } from './fontlist.js';
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const isFont = () => curTab() && curTab().type === 'font';
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let clipGlyphs = null; // Fallback, wenn die Zwischenablage nicht lesbar ist
+
+// ---------- Kopieren / Einfügen ----------
+function selectedGlyphs() { const sel = app.fontSel; return app.font.glyphs.filter((g) => sel.has(g.name)); }
+export function copyGlyphs() {
+  const gs = selectedGlyphs(); if (!gs.length) { toast('Select glyphs first.', 'warn'); return; }
+  const p = app.font.project;
+  const kern = (p.kerning || []).filter((k) => gs.some((g) => k.left === g.name || k.right === g.name)); // Einzelpaare der Glyphen
+  const data = { ductusGlyphs: 1, upm: +p.unitsPerEm || 1000, masters: app.font.masters.slice(), master: app.master, glyphs: gs.map(clone), kerning: clone(kern) };
+  clipGlyphs = data; try { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(data)).catch(() => {}); } catch (e) { /* */ }
+  toast(gs.length + ' glyph(s) copied.', 'ok');
+}
+async function readClip() {
+  try { const t = navigator.clipboard && (await navigator.clipboard.readText()); const j = t && t.trim().startsWith('{') && JSON.parse(t); if (j && j.ductusGlyphs) return j; } catch (e) { /* */ }
+  return clipGlyphs;
+}
+const nextFree = (f, base) => { for (let i = 1; i < 1000; i++) { const n = base + '.' + String(i).padStart(3, '0'); if (!f.glyph(n)) return n; } return base + '.copy'; };
+// Ebene der Quelle für einen Ziel-Master: gleicher Name, sonst gleiche Stelle, sonst die erste
+const srcKey = (data, g, m, i) => (g.layers[m] ? m : g.layers[data.masters[i]] ? data.masters[i] : data.masters.find((k) => g.layers[k]) || Object.keys(g.layers)[0]);
+function scaleLayer(L, s) {
+  if (s === 1) return L; const S = (v) => Math.round(v * s * 100) / 100;
+  L.width = S(L.width); for (const P of L.paths || []) for (const q of P.pts) { q.a = q.a.map(S); q.l = q.l.map(S); q.r = q.r.map(S); }
+  for (const c of L.components || []) { c.x = S(c.x || 0); c.y = S(c.y || 0); } for (const a of L.anchors || []) { a.x = S(a.x); a.y = S(a.y); }
+  return L;
+}
+// parts: { all, layer, groups, keys, lsb, rsb, width } – was in eine vorhandene Glyphe übernommen wird
+function applyInto(f, dst, src, data, parts, scale) {
+  const ms = f.masters; const ui = ms.indexOf(app.master);
+  ms.forEach((m, i) => {
+    if (parts.layer && i !== ui) return;
+    const L0 = src.layers[srcKey(data, src, m, i)]; if (!L0) return; const L = scaleLayer(clone(L0), scale); const cur = dst.layers[m] || L;
+    if (parts.all || parts.layer) dst.layers[m] = L;
+    else { if (parts.width) cur.width = L.width; if (parts.lsb || parts.rsb) { const b = boundsOf(L), bc = boundsOf(cur); if (b && bc) { if (parts.lsb) { const dx = b.xMin - bc.xMin; shiftLayer(cur, dx); cur.width += dx; } if (parts.rsb) cur.width = Math.round(boundsOf(cur).xMax + (L.width - b.xMax)); } } dst.layers[m] = cur; }
+    if (parts.keys && L.keys) dst.layers[m].keys = clone(L.keys);
+  });
+  if (parts.all) { dst.unicode = dst.unicode ?? src.unicode; if (src.extra) dst.extra = clone(src.extra); if (src.export === false) dst.export = false; else delete dst.export; }
+  if (parts.all || parts.groups) { dst.leftGroup = src.leftGroup || ''; dst.rightGroup = src.rightGroup || ''; }
+  if (parts.all || parts.keys) dst.keys = clone(src.keys || {});
+}
+function boundsOf(L) { let x0 = Infinity, x1 = -Infinity; for (const P of L.paths || []) for (const q of P.pts) { x0 = Math.min(x0, q.a[0]); x1 = Math.max(x1, q.a[0]); } return isFinite(x0) ? { xMin: x0, xMax: x1 } : null; }
+function shiftLayer(L, dx) { for (const P of L.paths || []) for (const q of P.pts) { q.a[0] += dx; q.l[0] += dx; q.r[0] += dx; } for (const c of L.components || []) c.x = (c.x || 0) + dx; for (const a of L.anchors || []) a.x += dx; }
+
+// Normales Einfügen: neue Glyphen, Doppelte bekommen .001; Komponenten zeigen auf die neuen Namen
+export async function pasteGlyphs(mode = 'new', parts = { all: true }) {
+  const data = await readClip(); if (!data || !data.glyphs || !data.glyphs.length) { toast('No glyphs on the clipboard. Copy glyphs in the font view first.', 'warn'); return false; }
+  const scale = (+app.font.project.unitsPerEm || 1000) / (data.upm || 1000);
+  const sel = selectedGlyphs(); let n = 0; const added = [];
+  editFont(mode === 'new' ? 'Paste Glyphs' : 'Paste Special', (f) => {
+    if (mode === 'new') {
+      const ren = new Map(); for (const g of data.glyphs) ren.set(g.name, f.glyph(g.name) ? nextFree(f, g.name) : g.name);
+      for (const g0 of data.glyphs) { const g = f.addGlyph(ren.get(g0.name)); const keepU = !f.glyphs.some((x) => x !== g && x.unicode != null && x.unicode === g0.unicode);
+        applyInto(f, g, g0, data, { all: true }, scale); g.unicode = keepU ? g0.unicode ?? null : null;
+        for (const m in g.layers) for (const c of g.layers[m].components || []) if (ren.has(c.ref)) c.ref = ren.get(c.ref);
+        added.push(g.name); n++; }
+      const p = f.project; for (const k of data.kerning || []) { const l = ren.get(k.left) || k.left, r = ren.get(k.right) || k.right; if (!(p.kerning || []).some((x) => x.left === l && x.right === r)) (p.kerning = p.kerning || []).push({ ...clone(k), left: l, right: r, value: Math.round((k.value || 0) * scale) }); }
+    } else if (mode === 'same') {
+      for (const g0 of data.glyphs) { const g = f.glyph(g0.name) || f.addGlyph(g0.name); applyInto(f, g, g0, data, parts, scale); added.push(g.name); n++; }
+    } else if (mode === 'selected') {
+      sel.forEach((gs, i) => { const g0 = data.glyphs[i % data.glyphs.length]; const g = f.glyph(gs.name); if (g) { applyInto(f, g, g0, data, parts, scale); added.push(g.name); n++; } });
+    } else if (mode === 'components') {
+      for (const gs of sel) { const g = f.glyph(gs.name); if (!g) continue; const ms = parts.layer ? [app.master] : f.masters;
+        for (const m of ms) { const L = g.layers[m]; if (!L) continue; let x = 0; for (const g0 of data.glyphs) { if (!f.glyph(g0.name)) continue; L.components.push({ ref: g0.name, x, y: 0 }); const R = f.glyph(g0.name).layers[m]; x += R ? R.width : 0; } }
+        added.push(g.name); n++; }
+    }
+  });
+  if (mode === 'new') { app.fontSel = new Set(added); }
+  refreshFont(); renderInfo(true);
+  toast(n ? n + ' glyph(s) ' + (mode === 'new' ? 'pasted' : 'updated') + '.' : 'Nothing pasted.', n ? 'ok' : 'warn');
+  return n > 0;
+}
+export async function pasteSpecialDlg() {
+  const { dialog } = await import('./main.js');
+  const data = await readClip(); if (!data || !data.glyphs) { toast('No glyphs on the clipboard. Copy glyphs in the font view first.', 'warn'); return; }
+  const r = dialog('Paste Special', '<p>' + data.glyphs.length + ' glyph(s) on the clipboard: ' + esc(data.glyphs.slice(0, 8).map((g) => g.name).join(' ')) + (data.glyphs.length > 8 ? ' …' : '') + '</p>' +
+    '<div class="psModes"><label class="chk"><input type="radio" name="psMode" value="same" checked> Glyphs With Same Name</label><label class="chk"><input type="radio" name="psMode" value="selected"> Selected Glyphs (' + app.fontSel.size + ')</label><label class="chk"><input type="radio" name="psMode" value="components"> As Components (into the selected glyphs)</label></div>' +
+    '<div class="feaHead">What to paste</div><div class="psParts"><label class="chk"><input type="radio" name="psWhat" value="all" checked> All Data</label><label class="chk"><input type="radio" name="psWhat" value="layer"> Active Layer only</label><label class="chk"><input type="radio" name="psWhat" value="some"> Only:</label>' +
+    '<label class="chk sub"><input type="checkbox" id="psGroups"> Kerning Groups</label><label class="chk sub"><input type="checkbox" id="psKeys"> Metric Keys</label><label class="chk sub"><input type="checkbox" id="psLsb"> LSB</label><label class="chk sub"><input type="checkbox" id="psRsb"> RSB</label><label class="chk sub"><input type="checkbox" id="psWidth"> Width</label></div>',
+  [{ label: 'Cancel' }, { label: 'Paste', primary: true, value: 'ok' }]);
+  const get = () => { const q = (s) => document.querySelector(s); const mode = (q('[name="psMode"]:checked') || {}).value || 'same'; const what = (q('[name="psWhat"]:checked') || {}).value || 'all';
+    const parts = what === 'all' ? { all: true } : what === 'layer' ? { layer: true } : { groups: q('#psGroups').checked, keys: q('#psKeys').checked, lsb: q('#psLsb').checked, rsb: q('#psRsb').checked, width: q('#psWidth').checked }; return { mode, parts }; };
+  if ((await r) !== 'ok') return; const v = get(); return pasteGlyphs(v.mode, v.parts);
+}
+
+// ---------- Copy Glyph Names ----------
+const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ')], ['slash', 'Slash Separated', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => '[' + ns.map((n) => '"' + n + '"').join(', ') + ']'], ['unicodes', 'Unicodes', (ns) => ns.map((n) => app.font.glyph(n)).filter((g) => g && g.unicode != null).map((g) => g.unicode.toString(16).toUpperCase().padStart(4, '0')).join(' ')]];
+export function copyNamesAs(fmt) { const names = selectedGlyphs().map((g) => g.name); if (!names.length) { toast('Select glyphs first.', 'warn'); return ''; } const F = FORMATS.find((x) => x[0] === fmt) || FORMATS[3]; const s = F[2](names); try { navigator.clipboard && navigator.clipboard.writeText(s).catch(() => {}); } catch (e) { /* */ } app.lastCopiedNames = s; toast('Copied: ' + s.slice(0, 60).replace(/\n/g, ' '), 'ok'); return s; }
+
+// ---------- Tags ----------
+export const tagsOf = (g) => { const t = g && g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
+export function setTags(names, tags, mode = 'set') {
+  editFont('Tags', (f) => { for (const n of names) { const g = f.glyph(n); if (!g) continue; let cur = tagsOf(g);
+    cur = mode === 'add' ? [...new Set(cur.concat(tags))] : mode === 'remove' ? cur.filter((t) => !tags.includes(t)) : [...new Set(tags)];
+    cur.sort(); if (cur.length) g.extra = { ...(g.extra || {}), tags: cur }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
+  renderInfo(true);
+}
+export const allTags = () => [...new Set(app.font.glyphs.flatMap(tagsOf))].sort();
+
+// ---------- Markierungen in den Kacheln ----------
+function tileMarks(ctx, g, r, cell, sel) {
+  if (g.missing) return; const x1 = r.x + r.w - 4; let y = r.y + 4;
+  const dot = (color, title) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x1 - 3, y + 3, 3, 0, Math.PI * 2); ctx.fill(); y += 9; };
+  // Notiz: kleines Blatt-Symbol
+  if (g.extra && g.extra.note) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
+  // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
+  // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
+  const st = metricState(g); if (st === 'stale') { ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(x1 - 7, y + 7); ctx.lineTo(x1 - 3.5, y); ctx.lineTo(x1, y + 7); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 2.4, 1, 2.6); ctx.fillRect(x1 - 4, y + 5.6, 1, 0.9); y += 10; } else if (st === 'orphan') dot('#1fb5b0');
+  // Master nicht kompatibel
+  if (isIncompat(g)) { ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x1 - 6, y + 6); ctx.lineTo(x1 - 3, y); ctx.lineTo(x1, y + 6); ctx.closePath(); ctx.stroke(); y += 10; }
+  // Tags: kleines Etikett links oben
+  const tg = tagsOf(g); if (tg.length && cell >= 60) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; const t = tg[0] + (tg.length > 1 ? ' +' + (tg.length - 1) : ''); const w = Math.min(ctx.measureText(t).width + 6, r.w / 2); ctx.fillStyle = '#e3ecfb'; ctx.fillRect(r.x + 4, r.y + 4, w, 12); ctx.fillStyle = '#1f4fa8'; ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4, r.y + 4, w, 12); ctx.clip(); ctx.fillText(t, r.x + 7, r.y + 5.5); ctx.restore(); }
+  // Export aus: gestrichelter Ring wie ein „Verbot“-Zeichen unten rechts
+  if (g.export === false) { const cx = r.x + r.w - 9, cy = r.y + cell - 9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.moveTo(cx - 3.2, cy + 3.2); ctx.lineTo(cx + 3.2, cy - 3.2); ctx.stroke(); }
+}
+let metricCache = { rev: -1, m: null, map: new Map() };
+function metricState(g) {
+  const f = app.font; if (metricCache.rev !== f.rev || metricCache.m !== app.master) metricCache = { rev: f.rev, m: app.master, map: new Map() };
+  if (metricCache.map.has(g.name)) return metricCache.map.get(g.name);
+  let st = null;
+  for (const k of ['lsb', 'rsb', 'width']) { const kf = keyFor(f, g.name, app.master, k); if (!kf) continue; const key = String(kf.key); const r = evalMetric(f, g.name, app.master, k, key.startsWith('=') ? key : '=' + key);
+    if (!r || isNaN(r.value)) { st = 'orphan'; break; } const cur = sideValue(f, g.name, app.master, k); if (!isNaN(cur) && Math.abs(r.value - cur) > 0.5) st = 'stale'; }
+  metricCache.map.set(g.name, st); return st;
+}
+
+export function initOverviewExtras() {
+  // Strg+C / Strg+V in der Übersicht: ganze Glyphen
+  const oc = cmdById.get('copy'), op = cmdById.get('paste');
+  if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
+  if (op) replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', () => (isFont() ? pasteGlyphs('new') : op.run()), { enabled: () => (isFont() ? true : !op.enabled || op.enabled()) });
+  replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+Shift+V', pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });
+  for (const [id, label, fn] of FORMATS) replaceCmd('copyNames:' + id, '', label, '', () => copyNamesAs(id), { enabled: () => app.fontSel.size > 0 });
+  replaceCmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => copyNamesAs('slash'), { enabled: () => app.fontSel.size > 0, syn: 'names list python comma unicodes' });
+  replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
+  hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, { sub: 'Tags', items: () => tagItems() }] : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
+  tileHooks.push(tileMarks);
+  // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
+  { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
+    if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }
+    customMatchers.set('metricsync', (g) => { const s = metricState(g); return s === 'stale' || s === 'orphan'; }); }
+  // Master-Parameter und Number Values einer Ein-Master-Datei an den Master hängen (Schriftinfo zeigt sie dort)
+  const migrate = () => { const p = app.font && app.font.project; if (!p || !p.masters) return; for (const m of p.masters) { const cp = (p.masterParams || {})[m.name]; if (cp && !m.customParams) m.customParams = cp; const nv = (p.masterNumberValues || {})[m.name]; if (nv && !m.numberValues) m.numberValues = nv; const ev = (p.masterExtraMetricValues || {})[m.name]; if (ev && !m.extraMetricValues) m.extraMetricValues = ev; } delete p.masterParams; delete p.masterNumberValues; delete p.masterExtraMetricValues; };
+  migrate(); window.addEventListener('ff-fontloaded', migrate);
+  window.__ffov = { copyGlyphs, pasteGlyphs, copyNamesAs, setTags, tagsOf, filterMatch, metricState };
+}
+function tagItems() {
+  const sel = [...app.fontSel]; const gs = sel.map((n) => app.font.glyph(n)).filter(Boolean); const tags = allTags();
+  return tags.map((t) => ({ label: t, checked: gs.length && gs.every((g) => tagsOf(g).includes(t)), run: () => setTags(sel, [t], gs.every((g) => tagsOf(g).includes(t)) ? 'remove' : 'add') })).concat(tags.length ? ['-'] : [], ['editTags']);
+}
+async function tagsDlg() {
+  const { dialog } = await import('./main.js'); const sel = [...app.fontSel]; const gs = sel.map((n) => app.font.glyph(n)).filter(Boolean);
+  const common = allTags().filter((t) => gs.every((g) => tagsOf(g).includes(t)));
+  const r = await dialog('Tags', '<p>Tags of ' + (gs.length === 1 ? '“' + esc(gs[0].name) + '”' : gs.length + ' glyphs') + ', separated by commas or spaces. Existing: ' + (allTags().map(esc).join(', ') || '–') + '</p><input id="tagIn" value="' + esc(common.join(', ')) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const v = (document.getElementById('tagIn') || {}).value || ''; const tags = v.split(/[\s,]+/).filter(Boolean);
+  if (gs.length === 1) setTags(sel, tags, 'set'); else { setTags(sel, common.filter((t) => !tags.includes(t)), 'remove'); setTags(sel, tags, 'add'); }
+}

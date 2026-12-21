@@ -70,8 +70,10 @@ function ttTables(res, opts) {
   return res;
 }
 // Eigene TrueType-Anweisungen (Path › Add TrueType Stem/Align), wenn ttfautohint nicht gelaufen ist
+/* „Export TrueType Hints“ = 0 in der Schrift oder der (ersten) Instanz: keine TrueType-Anweisungen */
+const ttOff = (opts) => [app.font.project.customParams, opts.instances && opts.instances[0] && opts.instances[0].customParams].some((l) => (l || []).some((c) => c && !c.disabled && c.name === 'Export TrueType Hints' && (c.value === false || !+c.value)));
 function manualTT(res, opts) {
-  if (res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
+  if (ttOff(opts) || res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
   if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
   const master = app.font.hintMaster(); /* Glyphs: Hints aus dem ersten Master bzw. „Get Hints From Master“, per Punktreihenfolge auf jede Instanz übertragen */
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
@@ -80,7 +82,7 @@ function manualTT(res, opts) {
   return res;
 }
 async function ttfaPost(res, opts) {
-  const p = app.font.project; if (!p.ttfAutohint || opts.autohint === false || opts.variable || !(opts.ttf || opts.woff)) return res;
+  const p = app.font.project; if (!p.ttfAutohint || ttOff(opts) || opts.autohint === false || opts.variable || !(opts.ttf || opts.woff)) return res;
   if (!ttfaAvailable()) { (res.warnings = res.warnings || []).push('TrueType autohinting needs the Ductus Windows app with ttfautohint installed; files were exported without it.'); return res; }
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name));
   if (opts.woff && !opts.ttf) { const r = exportFonts({ ...opts, woff: false, otf: false, ttf: true }); ttfs = r.files; }

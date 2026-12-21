@@ -8,12 +8,6 @@ function encInt(v) {
   return [28, (v >> 8) & 255, v & 255];
 }
 function encOp(op) { return op >= 1200 ? [12, op - 1200] : [op]; }
-// Realzahl im CFF-DICT (Operator 30, Halbbytes): für BlueScale
-function encReal(v) {
-  const s = String(+(+v).toPrecision(8)).replace(/^0\./, '.').replace(/^-0\./, '-.'); const nib = [];
-  for (const ch of s) nib.push(ch === '.' ? 0xa : ch === '-' ? 0xe : +ch); nib.push(0xf); if (nib.length % 2) nib.push(0xf);
-  const out = [30]; for (let i = 0; i < nib.length; i += 2) out.push((nib[i] << 4) | nib[i + 1]); return out;
-}
 // BlueScale so wählen, dass die höchste Zone noch unterdrückt wird (Adobe-Regel: maxZone × BlueScale < 1)
 export function fitBlueScale(zones, blueScale) {
   const mx = Math.max(0, ...zones.map((z) => z[1] - z[0])); const lim = mx > 0 ? 1 / (mx + 1) : Infinity;
@@ -29,6 +23,13 @@ export function checkZones(blues, other, fuzz = 1) {
   return w;
 }
 // zones: [[bottom, top], …] (Basislinie, x-Höhe …), other: Unterlängen-Zonen
+// Kommazahl als CFF-Real (Halbbytes: 0–9, a = Punkt, b = E, c = E−, e = Minus, f = Ende)
+export function encReal(v) {
+  let s = String(+v); if (/e/i.test(s)) s = (+v).toExponential().replace('e+', 'E').replace('e-', 'E-');
+  const nib = []; for (let i = 0; i < s.length; i++) { const ch = s[i]; if (ch >= '0' && ch <= '9') nib.push(+ch); else if (ch === '.') nib.push(10); else if (ch === '-') nib.push(14); else if (ch === 'E') { if (s[i + 1] === '-') { nib.push(12); i++; } else nib.push(11); } }
+  nib.push(15); if (nib.length % 2) nib.push(15);
+  const out = [30]; for (let i = 0; i < nib.length; i += 2) out.push((nib[i] << 4) | nib[i + 1]); return out;
+}
 export function makePrivateDict({ blues = [], otherBlues = [], familyBlues = [], familyOtherBlues = [], stdHW, stdVW, snapH = [], snapV = [], blueScale = null, blueShift = null, blueFuzz = null }) {
   const out = [];
   const delta = (arr) => { let prev = 0; const r = []; for (const v of arr) { r.push(...encInt(v - prev)); prev = v; } return r; };

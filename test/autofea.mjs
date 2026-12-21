@@ -26,4 +26,8 @@ const an = 'beh-ar beh-ar.init beh-ar.medi beh-ar.fina beh-ar.isol lam-ar alef-a
 const ra = autoFeaCode(an, ''); const A = (t) => (ra.rules[t] || []).join('\n');
 ok(/sub beh-ar by beh-ar\.init/.test(A('init')) && /beh-ar\.medi/.test(A('medi')) && /beh-ar\.fina/.test(A('fina')) && /beh-ar\.isol/.test(A('isol')), 'Arabisch: init/medi/fina/isol aus Endungen');
 ok(/sub lam-ar alef-ar by lam_alef-ar/.test(A('rlig')) && ra.langsys.some(([s]) => s === 'arab'), 'Arabisch: lam_alef in rlig, Sprachsystem arab');
+const sy = autoFeaCode('alaph-syriac alaph-syriac.fina alaph-syriac.fin2 alaph-syriac.fin3 alaph-syriac.med2 a a.unic A A.unic'.split(' '), ''); const S = (t) => (sy.rules[t] || []).join('\n');
+ok(/alaph-syriac\.fin2/.test(S('fin2')) && /alaph-syriac\.fin3/.test(S('fin3')) && /alaph-syriac\.med2/.test(S('med2')) && sy.langsys.some(([s]) => s === 'syrc'), 'Syrisch: med2/fin2/fin3 aus Endungen, Sprachsystem syrc');
+ok(/sub a by a\.unic/.test(S('unic')) && /sub A by A\.unic/.test(S('unic')), 'unic aus .unic');
+const order = sy.tags; ok(order.indexOf('fina') < order.indexOf('fin2') || !order.includes('fina'), 'Reihenfolge fina vor fin2: ' + order.join(' '));
 process.exit(fails ? 1 : 0);

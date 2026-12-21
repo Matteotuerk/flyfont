@@ -2,9 +2,11 @@
 import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
-import { applyExportParams, effectiveInstance, cpValue } from '../engine/exportparams.js';
+import { makeWOFF2 } from '../engine/woff2.js';
+import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
+import { mappingsFromParam } from '../engine/varmodel.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -50,7 +52,8 @@ export function initDropAndInput() {
 }
 
 export function glyphsText() { return buildGlyphsText(app.font); }
-export async function save(as) {
+export async function save(as, direct) {
+  if (!direct && app.saveHook) { const r = await app.saveHook(as); if (r !== undefined) return r; }
   let text; try { text = glyphsText(); } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'err'); return false; }
   let name = app.fileName.replace(/\.[^.]+$/, '') + '.glyphs';
   if (FS && (as || !app.fileHandle)) {
@@ -76,21 +79,29 @@ export function exportFonts(opts) {
   const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
   const files = []; const warnings = [];
-  const post = (b, o) => { try { return applyExportParams(b, project, o); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
-  if (opts.otf || opts.ttf || opts.woff) for (const inst0 of insts) {
-    const inst = effectiveInstance(project, inst0, names);
-    const r = GW.buildFont(project, raws, { instance: inst, ttf: opts.ttf || opts.woff, woff: opts.woff, removeOverlap: opts.removeOverlap !== false });
+  if (opts.otf || opts.ttf || opts.woff || opts.woff2) for (const inst0 of insts) {
+    // Instanz-Parameter: eigene Features/Klassen/Namen/Glyphen, Dateiname, Ordner, Format
+    const pj = buildProject(instanceProject(project, inst0)); const out = instanceOutput(inst0);
+    const inst = effectiveInstance(pj, inst0, names);
+    const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
+    const r = GW.buildFont(pj, raws, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
-    const base = fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, '');
-    if (opts.otf) files.push({ name: base + '.otf', data: post(r.otf) });
-    const ce = cpValue(project, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } }
-    const ttf = r.ttf ? post(r.ttf) : null;
-    if (opts.ttf) files.push({ name: base + '.ttf', data: ttf });
-    if (opts.woff) files.push({ name: base + '.woff', data: GW.makeWOFF(ttf) });
+    const pst = (b, o) => { try { return applyExportParams(b, pj, Object.assign({ instance: inst }, o)); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
+    const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
+    if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
+    { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
+    const ttf = r.ttf ? pst(r.ttf) : null;
+    if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
+    const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
+    for (const f of web) { if (f === 'WOFF') files.push({ name: base + '.woff', data: GW.makeWOFF(wttf) }); else if (f === 'WOFF2') files.push({ name: base + '.woff2', data: makeWOFF2(wttf), sfnt: wttf, woff2: true }); else warnings.push('Webfont Formats: ' + f + ' is not supported, skipped.'); }
   }
   if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
     const vfs = (project.vfSettings || []).filter((v) => v.active !== false);
-    for (const v of vfs.length ? vfs : [null]) { const pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project;
+    for (const v of vfs.length ? vfs : [null]) { let pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project;
+      { const dis = String(cpValue(pj, 'Disable Masters') || '').split(/\s*[,;\n]\s*/).map((x) => x.trim()).filter(Boolean); /* Teil-Designraum wie Glyphs: Master weglassen */
+        if (dis.length) { const ms = pj.masters.filter((m) => !dis.includes(m.name)); if (ms.length < 2) { warnings.push('Disable Masters: fewer than two masters left, variable font ' + (v ? v.name : '') + ' skipped.'); continue; }
+          const lo = Math.min(...ms.map((m) => +m.loc)), hi = Math.max(...ms.map((m) => +m.loc)); pj = { ...pj, masters: ms, instances: (pj.instances || []).filter((it) => +it.loc >= lo && +it.loc <= hi) }; } }
+      { const am = v && (v.customParams || []).find((c) => c && c.name === 'Axis Mappings' && !c.disabled); if (am) pj = { ...pj, axisMappings: mappingsFromParam(am.value, pj.axes, pj.axisMappings) }; } /* Axis Mappings nur für diese Variable-Font-Einstellung */
       { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }

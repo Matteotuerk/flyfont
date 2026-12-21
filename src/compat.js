@@ -1,6 +1,7 @@
 // Ductus – View › Show Master Compatibility: alle Master übereinander, Verbindungslinien zwischen gleichen Punkten,
 // Griffe mit stark abweichender Richtung markiert, Liste der Probleme mit „Fix“ (Reihenfolge, Startpunkt, Richtung).
-import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLayers, toast, cmd } from './app.js';
+import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLayers, toast, cmd, activeLayer, snapshotLayer, recordLayer } from './app.js';
+import { screenOf } from './editview.js';
 import { clone, pathsBounds } from './model.js';
 import { signedArea } from './geom.js';
 
@@ -25,7 +26,45 @@ export function drawCompatLines(ctx, L, LM, T, color) {
   // Pfade mit anderer Punktzahl rot
   ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(214,60,60,0.85)';
   L.paths.forEach((P, ci) => { const PM = LM.paths[ci]; if (PM && PM.pts.length === P.pts.length) return; if (!PM) return; ctx.beginPath(); trace(ctx, PM, T); ctx.stroke(); });
+  // Segmente wie im Handbuch: grün = passt, gelb = Griff-Richtung > 20°, rot = Gerade hier, Kurve dort
+  L.paths.forEach((P, ci) => { const PM = LM.paths[ci]; if (!PM || PM.pts.length !== P.pts.length) return; const n = P.pts.length;
+    for (let i = 0; i < (P.closed ? n : n - 1); i++) { const a = P.pts[i], b = P.pts[(i + 1) % n], A = PM.pts[i], B = PM.pts[(i + 1) % n];
+      const curve = hasH(a, 'r') || hasH(b, 'l'), curveM = hasH(A, 'r') || hasH(B, 'l');
+      const bad = curve !== curveM, warn = !bad && curve && ((hasH(a, 'r') && hasH(A, 'r') && angDiff(ang(hdir(a, 'r')), ang(hdir(A, 'r'))) > 20) || (hasH(b, 'l') && hasH(B, 'l') && angDiff(ang(hdir(b, 'l')), ang(hdir(B, 'l'))) > 20));
+      ctx.strokeStyle = bad ? 'rgba(214,60,60,0.9)' : warn ? 'rgba(232,180,30,0.9)' : 'rgba(70,160,70,0.55)'; ctx.lineWidth = bad || warn ? 5 : 2.4;
+      ctx.beginPath(); const p0 = T(a.a), p1 = T(a.r), p2 = T(b.l), p3 = T(b.a); ctx.moveTo(p0[0], p0[1]); ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]); ctx.stroke(); } });
+  // Formzentren verbinden; vertauschte Formen (Shape-Shifter) rot, die Linien kreuzen sich dann sichtbar
+  const ord = matchOrder(L, LM);
+  ctx.setLineDash([5, 3]); ctx.lineWidth = 1.2;
+  L.paths.forEach((P, ci) => { const PM = LM.paths[ci]; if (!PM || !P.pts.length || !PM.pts.length) return; const a = T(center(P)), b = T(center(PM)); const swapped = ord && ord[ci] !== ci;
+    ctx.strokeStyle = swapped ? 'rgba(214,60,60,0.9)' : color; ctx.globalAlpha = swapped ? 1 : 0.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(a[0], a[1], 2.5, 0, Math.PI * 2); ctx.fill(); });
+  // Anker: gestrichelte Linie zum gleichnamigen Anker; fehlt er dort, rote Linie zum Ursprung (0,0) und rote Beschriftung
+  const o = T([0, 0]); ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'middle';
+  for (const an of L.anchors) { const m = LM.anchors.find((x) => x.name === an.name); const a = T([an.x, an.y]);
+    if (m) { const b = T([m.x, m.y]); ctx.strokeStyle = color; ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.globalAlpha = 1; }
+    else { ctx.strokeStyle = 'rgba(214,60,60,0.85)'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(o[0], o[1]); ctx.stroke(); ctx.fillStyle = '#c23b3b'; ctx.fillText(an.name + ' missing in other master', a[0] + 8, a[1] + 10); } }
+  // Pfade, die im anderen Master fehlen: Linie vom Startpunkt zum Ursprung
+  ctx.strokeStyle = 'rgba(214,60,60,0.85)';
+  L.paths.forEach((P, ci) => { if (LM.paths[ci] || !P.pts.length) return; const a = T(P.pts[0].a); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(o[0], o[1]); ctx.stroke(); });
+  // Komponenten: anderer Name oder fehlend → rote Beschriftung am Objekt
+  L.components.forEach((c, k) => { const cm = LM.components[k]; if (cm && cm.ref === c.ref) return; const a = T([+c.x || 0, +c.y || 0]); ctx.fillStyle = '#c23b3b';
+    ctx.fillText(c.ref + (cm ? ' ≠ ' + cm.ref : ' missing') + ' in other master', a[0] + 6, a[1] - 8); if (!cm) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(o[0], o[1]); ctx.stroke(); } });
+  ctx.setLineDash([]);
   ctx.restore();
+}
+// Roter Balken über der Glyphe, wenn ihre Master nicht kompatibel sind (Handbuch: über der Oberlänge)
+const barCache = new Map();
+export function incompatible(name) {
+  const f = app.font; const key = f.rev + '|' + name; if (barCache.has(key)) return barCache.get(key); if (barCache.size > 4000) barCache.clear();
+  const g = f.glyph(name); let bad = false;
+  if (g && f.masters.length > 1) { const R = g.layers[f.masters[0]]; if (R) for (const k in g.layers) { const M = g.layers[k]; if (M === R || (M.meta && !['brace', 'bracket'].includes(M.meta.kind)) || (!M.meta && !f.masters.includes(k))) continue; if (issuesOf(R, M, k).some((x) => !['corder', 'aorder'].includes(x.kind))) { bad = true; break; } } }
+  barCache.set(key, bad); return bad;
+}
+export function drawCompatBar(ctx, name, T) {
+  if (!app.font || app.font.masters.length < 2 || !incompatible(name)) return; const L = app.font.layer(name, app.master); if (!L) return;
+  const asc = +(app.font.project.masters.find((m) => m.name === app.master) || {}).ascender || +app.font.project.ascender || 800;
+  const a = T([0, asc]), b = T([L.width, asc]); ctx.save(); ctx.fillStyle = 'rgba(214,60,60,0.85)'; ctx.fillRect(a[0], a[1] - 16, Math.max(4, b[0] - a[0]), 4); ctx.restore();
 }
 function trace(ctx, P, T) { const n = P.pts.length; if (!n) return; let a = T(P.pts[0].a); ctx.moveTo(a[0], a[1]); const m = P.closed ? n : n - 1; for (let i = 0; i < m; i++) { const p = P.pts[i], q = P.pts[(i + 1) % n]; const b = T(p.r), c = T(q.l), d = T(q.a); ctx.bezierCurveTo(b[0], b[1], c[0], c[1], d[0], d[1]); } if (P.closed) ctx.closePath(); }
 
@@ -123,5 +162,36 @@ export function updateCompatPanel() {
     (fixable ? '<button class="pbtn" data-cfix title="Match path order, start points, directions, component and anchor order to the active layer">Fix automatically</button>' : '');
 }
 export function registerCompatCommands() {
+  setTimeout(initShapeDrag, 0);
   cmd('fixCompat', '', 'Fix Master Compatibility', '', () => { const n = fixCompatibility(); toast(n ? 'Repaired ' + n + ' layer(s).' : 'Nothing to repair automatically.', n ? 'ok' : 'info'); changed('layer'); }, { enabled: () => !!activeGlyphName(), syn: 'compatibility repair start point order direction shape order masters' });
+}
+
+// Handbuch E34: in „Master übereinander“ den Verbindungspunkt (Formzentrum) einer Form auf eine andere ziehen = Formen tauschen
+let shapeDrag = null;
+const centersOnScreen = (L) => L.paths.map((P) => (P.pts.length ? screenOf(center(P)) : null));
+export function drawShapeDrag(ctx, L, T) {
+  if (!shapeDrag || !L || shapeDrag.name !== activeGlyphName()) return; const P = L.paths[shapeDrag.ci]; if (!P) return;
+  const a = T(center(P)); const r = ctx.canvas.getBoundingClientRect(); const b = [shapeDrag.cur[0] - r.left, shapeDrag.cur[1] - r.top];
+  ctx.save(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.arc(b[0], b[1], 4, 0, Math.PI * 2); ctx.fill();
+  if (shapeDrag.target != null && L.paths[shapeDrag.target]) { const t = T(center(L.paths[shapeDrag.target])); ctx.beginPath(); ctx.arc(t[0], t[1], 7, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+}
+export function swapShapes(name, master, i, j) {
+  const L = app.font.glyph(name) && app.font.glyph(name).layers[master]; if (!L || i === j || !L.paths[i] || !L.paths[j]) return false;
+  const before = snapshotLayer(name, master); const t = L.paths[i]; L.paths[i] = L.paths[j]; L.paths[j] = t;
+  app.font.touch && app.font.touch(); recordLayer('Change Shape Order', name, master, before); changed('layer'); return true;
+}
+export function initShapeDrag() {
+  const cv = document.getElementById('editCanvas'); if (!cv) return;
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || app.tool !== 'select' || !app.settings.showMasters || app.bgEdit) return; const L = activeLayer(); if (!L || L.paths.length < 2) return;
+    const cs = centersOnScreen(L); const ci = cs.findIndex((s) => s && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 6); if (ci < 0) return;
+    e.preventDefault(); e.stopImmediatePropagation(); shapeDrag = { ci, name: activeGlyphName(), cur: [e.clientX, e.clientY], target: null }; changed('sel');
+  }, true);
+  window.addEventListener('pointermove', (e) => { if (!shapeDrag) return; shapeDrag.cur = [e.clientX, e.clientY]; const L = activeLayer(); const cs = L ? centersOnScreen(L) : [];
+    const t = cs.findIndex((s, k) => s && k !== shapeDrag.ci && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 12); shapeDrag.target = t >= 0 ? t : null; changed('sel'); }, true);
+  window.addEventListener('pointerup', () => { if (!shapeDrag) return; const d = shapeDrag; shapeDrag = null;
+    if (d.target != null && swapShapes(d.name, app.master, d.ci, d.target)) toast('Shapes ' + (d.ci + 1) + ' and ' + (d.target + 1) + ' swapped in “' + app.master + '”.', 'ok', 2500); else changed('sel'); }, true);
+  window.__ffShape = { swapShapes, centersOnScreen: () => { const L = activeLayer(); return L ? centersOnScreen(L) : []; } };
 }

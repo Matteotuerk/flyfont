@@ -11,7 +11,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await cnt('exporting') === '9/11', 'Filter „Exporting Glyphs“ mit Zähler (' + await cnt('exporting') + ')');
   const mr = await cnt('cs:macroman'); ok(/^\d+\/2\d\d$/.test(mr), 'Mac Roman: vorhanden/gesamt (' + mr + ')');
   const w = await cnt('cs:win1252'); ok(/^\d+\/2\d\d$/.test(w), 'Windows 1252 (' + w + ')');
-  ok(await p.evaluate(() => !document.querySelector('[data-cat="incompat"]')), 'Incompatible Masters nur wenn vorhanden');
+  ok(await p.evaluate(() => !!document.querySelector('[data-cat="incompat"]') && !!document.querySelector('[data-cat="metricsync"]')), 'Incompatible Masters und Metrics out of sync immer sichtbar (wie Glyphs)');
   await cat('cs:win1252'); const missing = await p.evaluate(() => window.__ff.app.font.glyph('B') == null);
   // Doppelklick auf fehlendes B legt es an
   await p.click('#fontSearch'); await p.type('#fontSearch', 'B'); await sleep(150);

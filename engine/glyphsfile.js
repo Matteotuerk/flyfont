@@ -112,6 +112,19 @@ function keyFromGlyphs(v) {
 }
 function localized(value) { return value ? [{ language: 'dflt', value: String(value) }] : undefined; }
 function prop(key, value) { return value ? { key, values: localized(value) } : null; }
+// Eigenschaften (Glyphs 3 „properties“): weitere Schlüssel und Sprachen bleiben erhalten; die festen Felder setzen den Standardwert
+export const SINGLE_PROPS = new Set(['designerURL', 'manufacturerURL', 'licenseURL', 'postscriptFontName', 'postscriptFullName', 'vendorID', 'versionString', 'uniqueID', 'WWSFamilyName', 'WWSSubfamilyName', 'variationsPostScriptNamePrefix']);
+function mergeProps(base, fixed) {
+  const out = (base || []).filter((x) => x && x.key).map((x) => JSON.parse(JSON.stringify(x)));
+  for (const [key, value] of fixed) {
+    let i = out.findIndex((x) => x.key === key); const single = SINGLE_PROPS.has(key);
+    if (!value) { if (i >= 0) { const x = out[i]; if (single || !x.values || x.values.every((v) => v.language === 'dflt')) out.splice(i, 1); else x.values = x.values.filter((v) => v.language !== 'dflt'); } continue; }
+    if (i < 0) { out.push(single ? { key, value: String(value) } : { key, values: [{ language: 'dflt', value: String(value) }] }); continue; }
+    const x = out[i]; if (single || x.value !== undefined) { x.value = String(value); delete x.values; continue; }
+    const v = (x.values = x.values || []).find((q) => q.language === 'dflt'); if (v) v.value = String(value); else x.values.unshift({ language: 'dflt', value: String(value) });
+  }
+  return out;
+}
 
 // Kontur {pts:[{a,l,r}]} -> Glyphs-Knoten. Glyphs beginnt die Liste mit dem Segment nach dem Startpunkt
 // und schreibt den Startpunkt zuletzt.
@@ -217,6 +230,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
       const rule = {}; if (bi.min !== -Infinity) rule.min = bi.min; if (bi.max !== Infinity) rule.max = bi.max;
       const axisRules = bi.rules && multi ? project.axes.map((ax) => { const r = bi.rules.find((x) => x.tag.trim() === (ax.tag || 'wght').trim()); const o = {}; if (r && r.min !== -Infinity) o.min = r.min; if (r && r.max !== Infinity) o.max = r.max; return o; }) : [rule];
       spBuilds[key] = { b: buildFont({ ...lite, glyphSettings: gs2 }, raws2, { instance: { name: key, loc: masters[mi].loc, locs: masters[mi].locs } }), mi, name: '[' + (rule.min !== undefined ? fmt(rule.min) : '') + (rule.max !== undefined ? '‹' + fmt(rule.max) : '') + ']', attr: { axisRules } };
+      if (bi.brace) { const bl = bi.brace.slice(); if (multi) { const m0 = masters[mi].locs || [masters[mi].loc]; while (bl.length < project.axes.length) bl.push(m0[bl.length] || 0); } spBuilds[key].attr.coordinates = multi ? bl : [bl[0]]; spBuilds[key].name += ' {' + (multi ? bl : [bl[0]]).map(fmt).join(', ') + '}'; }
     }
   });
   const order = builds[0].glyphs.map((g) => g.name);
@@ -228,6 +242,8 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     { type: 'descender', key: 'descender', over: -ov },
   ];
   if (+project.italicAngle) metricTypes.push({ type: 'italic angle', key: 'italicAngle', over: 0 });
+  const EXM = (project.extraMetrics || []).filter((x) => x && (x.type || x.name || x.filter)); const exStart = metricTypes.length;
+  for (const x of EXM) metricTypes.push({ type: x.type, name: x.name, filter: x.filter, extra: true });
 
   const doc = {
     '.appVersion': '3260', '.formatVersion': 3,
@@ -236,12 +252,11 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     versionMajor: parseInt(String(project.version || '1.000').split('.')[0], 10) || 1,
     versionMinor: parseInt(String(project.version || '1.000').split('.')[1] || '0', 10) || 0,
     date: new Date().toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'),
-    metrics: metricTypes.map((m) => ({ type: m.type })),
+    metrics: metricTypes.map((m) => Object.assign({}, m.type ? { type: m.type } : {}, m.filter ? { filter: m.filter } : {}, m.name ? { name: m.name } : {})),
     axes: masters.length > 1 || project.masters.length ? (project.axes || []).map((a, i) => Object.assign({ name: (i === 0 && project.axisName) || a.name || 'Weight', tag: a.tag || 'wght' }, a.hidden ? { hidden: 1 } : {})) : undefined,
   };
-  const props = [prop('designers', project.designer), prop('designerURL', project.designerURL), prop('manufacturers', project.manufacturer),
-    prop('copyrights', project.copyright), prop('licenses', project.license)].filter(Boolean)
-    .map((p) => (p.key.endsWith('URL') ? { key: p.key, value: p.values[0].value } : p));
+  const props = mergeProps(project.props, [['designers', project.designer], ['designerURL', project.designerURL], ['manufacturers', project.manufacturer],
+    ['copyrights', project.copyright], ['licenses', project.license]]);
   if (props.length) doc.properties = props;
   const cps = [];
   if (project.glyphOrder && project.glyphOrder.length) cps.push({ name: 'glyphOrder', value: project.glyphOrder.slice() });
@@ -249,7 +264,10 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   if (project.useTypoMetrics === false) cps.push({ name: 'Use Typo Metrics', value: 0 });
   if (project.variableOrigin) { const oi = masters.findIndex((m) => m.name === project.variableOrigin); if (oi > 0) cps.push({ name: 'Variable Font Origin', value: masterId(oi) }); }
   if (cps.length) doc.customParameters = cps;
-  if (project.vendorID) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
+  if (project.vendorID && !(doc.properties || []).some((x) => x.key === 'vendorID')) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
+  else if (doc.properties && project.vendorID) doc.properties.find((x) => x.key === 'vendorID').value = String(project.vendorID);
+  else if (doc.properties && !project.vendorID) doc.properties = doc.properties.filter((x) => x.key !== 'vendorID');
+  if (doc.properties && !doc.properties.length) delete doc.properties;
   if (project.customParams && project.customParams.length) { doc.customParameters = (doc.customParameters || []).concat(project.customParams.filter((x) => x && x.name).map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = 1; return o; })); }
   if (project.note) doc.note = String(project.note);
   if (project.date) doc.date = String(project.date);
@@ -268,9 +286,11 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
 
   doc.fontMaster = masters.map((m, i) => {
     const fm = { id: masterId(i), name: m.name,
-      metricValues: metricTypes.map((t) => { const pos = t.key ? +(m[t.key] !== undefined ? m[t.key] : project[t.key]) : 0; const o = {}; if (pos) o.pos = pos; if (t.over) o.over = t.over; return o; }) };
+      metricValues: metricTypes.map((t, ti) => { if (t.extra) { const ev = (m.extraMetricValues || (project.masterExtraMetricValues || {})[m.name] || [])[ti - exStart] || {}; const o = {}; if (+ev.pos) o.pos = +ev.pos; if (+ev.over) o.over = +ev.over; return o; } const pos = t.key ? +(m[t.key] !== undefined ? m[t.key] : project[t.key]) : 0; const o = {}; if (pos) o.pos = pos; if (t.over) o.over = t.over; return o; }) };
     if (doc.axes) fm.axesValues = multi && m.locs ? m.locs.map(Number) : [+m.loc];
     const mcp = []; for (const k of VMETRIC_KEYS) { const v = m[k] !== undefined && m[k] !== '' ? m[k] : project[k]; if (v !== undefined && v !== '' && !isNaN(+v)) mcp.push({ name: k, value: Math.round(+v) }); }
+    { const own = m.customParams || (project.masterParams || {})[m.name] || []; for (const x of own) { if (!x || !x.name || VMETRIC_KEYS.includes(x.name) || (x.name === 'Axis Location' && m.ext)) continue; const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; mcp.push(c); } }
+    { const al = extParam(m.ext, project.axes); if (al) mcp.unshift(al); }
     if (mcp.length) fm.customParameters = mcp;
     return fm;
   });
@@ -279,7 +299,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   const hasStem = (k) => project[k] || masters.some((m) => m[k]);
   if ((project.numbers || []).length) {
     doc.numbers = project.numbers.map((n) => ({ name: typeof n === 'string' ? n : n.name }));
-    doc.fontMaster.forEach((fm, i) => { const nv = (masters[i] && masters[i].numberValues) || {}; fm.numberValues = doc.numbers.map((n) => +(nv[n.name] || 0)); });
+    doc.fontMaster.forEach((fm, i) => { const nv = (masters[i] && masters[i].numberValues) || (masters[i] && (project.masterNumberValues || {})[masters[i].name]) || {}; fm.numberValues = doc.numbers.map((n) => +(nv[n.name] || 0)); });
   }
   const stemDefs = [['stemH', true, 'Horizontal'], ['stemV', false, 'Vertical']].filter(([k]) => hasStem(k));
   if ((project.stemDefs || []).length) { // vollständige Stammliste; der erste waagrechte/senkrechte Wert folgt stemH/stemV
@@ -315,6 +335,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (s.category) out.category = s.category;
     if (s.subCategory) out.subCategory = s.subCategory;
     if (s.case) out.case = s.case;
+    if (s.direction) out.direction = s.direction; if (s.lastChange) out.lastChange = s.lastChange; if (s.sortName) out.sortName = s.sortName; if (s.sortNameKeep) out.sortNameKeep = s.sortNameKeep;
     const mkLayer = (b, mi, sp) => {
       const g = b.glyphs.find((x) => x.name === name);
       const m = b.metrics[name];
@@ -406,6 +427,9 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (it.removeGlyphs) cp.push({ name: 'Remove Glyphs', value: String(it.removeGlyphs).split(/[ ,]+/).filter(Boolean) });
     if (it.renameGlyphs) cp.push({ name: 'Rename Glyphs', value: String(it.renameGlyphs).split(/[ ,]+/).filter((x) => x.includes('=')) });
     for (const x of it.filters || []) { const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
+    for (const x of it.customParams || []) { if (!x || !x.name || (x.name === 'Axis Location' && it.ext) || (x.name === 'Style Name as STAT entry' && it.statEntry) || (x.name === 'Elidable STAT Axis Value Name' && it.statElidable)) continue; const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
+    { const al = extParam(it.ext, project.axes); if (al) cp.unshift(al); }
+    if (it.statEntry) cp.push({ name: 'Style Name as STAT entry', value: it.statEntry }); if (it.statElidable) cp.push({ name: 'Elidable STAT Axis Value Name', value: it.statElidable });
     if (cp.length) o.customParameters = cp;
     if (it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
     if (it.isBold) o.isBold = true;
@@ -491,6 +515,7 @@ export function parseGlyphsFile(text, opts = {}) {
     italicAngle: val('italic angle', 0),
     designer: prop1('designers') || d.designer || '', designerURL: prop1('designerURL') || d.designerURL || '',
     manufacturer: prop1('manufacturers') || d.manufacturer || '', copyright: prop1('copyrights') || d.copyright || '', license: prop1('licenses') || '',
+    props: JSON.parse(JSON.stringify(d.properties || [])),
     metricsMode: 'sidebearings', glyphSettings: {}, kerning: [], instances: [], masters: [],
     autoComposites: false, // Glyphs legt beim Export keine fehlenden Akzentbuchstaben an
   }, ud);
@@ -513,6 +538,7 @@ export function parseGlyphsFile(text, opts = {}) {
     const ml = masterLocs(m);
     const o = { name: m.name, loc: ml.length ? ml[0] : +((m.raw.axesValues || [])[0] !== undefined ? m.raw.axesValues[0] : m.raw.weightValue !== undefined ? m.raw.weightValue : 100) };
     if (axes.length > 1) o.locs = ml;
+    { const al = (m.raw.customParameters || []).find((x) => x && x.name === 'Axis Location' && !x.disabled); const e = extOf(al); if (e) o.ext = e; } /* externe Koordinate je Achse (Glyphs 3 „Axis Location“) */
     for (const [t, k] of [['ascender', 'ascender'], ['cap height', 'capHeight'], ['x-height', 'xHeight'], ['descender', 'descender']]) { const r = mv(m, t); if (r && r.pos !== project[k]) o[k] = r.pos; }
     return o;
   });
@@ -521,6 +547,18 @@ export function parseGlyphsFile(text, opts = {}) {
   if (Array.isArray(d.numbers) && d.numbers.length) {
     project.numbers = d.numbers.map((x) => x.name).filter(Boolean);
     project.masters.forEach((pm, mi) => { const vals = (masters[mi] && masters[mi].raw.numberValues) || []; pm.numberValues = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) pm.numberValues[nm] = +vals[ni]; }); });
+    if (!project.masters.length && masters[0]) { const vals = masters[0].raw.numberValues || []; const nv = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) nv[nm] = +vals[ni]; }); project.masterNumberValues = { [masters[0].name]: nv }; }
+  }
+  // weitere Metriken (mit Namen, Filter oder eigenem Typ wie „topHeight“): Definition + Werte je Master bleiben erhalten
+  if (v3 && metricDefs.length) {
+    const STD = ['ascender', 'cap height', 'x-height', 'baseline', 'descender', 'italic angle'];
+    const ex = metricDefs.map((x, k) => [x, k]).filter(([x]) => x && (x.filter || x.name || !STD.includes(x.type)));
+    if (ex.length) {
+      project.extraMetrics = ex.map(([x]) => Object.assign({}, x.type ? { type: x.type } : {}, x.name ? { name: x.name } : {}, x.filter ? { filter: x.filter } : {}));
+      const valsOf = (m) => ex.map(([, k]) => { const st = (m.raw.metricValues || [])[k] || {}; const o = {}; if (st.pos) o.pos = +st.pos; if (st.over) o.over = +st.over; return o; });
+      project.masters.forEach((pm, mi) => { if (masters[mi]) pm.extraMetricValues = valsOf(masters[mi]); });
+      if (!project.masters.length && masters[0]) project.masterExtraMetricValues = { [masters[0].name]: valsOf(masters[0]) };
+    }
   }
   if ((d.stems || []).length) { // alle Stämme (Schriftinfo › Masters › Stems) mit Werten je Master; stemH/stemV = jeweils der erste
     project.stemDefs = d.stems.map((st) => Object.assign({ name: st.name || 'Stem', horizontal: !!+st.horizontal }, st.filter != null ? { filter: st.filter } : {}));
@@ -569,6 +607,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const specialOf = (L) => {
     if (!L.associatedMasterId) return null;
     const nm = String(L.name || ''); const at = L.attr || {};
+    if (at.coordinates && at.axisRules) { const r = specialOf({ ...L, name: nm.replace(/\{[^}]*\}/g, ''), attr: { ...at, coordinates: undefined } }); if (r && r.kind === 'bracket') { r.brace = [].concat(at.coordinates).map(Number); return r; } } /* Wechsel- und zugleich Zwischen-Ebene */
     if (at.coordinates || /\{/.test(nm)) { const cs = at.coordinates ? [].concat(at.coordinates).map(Number) : ((/\{([^}]*)\}/.exec(nm) || [])[1] || '').split(',').map((x) => parseFloat(x)); const c = cs[0]; return isNaN(c) ? null : { kind: 'brace', loc: c, locs: cs.filter((x) => !isNaN(x)) }; }
     if (at.axisRules || /[\[\]]\s*-?\d/.test(nm)) {
       let min = null, max = null;
@@ -583,8 +622,8 @@ export function parseGlyphsFile(text, opts = {}) {
   };
   const fmtNum = (v) => String(Math.round(v * 1000) / 1000);
   const braceFull = (sp, masterName) => { const l = (sp.locs || [sp.loc]).slice(); if (axes.length > 1) { const mm = masters.find((x) => x.name === masterName); const ml = mm ? masterLocs(mm) : []; while (l.length < axes.length) l.push(ml[l.length] !== undefined ? ml[l.length] : 0); } return l; };
-  const specialKey = (sp, masterName) => sp.kind === 'brace' ? '{' + (axes.length > 1 ? braceFull(sp, masterName).map(fmtNum).join(', ') : fmtNum(sp.loc)) + '}' : masterName + ' [' + (sp.rules ? sp.rules.map((r) => r.tag.trim() + ' ' + (r.min != null ? fmtNum(r.min) : '') + (r.max != null ? '‹' + fmtNum(r.max) : '')).join('; ') : (sp.min != null ? fmtNum(sp.min) : '') + (sp.max != null ? '‹' + fmtNum(sp.max) : '')) + ']';
-  const sameSpecial = (a, b) => a && b && a.kind === b.kind && (a.kind === 'brace' ? (a.locs || [a.loc]).join() === (b.locs || [b.loc]).join() : a.min === b.min && a.max === b.max && JSON.stringify(a.rules || null) === JSON.stringify(b.rules || null));
+  const specialKey = (sp, masterName) => sp.kind === 'brace' ? '{' + (axes.length > 1 ? braceFull(sp, masterName).map(fmtNum).join(', ') : fmtNum(sp.loc)) + '}' : masterName + (sp.brace ? ' {' + braceFull({ locs: sp.brace }, masterName).map(fmtNum).join(', ') + '}' : '') + ' [' + (sp.rules ? sp.rules.map((r) => r.tag.trim() + ' ' + (r.min != null ? fmtNum(r.min) : '') + (r.max != null ? '‹' + fmtNum(r.max) : '')).join('; ') : (sp.min != null ? fmtNum(sp.min) : '') + (sp.max != null ? '‹' + fmtNum(sp.max) : '')) + ']';
+  const sameSpecial = (a, b) => a && b && a.kind === b.kind && (a.kind === 'brace' ? (a.locs || [a.loc]).join() === (b.locs || [b.loc]).join() : a.min === b.min && a.max === b.max && JSON.stringify(a.rules || null) === JSON.stringify(b.rules || null) && JSON.stringify(a.brace || null) === JSON.stringify(b.brace || null));
   // sel: Glyphe -> Ebene (Master-Ebene oder passende Brace-/Bracket-Ebene)
   const selFor = (mid, sp) => (gg) => {
     if (sp) { const L = (gg.layers || []).find((l) => l.associatedMasterId === mid && sameSpecial(specialOf(l), sp)) || (sp.kind === 'brace' && (gg.layers || []).find((l) => l.associatedMasterId && sameSpecial(specialOf(l), sp))); if (L) return L; }
@@ -782,6 +821,7 @@ export function parseGlyphsFile(text, opts = {}) {
     if (g.category) s.category = g.category;
     if (g.subCategory) s.subCategory = g.subCategory;
     if (g.case) s.case = g.case;
+    if (g.sortName) s.sortName = String(g.sortName); if (g.sortNameKeep) s.sortNameKeep = String(g.sortNameKeep); if (g.direction) s.direction = String(g.direction); if (g.lastChange) s.lastChange = String(g.lastChange); /* Sortiername, Schreibrichtung, Änderungsdatum */
     const uni = g.unicode;
     const us = (Array.isArray(uni) ? uni : uni !== undefined ? [uni] : []).flatMap((u) => (typeof u === 'string' ? u.split(/\s*,\s*/).filter(Boolean) : [u]));
     // Glyphs 3: Dezimalzahlen; Glyphs 2: hexadezimal
@@ -946,8 +986,10 @@ export function parseGlyphsFile(text, opts = {}) {
       o.locs = axes.map((a, ai) => { const av = (it.axesValues || [])[ai]; if (av !== undefined) return +av; if (v3) return (project.masters[0] && project.masters[0].locs ? project.masters[0].locs[ai] : 0); const k = cpF('Axes') ? I2L[ai] : I2[a.tag] || I2L[ai]; return it[k] !== undefined ? +it[k] : V2D[ai]; });
       o.loc = o.locs[0];
     }
+    { const al = (it.customParameters || []).find((x) => x && x.name === 'Axis Location' && !x.disabled); const e = extOf(al); if (e) o.ext = e; }
     const rg = cp(it.customParameters, 'Remove Glyphs'); if (rg) o.removeGlyphs = rg.join(' ');
     const rn = cp(it.customParameters, 'Rename Glyphs'); if (rn) o.renameGlyphs = rn.join(' ');
+    { const se = cp(it.customParameters, 'Style Name as STAT entry'); if (se) o.statEntry = String(se); const el = cp(it.customParameters, 'Elidable STAT Axis Value Name'); if (el) o.statElidable = String(el); }
     { const fl = (it.customParameters || []).filter((x) => x && (x.name === 'Filter' || x.name === 'PreFilter')).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (fl.length) o.filters = fl; }
     if (it.exports === 0) o.exports = false;
     if (+it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
@@ -958,6 +1000,8 @@ export function parseGlyphsFile(text, opts = {}) {
     const ipr = (key) => { const q = (it.properties || []).find((x) => x.key === key); if (!q) return ''; if (q.value !== undefined) return String(q.value); const v = (q.values || []).find((x) => x.language === 'dflt') || (q.values || [])[0]; return v ? String(v.value) : ''; };
     const fam = ipr('familyNames') || cp(it.customParameters, 'familyName'); if (fam) o.familyName = fam;
     const psn = ipr('postscriptFontName') || cp(it.customParameters, 'postscriptFontName'); if (psn) o.postscriptFontName = psn;
+    // alle übrigen Instanz-Parameter unverändert mitnehmen (werden beim Speichern zurückgeschrieben und in der Schriftinfo angezeigt)
+    { const used = new Set(['Remove Glyphs', 'Rename Glyphs', 'Filter', 'PreFilter', 'familyName', 'postscriptFontName', 'Axis Location', 'Style Name as STAT entry', 'Elidable STAT Axis Value Name']); const rest = (it.customParameters || []).filter((x) => x && x.name && (!used.has(x.name) || (x.disabled && x.name !== 'Filter' && x.name !== 'PreFilter'))).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) o.customParams = rest; }
     return o;
   });
   // Metrikschlüssel prüfen: Glyphs exportiert die gespeicherten Werte. Passt ein Schlüssel nicht (in Glyphs rot markiert),
@@ -993,9 +1037,15 @@ export function parseGlyphsFile(text, opts = {}) {
   if ((d.instances || []).some((it) => cp(it.customParameters, 'Autohint'))) project.ttfAutohint = true;
   if (cp(d.customParameters, 'Export SVG Table') || (d.instances || []).some((it) => cp(it.customParameters, 'Export SVG Table'))) project.svgTable = true;
   if (usesColor) { project.colorFont = true; warnings.push('Farbebenen übernommen: Export als COLR/CPAL-Farbschrift (mit Transparenz oder Verläufen als COLR Version 1).'); }
+  // übrige Master-Parameter unverändert mitnehmen (vertikale Metriken stehen schon in eigenen Feldern)
+  { const mp = {}; for (const m of masters) { const rest = (m.raw.customParameters || []).filter((x) => x && x.name && !VMETRIC_KEYS.includes(x.name) && !(x.name === 'Axis Location' && !x.disabled && masters.length > 1)).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) mp[m.name] = rest; }
+    if (Object.keys(mp).length) { if (project.masters && project.masters.length) for (const pm of project.masters) { if (mp[pm.name]) pm.customParams = mp[pm.name]; } else project.masterParams = mp; } }
   return { project, raws, warnings, masters: mNames, specialLayers, componentGlyphs: compOnly };
 }
 const WIDTH_PCT = { 1: 50, 2: 62.5, 3: 75, 4: 87.5, 5: 100, 6: 112.5, 7: 125, 8: 150, 9: 200 };
+// „Axis Location“ ⇄ { Achsenname: externer Wert }
+function extOf(al) { if (!al || !Array.isArray(al.value)) return null; const o = {}; for (const e of al.value) { if (!e) continue; const n = e.Axis ?? e.axis, v = e.Location ?? e.location; if (n != null && v != null && !isNaN(+v)) o[n] = +v; } return Object.keys(o).length ? o : null; }
+function extParam(ext, axes) { if (!ext || !axes) return null; const v = axes.filter((a) => ext[a.name] != null && ext[a.name] !== '' && !isNaN(+ext[a.name])).map((a) => ({ Axis: a.name, Location: +ext[a.name] })); return v.length ? { name: 'Axis Location', value: v } : null; }
 function axisMappingsOf(d, project, axes, cp, cpF, rawMasters) {
   if (!axes || !axes.length || (project.masters || []).length < 2) return null;
   const multi = axes.length > 1;

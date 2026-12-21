@@ -4,7 +4,7 @@ import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder } from './scripts.j
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
 import { mcCss } from './ttformat.js';
@@ -13,9 +13,9 @@ import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tool
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
 import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
-import { drawCompatLines } from './compat.js';
+import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap, isVertOnly } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -75,15 +75,19 @@ function resize() {
 const P = () => app.font.project;
 export function lineHeight() { const p = P(); return Math.max(1200, (p.ascender - p.descender) * 1.25); }
 export function layout(t) {
-  const items = []; let x = 0, y = 0, prev = null;
+  const items = []; let x = 0, y = 0, prev = null, ls = 0; const TW = (+app.settings.textWidth || 0) * ((+app.font.project.unitsPerEm || 1000) / 1000);
   for (let i = 0; i < t.text.length; i++) {
     const n = nameAt(t, i); if (n === null) continue; // part of a ligature (Features button)
-    if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; continue; }
+    if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; ls = items.length; continue; }
     const g = app.font.glyph(n);
     const w = g ? (app.font.layer(n, tabKey(t, i) || app.master) || app.font.layer(n, app.master)).width : 500;
     const k = prev && g && t.kern !== false ? kernValue(app.font, prev, n, app.master) : 0;
     x += k;
-    items.push({ i, name: n, x, y, w, kern: k, missing: !g, ph: t.text[i] === PH });
+    /* Textbreite wie Glyphs (Einstellung in 1/1000 em, 0 = kein Umbruch): Umbruch nach dem letzten Leerzeichen der Zeile */
+    if (TW > 0 && x + w > TW && x > 0) { let j = items.length - 1; while (j >= ls && items[j].name !== 'space') j--;
+      if (j >= ls && j < items.length - 1) { const mv = items.splice(j + 1); y -= lineHeight(); let nx = 0; for (const m of mv) { if (nx === 0) m.kern = 0; m.x = nx + (nx === 0 ? 0 : m.kern); m.y = y; nx = m.x + m.w; items.push(m); } x = nx + k; ls = items.length - mv.length; }
+      else if (j < ls) { x = 0; y -= lineHeight(); ls = items.length; } }
+    items.push({ i, name: n, x, y, w, kern: x === 0 ? 0 : k, missing: !g, ph: t.text[i] === PH });
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
@@ -149,6 +153,7 @@ export function draw() {
     if (it.x * v.s + v.ox > W + 50 || (it.x + it.w) * v.s + v.ox < -50) continue;
     if (it.missing) { drawMissing(it, T); continue; }
     const isAct = act && it.i === act.i && !preview;
+    if (!preview) drawCompatBar(ctx, it.name, T); /* roter Balken bei nicht kompatiblen Mastern (compat.js) */
     if (isAct) drawActive(it, T);
     else {
       const fp = app.font.flatPaths(it.name, itemKey(it));
@@ -165,6 +170,8 @@ export function draw() {
     const lx = v.ox + (act.x + act.w) * v.s + 6; // names right of the glyph, like Glyphs (plus the value)
     for (const m of mlines) { const y = v.oy - (m.y + lineY) * v.s; const tx = m.label + ' ' + m.y; const w = ctx.measureText(tx).width; ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(lx - 2, y - 8, w + 6, 16); ctx.fillStyle = C.metricText; ctx.fillText(tx, lx + 1, y); }
   }
+  /* Zeilenende am Cursor: graues ¶ wie Glyphs */
+  if (app.tool === 'text' && t.text[t.cursor ?? t.text.length] === '\n') { const c = caretPos(t, items); ctx.fillStyle = 'rgba(120,130,150,0.7)'; ctx.font = Math.max(12, Math.round((p.xHeight || 500) * v.s * 0.9)) + 'px Georgia, serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText('\u00b6', v.ox + c.x * v.s + 4, v.oy - c.y * v.s); }
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
@@ -210,7 +217,7 @@ function metricLines() {
   const v = (k) => (m[k] != null ? +m[k] : +p[k]);
   const z = zonesOf(p, app.master);
   const out = [{ label: 'Ascender', y: v('ascender'), over: z.ascender }, { label: 'Cap Height', y: v('capHeight'), over: z.capHeight }, { label: 'x-Height', y: v('xHeight'), over: z.xHeight }, { label: 'Baseline', y: 0, over: z.baseline }, { label: 'Descender', y: v('descender'), over: z.descender }];
-  return out.filter((x) => !isNaN(x.y));
+  return (hooks.metricLines ? hooks.metricLines(out, m, activeGlyphName()) : out).filter((x) => !isNaN(x.y)); /* weitere Metriken (extrametrics.js) */
 }
 
 // Farbmarkierung wie Glyphs: farbige Leiste über der Glyphe (Breite der Glyphe, oberhalb der Oberlänge)
@@ -299,7 +306,7 @@ function drawActive(it, T) {
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)], A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
     const on = app.sel.has('g:' + k); ctx.strokeStyle = on ? C.sel : 'rgba(26,150,140,0.85)'; ctx.lineWidth = on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-    ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke();
+    if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
   const SH = app.settings.showHandles !== false && nodesFg();
@@ -310,7 +317,7 @@ function drawActive(it, T) {
   if (SH) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) {
       const B = T(q[s]); const on = app.sel.has('h:' + ci + ':' + i + ':' + s);
-      ctx.beginPath(); ctx.arc(B[0], B[1], on ? 3.6 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(B[0], B[1], (on ? 3.6 : 3) * NS(), 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
     }
   }));
   // Wie Glyphs: Punkt genau auf einer Metriklinie / im Overshoot-Bereich markieren (zwei eigene Zeichen)
@@ -336,7 +343,7 @@ function drawActive(it, T) {
   // Knoten
   if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
-    const r = on ? 4.5 : 3.8; ctx.beginPath();
+    const r = (on ? 4.5 : 3.8) * NS(); ctx.beginPath();
     if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
@@ -457,7 +464,9 @@ export function applyMetricValue(font, name, master, k, v) {
 export function shiftAll(L, dx, dy = 0) { for (const Pp of L.paths) for (const q of Pp.pts) for (const s of ['a', 'l', 'r']) { q[s][0] += dx; q[s][1] += dy; } for (const a of L.anchors) { a.x += dx; a.y += dy; } for (const c of L.components) { c.x = (+c.x || 0) + dx; c.y = (+c.y || 0) + dy; } }
 
 // ---------- Treffer ----------
-const tol = () => 7 / V().s;
+const tol = () => 7 * Math.max(1, NS()) / V().s;
+/* Punktgröße aus den Einstellungen (Glyphs: Preferences › Appearance › Node size) */
+const NS = () => (+app.settings.nodeSize || 100) / 100;
 /* gesperrte Pfade (Lock Path) und Pfade außerhalb des Fokus (Focus on Selected Path) sind nicht wählbar und zeigen keine Punkte */
 export const focus = { glyph: null, set: null };
 export function pathOff(Pp, ci) { return !!(Pp && Pp.locked) || (focus.set != null && focus.glyph === activeGlyphName() && !focus.set.has(ci)); }
@@ -473,7 +482,7 @@ function hit(p, opts = {}) {
   if (opts.noSeg) return null;
   L.paths.forEach((Pp, ci) => { if (pathOff(Pp, ci)) return; for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
   if (best) return best;
-  if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
+  if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { if (gd.locked) return; const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
   { const pk = partAt(L, p); if (pk >= 0) return { type: 'part', k: pk }; } // Bauteil (Corner/Cap/Segment/Brush) anklicken wie Glyphs (parts.js)
   // Komponente / Fläche
@@ -553,7 +562,8 @@ function onDbl(e) {
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
   }
   if (h && h.type === 'comp') { const c = activeLayer().components[h.k]; openGlyphInTab(c.ref, true); return; }
-  if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent('ff-guide-edit', { detail: { k: h.k } })); return; }
+  if (h && h.type === 'anchor') { window.dispatchEvent(new CustomEvent('ff-anchor-rename', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick auf Anker = umbenennen */
+  if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent(e.altKey ? 'ff-guide-edit' : 'ff-guide-rot', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick dreht um 90°, Alt+Doppelklick = Werte */
   if (it && it.i !== t.active) { t.active = it.i; app.sel.clear(); changed('active'); }
 }
 function onWheel(e) {
@@ -602,7 +612,7 @@ function selectDown(e, p, sp) {
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
-  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg')) mode = 'dup';
+  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
@@ -620,6 +630,7 @@ function duplicateSel(L) {
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
   for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'a') continue; const a = L.anchors[+s[1]]; if (!a) continue; let nm = a.name + '_'; while (L.anchors.some((x) => x.name === nm)) nm += '_'; const na = L.anchors.length; L.anchors.push({ ...clone(a), name: nm }); nsel.add('a:' + na); }
   if (nsel.size) app.sel = nsel;
 }
 function altSegClick(h, shift) {
@@ -668,6 +679,8 @@ function moveDrag(d, p, shift) {
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
+  if (!d.handleKey && isVertOnly(L) && [...app.sel].every((k) => k === 'k:0')) dv = [0, dv[1]]; /* einzelne automatisch ausgerichtete Komponente: nur senkrecht (compview.js) */
+  if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
@@ -805,7 +818,9 @@ function penDrag(d, p0, e) {
   const out = forward ? 'r' : 'l', inn = forward ? 'l' : 'r';
   // wie Glyphs: mit Alt nur den ausgehenden Griff ziehen – der eingehende bleibt, wo er beim Drücken war (Ecke)
   if (e.altKey) { if (!d.frozen) d.frozen = d.dragged && !d.closing ? q[inn].slice() : d.closing ? q[inn].slice() : d.start.slice(); q[out] = add(d.start, dv); q[inn] = d.frozen; q.smooth = false; }
-  else { d.frozen = null; q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = true; }
+  else if (e.ctrlKey && d.dragged) { /* wie Glyphs (⌘): nur der nächste Griff ändert die Länge, beide bleiben in einer Linie */
+    d.frozen = null; if (d.innLen == null) d.innLen = len(sub(q[inn], d.start)); const l = len(dv) || 1; q[out] = add(d.start, dv); q[inn] = [d.start[0] - dv[0] / l * d.innLen, d.start[1] - dv[1] / l * d.innLen]; q.smooth = true; }
+  else { d.frozen = null; d.innLen = null; q[out] = add(d.start, dv); q[inn] = sub(d.start, dv); q.smooth = true; }
   d.dragged = true;
   changed('layer');
 }
@@ -867,6 +882,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 export function ensureVisible() {
   const t = curTab(); if (!t.view) return; const it = activeItem(); if (!it) return; const v = t.view;
   const x0 = v.ox + it.x * v.s, x1 = v.ox + (it.x + it.w) * v.s;
+  if (app.settings.alwaysCenter) { v.ox = W / 2 - (it.x + it.w / 2) * v.s; return; } /* Always Center Active Glyph (Glyphs-Kontextmenü) */
   if (x1 > W - 40) v.ox -= x1 - (W - 40); else if (x0 < 40) v.ox += 40 - x0;
 }
 

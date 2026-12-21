@@ -65,7 +65,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAAC07qxWA
   ok(await F(() => window.__ff.app.font.project.kerning.some((k) => k.left === '@H' && k.right === 'O' && k.value === -20)), 'Schloss macht Ausnahme @H – O mit gleichem Wert');
   ok(await F(() => { const b = document.querySelector('[data-klock="l"]'); return b && b.classList.contains('on'); }), 'Schloss zeigt geschlossen');
   await p.screenshot({ path: '/tmp/ffshots/editx-groups.png' });
-  await F(() => window.__ff.runCmd('kerning')); await sleep(150);
+  await F(() => window.__ff.runCmd('kerningTable')); await sleep(150);
   ok(await F(() => document.querySelectorAll('.kwTable tbody tr').length === 5), 'Kerning-Fenster: 5 Paare');
   await F(() => { const i = document.querySelector('#kwL'); i.value = '@H'; i.dispatchEvent(new Event('input')); }); await sleep(80);
   ok(await F(() => document.querySelectorAll('.kwTable tbody tr').length === 2), 'Suche links @H');

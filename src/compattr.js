@@ -25,6 +25,7 @@ export function compInfoExtra(c, f) {
     const L = activeLayer(), k = selComps()[0]; const own = compAnchors(c, app.master).filter((a) => a.name[0] === '_').map((a) => a.name.slice(1));
     const hosts = k == null ? [] : hostAnchors(L, k).filter((a) => own.some((o) => a.name === o || a.name.startsWith(o + '_'))); const cur = c.anchor || own.find((o) => hosts.some((a) => a.name === o)) || '';
     if (hosts.length > 1) h += '<label class="ib-f wide" title="Anchor the component is attached to"><span>⚓</span><select id="ib_canchor">' + [...new Set(hosts.map((a) => a.name))].map((n) => '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label>'; }
+  { const sg = app.font.glyph(c.ref); const sa = (sg && sg.extra && sg.extra.smartAxes) || []; if (sa.length) h += '<button type="button" class="ib-smart" data-ibsmart title="Smart component: ' + esc(sa.map((a) => a.name).join(', ')) + ' – click for the sliders' + (sa.some((a) => /^(width|height)$/i.test(a.name)) ? '. W/H below change the Width/Height property' : '') + '">Smart</button>'; }
   const b = compBounds(c); if (!b) return h;
   const o = origin(); const r = refOf(b, o);
   h += '<div class="ib-refrow"><span class="ib-ref" title="Reference point for X/Y and for W/H of the component">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === o ? 'on' : '') + '"></button>').join('') + '</span><span>Position and size</span></div>' +
@@ -50,6 +51,10 @@ export function compInfoChange(id, v) {
     else if (key === 'by') c.y = Math.round(((+c.y || 0) + num - r[1]) * 100) / 100;
     else {
       const cur = key === 'bw' ? b.xMax - b.xMin : b.yMax - b.yMin; if (cur < 0.01 || num === 0) return; const fct = num / cur;
+      { // Smart-Komponente mit Eigenschaft Width/Height: Wert so setzen, dass die Größe passt (wie Glyphs beim Bounding-Box-Ziehen)
+        const sg = app.font.glyph(c.ref); const ax = ((sg && sg.extra && sg.extra.smartAxes) || []).find((a) => a.name.toLowerCase() === (key === 'bw' ? 'width' : 'height'));
+        if (ax) { const dim = (v) => { const bb = compBounds({ ...c, piece: { ...(c.piece || {}), [ax.name]: v } }); return bb ? (key === 'bw' ? bb.xMax - bb.xMin : bb.yMax - bb.yMin) : null; };
+          const d0 = dim(+ax.bottom), d1 = dim(+ax.top); if (d0 != null && d1 != null && Math.abs(d1 - d0) > 0.01) { const v = +ax.bottom + (num - d0) / (d1 - d0) * (+ax.top - +ax.bottom); c.piece = { ...(c.piece || {}), [ax.name]: Math.round(v * 100) / 100 }; const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; return; } } }
       if (c.sx == null) { c.sx = 1; c.sy = 1; }
       if (key === 'bw') c.sx = Math.round(c.sx * fct * 100000) / 100000; else c.sy = Math.round(c.sy * fct * 100000) / 100000;
       if (c.sx === 1 && c.sy === 1) { delete c.sx; delete c.sy; }

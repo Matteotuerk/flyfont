@@ -8,6 +8,18 @@ export function locsOf(m) {
   if (Array.isArray(m.locs) && m.locs.length) return m.locs.map(Number);
   return m.loc == null ? null : [+m.loc];
 }
+// Parameter „Virtual Master“ (Glyphs 3): zusätzliche Orte im Designraum, z. B. für eine Achse, die nur einige Glyphen
+// über Zwischen-Ebenen nutzen. Wert: [{Axis, Location}] (mehrere Parameter = mehrere virtuelle Master).
+// Ergebnis: [{ label, locs }] mit vollständigen Koordinaten (fehlende Achsen = erster Master).
+export function virtualMasters(project) {
+  const axes = (project && project.axes) || []; const ms = (project && project.masters) || []; if (!axes.length || !ms.length) return [];
+  const base = locsOf(ms[0]).slice(); while (base.length < axes.length) base.push(0);
+  return ((project.customParams || []).filter((x) => x && x.name === 'Virtual Master' && !x.disabled)).map((x) => {
+    const v = Array.isArray(x.value) ? x.value : []; const l = base.slice(0, axes.length); const parts = [];
+    for (const e of v) { if (!e) continue; const n = e.Axis ?? e.axis, loc = e.Location ?? e.location; const i = axes.findIndex((a) => a.name === n || (a.tag || '').trim() === String(n).trim()); if (i >= 0 && loc != null && !isNaN(+loc)) { l[i] = +loc; parts.push((axes[i].name || axes[i].tag) + ' ' + +loc); } }
+    return parts.length ? { label: parts.join(', '), locs: l } : null;
+  }).filter(Boolean);
+}
 export function isMultiAxis(project) { return !!(project && project.axes && project.axes.length > 1); }
 
 function supportScalar(loc, support) {
@@ -117,3 +129,6 @@ export function sourceWeights(srcLocs, target, defIdx = 0) {
   cache.set(k, w);
   return w;
 }
+
+// Achsen-Zuordnung aus dem Parameterwert {Tag: {User: Design}}; Achsen ohne Eintrag behalten base
+export function mappingsFromParam(value, axes, base) { const out = (base || []).slice(); let any = false; (axes || []).forEach((ax, a) => { const m = value && value[ax.tag]; if (m && typeof m === 'object' && Object.keys(m).length) { out[a] = Object.keys(m).map((u) => [+u, +m[u]]).sort((x, y) => x[0] - y[0]); any = true; } }); return any || (base || []).length ? out : undefined; }

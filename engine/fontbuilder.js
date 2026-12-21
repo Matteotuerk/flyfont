@@ -1,6 +1,7 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
 import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { Font as FEFont } from 'fonteditor-core';
 import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js';
@@ -34,6 +35,7 @@ export { proofPDF } from './proof.js';
 export { pathCommand, reverseContour, correctDirection, makeFirstNode, duplicateNode, addExtremesPath, tidyUp, openCorner, reconnectNodes, makeCorner, roundCorners, offsetPaths, roughen, hatchOutline, extrude, roundedFont, shapeOrder } from './pathops.js';
 import { expandTokens } from './tokens.js';
 import { loclCode } from './autolocl.js';
+import { outputNames } from './prodnames.js';
 export { expandTokens, evalNumberExpression } from './tokens.js';
 
 export const DEFAULT_PROJECT = {
@@ -208,7 +210,7 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   for (const ax of axes) {
     const vm = mp[ax.name] === 'bottom' ? +ax.bottom : +ax.top, vp = mp[ax.name] === 'bottom' ? +ax.top : +ax.bottom;
     const v = piece && piece[ax.name] !== undefined && piece[ax.name] !== '' ? +piece[ax.name] : vm;
-    x[ax.name] = vp === vm ? 0 : Math.max(0, Math.min(1, (v - vm) / (vp - vm)));
+    x[ax.name] = vp === vm ? 0 : (v - vm) / (vp - vm); // wie Glyphs: Werte außerhalb von min/max extrapolieren
   }
   const flat = (g) => (g.contours || []).flatMap((c) => c.pts.flatMap((q) => [q.a[0], q.a[1], q.l[0], q.l[1], q.r[0], q.r[1]])).concat((g.anchors || []).flatMap((a) => [a.x, a.y]), [g.width != null ? g.width : base.width != null ? base.width : 0]);
   const names = axes.map((a) => a.name); const nz = (l) => names.filter((n) => l[n]);
@@ -224,7 +226,10 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   const anchors = (base.anchors || []).map((a) => ({ name: a.name, x: nx(), y: nx() }));
   return { ...base, contours, anchors, width: base.width != null ? nx() : base.width };
 }
-export function bracketInfo(name) {
+// Wechsel-Ebene, die zugleich Zwischen-Ebene ist (Handbuch E49): „Master {150} [600‹]“ → brace [150]
+const braceOfMaster = (o) => { const b = /^(.*?)\s*\{\s*(-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*)\s*\}\s*$/.exec(o.master); if (b) { o.master = b[1].trim(); o.brace = b[2].split(',').map((x) => +x.trim()); } return o; };
+export function bracketInfo(name) { const r = bracketInfo0(name); return r ? braceOfMaster(r) : r; }
+function bracketInfo0(name) {
   let m = BRACKET_RE.exec(name);
   if (m) return { master: m[1].trim(), min: m[2] != null ? +m[2] : -Infinity, max: m[3] != null ? +m[3] : Infinity };
   m = BRACKET_AX_RE.exec(name); if (!m) return null;
@@ -240,11 +245,11 @@ export function bracketActive(b, value) {
   return v >= b.min && v <= b.max;
 }
 export function specialLayersOf(raw) {
-  const out = { braces: [], brackets: [] };
+  const out = { braces: [], brackets: [], braceAlts: [] };
   for (const k in raw.layers || {}) {
     const L = raw.layers[k]; if (!L || !(L.contours || []).length && !(L.anchors || []).length) continue;
     const b = braceLocs(k); if (b) { out.braces.push({ name: k, loc: b[0], locs: b }); continue; }
-    const r = bracketInfo(k); if (r) out.brackets.push({ name: k, ...r });
+    const r = bracketInfo(k); if (r) { if (r.brace) out.braceAlts.push({ name: k, ...r, loc: r.brace[0], locs: r.brace }); else out.brackets.push({ name: k, ...r }); }
   }
   return out;
 }
@@ -255,6 +260,10 @@ export function interpolateRaw(raw, masters, value, warnings, noBrackets) {
     // aktive Bracket-Ebenen ersetzen die Master-Ebene gleichen Namens
     const active = sp.brackets.filter((b) => bracketActive(b, value));
     if (active.length) { layers = Object.assign({}, layers); for (const b of active) if (layers[b.master] || masters.some((m) => m.name === b.master)) layers[b.master] = raw.layers[b.name]; }
+  }
+  /* Wechsel-Form aktiv: statt der normalen Zwischen-Ebenen gelten die Zwischen-Ebenen der Wechsel-Form (gleicher Bereich) */
+  if (sp.braceAlts.length && value != null && !noBrackets && sp.brackets.some((b) => bracketActive(b, value))) {
+    const alts = sp.braceAlts.filter((b) => bracketActive(b, value)); return interpolateRaw({ ...raw, layers: Object.assign(Object.fromEntries(Object.entries(layers).filter(([k]) => !braceLocs(k) && !bracketInfo(k))), Object.fromEntries(alts.map((b) => ['{' + b.locs.join(', ') + '}', raw.layers[b.name]]))) }, masters, value, warnings, true);
   }
   if (Array.isArray(value)) return interpolateND(raw, layers, masters, sp, value, warnings);
   let avail = masters.filter((m) => layers[m.name]);
@@ -798,6 +807,7 @@ const SUFFIX_FEATURES = {
   sc: 'smcp', smcp: 'smcp', c2sc: 'c2sc', case: 'case', osf: 'onum', onum: 'onum', lf: 'lnum', lnum: 'lnum',
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
   zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi', isol: 'isol',
+  med2: 'med2', fin2: 'fin2', fin3: 'fin3', unic: 'unic', /* Syrisch (Alaph-Formen), Unicase */
 };
 export function autoFeatures(names) {
   const has = new Set(names);
@@ -848,11 +858,12 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode) {
+export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
+  for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
   const af = autoFeatures(names);
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
@@ -887,6 +898,7 @@ export function autoFeaCode(names, userCode) {
   const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
   if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
+  if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
   const altsOf = {};
   for (const f in af.singles) for (const [a, b] of af.singles[f]) { const k = a.includes('.') && has.has(a.split('.')[0]) ? a.split('.')[0] : a; (altsOf[k] = altsOf[k] || new Set()).add(b); }
@@ -1380,8 +1392,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const gid = (n) => names.indexOf(n);
 
   // 5. Features: automatischer Feature-Code (wie Glyphs) + eigener Feature-Code -> GSUB/GPOS (eigener Compiler)
-  const userCode = project.features || '';
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode) : { code: '', inserts: {} };
+  // #ifdef VARIABLE / condition (Glyphs 3): passenden Zweig wählen, Bedingungen gegen die Instanz prüfen
+  const userCode = (() => { const axT = (project.axes || []).map((a) => (a.tag || 'wght').trim()); const loc = {}; if (instLocs) axT.forEach((t, i) => { loc[t] = instLocs[i]; }); else if (instLoc != null) loc[axT[0] || 'wght'] = instLoc;
+    const pre = preprocessFea(project.features || '', { variable: !!opts.variable }); return /\bcondition\b/.test(pre) ? applyConditions(pre, { variable: !!opts.variable, loc }).code : pre; })();
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });
@@ -1482,7 +1496,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const og of otGlyphs) { if (!og.path || !og.path.commands.length || og.__manHints) continue; const st = findStems(og.path.commands, maxStem, project.hintReplacement !== false); if (st.h.length || st.v.length) { withMasks(og, st); nh++; } }
     if (nh) featLog.push('Stamm-Hints');
   }
+  // Produktionsnamen in die Datei (CFF-Charset bzw. post), intern bleiben die lesbaren Namen
+  const ogByName = new Map(otGlyphs.map((og) => [og.name, og]));
+  const outNames = outputNames(project, otGlyphs.map((og) => og.name), (n) => S(n).productionName, (n) => { const og = ogByName.get(n); return og && og.unicode != null ? og.unicode : null; });
+  const niceNames = otGlyphs.map((og) => og.name); otGlyphs.forEach((og, i) => { og.name = outNames[i]; });
   let otf = new Uint8Array(font.toArrayBuffer());
+  otGlyphs.forEach((og, i) => { og.name = niceNames[i]; });
   const extra = {};
   if (layout.GSUB) extra.GSUB = layout.GSUB;
   if (layout.GPOS) extra.GPOS = layout.GPOS;
@@ -1517,14 +1536,18 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         const val = vm(tmp); for (const m of all) delete m[tmp]; if (val > 0) snap[sd.horizontal ? 'h' : 'v'].push(Math.round(val)); });
       for (const [k, v] of [['h', sh], ['v', sv]]) if (v > 0 && !snap[k].includes(Math.round(v))) snap[k].unshift(Math.round(v));
       const sortSnap = (a) => [...new Set(a)].sort((x, y) => x - y).slice(0, 12);
+      /* blueFuzz/blueScale/blueShift: Schrift oder Instanz, sonst Master an der Stelle der Instanz */
+      const blueParams = () => { const o = {}; for (const [n, k] of [['blueFuzz', 'blueFuzz'], ['blueScale', 'blueScale'], ['blueShift', 'blueShift']]) { const f = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); let v = f ? f.value : undefined;
+          if (v === undefined) { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === n && !c.disabled)); if (has.length) { const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; v = own(m).find((c) => c && c.name === n && !c.disabled).value; } else { for (const x of Object.values(project.masterParams || {})) { const c = (x || []).find((y) => y && y.name === n && !y.disabled); if (c) { v = c.value; break; } } } }
+          if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
       // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
-      const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; };
+      const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; }; const bpv = blueParams();
       const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
       const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
       if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
-      const fuzz = pv('blueFuzz'); for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
-      const bsc = fitBlueScale(blues.concat(otherBlues, famB, famO), pv('blueScale')); if (bsc.warn) warnings.push(bsc.warn);
-      const priv = makePrivateDict({ blues, otherBlues, familyBlues: famB, familyOtherBlues: famO, blueScale: bsc.value, blueShift: pv('blueShift'), blueFuzz: fuzz, stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
+      const fuzz = bpv.blueFuzz; for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
+      const bsc = fitBlueScale(blues.concat(otherBlues, famB, famO), bpv.blueScale); if (bsc.warn) warnings.push(bsc.warn);
+      const priv = makePrivateDict({ blues, otherBlues, familyBlues: famB, familyOtherBlues: famO, blueScale: bsc.value, blueShift: bpv.blueShift, blueFuzz: fuzz, stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }
@@ -1555,7 +1578,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     let ttf = new Uint8Array(fe.write({ type: 'ttf' }));
     const ot = readTables(otf).tables, keep = {};
     for (const t of ['GSUB', 'GPOS', 'GDEF', 'COLR', 'CPAL', 'SVG ']) if (ot[t]) keep[t] = ot[t];
-    keep.post = makePostV2(names, project.italicAngle);
+    keep.post = makePostV2(outNames, project.italicAngle);
     ttf = setTables(ttf, keep);
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));
     patchVerticalMetrics(ttf, vmet);

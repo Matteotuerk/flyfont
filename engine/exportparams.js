@@ -1,4 +1,5 @@
 // Ductus – Custom Parameters, die beim Export wirken (Schriftinfo › Font › Custom Parameters)
+import { nameRecordsOf } from './propnames.js';
 // Vor dem Bauen: Glyphen weglassen/behalten/tauschen. Nach dem Bauen: name- und OS/2-Einträge setzen.
 import { readTables, writeTables } from './fontbuilder.js';
 
@@ -14,7 +15,7 @@ export function matchAny(name, pats) { return pats.some((t) => { const re = wild
 // Instanz für den Export: Schrift-Parameter „Remove Glyphs“, „Keep Glyphs“ und „Rename Glyphs“ zur Instanz dazunehmen
 export function effectiveInstance(project, inst, glyphNames) {
   const remove = listOf(cpValue(project, 'Remove Glyphs'));
-  const keep = listOf(cpValue(project, 'Keep Glyphs'));
+  const keep = listOf(cpValue(project, 'Keep Glyphs')).concat(listOf(cpValue(project, 'Export Glyphs')));
   const rename = listOf(cpValue(project, 'Rename Glyphs')).filter((x) => x.includes('='));
   if (!remove.length && !keep.length && !rename.length) return inst;
   const out = Object.assign({}, inst || { name: project.styleName || 'Regular', loc: project.masters && project.masters[0] ? project.masters[0].loc : 400, weightClass: 400 });
@@ -24,6 +25,47 @@ export function effectiveInstance(project, inst, glyphNames) {
   if (rm.length) out.removeGlyphs = [...new Set(rm)].join(' ');
   if (rename.length) out.renameGlyphs = listOf(out.renameGlyphs).concat(rename).join(' ');
   return out;
+}
+
+// ---- Instanz-Parameter (Schriftinfo › Exports › Custom Parameters) ----
+// Aktive Parameter einer Instanz gehen beim Export vor die gleichnamigen der Schrift.
+const reEsc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const splitTagCode = (v) => { const s = String(v ?? ''); const i = s.indexOf(';'); return i < 0 ? [s.trim(), ''] : [s.slice(0, i).trim(), s.slice(i + 1).replace(/^\s*\n/, '').trim()]; };
+const allOf = (list, name) => (list || []).filter((c) => c && c.name === name && !c.disabled).map((c) => c.value);
+export function removeFeatureBlocks(code, tag) { return String(code).replace(new RegExp('(^|\\n)[ \\t]*feature\\s+' + reEsc(tag) + '\\s*\\{[\\s\\S]*?\\}\\s*' + reEsc(tag) + '\\s*;[ \\t]*', 'g'), '$1'); }
+export function removeClassDef(code, name) { return String(code).replace(new RegExp('(^|\\n)[ \\t]*@' + reEsc(name.replace(/^@/, '')) + '\\s*=\\s*\\[[^\\]]*\\]\\s*;[ \\t]*', 'g'), '$1'); }
+export function instanceProject(project, inst) {
+  const own = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled);
+  if (!own.length) return project;
+  const pj = Object.assign({}, project, { customParams: own.concat(project.customParams || []) });
+  let fea = String(project.features || ''); const rmTags = [];
+  for (const v of allOf(own, 'Remove Features')) for (const t of listOf(v)) { fea = removeFeatureBlocks(fea, t); rmTags.push(t); }
+  for (const v of allOf(own, 'Replace Feature')) { const [t, c] = splitTagCode(v); if (!t) continue; fea = removeFeatureBlocks(fea, t) + '\n\nfeature ' + t + ' {\n' + c + '\n} ' + t + ';\n'; }
+  for (const v of allOf(own, 'Add Feature')) { const [t, c] = splitTagCode(v); if (t) fea += '\n\nfeature ' + t + ' {\n' + c + '\n} ' + t + ';\n'; }
+  for (const v of allOf(own, 'Remove Classes')) for (const n of listOf(v)) fea = removeClassDef(fea, n);
+  const cls = [];
+  for (const v of allOf(own, 'Replace Class')) { const [n, c] = splitTagCode(v); if (!n) continue; const nn = n.replace(/^@/, ''); fea = removeClassDef(fea, nn); cls.push('@' + nn + ' = [' + c + '];'); }
+  for (const v of allOf(own, 'Add Class')) { const [n, c] = splitTagCode(v); if (n) cls.push('@' + n.replace(/^@/, '') + ' = [' + c + '];'); }
+  const pre = [];
+  for (const v of allOf(own, 'Replace Prefix')) { const [, c] = splitTagCode(v); if (c) pre.push(c); }
+  for (const v of allOf(own, 'Add Prefix')) { const [, c] = splitTagCode(v); if (c) pre.push(c); }
+  if (pre.length || cls.length) fea = pre.concat(cls).join('\n') + '\n\n' + fea;
+  pj.features = fea; if (rmTags.length) pj.removeFeatures = (project.removeFeatures || []).concat(rmTags);
+  // Reencode Glyphs: "name=XXXX" (mehrere Werte mit Komma). Wer den Wert vorher hatte, verliert ihn.
+  const re = allOf(own, 'Reencode Glyphs').flatMap((v) => listOf(v)).filter((x) => x.includes('='));
+  if (re.length) {
+    const gs = {}; for (const n in project.glyphSettings || {}) gs[n] = Object.assign({}, project.glyphSettings[n]); pj.glyphSettings = gs;
+    for (const r of re) { const [n, u] = r.split('='); const us = u.split(/[;|]/).map((x) => x.replace(/^(U\+|uni|0x)/i, '').toUpperCase()).filter(Boolean);
+      for (const k in gs) if (k !== n && gs[k].unicode) { const left = String(gs[k].unicode).split(/[ ,]+/).filter((x) => !us.includes(x.replace(/^U\+/i, '').toUpperCase())); gs[k].unicode = left.join(','); if (!left.length) gs[k].unicode = ''; }
+      gs[n] = Object.assign(gs[n] || {}, { unicode: us.join(',') }); }
+  }
+  return pj;
+}
+// Dateiname, Ordner und Formate einer Instanz aus ihren Parametern
+export function instanceOutput(inst) {
+  const own = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled); const P = (n) => { const x = own.find((c) => c.name === n); return x ? x.value : undefined; };
+  const fileName = P('fileName'); const folder = P('Export Folder'); const tt = P('Save as TrueType'); const web = P('Webfont Formats');
+  return { fileName: fileName ? String(fileName).replace(/\.(otf|ttf|woff2?)$/i, '') : null, folder: folder ? String(folder).replace(/^[\\/]+|[\\/]+$/g, '') : null, trueType: tt != null ? !!+tt || tt === true : null, webFormats: web != null ? listOf(web).map((x) => x.toUpperCase()) : null };
 }
 
 // ---- name-Tabelle lesen und schreiben ----
@@ -64,21 +106,70 @@ export function applyExportParams(bytes, project, opts = {}) {
     const recs = readName(tables.name); let ch = false;
     const desc = P('openTypeNameDescription'); if (desc != null && desc !== '') { setNameRec(recs, 10, desc); ch = true; }
     const smp = P('openTypeNameSampleText'); if (smp != null && smp !== '') { setNameRec(recs, 19, smp); ch = true; }
+    for (const [pn, nid] of [['styleMapFamilyName', 1], ['styleMapStyleName', 2], ['uniqueID', 3], ['postscriptFullName', 4], ['versionString', 5], ['preferredFamilyName', 16], ['preferredSubfamilyName', 17], ['compatibleFullName', 18], ['WWSFamilyName', 21], ['WWSSubfamilyName', 22]]) { let v = P(pn); if (v == null || v === '') continue; if (pn === 'versionString') v = versionText(v, project.version); setNameRec(recs, nid, v); if (nid === 18) setNameRec(recs, 18, v, 1, 0, 0); ch = true; }
+    /* Eigenschaften aus der Schriftinfo (weitere Einträge, Übersetzungen) */
+    for (const r of nameRecordsOf(project.props)) { let nid = r.nid; if (nid === 1 && recs.some((q) => q.pid === 3 && q.nid === 16)) nid = 16; setNameRec(recs, nid, r.text, 3, 1, r.lid); ch = true; }
     for (const c of (project.customParams || []).filter((x) => x && x.name === 'Name Table Entry' && !x.disabled)) for (const v of [].concat(c.value)) { const e = parseNameEntry(v); if (e) { setNameRec(recs, e.nid, e.text, e.pid, e.eid, e.lid); ch = true; } }
     if (opts.variable) { const fam = P('Variable Font Family Name'); if (fam) { const old = (recs.find((r) => r.pid === 3 && r.nid === 1) || {}); const oldFam = old.bytes ? decodeName(old) : ''; for (const nid of [1, 16]) if (recs.some((r) => r.nid === nid)) setNameRec(recs, nid, fam); for (const nid of [4, 6]) { const r = recs.find((x) => x.pid === 3 && x.nid === nid); if (r && oldFam) { const s = decodeName(r); setNameRec(recs, nid, nid === 6 ? s.replace(oldFam.replace(/\s+/g, ''), fam.replace(/\s+/g, '')) : s.replace(oldFam, fam)); } } ch = true; } }
     if (ch) { tables.name = writeName(recs); touched = true; }
   }
+  // name-IDs, die nicht in die Datei sollen („Prevent Name ID“)
+  const prevent = [].concat(...allOf(project.customParams, 'Prevent Name ID').map((v) => listOf(v))).map(Number).filter((x) => x >= 0);
+  if (prevent.length && tables.name) { const recs = readName(tables.name).filter((r) => !prevent.includes(r.nid)); tables.name = writeName(recs); touched = true; }
+  // post: Festbreite und Tabellenversion
+  if (tables.post) {
+    let post = tables.post.slice(); let ch = false;
+    const fp = P('isFixedPitch'); if (fp !== undefined) { new DataView(post.buffer).setUint32(12, on(fp) ? 1 : 0); ch = true; }
+    const pt = P('Post Table Type'); if ((pt != null && +pt === 3) || (opts.web && on(P('Remove post names for webfonts')))) { post = post.slice(0, 32); new DataView(post.buffer).setUint32(0, 0x00030000); ch = true; }
+    if (ch) { tables.post = post; touched = true; }
+  }
+  // OpenType-Layout weglassen („Export OpenType“ aus)
+  { const eo = P('Export OpenType'); if (eo !== undefined && !on(eo)) for (const t of ['GSUB', 'GPOS', 'GDEF']) if (tables[t]) { delete tables[t]; touched = true; } }
+  // meta-Tabelle (dlng/slng)
+  { const mt = metaTable(P('meta Table')); if (mt) { tables.meta = mt; touched = true; } }
   // OS/2: PANOSE, Unicode- und Codepage-Bereiche
   if (tables['OS/2']) {
     const os2 = tables['OS/2'].slice(); const dv = new DataView(os2.buffer); let ch = false;
+    const vid = P('vendorID'); if (vid) { const v = (String(vid) + '    ').slice(0, 4); for (let i = 0; i < 4; i++) dv.setUint8(58 + i, v.charCodeAt(i) & 127); ch = true; }
     const pan = P('panose'); if (pan != null) { const a = listOf(pan).map((x) => +x || 0); for (let i = 0; i < 10; i++) dv.setUint8(32 + i, a[i] || 0); ch = true; }
     const ur = P('unicodeRanges'); if (ur != null) { const w = [0, 0, 0, 0]; for (const b of listOf(ur).map(Number)) if (b >= 0 && b < 128) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; for (let i = 0; i < 4; i++) dv.setUint32(42 + i * 4, w[i]); ch = true; }
     const cr = P('codePageRanges'); if (cr != null && os2.length >= 86) { const w = [0, 0]; for (const b of listOf(cr).map((x) => CODEPAGE_BITS[x] ?? +x)) if (b >= 0 && b < 64) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; dv.setUint32(78, w[0]); dv.setUint32(82, w[1]); ch = true; }
+    const wws = P('Has WWS Names'); if (wws !== undefined) { const f = dv.getUint16(62); dv.setUint16(62, on(wws) ? f | 256 : f & ~256); ch = true; }
+    /* Durchstreichen: Schrift/Instanz, sonst nächster Master */
+    for (const [pn, off] of [['strikeoutSize', 26], ['strikeoutPosition', 28]]) { const v = P(pn) ?? masterCp(project, opts.instance, pn); if (v != null && v !== '' && !isNaN(+v)) { dv.setInt16(off, Math.round(+v)); ch = true; } }
     if (ch) { tables['OS/2'] = os2; touched = true; }
   }
   return touched ? writeTables(flavor, tables) : bytes;
 }
+const on = (v) => v === true || (v !== false && v !== '' && v != null && !!+v);
+// Wert eines Master-Parameters: Master an der Stelle der Instanz, sonst der erste Master, der ihn hat
+export function masterCp(project, inst, name) {
+  const ms = project.masters || []; const own = (m) => m.customParams || (project.masterParams || {})[m.name] || [];
+  const has = ms.filter((m) => own(m).some((c) => c && c.name === name && !c.disabled));
+  if (!has.length) { const mp = project.masterParams || {}; for (const k in mp) { const c = (mp[k] || []).find((x) => x && x.name === name && !x.disabled); if (c) return c.value; } return undefined; }
+  const loc = inst && inst.loc != null ? +inst.loc : null;
+  const m = loc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - loc) - Math.abs(+b.loc - loc))[0];
+  return own(m).find((c) => c && c.name === name && !c.disabled).value;
+}
+// „meta Table“: Liste aus {tag, data} oder Zeilen „dlng: Latn, Cyrl“
+export function metaTable(v) {
+  if (v == null || v === '') return null;
+  const items = [].concat(v).flatMap((x) => (x && typeof x === 'object' ? [x] : String(x).split(/\n+/).map((l) => { const m = /^\s*(\w{4})\s*[:;=]\s*(.*)$/.exec(l); return m ? { tag: m[1], data: m[2] } : null; }))).filter((x) => x && x.tag);
+  if (!items.length) return null;
+  const enc = new TextEncoder(); const datas = items.map((x) => enc.encode(String(x.data ?? '').trim()));
+  const head = 16 + items.length * 12; const out = new Uint8Array(head + datas.reduce((s, d) => s + d.length, 0)); const dv = new DataView(out.buffer);
+  dv.setUint32(0, 1); dv.setUint32(4, 0); dv.setUint32(8, 0); dv.setUint32(12, items.length);
+  let off = head; items.forEach((x, i) => { const t = (String(x.tag) + '    ').slice(0, 4); for (let k = 0; k < 4; k++) out[16 + i * 12 + k] = t.charCodeAt(k); dv.setUint32(16 + i * 12 + 4, off); dv.setUint32(16 + i * 12 + 8, datas[i].length); out.set(datas[i], off); off += datas[i].length; });
+  return out;
+}
+// Vor dem Bauen: Schalter, die den Aufbau ändern („Export PostScript Hints“ aus)
+export function buildProject(pj) {
+  const v = cpValue(pj, 'Export PostScript Hints');
+  return v !== undefined && !on(v) ? Object.assign({}, pj, { psHinting: false, psStemHints: false }) : pj;
+}
+// „versionString“: %d.%03d bzw. {version} wird durch die Versionsnummer ersetzt
+function versionText(v, ver) { const [maj, min] = String(ver || '1.000').split('.'); const mi = +(min || 0); return String(v).replace('%d.%03d', (+maj || 0) + '.' + String(mi).padStart(3, '0')).replace(/\{version\}/g, String(ver || '1.000')); }
 // Glyphs schreibt Codepages als Nummer (1252) oder als Bit; beides wird verstanden
 const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
 // Parameter, die Ductus beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
-export const EXPORT_PARAMS = ['openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs'];
+export const EXPORT_PARAMS = ['vendorID', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs', 'Prevent Name ID', 'isFixedPitch', 'Post Table Type', 'Remove post names for webfonts', 'Export OpenType', 'meta Table', 'Has WWS Names', 'strikeoutSize', 'strikeoutPosition', 'Export PostScript Hints', 'Export TrueType Hints', 'blueFuzz', 'blueScale', 'blueShift'];
