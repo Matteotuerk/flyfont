@@ -95,13 +95,16 @@ function cpOf(name) {
   const fromList = (l) => { const x = (l || []).find((c) => c && c.name === name && !c.disabled); return x ? +x.value : undefined; };
   const mv = M && (fromList(M.customParams) ?? fromList(M.raw && M.raw.customParameters)); return mv !== undefined ? mv : fromList(p.customParams);
 }
-export function cjkGridOf() { const n = cpOf('CJK Grid'), g = cpOf('CJK Guide'); return n > 0 || g > 0 ? { n: n > 0 ? Math.min(64, Math.round(n)) : 0, guide: g > 0 ? g : 0 } : null; }
+/* „CJK Grid Horizontal“/„CJK Grid Vertical“ teilen Spalten und Zeilen getrennt; „Design Grid“ wirkt wie CJK Grid */
+const cl = (v) => (v > 0 ? Math.min(64, Math.round(v)) : 0);
+export function cjkGridOf() { const n = cpOf('CJK Grid') ?? cpOf('Design Grid'), g = cpOf('CJK Guide'), h = cpOf('CJK Grid Horizontal'), v = cpOf('CJK Grid Vertical');
+  const nx = cl(h > 0 ? h : n), ny = cl(v > 0 ? v : n); return nx || ny || g > 0 ? { n: cl(n), nx, ny, guide: g > 0 ? g : 0 } : null; }
 export function drawCJKGrid(ctx, width, T) {
   const c = cjkGridOf(); if (!c) return; const p = app.font.project; const upm = +p.unitsPerEm || 1000;
   const M = (p.masters || []).find((m) => m.name === app.master) || {}; const desc = M.descender != null ? +M.descender : +p.descender || -Math.round(upm * 0.12);
   const x0 = (width - upm) / 2, y0 = desc; const A = T([x0, y0 + upm]), B = T([x0 + upm, y0]);
   ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.55)'; ctx.lineWidth = 1; ctx.strokeRect(A[0], A[1], B[0] - A[0], B[1] - A[1]);
-  if (c.n > 1) { ctx.beginPath(); ctx.strokeStyle = 'rgba(47,111,223,0.18)'; for (let k = 1; k < c.n; k++) { const fx = A[0] + (B[0] - A[0]) * k / c.n, fy = A[1] + (B[1] - A[1]) * k / c.n; ctx.moveTo(fx, A[1]); ctx.lineTo(fx, B[1]); ctx.moveTo(A[0], fy); ctx.lineTo(B[0], fy); } ctx.stroke(); }
+  if (c.nx > 1 || c.ny > 1) { ctx.beginPath(); ctx.strokeStyle = 'rgba(47,111,223,0.18)'; for (let k = 1; k < c.nx; k++) { const fx = A[0] + (B[0] - A[0]) * k / c.nx; ctx.moveTo(fx, A[1]); ctx.lineTo(fx, B[1]); } for (let k = 1; k < c.ny; k++) { const fy = A[1] + (B[1] - A[1]) * k / c.ny; ctx.moveTo(A[0], fy); ctx.lineTo(B[0], fy); } ctx.stroke(); }
   if (c.guide) { const s = (100 - Math.min(100, c.guide)) / 200; const gx = (B[0] - A[0]) * s, gy = (B[1] - A[1]) * s; ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.strokeRect(A[0] + gx, A[1] + gy, B[0] - A[0] - 2 * gx, B[1] - A[1] - 2 * gy); }
   ctx.restore();
 }
@@ -112,3 +115,4 @@ export function drawShoulder(ctx, width, T) {
   ctx.save(); ctx.strokeStyle = 'rgba(214,137,16,0.75)'; ctx.setLineDash([5, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], Math.round(A[1]) + 0.5); ctx.lineTo(B[0], Math.round(B[1]) + 0.5); ctx.stroke();
   ctx.setLineDash([]); ctx.fillStyle = 'rgba(160,100,10,0.9)'; ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('Shoulder ' + v, B[0] + 4, A[1] - 2); ctx.restore();
 }
+if (typeof window !== 'undefined') window.__ffCJK = { cjkGridOf };

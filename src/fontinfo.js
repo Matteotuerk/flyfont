@@ -5,6 +5,7 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
@@ -107,6 +108,15 @@ const CP = [
   { n: 'gasp Table', d: 'Rendering ranges for TrueType: two sizes in ppem, e.g. 8, 20 (no hinting and symmetric smoothing below the first, hinting up to the second, symmetric smoothing with hinting above).', t: 'list' },
   { n: 'shoulderHeight', d: 'Height of the shoulder (headline) for Devanagari and similar scripts; shown as a line in the Edit view.', t: 'num' },
   { n: 'CJK Guide', d: 'Draws a centered square inside the em box; the value is its size in percent of the em.', t: 'num' },
+  { n: 'CJK Grid Horizontal', d: 'Number of columns of the CJK grid (overrides CJK Grid for the columns).', t: 'num' },
+  { n: 'CJK Grid Vertical', d: 'Number of rows of the CJK grid (overrides CJK Grid for the rows).', t: 'num' },
+  { n: 'Design Grid', d: 'Draws a grid over the em box in the Edit view, like CJK Grid.', t: 'num' },
+  { n: 'DisableAllAutomaticBehaviour', d: 'Export without automatic features, automatic component alignment and automatically added variant composites.', t: 'bool' },
+  { n: 'Color Layers to SVG', d: 'Also writes the color layers as an SVG table.', t: 'bool' },
+  { n: 'Ignore Vertical Hints', d: 'Manual TrueType hints that work horizontally (on vertical stems) are left out on export.', t: 'bool' },
+  { n: 'Export vmtx Table', d: 'Writes vertical metrics (vhea and vmtx) for vertical text. Off removes them.', t: 'bool' },
+  { n: 'Webfont Only', d: 'Leaves out glyph names, Mac names and family grouping names, so the file is meant for the web only.', t: 'bool' },
+  { n: 'InterpolationWeightY', d: 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
 // Master- und Instanz-Parameter (Schriftinfo › Masters bzw. Exports, eigener Abschnitt „Custom Parameters“)
@@ -125,6 +135,8 @@ const CPM = [
   ['subscriptXSize', 'Subscript size, horizontal (OS/2).', 'num'], ['subscriptYSize', 'Subscript size, vertical (OS/2).', 'num'], ['subscriptXOffset', 'Subscript offset, horizontal (OS/2).', 'num'], ['subscriptYOffset', 'Subscript offset, vertical (OS/2).', 'num'],
   ['superscriptXSize', 'Superscript size, horizontal (OS/2).', 'num'], ['superscriptYSize', 'Superscript size, vertical (OS/2).', 'num'], ['superscriptXOffset', 'Superscript offset, horizontal (OS/2).', 'num'], ['superscriptYOffset', 'Superscript offset, vertical (OS/2).', 'num'],
   ['CJK Grid', 'Divides the em box into this many rows and columns in the Edit view.', 'num'],
+  ['CJK Grid Horizontal', 'Number of columns of the CJK grid.', 'num'], ['CJK Grid Vertical', 'Number of rows of the CJK grid.', 'num'],
+  ['vheaVertAscender', 'Ascender for vertical text (vhea). Writes vhea and vmtx.', 'num'], ['vheaVertDescender', 'Descender for vertical text (vhea).', 'num'], ['vheaVertLineGap', 'Line gap for vertical text (vhea).', 'num'],
   ['shoulderHeight', 'Height of the shoulder (headline) for Devanagari and similar scripts.', 'num'],
   ['TTF Stems', 'Stems for TrueType hinting of this master.', 'list'],
   ['blueFuzz', 'PostScript BlueFuzz: how far outside an alignment zone a point may lie and still snap (font units).', 'num'],
@@ -132,6 +144,9 @@ const CPM = [
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
+  ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
+  ['Webfont Only', 'Leaves out glyph names, Mac names and family grouping names in this instance.', 'bool'],
+  ['Export vmtx Table', 'Writes (on) or removes (off) vertical metrics in this instance.', 'bool'],
   ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
   ['Keep Glyphs', 'Only these glyphs are exported.', 'list'],
   ['Decompose Glyphs', 'These glyphs are decomposed on export. (Ductus writes all glyphs as outlines anyway.)', 'list'],
@@ -187,8 +202,8 @@ const CPI = [
   ['styleMapStyleNames', 'Style name for style linking (name ID 2), one entry per language.', 'str'],
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
-for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
-for (const n of ['Default Layer Width', 'CJK Grid', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
+for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n) || MORE_PARAMS.includes(c.n) || ['CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'Design Grid', 'CJK Guide'].includes(c.n)) c.fx = 1;
+for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
 let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
 function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
