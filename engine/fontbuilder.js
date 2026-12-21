@@ -8,6 +8,14 @@ import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js
 import { GLYPH_DB, CHAR_SETS, MARK_NAMES } from './glyphdb.js';
 import { deflate } from './deflate.js';
 import { eraseOpenCorners } from './opencorners.js';
+import { weightYOf } from './moreparams.js';
+// y-Koordinaten aus einer zweiten Interpolation übernehmen (gleicher Aufbau vorausgesetzt)
+function withY(g, gy) {
+  const ok = gy && (g.contours || []).length === (gy.contours || []).length && g.contours.every((c, i) => c.pts.length === gy.contours[i].pts.length);
+  if (!ok) return g;
+  const Y = (p, q) => ({ ...p, a: [p.a[0], q.a[1]], l: p.l ? [p.l[0], q.l ? q.l[1] : p.l[1]] : p.l, r: p.r ? [p.r[0], q.r ? q.r[1] : p.r[1]] : p.r });
+  return { ...g, contours: g.contours.map((c, i) => ({ ...c, pts: c.pts.map((p, k) => Y(p, gy.contours[i].pts[k])) })), anchors: (g.anchors || []).map((a) => { const b = (gy.anchors || []).find((x) => x.name === a.name); return b ? { ...a, y: b.y } : a; }) };
+}
 import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
@@ -1144,6 +1152,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     instLocs = pad(!inst ? m0 : inst.locs ? locsOf(inst) : byName ? locsOf(byName) : [+inst.loc]);
   }
 
+  const wY = inst ? weightYOf(project, inst) : null;
   // 1. Geometrie je Glyph (ggf. interpoliert)
   const glyphs = []; const rawByName = Object.fromEntries(rawGlyphs.map((r) => [r.name, r]));
   const seen = new Set();
@@ -1152,7 +1161,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (!name) continue;
     if (seen.has(name)) { warnings.push('Doppelter Glyph „' + raw.name + '“ – nur der erste wird verwendet.'); continue; }
     seen.add(name);
-    const geom = interpolateRaw(raw, masters, instLocs || instLoc, warnings, project.ignoreBrackets);
+    let geom = interpolateRaw(raw, masters, instLocs || instLoc, warnings, project.ignoreBrackets);
+    if (wY != null) geom = withY(geom, interpolateRaw(raw, masters, instLocs ? [wY].concat(instLocs.slice(1)) : wY, [], project.ignoreBrackets)); /* InterpolationWeightY */
     let contours = (geom.contours || []).filter((c) => c.pts && c.pts.length >= 2);
     if (project.addExtremes) contours = contours.map((c) => ({ ...c, pts: addExtremes(c.pts) }));
     contours = fixDir(name + '#src', contours);

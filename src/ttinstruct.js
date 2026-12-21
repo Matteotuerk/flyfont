@@ -150,10 +150,10 @@ export function instructTTF(bytes, master) {
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
   const ctx = ttContext(master); const stemVal = ctx.stemVal; const zc = new Map(); // Zonen bekommen eigene cvt-Einträge (prep verschiebt sie um die Rundungsschwelle)
   const cvt = cvtValues(cpRaw('cvt Table')), zcv = []; /* Glyphs-Parameter cvt Table: diese Werte zuerst, eigene dahinter */ const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
-  const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = [];
+  const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = []; const noV = (() => { const v = cpRaw('Ignore Vertical Hints'); return v != null && v !== false && v !== 0 && v !== '0'; })();
   for (let gi = 0; gi < N; gi++) {
     let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = nice(f.glyphs.get(gi).name); const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
-    const hs = L ? (L.hints || []).filter((h) => h.tt) : [];
+    const hs = L ? (L.hints || []).filter((h) => h.tt && !(noV && !h.h)) : []; /* Ignore Vertical Hints: Hints in x-Richtung (senkrechte Stämme) weglassen */
     if (hs.length && d.length) { const g = parseSimple(d);
       if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const nodes = (k) => L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
         // Versatz zwischen Zeichnung und Datei (z. B. Seitenabstand-Ausgleich) über die linkeste Kante schätzen

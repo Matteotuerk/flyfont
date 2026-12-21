@@ -1,6 +1,6 @@
 // Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
-import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder } from './scripts.js';
+import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -74,7 +74,7 @@ function resize() {
 
 // ---------- Anordnung der Textzeile ----------
 const P = () => app.font.project;
-export function lineHeight() { const p = P(); return Math.max(1200, (p.ascender - p.descender) * 1.25); }
+export function lineHeight() { const v = cpOf('EditView Line Height'); if (v > 0) return v; /* Glyphs-Parameter (Master oder Schrift) */ const p = P(); return Math.max(1200, (p.ascender - p.descender) * 1.25); }
 export function layout(t) {
   const items = []; let x = 0, y = 0, prev = null, ls = 0; const TW = (+app.settings.textWidth || 0) * ((+app.font.project.unitsPerEm || 1000) / 1000);
   for (let i = 0; i < t.text.length; i++) {

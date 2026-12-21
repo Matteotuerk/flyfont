@@ -19,7 +19,7 @@ import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
 import * as F from '../engine/glyphfilters.js';
 import { registerNodeView } from './nodeview.js';
-import { registerTTZones } from './ttzones.js';
+import { registerTTZones, psStems } from './ttzones.js';
 import { registerCtxMenu } from './ctxmenu.js';
 
 const $ = (s) => document.querySelector(s);
@@ -87,16 +87,18 @@ function roughenDlg() {
     (L, o, on) => { let seed = 7; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
 }
 function hatchDlg() {
-  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', label: 'Origin X', type: 'num', def: 0 }, { id: 'oy', label: 'Origin Y', type: 'num', def: 0 }, { id: 'width', label: 'Stroke Width', type: 'num', def: 20 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width.');
+  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', label: 'Origin X', type: 'num', def: 0 }, { id: 'oy', label: 'Origin Y', type: 'num', def: 0 }, { id: 'width', label: 'Stroke Width', type: 'num', def: 20 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }, { id: 'offsetPath', label: 'Offset Path', type: 'chk', def: true }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width. Without Offset Path the hatch stays as open lines (e.g. for a stroke or a plotter).');
 }
 function extrudeDlg() {
   filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'dontSubtract', label: "Don't Subtract", type: 'chk', def: false }],
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, { ...o, subtract: !o.dontSubtract })));
 }
 function roundedFontDlg() {
+  /* Radius 0 = aus den Stämmen des Masters (Font Info › Masters › Stems): halber dünnster Stamm, damit die Enden ganz rund werden */
+  const fromStems = () => { const w = psStems(app.master).map((x) => +x.width).filter((v) => v > 0); return w.length ? Math.round(Math.min(...w) / 2) : 0; };
   filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius)), 'Every corner becomes round. Good for rounded terminals of a whole font.');
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius || fromStems() || 20)), 'Every corner becomes round. Good for rounded terminals of a whole font. Radius 0 takes half of the thinnest stem of this master' + (fromStems() ? ' (' + fromStems() + ').' : ' (no stems set, 20).'));
 }
 
 // ---------------- Shape Order ----------------
