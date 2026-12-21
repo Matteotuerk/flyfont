@@ -113,3 +113,4 @@
 /* Smart Glyph Settings › Layers (smart.js) */
 .sgLayers { margin-top: 12px; border-top: 1px solid #dde8fa; padding-top: 8px; } .sgLHead { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
 .sgLRow { display: flex; gap: 10px; align-items: center; } .sgLName { width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfBtns { display: flex; gap: 4px; }
