@@ -10,7 +10,7 @@ import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
-import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine } from './featurespage.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null, cpSel = null;
@@ -27,6 +27,7 @@ export function openFontInfo(p) {
   /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
   if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
       if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
+      if (e.key === 'Escape' && e.target.closest && e.target.closest('.feaFind')) return; /* Suchleiste schließt sich selbst */
       if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
       if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
@@ -35,6 +36,7 @@ export function openFontInfo(p) {
       if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
       if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
       if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
+      if (inField && k === 'f' && e.target.id === 'feaCode') return; /* Suche im Feature-Code */
       if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
       e.preventDefault(); e.stopImmediatePropagation(); };
     document.addEventListener('keydown', openFontInfo.guard, true); }
@@ -614,11 +616,12 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
   { const ta = root.querySelector('#feaCode'); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line)); }
+  fea.errs = new Map(errors.filter((e) => e.line).map((e) => [e.line, e.msg])); markSide(root, p.features || ''); window.__ffFeaGoto = gotoLine;
   const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr'); if (!out || !ul) return errors;
   if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));
-  ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + '</li>').join('');
-  ul.onclick = (ev) => { const li = ev.target.closest('[data-line]'); if (!li) return; const ta = root.querySelector('#feaCode'); const ln = +li.dataset.line; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); };
+  ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + (e.line && fixFor(e.msg) ? ' <button class="pbtn feaFix" data-fix-line="' + e.line + '" data-fix-msg="' + esc(e.msg) + '" title="' + esc(fixFor(e.msg).label) + '"><svg viewBox="0 0 12 12" width="11" height="11"><path d="M8.5 1.5a2.5 2.5 0 0 0-2.4 3.2L1.8 9a.9.9 0 0 0 1.2 1.2l4.3-4.3A2.5 2.5 0 0 0 10.5 3.5L9 5 7 3z" fill="currentColor"/></svg> ' + esc(fixFor(e.msg).label) + '</button>' : '') + '</li>').join('');
+  ul.onclick = (ev) => { const fb = ev.target.closest('[data-fix-line]'); if (fb) { const fx = fixFor(fb.dataset.fixMsg); if (fx) { const ta0 = root.querySelector('#feaCode'); p.features = applyFix(p.features || '', +fb.dataset.fixLine, fx); if (ta0) { ta0.value = p.features; syncNums(); } checkFea(); } return; } const li = ev.target.closest('[data-line]'); if (!li) return; const ta = root.querySelector('#feaCode'); const ln = +li.dataset.line; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); };
   return errors;
 }
