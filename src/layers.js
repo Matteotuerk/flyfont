@@ -28,7 +28,7 @@ export function layerLabel(g, k) {
 export function subLayers(g, master) {
   const order = { brace: 0, bracket: 1, smart: 2, backup: 3 };
   return Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && g.layers[k].meta.master === master)
-    .sort((a, b) => { const oa = g.layers[a].meta.ord, ob = g.layers[b].meta.ord; if (oa != null && ob != null) return oa - ob; /* von Hand umsortiert */
+    .sort((a, b) => { const oa = g.layers[a].meta.ord, ob = g.layers[b].meta.ord; if (oa != null || ob != null) { const d = (oa ?? 1e9) - (ob ?? 1e9); if (d) return d; } /* Reihenfolge aus der Datei bzw. von Hand umsortiert */
       return (order[g.layers[a].meta.kind] - order[g.layers[b].meta.kind]) || ((GW.braceLocs(a) || [0])[0] - (GW.braceLocs(b) || [0])[0]); });
 }
 // Ort einer Ebene im Designraum
@@ -260,7 +260,8 @@ export function moveLayer(key, beforeKey) {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || isMasterKey(key) || !g.layers[key]) return false; const m = g.layers[key].meta.master;
   if (beforeKey && !isMasterKey(beforeKey) && (!g.layers[beforeKey] || g.layers[beforeKey].meta.master !== m)) { toast('Layers can only be reordered within their master.', 'info'); return false; }
   const list = subLayers(g, m).filter((k) => k !== key); const at = beforeKey && !isMasterKey(beforeKey) ? list.indexOf(beforeKey) : list.length; list.splice(at < 0 ? list.length : at, 0, key);
-  change('Reorder Layers', name, (gg) => { list.forEach((k, i) => { gg.layers[k].meta.ord = i; }); }); changed('layer'); return true;
+  const used = list.map((k) => g.layers[k].meta.ord).filter((v) => v != null).sort((a, b) => a - b); let top = used.length ? used[used.length - 1] : -1; const ords = list.map((k, i) => (i < used.length ? used[i] : ++top));
+  change('Reorder Layers', name, (gg) => { list.forEach((k, i) => { gg.layers[k].meta.ord = ords[i]; }); }); changed('layer'); return true;
 }
 let lyDrag = null;
 function initLayerDrag(sb) {

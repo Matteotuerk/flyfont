@@ -87,7 +87,7 @@ export function readLayers(d, font) {
     for (const [k, a, b] of [['lsb', 'metricLeft', 'leftMetricsKey'], ['rsb', 'metricRight', 'rightMetricsKey'], ['width', 'metricWidth', 'widthMetricsKey']]) { const v = gd[a] != null ? gd[a] : gd[b]; if (v != null && v !== '') g.keys[k] = String(v).startsWith('=') ? String(v) : '=' + v; }
     for (const L of gd.layers || []) {
       let FL;
-      if (L.associatedMasterId) { FL = associatedLayer(g, L, names[ids.indexOf(L.associatedMasterId)], font); if (!FL) continue; }
+      if (L.associatedMasterId) { FL = associatedLayer(g, L, names[ids.indexOf(L.associatedMasterId)], font); if (!FL) continue; if (FL.meta) FL.meta.ord = gd.layers.indexOf(L); } /* Reihenfolge der Datei (Palette Layers) */
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       if (+L.visible) FL.visible = true; else delete FL.visible; /* Ebenen-Auge */
       { const lk = {}; for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) if (L[a] != null && L[a] !== '') lk[k] = String(L[a]).startsWith('=') ? String(L[a]) : '=' + L[a]; if (Object.keys(lk).length) FL.keys = lk; else delete FL.keys; } // Ebenen-Schlüssel (==n)
@@ -224,7 +224,7 @@ export function buildGlyphsText(font) {
   const spKeyOf = {}; for (const r of raws) for (const k of Object.keys(r.layers || {})) { const ki = spKeys.indexOf(k); if (ki >= 0) spKeyOf['GW-LAYER-' + String(ki + 1).padStart(4, '0') + '-' + r.name] = k; }
   const out = [];
   for (const g of font.glyphs) {
-    let gd = byName.get(g.name);
+    let gd = byName.get(g.name); const ordOf = new Map();
     if (!gd) { // Glyphe fehlt im Engine-Dokument: selbst anlegen
       gd = { glyphname: g.name, layers: ids.map((id) => ({ layerId: id, width: 600 })) };
       if (g.unicode != null) gd.unicode = g.unicode;
@@ -234,7 +234,7 @@ export function buildGlyphsText(font) {
     out.push(gd);
     for (const L of gd.layers || []) {
       let FL;
-      if (L.associatedMasterId) { const k = spKeyOf[L.layerId]; FL = k && g.layers[k]; if (!FL) continue; if (FL.meta && FL.meta.id) L.layerId = FL.meta.id; if (FL.meta && FL.meta.name && (+d['.formatVersion'] >= 3 || FL.meta.kind === 'smart')) L.name = FL.meta.name; }
+      if (L.associatedMasterId) { const k = spKeyOf[L.layerId]; FL = k && g.layers[k]; if (!FL) continue; if (FL.meta && FL.meta.ord != null) ordOf.set(L, FL.meta.ord); if (FL.meta && FL.meta.id) L.layerId = FL.meta.id; if (FL.meta && FL.meta.name && (+d['.formatVersion'] >= 3 || FL.meta.kind === 'smart')) L.name = FL.meta.name; }
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       L.width = r3(FL.width); if (FL.visible) L.visible = 1; else delete L.visible;
       const sh = shapesOf(FL); if (sh.length) L.shapes = sh; else delete L.shapes;
@@ -252,7 +252,8 @@ export function buildGlyphsText(font) {
     // Sicherungs-Ebenen (Layers-Palette „+“) schreibt die Engine nicht: hier anhängen, gleich aufgebaut wie Master-Ebenen
     for (const k in g.layers) { const FL = g.layers[k]; if (!FL.meta || FL.meta.kind !== 'backup') continue; const mi = names.indexOf(FL.meta.master); if (mi < 0) continue;
       const L = { associatedMasterId: ids[mi], layerId: FL.meta.id || ('FF-' + Math.random().toString(36).slice(2, 10).toUpperCase()), name: FL.meta.name || 'Backup', width: r3(FL.width) }; FL.meta.id = L.layerId;
-      const sh = shapesOf(FL); if (sh.length) L.shapes = sh; if (FL.anchors.length) L.anchors = anchorsOf(FL); gd.layers = (gd.layers || []).concat([L]); }
+      const sh = shapesOf(FL); if (sh.length) L.shapes = sh; if (FL.anchors.length) L.anchors = anchorsOf(FL); gd.layers = (gd.layers || []).concat([L]); if (FL.meta.ord != null) ordOf.set(L, FL.meta.ord); }
+    if (ordOf.size > 1) { const pos = [], ls = []; gd.layers.forEach((L, i) => { if (ordOf.has(L)) { pos.push(i); ls.push(L); } }); ls.sort((a, b) => ordOf.get(a) - ordOf.get(b)); pos.forEach((i, j) => { gd.layers[i] = ls[j]; }); } /* eigene Ebenen-Reihenfolge */
     // Metrik-Schlüssel wie in Glyphs auf Glyphen-Ebene
     for (const [k, gk] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = g.keys[k]; if (v) gd[gk] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; else delete gd[gk]; }
   }

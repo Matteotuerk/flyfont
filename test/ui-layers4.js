@@ -30,6 +30,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     A.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); Z.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); Z.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); A.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }, from, to);
   await drag(S[S.length - 1], S[S.length - 3]); await sleep(150);
   const o = await lbl(); ok(/B2,B0,B1/.test(o), 'umsortiert: ' + o);
+  // .glyphs speichern und wieder öffnen: Reihenfolge bleibt
+  const o2 = await p.evaluate(async () => { const t = window.__ff.glyphsText(); await window.__ff.openText(t, 'U2.glyphs'); return true; }); await sleep(400);
+  await p.evaluate(() => { window.__ff.openEdit(['A'], true); window.__ff.app.master = window.__ff.app.font.masters[0]; window.__ff.changed('master'); }); await sleep(250);
+  ok(/B2,B0,B1/.test(await lbl()), 'nach Speichern/Öffnen gleiche Reihenfolge: ' + await lbl());
+  S = await subs();
   // Löschen der Mehrfachauswahl
   await p.click('.layerRow[data-lkey="' + S[S.length - 3] + '"] .lyN'); await sleep(80); await p.keyboard.down('Control'); await p.click('.layerRow[data-lkey="' + S[S.length - 2] + '"] .lyN'); await p.keyboard.up('Control'); await sleep(80);
   await p.click('[data-lyact="del"]'); await sleep(150);
