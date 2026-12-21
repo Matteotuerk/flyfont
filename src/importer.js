@@ -3,6 +3,7 @@ import { app, toast, editLayer, activeLayer, changed } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
+import { applyUFODetails, ufoSources } from './ufoimport.js';
 import { inflate } from 'pako';
 
 const lower = (n) => String(n || '').toLowerCase();
@@ -116,10 +117,12 @@ export async function fontFromFolder(files) {
   const texts = new Map(); for (const [p, file] of files) if (/\.(plist|glif|fea|designspace|txt)$/i.test(p)) texts.set(p.replace(/\\/g, '/'), await file.text());
   const readText = (p) => texts.get(p.replace(/\\/g, '/').replace(/\/\.\//g, '/')) ?? null;
   const ds = [...texts.keys()].find((p) => /\.designspace$/i.test(p));
-  let res;
+  let res, ufoPath = null;
   if (ds) res = GW.parseDesignspace(ds, readText);
-  else { const meta = [...texts.keys()].find((p) => /(^|\/)[^/]+\.ufo\/metainfo\.plist$/i.test(p)) || [...texts.keys()].find((p) => /metainfo\.plist$/i.test(p)); if (!meta) throw new Error('No UFO found in this folder (metainfo.plist is missing).'); res = GW.parseUFO(meta.replace(/\/?metainfo\.plist$/i, ''), readText); }
-  const f = Font.fromEngine(res); f.warnings = res.warnings || []; return f;
+  else { const meta = [...texts.keys()].find((p) => /(^|\/)[^/]+\.ufo\/metainfo\.plist$/i.test(p)) || [...texts.keys()].find((p) => /metainfo\.plist$/i.test(p)); if (!meta) throw new Error('No UFO found in this folder (metainfo.plist is missing).'); ufoPath = meta.replace(/\/?metainfo\.plist$/i, ''); res = GW.parseUFO(ufoPath, readText); }
+  const f = Font.fromEngine(res); f.warnings = res.warnings || [];
+  try { applyUFODetails(f, ufoSources(f, readText, ds, ufoPath), readText); } catch (e) { console.warn(e); }
+  return f;
 }
 // .ufoz (ZIP) entpacken
 export function unzip(u8) {
