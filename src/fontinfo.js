@@ -71,6 +71,7 @@ const CP = [
   { n: 'fsType', d: 'Embedding permissions (OS/2 fsType bits). Empty list = installable.', t: 'list', fx: 1, get: (p) => (p.fsType === undefined || p.fsType === '' ? undefined : [0, 1, 2, 3, 8, 9].filter((b) => +p.fsType & (1 << b))), set: (p, v) => { p.fsType = [].concat(v).reduce((a, b) => a | (1 << +b), 0); }, del: (p) => { delete p.fsType; } },
   { n: 'Use Typo Metrics', d: 'Sets the OS/2 flag so apps use the typo line metrics for line spacing.', t: 'bool', fx: 1, get: (p) => (p.useTypoMetrics === undefined ? undefined : p.useTypoMetrics ? 1 : 0), set: (p, v) => { p.useTypoMetrics = !!+v; }, del: (p) => { delete p.useTypoMetrics; } },
   { n: 'Import Font', d: 'On export, glyphs from another .glyphs file are added (only names this font does not have; their kerning comes along). Choose… remembers the file; in the Windows app a full path also works.', t: 'str' },
+  { n: 'ROS', d: 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', t: 'str', fx: 1 },
   { n: 'vendorID', d: 'Four-letter vendor code written to the OS/2 table.', t: 'str', fx: 1, get: (p) => p.vendorID, set: (p, v) => { p.vendorID = String(v).slice(0, 4); }, del: (p) => { delete p.vendorID; } },
   { n: 'TTFAutohint options', d: 'Options for the external ttfautohint program when exporting TrueType.', t: 'str', fx: 1, get: (p) => p.ttfAutohintOptions, set: (p, v) => { p.ttfAutohintOptions = String(v); p.ttfAutohint = true; }, del: (p) => { delete p.ttfAutohintOptions; } },
   { n: 'Export SVG Table', d: 'Writes color layers as an SVG table into the font.', t: 'bool', fx: 1, get: (p) => (p.svgTable ? 1 : undefined), set: (p, v) => { p.svgTable = !!+v; }, del: (p) => { delete p.svgTable; } },
@@ -179,6 +180,7 @@ const CPM = [
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
 const CPI = [
+  ['ROS', 'Makes the exported OTF a CID-keyed font (for CJK), e.g. "Adobe-Identity-0" or "Adobe-Japan1-7" (Registry-Ordering-Supplement). Glyphs named cidNNNNN keep that CID; others get their glyph number.', 'str'],
   ['TrueType Keep GlyphOrder', 'Keeps the glyph order of the file; only space moves up behind .notdef. Without it NULL, CR and space come first.', 'bool'],
   ['Local Interpolation', 'Interpolates some glyphs at another place, e.g. "120; include: a, g, s" (one value per axis, then include: and the glyph names).', 'str'],
   ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
@@ -244,7 +246,7 @@ const CPI = [
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
 for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n) || MORE_PARAMS.includes(c.n) || ['CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'Design Grid', 'CJK Guide'].includes(c.n)) c.fx = 1;
-for (const n of ['Import Font', 'Import Master']) for (const c of CP.concat(CPM)) if (c.n === n) c.fx = 1;
+for (const n of ['Import Font', 'Import Master', 'ROS']) for (const c of CP.concat(CPM, CPI)) if (c.n === n) c.fx = 1;
 for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
 let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
