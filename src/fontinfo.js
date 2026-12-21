@@ -430,6 +430,13 @@ function render() {
   if (page === 'features') { syncNums(); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...(ta.value.matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
   if (cpPick === 'cp') cpListRender('');
   if (page === 'instances') drawInstPreview();
+  if (page === 'masters' && multi2.m.size > 1) markMultiValues(p);
+}
+/* Handbuch: Werte, die sich bei den gewählten Mastern unterscheiden, grau „Multiple Values“ */
+function markMultiValues(p) {
+  const keep = selM; const vals = new Map(); const tmp = document.createElement('div');
+  for (const j of multi2.m) { selM = j; tmp.innerHTML = mastersPage(p); tmp.querySelectorAll('.fiMain input[data-m][data-f]').forEach((x) => { const k = x.dataset.f; if (!vals.has(k)) vals.set(k, new Set()); vals.get(k).add(x.type === 'checkbox' ? String(x.checked) : x.value); }); }
+  selM = keep; root.querySelectorAll('.fiMain input[data-m][data-f]').forEach((x) => { const v = vals.get(x.dataset.f); if (x.dataset.f !== 'name' && v && v.size > 1) { x.value = ''; x.placeholder = 'Multiple Values'; x.classList.add('fiMulti'); } });
 }
 function cpListRender(q, descOnly) {
   const el = root.querySelector('#cpList'); if (!el) return; const p = P(); const has = new Set(cpRows(p).map((r) => r.n)); const qq = q.toLowerCase();
@@ -465,6 +472,11 @@ export function mergeOtherFont(f2) { const p = P(); let added = 0, missing = 0;
 async function addOtherFont() { const { loadFontFromText } = await import('./io.js'); const pick = () => new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs'; inp.onchange = () => res(inp.files[0]); inp.click(); });
   const f = await pick(); if (!f) return; let f2; try { f2 = loadFontFromText(await f.text(), f.name); } catch (e) { toast(String(e.message || e)); return; }
   const r = mergeOtherFont(f2); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
+function addMasterEmpty(p) { const m0 = p.masters[selM] || p.masters[0]; let n = 'New Master', k = 2; while (p.masters.some((x) => x.name === n)) n = 'New Master ' + k++;
+  /* Handbuch: neuer, leerer Master – alle Ebenen leer, Metriken auf Standardwerten */
+  const m = { name: n, loc: (+m0.loc || 0) + 100, ascender: 800, capHeight: 700, xHeight: 500, descender: -200, italicAngle: 0 }; if (m0.locs) m.locs = m0.locs.map((v, j) => (j === 0 ? m.loc : v));
+  p.masters.push(m); const dw = +p.unitsPerEm ? Math.round(+p.unitsPerEm * 0.6) : 600; for (const g of app.font.glyphs) g.layers[n] = { width: g.layers[m0.name] && !g.layers[m0.name].paths.length && !g.layers[m0.name].components.length ? g.layers[m0.name].width : dw, paths: [], components: [], anchors: [] };
+  selM = p.masters.length - 1; multi2.m.clear(); toast('Empty master “' + n + '” added.', 'ok'); }
 function addMasterCopy(p, i, plain) { const m = clone(p.masters[i]); let n = plain ? 'New Master' : m.name + ' Copy', k = 2; const base = n; while (p.masters.some((x) => x.name === n)) n = base + ' ' + k++; m.name = n; m.loc = (+m.loc || 0) + 100; if (m.locs) m.locs[0] = m.loc; p.masters.splice(i + 1, 0, m); for (const g of app.font.glyphs) if (g.layers[p.masters[i].name]) g.layers[n] = clone(g.layers[p.masters[i].name]); for (const k2 of p.kerning || []) if (k2.mv && k2.mv[p.masters[i].name] != null) k2.mv[n] = k2.mv[p.masters[i].name]; toast('Master “' + n + '” added.', 'ok'); selM = i + 1; }
 function bind() {
   root.querySelector('.shClose').onclick = close;
@@ -504,7 +516,8 @@ function bind() {
     if (t.id === 'fiScale') { const nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old; if (!(nu > 0) || nu === old) { toast('Type the new size into “Units per Em” first, then click Scale.'); render(); return; } scaleTo(nu); render(); return; }
     if (D.addMMenu != null) { cpPick = cpPick === 'mast' ? null : 'mast'; render(); return; }
     if (D.addMFont != null) { cpPick = null; render(); addOtherFont(); return; }
-    if (D.addM != null || D.dupM != null) { cpPick = null; addMasterCopy(p, D.dupM != null ? +D.dupM : selM, D.addM != null); render(); return; }
+    if (D.addM != null) { cpPick = null; addMasterEmpty(p); render(); changed('font'); return; }
+    if (D.dupM != null) { cpPick = null; const idx = multi2.m.size > 1 ? [...multi2.m].sort((a, b) => b - a) : [+D.dupM]; const names = idx.map((j) => p.masters[j].name); for (const nm of names) addMasterCopy(p, p.masters.findIndex((x) => x.name === nm), false); multi2.m.clear(); render(); return; }
     if (D.delM != null) { const idx = multi2.m.size > 1 ? [...multi2.m].sort((a, b) => b - a) : [+D.delM]; if (idx.length >= p.masters.length) { toast('A font needs at least one master.', 'warn'); return; }
       for (const i of idx) { const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; }
       fixFirstMaster(p); multi2.m.clear(); selM = Math.max(0, Math.min(...idx) - 1); render(); return; }
@@ -524,7 +537,9 @@ function bind() {
     if (t.id === 'feaUpdate') { render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };
-  root.oninput = (e) => { const t = e.target; const p = P();
+  /* Handbuch: Master-Eigenschaften für mehrere gewählte Master auf einmal ändern */
+  root.oninput = (e) => { const t = e.target; if (t.dataset && t.dataset.m != null && t.dataset.f !== 'name' && multi2.m.size > 1 && multi2.m.has(+t.dataset.m)) { for (const j of multi2.m) inputOne({ type: e.type, target: { dataset: { ...t.dataset, m: String(j) }, value: t.value, checked: t.checked, tagName: t.tagName, type: t.type, id: t.id, closest: (q) => t.closest(q), classList: t.classList } }); t.classList.remove('fiMulti'); t.placeholder = ''; return; } inputOne(e); };
+  const inputOne = (e) => { const t = e.target; const p = P();
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
     if (t.id === 'instPrevTxt') { instTxt = t.value; drawInstPreview(); return; }
     if (page === 'instances') setTimeout(drawInstPreview, 0);
