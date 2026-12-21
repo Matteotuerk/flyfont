@@ -114,3 +114,8 @@
 .sgLayers { margin-top: 12px; border-top: 1px solid #dde8fa; padding-top: 8px; } .sgLHead { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
 .sgLRow { display: flex; gap: 10px; align-items: center; } .sgLName { width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cfBtns { display: flex; gap: 4px; }
+/* Shapes-Seitenleiste (shapespal.js) */
+.shList { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow: auto; }
+.shRow { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; cursor: pointer; font-size: 12px; }
+.shRow:hover { background: #eef4ff; } .shRow.on { background: #dde8fa; } .shRow.drop { box-shadow: inset 0 2px 0 #2f6fdf; }
+.shRow em { margin-left: auto; color: #6b7f9f; font-style: normal; font-size: 11px; } .shGrip { color: #9fb2d0; cursor: grab; }
