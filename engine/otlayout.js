@@ -150,7 +150,7 @@ export function writeLayoutTable(lookups, features, langSys, fvars, isGPOS) {
   // Wird die Lookup-Liste zu groß für 16-bit-Offsets, werden alle Lookups wie bei feaLib/fontmake zu
   // Extension-Lookups (GPOS 9 / GSUB 7): die Untertabellen liegen dann am Tabellenende (32-bit-Offsets).
   const plain = lookups.map((lk) => 6 + 2 * lk.subtables.length + (lk.markFilterSet !== undefined ? 2 : 0) + lk.subtables.reduce((s, b) => s + b.length, 0));
-  const useExt = plain.some((x) => x > 65535) || plain.reduce((a, b) => a + b, 0) + 2 + 2 * lookups.length > 65535;
+  const useExt = lookups.some((lk) => lk.ext) /* „Use Extension Kerning“ */ || plain.some((x) => x > 65535) || plain.reduce((a, b) => a + b, 0) + 2 + 2 * lookups.length > 65535;
   if (lookups.some((lk) => lk.subtables.some((b) => b.length > 65535))) throw new Error('A single subtable is too large (over 64 KB).');
   const extType = isGPOS ? 9 : 7;
   const lookupBytes = lookups.map((lk) => {
@@ -326,7 +326,7 @@ export function compileFeatures(code, opts) {
   const useLookup = (ctx, table, kind) => {
     if (ctx.cur && ctx.cur.table === table && ctx.cur.kind === kind && ctx.cur.flag === ctx.flag && ctx.cur.markFilterSet === ctx.mfs) return ctx.cur;
     if (ctx.lookupName && ctx.cur && ctx.cur.rules.length) { warnings.push('Features: lookup “' + ctx.lookupName + '” mixes rule types; it is split.'); }
-    const lk = newLookup(table, kind, ctx.flag, ctx.mfs);
+    const lk = newLookup(table, kind, ctx.flag, ctx.mfs); if (ctx.ext) lk.ext = true; /* useExtension */
     ctx.cur = lk;
     if (ctx.lookupName) { ctx.created.push({ table, idx: L[table].length - 1 }); if (!named[ctx.lookupName]) named[ctx.lookupName] = []; named[ctx.lookupName].push({ table, idx: L[table].length - 1 }); }
     if (ctx.feature) attach(ctx, { table, idx: L[table].length - 1 });
@@ -524,9 +524,9 @@ export function compileFeatures(code, opts) {
     if (t === 'lookup') {
       next(); const name = next();
       if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
-      while (peek() !== '{') next();
+      let ext = !!ctx.ext; while (peek() !== '{') { if (next() === 'useExtension') ext = true; }
       next();
-      const sub = { feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
+      const sub = { ext, feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
       // script/language im Lookup-Block (wie Glyphs' automatisches locl): das Lookup gilt dann nur für diese Sprache (wie feaLib)
       { const parentTargets = ctx.targets; sub.targets = () => (sub.ownLang ? [sub.lang].concat(sub.moreLangs || []).map((l) => [sub.script, l]) : parentTargets ? parentTargets() : []); }
       if (named[name]) warnings.push('Features: lookup “' + name + '” defined twice.');
@@ -592,9 +592,9 @@ export function compileFeatures(code, opts) {
       if (t === 'markClass') { guard(markClassDef); continue; }
       if (t === 'valueRecordDef' || t === 'anchorDef') { guard(namedDef); continue; }
       if (t === 'feature') {
-        next(); const tag = next(); if (peek() === 'useExtension') next(); expect('{');
+        next(); const tag = next(); let fExt = false; if (peek() === 'useExtension') { next(); fExt = true; } expect('{');
         featureTagsSeen.add(tag);
-        const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [] };
+        const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [], ext: fExt };
         ctx.targets = () => (ctx.script ? [ctx.lang].concat(ctx.moreLangs || []).map((l) => [ctx.script, l]) : allLangSys());
         block(ctx, tag);
         if (ctx.aaltFeatures) aaltFrom.push(ctx.aaltFeatures);
@@ -647,7 +647,7 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
           if (marks.size && bases.size) st.push(gposMarkAttach(k, marks, bases, order.length));
         }
       }
-      return { type: k, flag: lk.flag, markFilterSet: lk.markFilterSet, subtables: st };
+      return { type: k, flag: lk.flag, markFilterSet: lk.markFilterSet, subtables: st, ext: !!lk.ext };
     });
     const features = []; const langSys = new Map();
     const lsKey = (s, l) => s + '/' + l;
@@ -666,7 +666,7 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
     // automatisch erzeugte GPOS-Lookups (Kerning, Anker) an alle Sprachsysteme hängen
     if (table === 'GPOS' && extraGPOS) {
       const base = binLookups.length;
-      extraGPOS.forEach((x, i) => binLookups.push({ type: x.type, flag: x.flag || 0, subtables: x.subtables }));
+      extraGPOS.forEach((x, i) => binLookups.push({ type: x.type, flag: x.flag || 0, subtables: x.subtables, ext: !!x.ext }));
       const byTag = {};
       extraGPOS.forEach((x, i) => { (byTag[x.feature] = byTag[x.feature] || []).push(base + i); });
       for (const tag in byTag) for (const [s, l] of compiled.langsystems) {

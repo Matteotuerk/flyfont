@@ -1511,8 +1511,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const isGdefMark = (i) => { const n = nameOfGid[i]; if (!n) return false; const g = map[n]; const gi = glyphInfo(n); const cat = (g && g.settings.category) || gi.category; const sub = (g && g.settings.subCategory) || gi.subCategory;
     if (cat === 'Mark' && (sub === 'Nonspacing' || sub === 'Spacing Combining')) return true; if (compiled.markClassGlyphs && compiled.markClassGlyphs.has(n)) return true; return !cat && !!(g && (g.anchors || []).some((a) => a.name.startsWith('_'))); };
   const kpBase = kernPairs.filter((p) => !isGdefMark(p[0]) && !isGdefMark(p[1])), kpMark = kernPairs.filter((p) => isGdefMark(p[0]) || isGdefMark(p[1]));
-  if (kpBase.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kpBase, kernDev) });
-  if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev) });
+  /* „Keep Kerning in one Lookup“: alle Paare in ein Lookup (ohne IgnoreMarks); „Use Extension Kerning“: Kerning als Extension-Lookups */
+  const cpOn = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return !!x && x.value !== false && x.value !== 0 && x.value !== '0'; };
+  const kExt = cpOn('Use Extension Kerning');
+  if (cpOn('Keep Kerning in one Lookup')) { if (kernPairs.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kernPairs, kernDev), ext: kExt }); }
+  else {
+  if (kpBase.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kpBase, kernDev), ext: kExt });
+  if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev), ext: kExt }); }
   const anchorNames = new Set();
   for (const g of exported) for (const a of g.anchors) if (a.name.startsWith('_')) anchorNames.add(a.name.slice(1));
   const markGids = new Set();

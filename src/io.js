@@ -88,7 +88,7 @@ export function exportFonts(opts) {
   if (project.masters.length > 1) { const ml = project.masters.map((m) => +m.loc); const lo = Math.min(...ml), hi = Math.max(...ml); for (const it of insts) if (it && !(it.locs && it.locs.length > 1) && (+it.loc < lo || +it.loc > hi)) warnings.push('Instance “' + it.name + '” (' + it.loc + ') lies outside the masters (' + lo + '–' + hi + ') and is extrapolated. Variable fonts cannot contain it.'); }
   if (opts.otf || opts.ttf || opts.woff || opts.woff2) for (const inst0 of insts) {
     // Instanz-Parameter: eigene Features/Klassen/Namen/Glyphen, Dateiname, Ordner, Format
-    const pj = prepParams(buildProject(instanceProject(project, inst0))); const out = instanceOutput(inst0);
+    const pj = prepParams(buildProject(instanceProject(project, inst0)), names); const out = instanceOutput(inst0);
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
     const r = GW.buildFont(pj, raws, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
@@ -112,7 +112,7 @@ export function exportFonts(opts) {
       { const ob = cpValue(pj, 'Ignore out of bounds instances'); if (ob !== undefined && ob !== false && +ob !== 0) { /* benannte Instanzen außerhalb der Master weglassen */
         const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
         pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
-      pj = prepParams(pj); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
+      pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = postParams(applyExportParams(vf.ttf, pj, { variable: true }), pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };
