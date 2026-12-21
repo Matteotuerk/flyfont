@@ -54,6 +54,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => window.__ff.runCmd('fontInfo')); await sleep(150); await p.click('[data-page="instances"]'); await sleep(400);
   await p.screenshot({ path: '/tmp/ffshots/instprev.png' });
   ok(await F(() => { const c = document.querySelector('#instPrevCv'); if (!c) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let k = 3; k < d.length; k += 4) if (d[k] > 0) n++; return n > 200; }), 'Exports: Textprobe der gewählten Instanz wird gezeichnet');
+  const nm1 = (await P()).masters.length;
+  await p.click('[data-add-i-menu]'); await sleep(60); await p.click('[data-inst-master]'); await sleep(400);
+  ok(await F((n) => { const P = window.__ff.app.font.project; const m = P.masters[P.masters.length - 1]; return P.masters.length === n + 1 && m.name === 'Extra Light' && window.__ff.app.font.glyph('A').layers[m.name].paths.length > 0; }, nm1), 'Instance as Master: neuer Master „Extra Light“ mit interpolierten Umrissen');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

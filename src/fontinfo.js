@@ -143,7 +143,7 @@ function mastersPage(p) {
 function instancesPage(p) {
   const ax = p.axes || []; const L = p.instances || []; selI = Math.min(selI, Math.max(0, L.length - 1));
   const side = sideList(L.map((x) => ({ name: x.name, sub: (x.weightClass ?? 400) + (x.exports === false ? ' · off' : ''), off: x.exports === false })), selI, 'sel-i',
-    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button></div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
+    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button>' + (L.length ? '<hr><button data-inst-master="' + selI + '">Instance as Master</button>' : '') + '</div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
   if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div>' + vfSection(p) + '</div></div>';
   const i = selI, x = L[i];
   const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
@@ -155,6 +155,13 @@ function instancesPage(p) {
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + '</div></div>';
   return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + vfSection(p) + instPreview(L.length) + '</div></div>';
 }
+// Exports + › Instance as Master: new master at the instance's position, outlines interpolated (as in Glyphs)
+async function instanceAsMaster(p, k) { const x = (p.instances || [])[k]; if (!x) return; const { interpolateGlyph, masterLocs } = await import('./layers.js');
+  const locs = masterLocs(x); const m = clone(p.masters[0]); let n = x.name || 'Instance', c = 2; while (p.masters.some((q) => q.name === n)) n = (x.name || 'Instance') + ' ' + c++;
+  m.name = n; m.loc = locs[0]; m.locs = locs.length > 1 ? locs.slice() : undefined; delete m.id; p.masters.push(m); let bad = 0;
+  for (const g of app.font.glyphs) { const r = interpolateGlyph(g.name, locs); if (!r) continue; if (r.incompatible) bad++; const L = clone(r.layer); delete L.meta; delete L.assoc; g.layers[n] = L; }
+  for (const e of p.kerning || []) if (e.mv) { const vals = p.masters.slice(0, -1).map((q) => e.mv[q.name] ?? e.value ?? 0); const ls = p.masters.slice(0, -1).map(masterLocs); let best = 0, d0 = Infinity; ls.forEach((l, i) => { const d = l.reduce((a, v, j) => a + Math.abs(v - locs[j]), 0); if (d < d0) { d0 = d; best = i; } }); e.mv[n] = vals[best]; }
+  selM = p.masters.length - 1; render(); changed('font'); toast('Master “' + n + '” added from the instance' + (bad ? '; ' + bad + ' glyphs were not compatible and copy the nearest master' : '') + '.', 'ok'); }
 // Text sample of the selected instance (as in Glyphs, below the instance settings)
 let instTxt = 'AangE';
 function instPreview(n) { return n ? '<div class="instPrevWrap">' + sect('Preview') + '<div class="instPrev"><input id="instPrevTxt" value="' + esc(instTxt) + '" spellcheck="false" title="Sample text"><canvas id="instPrevCv" height="120"></canvas></div></div>' : ''; }
@@ -280,6 +287,7 @@ function bind() {
     if (D.delM != null) { const i = +D.delM; const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; selM = Math.max(0, i - 1); render(); return; }
     if (D.addIMenu != null) { cpPick = cpPick === 'inst' ? null : 'inst'; render(); return; }
     if (D.addI != null) { (p.instances = p.instances || []).push({ name: 'Regular', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); selI = p.instances.length - 1; cpPick = null; render(); return; }
+    if (D.instMaster != null) { cpPick = null; instanceAsMaster(p, +D.instMaster); render(); return; }
     if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); cpPick = null; render(); return; }
     if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; render(); return; }
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
