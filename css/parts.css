@@ -78,3 +78,4 @@
 #infoBox .ib-palign button.on { background: #dde8fa; border-color: #b9cdf3; color: #1f4fae; }
 #infoBox .ib-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4b5463; }
 #infoBox #ib_pname { cursor: pointer; }
+#infoBox .ib-f select { flex: 1; min-width: 0; border: 1px solid var(--line2); border-radius: 5px; background: #fff; font: 12px var(--font); padding: 1px 3px; color: inherit; }

@@ -3,6 +3,7 @@
 // Komponente an einen bestimmten Anker hängen (top_2), automatische Ausrichtung ein/aus,
 // „Show all glyphs using this glyph as component“.
 import { app, changed, activeGlyphName, activeLayer, editLayer, editFont, toast, cmd, cmdById, hooks, curTab } from './app.js';
+import { compAnchors } from './compview.js';
 import * as GW from '../engine/fontbuilder.js';
 import { reveal } from './fontview.js';
 
@@ -63,7 +64,7 @@ export function setAnchors(reset, allMasters) {
 // ---- Komponenten ----
 const selComps = () => { const L = activeLayer(); if (!L) return []; return [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).filter((i) => L.components[i]); };
 // Komponente an einen bestimmten Anker des Grundbuchstabens hängen (z. B. Akzent auf top_2 einer Ligatur)
-function hostAnchors(L, k) { const out = []; for (let j = 0; j < L.components.length; j++) { if (j === k) continue; const H = app.font.layer(L.components[j].ref, app.font.masterOfKey(activeGlyphName(), app.master)); if (!H) continue; for (const a of H.anchors) if (a.name[0] !== '_') out.push({ name: a.name, x: a.x + (+L.components[j].x || 0), y: a.y + (+L.components[j].y || 0) }); } for (const a of L.anchors) if (a.name[0] !== '_') out.push(a); return out; }
+export function hostAnchors(L, k) { const out = []; for (let j = 0; j < L.components.length; j++) { if (j === k) continue; for (const a of compAnchors(L.components[j], app.font.masterOfKey(activeGlyphName(), app.master))) if (a.name[0] !== '_') out.push(a); } /* durch die Transformation, gespiegelt: top ↔ bottom */ for (const a of L.anchors) if (a.name[0] !== '_') out.push(a); return out; }
 export function attachTo(anchor) {
   const ks = selComps(); if (!ks.length) return; let ok = 0;
   editLayer('Attach to Anchor', (L) => { for (const k of ks) { const c = L.components[k]; const C = app.font.layer(c.ref, app.master); const mine = C && C.anchors.find((a) => a.name[0] === '_' && (anchor.startsWith(a.name.slice(1)) || a.name === '_' + anchor.replace(/_\d+$/, '')));

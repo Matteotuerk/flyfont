@@ -32,6 +32,7 @@ import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { initPathPlus, transformComponent } from './pathplus.js';
 import { initG2 } from './g2.js';
+import { compAnchors, placeOn } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
@@ -443,7 +444,9 @@ async function paste() {
     for (const a of data.anchors || []) { if (!L.anchors.some((x) => x.name === a.name)) { L.anchors.push(clone(a)); app.sel.add('a:' + (L.anchors.length - 1)); } }
   });
 }
-function selectAllEdit() { const L = activeLayer(); if (!L) return; app.sel.clear(); L.paths.forEach((P, ci) => P.pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i))); L.anchors.forEach((_, k) => app.sel.add('a:' + k)); L.components.forEach((_, k) => app.sel.add('k:' + k)); changed('sel'); }
+// wie Glyphs: Strg+A wählt zuerst Pfade (und Anker), ein zweites Strg+A auch die Komponenten
+function selectAllEdit() { const L = activeLayer(); if (!L) return; const first = new Set(); L.paths.forEach((P, ci) => P.pts.forEach((_, i) => first.add('n:' + ci + ':' + i))); L.anchors.forEach((_, k) => first.add('a:' + k));
+  const had = first.size && [...first].every((k) => app.sel.has(k)); app.sel = new Set(first); if (!first.size || had) L.components.forEach((_, k) => app.sel.add('k:' + k)); changed('sel'); }
 // Ganze Pfade der Auswahl (oder alles, wenn nichts gewählt) transformieren
 function transformSel(label, fn) {
   editLayer(label, (L) => {
@@ -754,15 +757,19 @@ function realignComponents(onlyUsersOf) {
   editFont('Realign Components', (f) => {
     for (const g of f.glyphs) for (const m of f.masters) { const L = g.layers[m]; if (!L || L.components.length < 2) continue;
       if (onlyUsersOf && !L.components.some((c) => c.ref === onlyUsersOf)) continue;
-      for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; const C = f.glyph(c.ref)?.layers[m]; if (!C) continue;
-        for (const a of C.anchors) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
-          for (let j = k - 1; j >= 0 && !host; j--) { const H = f.glyph(L.components[j].ref)?.layers[m]; const ha = H && H.anchors.find((x) => x.name === want); if (ha) host = { x: ha.x + (+L.components[j].x || 0), y: ha.y + (+L.components[j].y || 0) }; }
+      for (let k = 1; k < L.components.length; k++) { const c = L.components[k]; if (c.alignment === -1) continue; if (!f.glyph(c.ref)?.layers[m]) continue;
+        const own = compAnchors(c, m); const ox = +c.x || 0, oy = +c.y || 0; let done = false;
+        for (const a of own) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1); let host = null;
+          for (let j = k - 1; j >= 0 && !host; j--) { const ha = compAnchors(L.components[j], m).find((x) => x.name === want); if (ha) host = ha; }
           if (!host) { const ha = L.anchors.find((x) => x.name === want); if (ha) host = ha; }
-          if (host) { const nx = Math.round(host.x - a.x), ny = Math.round(host.y - a.y); if (nx !== +c.x || ny !== +c.y) { c.x = nx; c.y = ny; moved++; } break; } } } }
+          if (host) { placeOn(c, a, host); done = true; break; } }
+        // Basis-Teile wie Glyphs: #entry dieser Komponente auf #exit der vorigen (z. B. n aus _part.stem + _part.arch)
+        if (!done) { const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], m).find((x) => x.name === '#exit'); if (ex) placeOn(c, en, ex); }
+        if (+c.x !== ox || +c.y !== oy) moved++; } }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
 }
-function findAnchorInComps(L, name) { for (const c of L.components) { const A = app.font.layer(c.ref, app.master); const a = A && A.anchors.find((x) => x.name === name); if (a) return { x: a.x + (+c.x || 0), y: a.y + (+c.y || 0) }; } return null; }
+function findAnchorInComps(L, name) { for (const c of L.components) { const a = compAnchors(c, app.master).find((x) => x.name === name); if (a) return { x: a.x, y: a.y }; } return null; }
 function updateMetrics(all) {
   const names = all ? app.font.glyphs.map((g) => g.name) : [activeGlyphName()].filter(Boolean); let n = 0;
   editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
@@ -1253,6 +1260,7 @@ function onKey(e) {
 }
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
 function tabNode(d) {
+  { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && cur[0][0] === 'k' && L0.components.length) { const k = +cur[0].split(':')[1]; app.sel = new Set(['k:' + ((k + d + L0.components.length) % L0.components.length)]); changed('sel'); return; } } // Komponente gewählt: Tab wechselt zur nächsten (wie Glyphs)
   // wie Glyphs: Punkte und Griffe in Pfadreihenfolge (auch Null-Griffe an Kurven), Umschalt+Tab rückwärts
   const L = activeLayer(); if (!L) return; const all = []; const eq = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
   L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => { const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
