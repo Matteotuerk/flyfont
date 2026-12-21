@@ -1,5 +1,5 @@
 // Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
-import { app, toast, editLayer, activeLayer, changed } from './app.js';
+import { app, toast, editLayer, activeLayer, changed, editFont } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -201,10 +201,12 @@ export async function openAnyDialog() {
 // Ablegen: Schriften, UFO-Ordner und Umriss-Dateien (vor dem einfachen .glyphs-Ablegen)
 export function initDrop() {
   window.__ffOpenFile = openFile; /* für Tests und Skripte */
+  window.__ffImportOutlines = importOutlinesMany;
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
+    { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }
     if (fl && !/\.glyphs$/i.test(fl.name)) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); openFile(fl); }
   }, true);
 }
@@ -347,8 +349,18 @@ export async function importOutlinesFile(file) {
   try { const res = n.endsWith('.svg') ? svgOutlines(await file.text()) : pdfOutlines(new Uint8Array(await file.arrayBuffer())); insertOutlines(res, 'Import Outlines'); }
   catch (e) { console.error(e); toast('Could not read outlines from “' + file.name + '”: ' + e.message, 'err', 7000); }
 }
+const baseName = (n) => String(n).split(/[\\/]/).pop().replace(/\.(svg|pdf|ai)$/i, '');
+/* Mehrere Dateien (oder eine in der Übersicht): je Datei in die Glyphe mit gleichem Namen (a.svg → a, A.ss01.svg → A.ss01), wie Glyphs */
+export async function importOutlinesMany(files) {
+  const plan = []; const missing = [], bad = [];
+  for (const f of files) { const g = app.font.glyph(baseName(f.name)); if (!g) { missing.push(f.name); continue; }
+    try { const res = lower(f.name).endsWith('.svg') ? svgOutlines(await f.text()) : pdfOutlines(new Uint8Array(await f.arrayBuffer())); if (res.paths.length) plan.push([g.name, res]); else bad.push(f.name); } catch (e) { bad.push(f.name); } }
+  if (plan.length) editFont('Import Outlines', () => { for (const [n, res] of plan) { const L = app.font.layer(n, app.master); if (L) placeOutlines(res, L); } app.sel.clear(); });
+  const msg = plan.length + ' file' + (plan.length === 1 ? '' : 's') + ' placed into glyphs of the same name' + (missing.length ? '; no glyph for ' + missing.slice(0, 5).join(', ') + (missing.length > 5 ? ' …' : '') : '') + (bad.length ? '; no outlines in ' + bad.slice(0, 5).join(', ') : '') + '.';
+  toast(msg, plan.length ? (missing.length || bad.length ? 'warn' : 'ok') : 'warn', 6000); return { placed: plan.map((x) => x[0]), missing, bad };
+}
 export function importOutlinesDialog() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,.pdf,.ai'; inp.onchange = () => { if (inp.files[0]) importOutlinesFile(inp.files[0]); }; inp.click();
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,.pdf,.ai'; inp.multiple = true; inp.onchange = () => { const fs = [...inp.files]; if (fs.length > 1 || (fs.length === 1 && !activeLayer())) importOutlinesMany(fs); else if (fs[0]) importOutlinesFile(fs[0]); }; inp.click();
 }
 // Zwischenablage: SVG-Code (Illustrator legt beim Kopieren SVG als Text ab)
 export async function clipboardSVG() {
