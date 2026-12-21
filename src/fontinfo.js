@@ -35,6 +35,7 @@ export function openFontInfo(p) {
       if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
       if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
       if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
+      if (k === 'a' && !inField && root.contains(e.target)) return; /* Strg+A in Master-/Instanzliste: die Liste wählt alle (root fängt es ab) */
       if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
       e.preventDefault(); e.stopImmediatePropagation(); };
     document.addEventListener('keydown', openFontInfo.guard, true); }
