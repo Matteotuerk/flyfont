@@ -253,3 +253,8 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 #feaSnipMenu .snipSave input { flex: 1; min-width: 140px; }
 #feaSnipMenu hr { border: 0; border-top: 1px solid var(--line2); margin: 4px 0; }
 #feaSnipMenu { z-index: 95; max-height: 80vh; overflow-y: auto; }
+#fontSide { position: relative; }
+.giToggle { position: absolute; left: 6px; bottom: 4px; width: 18px; height: 18px; border: 0; background: transparent; color: #6b7a99; border-radius: 4px; display: grid; place-items: center; cursor: pointer; z-index: 2; }
+.giToggle:hover { background: #e3edfc; color: #2f6fdf; }
+#fontSide { padding-bottom: 22px; }
+.cellRename { position: fixed; z-index: 60; font: 11px system-ui, sans-serif; text-align: center; border: 1px solid #2f6fdf; border-radius: 3px; padding: 0 2px; background: #fff; }

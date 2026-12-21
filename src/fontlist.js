@@ -74,7 +74,7 @@ function ensureDom() {
     hd.addEventListener('dragend', () => { from = null; }); }
   el.querySelector('.flHead').onclick = (e) => { const h = e.target.closest('[data-sort]'); if (!h) return; const k = h.dataset.sort; if (sortK === k) sortDir = -sortDir; else { sortK = k; sortDir = 1; } build(); };
   const rowsEl = el.querySelector('.flRows');
-  rowsEl.addEventListener('mousedown', onDown); rowsEl.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-row]'); if (r && !e.target.closest('input')) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [r.dataset.row], newTab: e.ctrlKey } })); });
+  rowsEl.addEventListener('mousedown', onDown); /* Doppelklick öffnet in onDown (e.detail 2) */
   rowsEl.addEventListener('change', onEdit); rowsEl.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { e.target.blur(); paint(true); } });
   rowsEl.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-row]'); if (!r) return; e.preventDefault(); if (!app.fontSel.has(r.dataset.row)) { app.fontSel = new Set([r.dataset.row]); paint(true); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', glyph: r.dataset.row } })); });
   rowsEl.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-row]'); if (!r || sortK !== 'order') { e.preventDefault(); return; } dragFrom = r.dataset.row; if (!app.fontSel.has(dragFrom)) app.fontSel = new Set([dragFrom]); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragFrom); });
@@ -118,6 +118,7 @@ function paint(force) {
 }
 function onDown(e) {
   const r = e.target.closest('[data-row]'); if (!r || e.target.closest('input')) return; const n = r.dataset.row; const idx = rows.findIndex((g) => g.name === n);
+  if (e.detail >= 2 && e.button === 0) { e.preventDefault(); const names = rows.filter((g) => app.fontSel.has(g.name)).map((g) => g.name); window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: names.length && app.fontSel.has(n) ? names : [n], newTab: e.ctrlKey } })); return; } /* Doppelklick: Zeilen neu gezeichnet → hier öffnen */
   if (e.shiftKey && anchorRow != null) { const a = Math.min(anchorRow, idx), b = Math.max(anchorRow, idx); app.fontSel = new Set(rows.slice(a, b + 1).map((g) => g.name)); }
   else if (e.ctrlKey || e.metaKey) { if (app.fontSel.has(n)) app.fontSel.delete(n); else app.fontSel.add(n); anchorRow = idx; }
   else { if (!(app.fontSel.has(n) && app.fontSel.size > 1)) app.fontSel = new Set([n]); anchorRow = idx; }
