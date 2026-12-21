@@ -790,7 +790,7 @@ export function contoursToPath(contours, dx, dy = 0) {
 const SUFFIX_FEATURES = {
   sc: 'smcp', smcp: 'smcp', c2sc: 'c2sc', case: 'case', osf: 'onum', onum: 'onum', lf: 'lnum', lnum: 'lnum',
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
-  zero: 'zero', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi',
+  zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi',
 };
 export function autoFeatures(names) {
   const has = new Set(names);
@@ -817,7 +817,13 @@ export function autoFeatures(names) {
     if ((m = suf.match(/^(ss\d\d|cv\d\d)$/))) addS(m[1], base, n);
     else if (SUFFIX_FEATURES[suf]) {
       const f = SUFFIX_FEATURES[suf];
-      if (f === 'smcp') {
+      if (f === 'pcap') {
+        if (glyphInfo(base).case === 'upper') addS('c2pc', base, n);
+        else { addS('pcap', base, n); const ch = charFromName(base); if (ch && ch.toUpperCase() !== ch) { const up = glyphNameFor(ch.toUpperCase()); if (has.has(up) && !has.has(up + '.pc')) addS('c2pc', up, n); } }
+      } else if (f === 'tosf') {
+        // tabular oldstyle: onum from tabular lining (.tf), tnum from proportional oldstyle (.osf), wie Glyphs
+        if (has.has(base + '.tf')) addS('onum', base + '.tf', n); if (has.has(base + '.osf')) addS('tnum', base + '.osf', n);
+      } else if (f === 'smcp') {
         if (glyphInfo(base).case === 'upper') addS('c2sc', base, n);
         else {
           addS('smcp', base, n);
@@ -833,7 +839,7 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'init', 'medi', 'fina'];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'init', 'medi', 'fina'];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
 export function autoFeaCode(names, userCode) {
   const has = new Set(names);
@@ -858,11 +864,19 @@ export function autoFeaCode(names, userCode) {
     code += "lookup FRAC_den {\n  sub [fraction " + den + '] [' + num + "]' by [" + den + '];\n} FRAC_den;';
     add('frac', code);
   }
+  // sups/subs/sinf mit den Unicode-Hoch-/Tiefziffern (onesuperior, zeroinferior …), wenn keine .sups/.subs-Variante da ist
+  const DN = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  for (const d of DN) { if (!has.has(d)) continue;
+    if (has.has(d + 'superior') && !has.has(d + '.sups')) add('sups', 'sub ' + d + ' by ' + d + 'superior;');
+    if (has.has(d + 'inferior')) { if (!has.has(d + '.subs')) add('subs', 'sub ' + d + ' by ' + d + 'inferior;'); if (!has.has(d + '.sinf')) add('sinf', 'sub ' + d + ' by ' + d + 'inferior;'); } }
+  // ordn: Zahl + a/o → ª/º (1a → 1ª), wie Glyphs
+  { const digs = DN.filter((d) => has.has(d)); const ord = [['ordfeminine', ['a', 'A']], ['ordmasculine', ['o', 'O']]].filter(([g]) => has.has(g));
+    if (digs.length && ord.length && !(rules.ordn || []).length) add('ordn', ord.map(([g, l]) => "sub [" + digs.join(' ') + "] [" + l.filter((x) => has.has(x)).join(' ') + "]' by " + g + ';').join('\n') + (has.has('numero') && has.has('N') && has.has('o') ? '\nsub N o by numero;' : '')); }
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // aalt: alle Alternativen eines Glyphs
   const altsOf = {};
-  for (const f in af.singles) for (const [a, b] of af.singles[f]) (altsOf[a] = altsOf[a] || new Set()).add(b);
+  for (const f in af.singles) for (const [a, b] of af.singles[f]) { const k = a.includes('.') && has.has(a.split('.')[0]) ? a.split('.')[0] : a; (altsOf[k] = altsOf[k] || new Set()).add(b); }
   for (const b in af.alts) for (const x of af.alts[b]) (altsOf[b] = altsOf[b] || new Set()).add(x);
   for (const a of Object.keys(altsOf).sort()) { const l = [...altsOf[a]].sort(); add('aalt', l.length === 1 ? 'sub ' + a + ' by ' + l[0] + ';' : 'sub ' + a + ' from [' + l.join(' ') + '];'); }
   const order = [...AUTO_ORDER, ...Object.keys(rules).filter((t) => !AUTO_ORDER.includes(t)).sort()];
