@@ -8,9 +8,12 @@ import * as GW from '../engine/fontbuilder.js';
 const ap = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
 // automatisch ausgerichtet: Ebene nur aus Komponenten, Ausrichtung nicht abgeschaltet (einzeln oder für die Schrift)
 export function isAutoAligned(L, c) { return !!L && !(L.paths && L.paths.length) && c.alignment !== -1 && app.font.project.autoAlign !== false; }
+// Handbuch D79: Glyphe aus genau einer automatisch ausgerichteten Komponente (z. B. hochgestellte Ziffer aus einer Ziffer) – waagrecht fest, senkrecht verschiebbar, blau
+export function isVertOnly(L) { return !!L && (L.components || []).length === 1 && isAutoAligned(L, L.components[0]); }
 function isNumberComp(L, c) { if (L.components.length !== 1) return false; const i = GW.glyphInfo(c.ref) || {}; return i.category === 'Number'; }
 export function compColor(L, c, selected) {
   if (isNumberComp(L, c)) return selected ? 'rgba(47,111,223,0.45)' : 'rgba(47,111,223,0.24)';
+  if (isVertOnly(L) && L.components[0] === c) return selected ? 'rgba(47,111,223,0.50)' : 'rgba(47,111,223,0.30)';
   if (isAutoAligned(L, c)) return selected ? 'rgba(46,140,60,0.50)' : 'rgba(70,160,70,0.34)';
   return selected ? 'rgba(47,111,223,0.30)' : 'rgba(110,112,125,0.38)';
 }
