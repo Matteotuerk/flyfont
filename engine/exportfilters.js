@@ -1,9 +1,12 @@
 // Ductus – Filter als Export-Parameter (wie die Glyphs-Parameter „Filter“ und „PreFilter“ in Schrift oder Instanz):
 // „RoundCorner;30;1“, „RoundCornerInverted;20“, „Roughenizer;20;6;6;0“, „OffsetCurve;10;10;0;0.5“,
-// „HatchOutlineFilter;0;0;10;45;30“, „Extrude;40;-35“, „RoundedFont;20“, jeweils optional mit „include:a,b“ / „exclude:c,d“.
+// „HatchOutlineFilter;0;0;10;45;30“, „Extrude;40;-35;0“ (0 = Don't Subtract), „RoundedFont;20“, „AddExtremes“, „RemoveOverlap“,
+// „Transformations;LSB:+20;RSB:-10;Width:+40;OffsetX:10;OffsetY:-5;ScaleX:110;ScaleY:95;Slant:10“, jeweils optional mit „include:a,b“ / „exclude:c,d“.
 // PreFilter läuft vor dem Entfernen der Überlappungen, Filter danach. Wirkt auf die interpolierten Exportglyphen.
 import { roundCornersPath, roughenPath, hatchOutline, extrude, roundedFont, copyPath } from './glyphfilters.js';
 import { offsetContour, strokeContour } from './stroke.js';
+import { addExtremesPath } from './pathops.js';
+import { removeOverlap } from './overlap.js';
 
 const num = (v, d) => (v === undefined || v === '' || isNaN(+v) ? d : +v);
 const wild = (t) => new RegExp('^' + t.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
@@ -29,7 +32,15 @@ export function runFilter(f, contours) {
       return P.map((p) => (p.closed ? toPath(offsetContour(p.pts, dx, dy)) : p));
     }
     case 'hatchoutlinefilter': case 'hatchoutline': case 'hatch': return hatchOutline(P, { ox: num(a[0], 0), oy: num(a[1], 0), width: num(a[2], 10), angle: num(a[3], 45), step: num(a[4], 30), outline: num(a[5], 0) === 1 });
-    case 'extrude': return extrude(P, { offset: num(a[0], 40), angle: num(a[1], -35), removeOverlap: num(a[2], 1) === 1 });
+    case 'extrude': return extrude(P, { offset: num(a[0], 40), angle: num(a[1], -35), subtract: num(a[2], 1) !== 0 }); // 3. Wert 0 = Don't Subtract
+    case 'addextremes': return P.map((p) => addExtremesPath(p));
+    case 'removeoverlap': { const cl = P.filter((p) => p.closed); return cl.length > 1 ? removeOverlap(cl.map((p) => ({ pts: p.pts, closed: true }))).map(toPath).concat(P.filter((p) => !p.closed)) : P; }
+    case 'transformations': { // Umriss: Versatz, Skalierung (%), Schräge (Grad, um die Grundlinie); Seitenabstände macht applyExportFilters
+      const kv = {}; for (const x of a) { const m = /^(\w+)\s*:\s*([+-]?[\d.]+)/.exec(x); if (m) kv[m[1].toLowerCase()] = +m[2]; }
+      const sx = (kv.scalex ?? 100) / 100, sy = (kv.scaley ?? 100) / 100, t = Math.tan(((kv.slant || 0) * Math.PI) / 180), ox = kv.offsetx || 0, oy = kv.offsety || 0;
+      const f = (v) => { const x = v[0] * sx, y = v[1] * sy; return [x + y * t + ox, y + oy]; };
+      return P.map((p) => ({ closed: p.closed, pts: p.pts.map((q) => ({ a: f(q.a), l: f(q.l), r: f(q.r), smooth: q.smooth })) }));
+    }
     case 'roundedfont': return roundedFont(P, num(a[0], 20));
     default: return null;
   }
@@ -41,9 +52,12 @@ export function filtersOf(project, instance, kind) {
   for (const c of ((instance && instance.filters) || [])) if (c && c.name === kind && !c.disabled) list.push(...[].concat(c.value));
   return list.map(parseFilter).filter(Boolean);
 }
-export function applyExportFilters(glyphs, list, warnings) {
+// Seitenabstände aus „Transformations“ (LSB/RSB/Width) in die Metriken der Glyphe
+function sideMetrics(f, m) { if (!m || f.name.toLowerCase() !== 'transformations') return; const kv = {}; for (const x of f.args) { const r = /^(\w+)\s*:\s*([+-]?[\d.]+)/.exec(x); if (r) kv[r[1].toLowerCase()] = +r[2]; }
+  const l = (kv.lsb || 0) + (kv.width || 0) / 2, r = (kv.rsb || 0) + (kv.width || 0) / 2; if (l || r) { m.dx = (m.dx || 0) + Math.round(l); m.advance = Math.round(m.advance + l + r); } }
+export function applyExportFilters(glyphs, list, warnings, metrics) {
   if (!list.length) return; const unknown = new Set();
-  for (const g of glyphs) { if (!g.contours || !g.contours.length) continue;
+  for (const g of glyphs) { for (const f of list) if (applies(f, g.name)) sideMetrics(f, metrics && metrics[g.name]); if (!g.contours || !g.contours.length) continue;
     for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours); if (r == null) { unknown.add(f.name); continue; } g.contours = r; } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
   for (const n of unknown) warnings.push('Filter „' + n + '“ is not supported in Ductus exports and was skipped.');
 }

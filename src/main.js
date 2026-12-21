@@ -176,12 +176,13 @@ window.addEventListener('ff-context', (e) => {
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
-  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); }
+  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
-  if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="ctxColors" title="Color label">';
+  if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
       h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
     pop.insertAdjacentHTML('beforeend', h + '</div>'); }
+  if (!d.items && d.tail && d.tail.length) { const t = menuHTML(d.tail); if (t) pop.insertAdjacentHTML('beforeend', '<div class="msep"></div>' + t); } // z. B. Show Glyph in Font View, Copy Glyph Names (wie Glyphs am Ende)
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
 
@@ -1177,12 +1178,13 @@ export function offsetLayerPaths(L, o, only) {
     if (o.stroke || !P.closed) {
       if (!(h > 0)) { out.push(P); skipped++; return; }
       const pos = Math.max(-1, Math.min(1, (50 - (+o.pos || 50)) / 50));
-      let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0 });
+      let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0, capStart: +o.cap || 0, capEnd: +o.cap || 0 });
       if (o.auto && res.length) { // Auto Stroke: senkrechte Ausdehnung des Pfads beibehalten
         const ys = P.pts.map((q) => q.a[1]), y0 = Math.min(...ys), y1 = Math.max(...ys); const ry = res.flatMap((c) => c.pts.map((q) => q.a[1])); const r0 = Math.min(...ry), r1 = Math.max(...ry);
         if (r1 - r0 > 1 && y1 - y0 > 1) { const k = (y1 - y0) / (r1 - r0); const m = (y) => y0 + (y - r0) * k; res.forEach((c) => c.pts.forEach((q) => { q.a[1] = m(q.a[1]); q.l[1] = m(q.l[1]); q.r[1] = m(q.r[1]); })); } }
       if (res.length) res = engRemoveOverlap(res);
       res.forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
+    } else if (o.keep) { out.push(smoothFlags(compatOffset(P, h, v))); // Keep Compatible: gleiche Punkte, keine Überlappungen entfernt
     } else {
       const c0 = offsetContour(pts, h, v); engRemoveOverlap([c0]).forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
     }
@@ -1190,16 +1192,28 @@ export function offsetLayerPaths(L, o, only) {
   L.paths = out; return skipped;
 }
 const rnd = (x) => Math.round(x * 10) / 10;
+// Versatz ohne neue Punkte (wie „Keep Compatible“ in Glyphs): jeder Punkt wandert entlang der Winkelhalbierenden seiner Tangenten, Griffe mit
+function compatOffset(P, h, v) {
+  const n = P.pts.length; let area = 0; for (let i = 0; i < n; i++) { const a = P.pts[i].a, b = P.pts[(i + 1) % n].a; area += a[0] * b[1] - b[0] * a[1]; } const sg = area >= 0 ? 1 : -1;
+  const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1e-6 ? [d[0] / l, d[1] / l] : null; };
+  const pts = P.pts.map((q, i) => { const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
+    const tin = unit(sub(q.a, len(sub(q.l, q.a)) > 0.01 ? q.l : len(sub(pv.r, q.a)) > 0.01 ? pv.r : pv.a)), tout = unit(sub(len(sub(q.r, q.a)) > 0.01 ? q.r : len(sub(nx.l, q.a)) > 0.01 ? nx.l : nx.a, q.a));
+    const nr = (t) => (t ? [sg * t[1], -sg * t[0]] : null); const n1 = nr(tin) || nr(tout), n2 = nr(tout) || n1; if (!n1) return { a: q.a.slice(), l: q.l.slice(), r: q.r.slice() };
+    const m = unit([n1[0] + n2[0], n1[1] + n2[1]]) || n1; const f = 1 / Math.max(0.25, m[0] * n1[0] + m[1] * n1[1]); const d = [m[0] * f * h, m[1] * f * v];
+    return { a: [rnd(q.a[0] + d[0]), rnd(q.a[1] + d[1])], l: [rnd(q.l[0] + d[0]), rnd(q.l[1] + d[1])], r: [rnd(q.r[0] + d[0]), rnd(q.r[1] + d[1])] }; });
+  return { closed: true, pts };
+}
 async function offsetCurveDlg() {
   const L0 = activeLayer(); if (!L0 || !L0.paths.length) return toast('This layer has no paths to offset.', 'warn');
-  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: true }, app.settings.offsetCurve || {});
+  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: false, cap: 0 }, app.settings.offsetCurve || {});
   const only = (() => { const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; })();
   const before = clone(L0.paths);
-  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked });
-  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
+  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; $('#ocC').disabled = !o.stroke; $('#ocK').disabled = o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
   const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><input type="number" id="ocV" value="' + st.v + '" placeholder="same">' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
+    '<label>Cap Style</label><select id="ocC">' + [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']].map(([k, l]) => '<option value="' + k + '"' + (+st.cap === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label></div>' +
     '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';

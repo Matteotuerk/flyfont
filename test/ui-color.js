@@ -27,7 +27,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   await p.evaluate((t) => window.__ff.openText(t, 'R.glyphs'), fs.readFileSync(D + 'GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
   await p.evaluate(() => { window.__ff.app.settings.sidebar = true; window.__ff.openEdit(['a'], false); }); await sleep(300);
   await p.click('[data-pal="colors"] [data-cl="pal"]'); await sleep(250);
-  chk(await p.$$eval('#cpBox .cpCell', (x) => x.length) === 2, 'Paletten-Fenster mit 2 Farben');
+  chk(await p.$$eval('#cpBox .cpCell:not(.cpDel)', (x) => x.length) === 2, 'Paletten-Fenster mit 2 Farben');
   await p.click('#cpAddC'); await sleep(100); await p.click('#cpAddP'); await sleep(100);
   await p.$eval('#cpBox input[type=color][data-p="0"][data-k="2"]', (e) => { e.value = '#00aa55'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await p.click('#cpSvg'); await p.click('#dlgBtns [data-i="1"]'); await sleep(250);

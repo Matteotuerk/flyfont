@@ -418,7 +418,7 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 #infoBox .ib-go { border: 0; background: transparent; color: var(--acc); cursor: pointer; font-size: 13px; padding: 0 4px; border-radius: 4px; }
 #infoBox .ib-go:hover { background: var(--accSoft); }
 #infoBox .ib-f.wide { grid-column: 1 / -1; }
-#ctxMenu .ctxColors { display: flex; gap: 5px; padding: 7px 10px 5px; border-top: 1px solid var(--line); margin-top: 4px; flex-wrap: wrap; }
+#ctxMenu .ctxColors { display: flex; gap: 5px; padding: 7px 10px 5px; flex-wrap: wrap; }
 #ctxMenu .ctxColors button { width: 15px; height: 15px; border-radius: 50%; border: 1px solid rgba(40,80,150,.12); padding: 0; cursor: pointer; }
 #ctxMenu .ctxColors button.none { background: #fff; position: relative; }
 #ctxMenu .ctxColors button.none::after { content: ''; position: absolute; left: 6px; top: -1px; width: 1px; height: 15px; background: #e5484d; transform: rotate(45deg); }
@@ -554,3 +554,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .fiTable.stems .stemName { border: none; background: transparent; width: 160px; padding: 0; font: inherit; color: inherit; }
 .ttHint { position: absolute; right: 172px; top: 12px; display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #d6e2f5; border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #1d2a44; box-shadow: 0 2px 8px rgba(47,111,223,0.08); z-index: 5; }
 .ttHint b { font-weight: 600; } .ttHint i { width: 9px; height: 9px; border-radius: 5px; display: inline-block; } .ttHint select, .ttHint input { font-size: 12px; } .ttHint input { width: 44px; text-align: right; }
+#ctxMenu .ctxHead { padding: 4px 12px 0; font-size: 11px; color: #8592a8; }

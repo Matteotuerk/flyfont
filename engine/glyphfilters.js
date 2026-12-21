@@ -149,14 +149,16 @@ export function extrude(paths, o = {}) {
   const closed = fixDirection(paths.filter((P) => P.closed)); if (!closed.length || !dist) return paths.map(copyPath);
   const a = (angle * Math.PI) / 180, v = [Math.cos(a) * dist, Math.sin(a) * dist], parts = [];
   for (const P of closed) {
-    parts.push(P); parts.push({ closed: true, pts: P.pts.map((q) => ({ a: add(q.a, v), l: add(q.l || q.a, v), r: add(q.r || q.a, v), smooth: q.smooth })) });
+    parts.push({ closed: true, pts: P.pts.map((q) => ({ a: add(q.a, v), l: add(q.l || q.a, v), r: add(q.r || q.a, v), smooth: q.smooth })) });
     const n = P.pts.length, flat = [];
     for (let i = 0; i < n; i++) { const s = segOf(P, i), steps = isLineSeg(s) ? 1 : 16; for (let k = 0; k < steps; k++) flat.push(bez(s, k / steps)); }
     for (let i = 0; i < flat.length; i++) { const p0 = flat[i], p1 = flat[(i + 1) % flat.length]; if (len(sub(p1, p0)) < 0.01) continue; const q = poly([p0, p1, add(p1, v), add(p0, v)]); q.closed = true; parts.push(Math.sign(signedArea(q)) < 0 ? reversePath(q) : q); }
   }
-  const open = paths.filter((P) => !P.closed).map(copyPath);
-  if (o.removeOverlap === false) return parts.map((P) => ({ closed: true, pts: P.pts.map((q) => node(r2(q.a), r2(q.l || q.a), r2(q.r || q.a), q.smooth)) })).concat(open);
-  return fromC(removeOverlap(toC(parts))).map(tidy).concat(open);
+  // wie Glyphs: Vorderseite (Original) + Tiefe; ohne „Don't Subtract“ wird das Original aus der Tiefe ausgeschnitten (eigene, getrennte Form)
+  const open = paths.filter((P) => !P.closed).map(copyPath); const front = closed.map(copyPath);
+  if (o.removeOverlap === false) return front.concat(parts.map((P) => ({ closed: true, pts: P.pts.map((q) => node(r2(q.a), r2(q.l || q.a), r2(q.r || q.a), q.smooth)) }))).concat(open);
+  const depth = removeOverlap(toC(parts)); const side = o.subtract === false ? depth : subtractContours(depth, toC(closed));
+  return front.concat(fromC(side).map(tidy)).concat(open);
 }
 // Punkte auf einer Geraden zwischen zwei Geraden entfernen
 export function tidy(P) {
