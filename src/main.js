@@ -6,6 +6,7 @@ import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
+import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, textRange, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
@@ -203,19 +204,23 @@ window.addEventListener('ff-context', (e) => {
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
-  const fontLC = d.where === 'font' && d.alt && gn.length; /* Handbuch B103: Alt+Rechtsklick in der Übersicht = Ebenenfarbe (aktueller Master) der gewählten Glyphen */
-  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : fontLC ? app.font.layer(gn[0], app.master) : null;
-  if (LC) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
-    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(fontLC ? () => editFont('Layer Color', (f) => { for (const n of gn) { const L = f.glyph(n) && f.glyph(n).layers[app.master]; if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : () => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+  /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
+  const layerOnly = d.where === 'layers'; const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
+  if (LC && (layerOnly || gn.length)) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="ctxLayerCol"' + (layerOnly || d.alt ? '' : ' hidden') + '><div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
+    const setL = (idx) => (d.where === 'font' ? editFont('Layer Color', (f) => { for (const n of gn) { const L = f.layer(n, app.master); if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => setL(idx));
       h += '<button data-fn="' + i + '" data-ctx-lcolor="' + (idx ?? '') + '" class="' + (cur === idx ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; });
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
-  if (gn.length && !LC) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
+    pop.insertAdjacentHTML('beforeend', h + '</div></div>'); }
+  if (gn.length && !layerOnly) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
       h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
+    pop.insertAdjacentHTML('beforeend', '<div class="ctxGlyphCol"' + (d.alt && LC ? ' hidden' : '') + '>' + h + '</div></div>'); }
   if (!d.items && d.tail && d.tail.length) { const t = menuHTML(d.tail); if (t) pop.insertAdjacentHTML('beforeend', '<div class="msep"></div>' + t); } // z. B. Show Glyph in Font View, Copy Glyph Names (wie Glyphs am Ende)
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
+
+/* Alt während das Kontextmenü offen ist: Glyphen- ↔ Ebenenfarbe umschalten (wie Glyphs) */
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key !== 'Alt') return; const pop = $('#ctxMenu'); if (!pop || pop.hidden) return; const lc = pop.querySelector('.ctxLayerCol'), gc = pop.querySelector('.ctxGlyphCol'); if (!lc || !gc) return; e.preventDefault(); lc.hidden = t === 'keyup'; gc.hidden = t === 'keydown'; }, true);
 
 // =============== Befehlssuche (Strg+K) ===============
 const SYN = { overlap: 'überlappung', richtung: 'direction pfadrichtung', anker: 'anchor', export: 'exportieren otf ttf', speichern: 'save', öffnen: 'open laden', kerning: 'unterschneidung', komponente: 'component baustein', löschen: 'entfernen delete', rund: 'glatt smooth', ecke: 'corner', spiegeln: 'flip', drehen: 'rotate', metrik: 'abstand spacing breite lsb rsb' };
@@ -491,6 +496,7 @@ function drawPreview() {
   const ox = base + (t.pvPan || 0), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
   pvHits = items.map((it) => { const a = ox + it.x * s, b = ox + (it.x + it.w) * s; return PO.flipH ? { x0: w - b, x1: w - a, name: it.name } : { x0: a, x1: b, name: it.name }; });
   ctx.save(); previewMirror(ctx, w / 2, h / 2);
+  if (!vl && drawLayeredMasters(ctx, items, (q, it) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) { ctx.restore(); return; } /* Farb-Achse: Master als Farbebenen (coloraxis.js) */
   const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
   ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
@@ -1028,7 +1034,7 @@ function registerCommands() {
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
   cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
-  cmd('transformations', 'Path', 'Transformations', '', () => { app.settings.sidebar = true; saveSettings(); renderViewBtns(); renderSidebar(); const el = document.querySelector('[data-pal="transform"]'); if (el) el.scrollIntoView(); }, { enabled: E, syn: 'scale rotate flip' });
+  cmd('transformations', 'Path', 'Transformations', '', () => hooks.transformDlg ? hooks.transformDlg() : null, { enabled: E, syn: 'scale rotate flip translate slant cursivy' }); /* Handbuch: eigener Dialog (filters.js) */
   cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
   cmd('bgCopy', 'Path', 'Selection to Background', 'Ctrl+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : L.paths; L.background = { paths: clone(src).concat(app.sel.size ? [] : app.font.flatPaths(activeGlyphName(), app.master).slice(L.paths.length)), components: [], anchors: [] }; }); app.bgEdit = was; toast('Copied to background.', 'ok', 1500); }, { enabled: E });
@@ -1524,7 +1530,7 @@ function renderStatus() {
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
-  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }

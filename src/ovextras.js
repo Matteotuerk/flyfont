@@ -95,7 +95,9 @@ export async function pasteSpecialDlg() {
 }
 
 // ---------- Copy Glyph Names ----------
-const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ')], ['slash', 'Slash Separated', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => '[' + ns.map((n) => '"' + n + '"').join(', ') + ']'], ['unicodes', 'Unicodes', (ns) => ns.map((n) => app.font.glyph(n)).filter((g) => g && g.unicode != null).map((g) => g.unicode.toString(16).toUpperCase().padStart(4, '0')).join(' ')]];
+const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ') + ','], ['slash', 'Slashed', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => ns.map((n) => '"' + n + '",').join('\n')], ['unicodes', 'Unicodes', (ns) => ns.map((n) => { /* Handbuch: eine Zeile je Glyphe, ohne Unicode „- # name“, mehrere mit Komma */ const g = app.font.glyph(n); const hx = (u) => u.toString(16).toUpperCase().padStart(4, '0');
+    const us = g && g.unicode != null ? [].concat(g.unicode) : []; for (const v of (g && g.moreUnicodes) || []) if (!us.includes(v)) us.push(v); /* mehrere Unicodes je Glyphe */
+    return us.length ? us.map(hx).join(', ') : '- # ' + n; }).join('\n')]];
 export function copyNamesAs(fmt) { const names = selectedGlyphs().map((g) => g.name); if (!names.length) { toast('Select glyphs first.', 'warn'); return ''; } const F = FORMATS.find((x) => x[0] === fmt) || FORMATS[3]; const s = F[2](names); try { navigator.clipboard && navigator.clipboard.writeText(s).catch(() => {}); } catch (e) { /* */ } app.lastCopiedNames = s; toast('Copied: ' + s.slice(0, 60).replace(/\n/g, ' '), 'ok'); return s; }
 
 // ---------- Tags ----------

@@ -4,7 +4,8 @@ import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuild
 import { normalizeName } from './names.js';
 import { VariationModel, locsOf, virtualMasters } from './varmodel.js';
 import { buildCFF2 } from './cff2.js';
-import { compositePlan, compositeEntry } from './ttcomposite.js';
+import { glyphComps, compositeBytes, compositeStats } from './ttcomposite.js';
+import { iupKeep, packPoints } from './iupopt.js';
 
 class W {
   constructor() { this.a = []; }
@@ -107,59 +108,6 @@ function glyfEntry(contours) {
   return { bytes: w.bytes(), bbox, nPts: all.length };
 }
 
-// Komposit-Glyphen im Variable Font: nur verschobene Komponenten; in jeder Quelle (Master, Brace-Ebenen) muss der
-// aufgelöste Umriss Punkt für Punkt der Komponenten-Summe entsprechen. Versatz je Quelle → gvar-Deltas der Komponenten.
-function planVFComposites(p2, names, builds, braceBuilds, pre, skip) {
-  const out = new Map(); const plan = compositePlan(p2, builds[0].glyphs, { skip }); if (!plan.size) return out;
-  const gidOf = new Map(names.map((n, i) => [n, i])); const byName = builds.map((b) => new Map((b.glyphs || []).map((g) => [g.name, g])));
-  const ident = (m) => Math.abs(m[0] - 1) < 1e-9 && Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9 && Math.abs(m[3] - 1) < 1e-9;
-  for (const [name, p] of plan) {
-    const gi = gidOf.get(name); if (gi == null) continue; const P = pre[gi]; if (!P.compatible || p.comps.some((c) => !ident(c.m))) continue;
-    const nS = P.tt.length; const srcGlyph = (k) => (k < builds.length ? byName[k].get(name) : ((braceBuilds.find((bb) => bb.locs === P.bs[k - builds.length].locs) || {}).b || { glyphs: [] }).glyphs.find((g) => g.name === name));
-    const comps = []; let ok = true;
-    for (let j = 0; j < p.comps.length && ok; j++) { const cg = gidOf.get(p.comps[j].ref); if (cg == null || cg === gi || !pre[cg].compatible || pre[cg].keys.join('|') !== P.keys.join('|')) { ok = false; break; } comps.push({ gid: cg, off: [] }); }
-    for (let k = 0; k < nS && ok; k++) {
-      const g = srcGlyph(k); if (!g || !g.compPos || g.compPos.length !== comps.length) { ok = false; break; }
-      const exp = [];
-      g.compPos.forEach((c, j) => { const dx = Math.round(+c.dx || 0), dy = Math.round(+c.dy || 0); if (c.ref !== p.comps[j].ref) ok = false; comps[j].off[k] = [dx, dy]; for (const ct of pre[comps[j].gid].tt[k]) for (const q of ct) exp.push(q.x + dx, q.y + dy, q.on ? 1 : 0); });
-      const have = []; for (const ct of P.tt[k]) for (const q of ct) have.push(q.x, q.y, q.on ? 1 : 0);
-      const ends = (tt) => tt.map((c) => c.length).join(','); const ce = comps.map((c) => ends(pre[c.gid].tt[k])).filter(Boolean).join(',');
-      if (!ok || exp.length !== have.length || exp.some((v, i) => v !== have[i]) || ce !== ends(P.tt[k])) ok = false;
-    }
-    if (ok) out.set(gi, { comps });
-  }
-  return out;
-}
-
-// gvar-Eintrag einer Glyphe aus den Punkt-Vektoren aller Quellen (x…, Phantom x, y…, Phantom y); setzt HVAR-Zeile
-function gvarGlyph(model, vecs, advIdx, defL, nA, vadd, hvarRows, gi) {
-  const ds = model.deltas(vecs, vadd);
-    const tuples = [];
-    const hv = [];
-    for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
-    hvarRows[gi] = hv;
-    for (let i = 1; i < ds.length; i++) {
-      const d = ds[i].map((x) => Math.round(x)); if (d.every((x) => x === 0)) continue;
-      const half = d.length / 2; const dx = d.slice(0, half), dy = d.slice(half);
-      const sup = model.supports[i];
-      const peak = defL.map((_, a) => (sup[a] ? sup[a][1] : 0));
-      const start = defL.map((_, a) => (sup[a] ? sup[a][0] : 0)), end = defL.map((_, a) => (sup[a] ? sup[a][2] : 0));
-      const intermediate = peak.some((p, a) => start[a] !== Math.min(0, p) || end[a] !== Math.max(0, p));
-      const data = new W(); data.raw(packDeltas(dx)); data.raw(packDeltas(dy));
-      tuples.push({ peak, start, end, intermediate, data: data.bytes() });
-    }
-    if (!tuples.length) return new Uint8Array(0);
-    const w = new W();
-    w.u16(0x8000 | tuples.length); // gemeinsame Punktnummern
-    const headerLen = 4 + tuples.reduce((s, t) => s + 4 + 2 * nA + (t.intermediate ? 4 * nA : 0), 0);
-    w.u16(headerLen);
-    for (const t of tuples) { w.u16(t.data.length); w.u16(0x8000 | (t.intermediate ? 0x4000 : 0)); t.peak.forEach((v) => w.f2dot14(v)); if (t.intermediate) { t.start.forEach((v) => w.f2dot14(v)); t.end.forEach((v) => w.f2dot14(v)); } }
-    w.u8(0); // alle Punkte
-    for (const t of tuples) w.raw(t.data);
-    while (w.length % 2) w.u8(0);
-    return w.bytes();
-}
-
 function packDeltas(ds) {
   const w = new W();
   for (let i = 0; i < ds.length; ) {
@@ -192,6 +140,17 @@ export function statAxisValues(insts, iLocs, tags, defL, multi) {
     }
   }
   return out;
+}
+// feste Namens-ID setzen (ersetzt vorhandene Einträge dieser ID)
+function setNameId(nameTable, nid, str) {
+  const dv = new DataView(nameTable.buffer, nameTable.byteOffset, nameTable.byteLength); const count = dv.getUint16(2), strOff = dv.getUint16(4); const recs = [];
+  for (let i = 0; i < count; i++) { const o = 6 + i * 12; const r = { pid: dv.getUint16(o), eid: dv.getUint16(o + 2), lid: dv.getUint16(o + 4), nid: dv.getUint16(o + 6), len: dv.getUint16(o + 8), off: dv.getUint16(o + 10) }; if (r.nid === nid) continue; r.data = nameTable.slice(strOff + r.off, strOff + r.off + r.len); recs.push(r); }
+  const u = new W(); for (const ch of str) u.u16(ch.charCodeAt(0)); recs.push({ pid: 3, eid: 1, lid: 0x409, nid, data: u.bytes() });
+  if (recs.some((r) => r.pid === 1)) { const m = new W(); for (const ch of str) m.u8(ch.charCodeAt(0) < 128 ? ch.charCodeAt(0) : 63); recs.push({ pid: 1, eid: 0, lid: 0, nid, data: m.bytes() }); }
+  recs.sort((a, b) => a.pid - b.pid || a.eid - b.eid || a.lid - b.lid || a.nid - b.nid);
+  const w = new W(); w.u16(0); w.u16(recs.length); w.u16(6 + recs.length * 12);
+  let off = 0; for (const r of recs) { w.u16(r.pid); w.u16(r.eid); w.u16(r.lid); w.u16(r.nid); w.u16(r.data.length); w.u16(off); off += r.data.length; }
+  for (const r of recs) w.raw(r.data); return w.bytes();
 }
 function addNames(nameTable, strings) {
   const dv = new DataView(nameTable.buffer, nameTable.byteOffset, nameTable.byteLength);
@@ -330,14 +289,20 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     if (!added) break;
   }
   const rawAll = altRaws.length ? rawGlyphs.concat(altRaws) : rawGlyphs;
-  /* Handbuch: Filter/PreFilter-Parameter gelten nur für statische Instanzen, nicht im Variable Font */
-  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false, customParams: (project.customParams || []).filter((c) => !(c && (c.name === 'Filter' || c.name === 'PreFilter'))) };
+  /* Kerning einzelner Glyphen gilt auch für ihre Bracket-Alternativen (Glyphs: Alternativen erben Kerning und Gruppen) */
+  const altsOf = new Map(); for (const [, rg] of fvByRange) for (const [b, a] of rg.alts) { if (!altsOf.has(b)) altsOf.set(b, []); altsOf.get(b).push(a); }
+  let kern2 = project.kerning || []; if (altsOf.size && kern2.length) { const ex = []; const nm = (x) => { const t = String(x).trim(); return t[0] === '@' ? null : normalizeName(t); };
+    for (const k of kern2) { const L = [k.left].concat(altsOf.get(nm(k.left)) || []), R = [k.right].concat(altsOf.get(nm(k.right)) || []); for (const l of L) for (const r of R) if (l !== k.left || r !== k.right) ex.push({ ...k, left: l, right: r }); }
+    if (ex.length) kern2 = kern2.concat(ex); }
+  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false, kerning: kern2, customParams: (project.customParams || []).filter((c) => !(c && (c.name === 'Filter' || c.name === 'PreFilter'))) }; /* Handbuch: Filter/PreFilter nur für statische Instanzen */
   const tagIdx = (t) => axesP.findIndex((a) => (a.tag || 'wght').trim() === String(t).trim());
   const fvTag = (() => { const c = (project.customParams || []).find((x) => x && x.name === 'Feature for Feature Variations' && !x.disabled); const t = c && String(c.value || '').trim(); return t && /^[A-Za-z0-9 ]{1,4}$/.test(t) ? t.padEnd(4, ' ').slice(0, 4).trim() : 'rvrn'; })();
   const featureVariations = [...fvByRange.values()].map((r) => ({
     conds: r.b.rules && multi ? r.b.rules.map((x) => ({ axis: tagIdx(x.tag), min: nrmA(Math.max(0, tagIdx(x.tag)), x.min), max: nrmA(Math.max(0, tagIdx(x.tag)), x.max) })).filter((c) => c.axis >= 0) : [{ axis: 0, min: nrmA(0, r.b.min), max: nrmA(0, r.b.max) }],
     subs: r.subs, tag: fvTag,
   }));
+  /* Grenzen einschließlich wie beim statischen Export: Rasterer runden die Achsenwerte (F2Dot14 + avar), daher 2/16384 Spielraum nach außen */
+  for (const fv of featureVariations) for (const c of fv.conds) { const e = 2 / 16384; if (c.min > -1) c.min = Math.max(-1, c.min - e); if (c.max < 1) c.max = Math.min(1, c.max + e); }
   // „condition …;“ im Feature-Code (in #ifdef VARIABLE) → weitere FeatureVariations
   for (const bl of applyConditions(preprocessFea(project.features || '', { variable: true }), { variable: true }).blocks) {
     const conds = bl.conds.map((c) => { const ai = tagIdx(c.tag); return ai < 0 ? null : { axis: ai, min: nrmA(ai, c.min), max: nrmA(ai, c.max) }; }); if (conds.some((c) => !c)) continue;
@@ -378,7 +343,8 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const modelCache = new Map();
   const modelFor = (locs) => { const k = JSON.stringify(locs); if (!modelCache.has(k)) modelCache.set(k, new VariationModel(locs)); return modelCache.get(k); };
   const vadd = (a, b, f) => a.map((x, i) => x + b[i] * f);
-  let flavor, tables; let compInfo = null;
+  let flavor, tables;
+  let nComp = 0, compPlan = new Map();
   if (opts.cff2) {
     // CFF2: kubische Umrisse aller Quellen, Deltas über das Variationsmodell
     const firstC = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), featureVariations, dirFlags: first0.dirFlags, gposVar });
@@ -418,10 +384,48 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     { const mv = buildMVAR(builds.map((b) => b.vmetrics), mModel, nA, (sup) => defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0]))); if (mv) tables.MVAR = mv; }
     warnings.push('CFF2: ' + cff.regions + ' Variationsregion(en), ' + cff.vsData + ' Region-Gruppe(n). PostScript-Hints sind im CFF2 nicht enthalten.');
   } else {
-  // Phase 1: TrueType-Punkte aller Quellen je Glyphe
-  const pre = names.map((name, gi) => {
+  /* zusammengesetzte Glyphen (ttcomposite.js): Versätze der Komponenten variieren über gvar (je Komponente ein Punkt) */
+  compPlan = new Map((first.ttComposites || []).map((p) => [p.gid, p]));
+  const compsOf = (b, p) => { const g = (b.glyphs || []).find((x) => x.name === p.name); if (!g || !g.compPos || g.compPos.length !== p.comps.length) return null; const cs = glyphComps(g, b.metrics || {}, (n) => (n === undefined ? -1 : p.comps.find((c) => c.ref === n) ? p.comps.find((c) => c.ref === n).gid : -1));
+    return cs.every((c, i) => c.ref === p.comps[i].ref && JSON.stringify(c.m && c.m.map((v) => Math.round(v * 1e4))) === JSON.stringify(p.comps[i].m && p.comps[i].m.map((v) => Math.round(v * 1e4)))) ? cs : null; };
+  /* Optimize Variable Deltas / Variable Font Optimize Deltas (Standard an): per IUP ableitbare Deltas weglassen, je Tupel eigene Punktnummern */
+  const optDeltas = (() => { const c = (project.customParams || []).find((x) => x && !x.disabled && (x.name === 'Optimize Variable Deltas' || x.name === 'Variable Font Optimize Deltas')); return !c || !(c.value === false || c.value === 0 || c.value === '0' || c.value === 'false'); })();
+  let deltasSaved = 0;
+  const gvarTuples = (ds, model, opt) => { const tuples = [];
+    for (let i = 1; i < ds.length; i++) {
+      const d = ds[i].map((x) => Math.round(x)); if (d.every((x) => x === 0)) continue;
+      const half = d.length / 2; const dx = d.slice(0, half), dy = d.slice(half);
+      const sup = model.supports[i];
+      const peak = defL.map((_, a) => (sup[a] ? sup[a][1] : 0));
+      const start = defL.map((_, a) => (sup[a] ? sup[a][0] : 0)), end = defL.map((_, a) => (sup[a] ? sup[a][2] : 0));
+      const intermediate = peak.some((p, a) => start[a] !== Math.min(0, p) || end[a] !== Math.max(0, p));
+      const full = new W(); full.raw(packDeltas(dx)); full.raw(packDeltas(dy)); let own = null;
+      if (opt && optDeltas) { const n = opt.pts.length; const keep = iupKeep(dx, dy, opt.pts, opt.ends); for (let k = n; k < half; k++) if (dx[k] || dy[k]) keep.push(k); /* Phantompunkte nur, wenn sie sich bewegen */
+        if (keep.length < half) { const o = new W(); o.raw(packPoints(keep)); o.raw(packDeltas(keep.map((k) => dx[k]))); o.raw(packDeltas(keep.map((k) => dy[k]))); if (o.length < full.length + 1) { own = o.bytes(); deltasSaved += half - keep.length; } } }
+      tuples.push({ peak, start, end, intermediate, full: full.bytes(), own });
+    }
+    if (!tuples.length) return new Uint8Array(0);
+    const shared = !tuples.some((t) => t.own); for (const t of tuples) t.data = t.own || (shared ? t.full : Uint8Array.from([0, ...t.full])); /* ohne eigene Liste: 0 = alle Punkte */
+    const w = new W(); w.u16((shared ? 0x8000 : 0) | tuples.length);
+    const headerLen = 4 + tuples.reduce((s0, t) => s0 + 4 + 2 * nA + (t.intermediate ? 4 * nA : 0), 0); w.u16(headerLen);
+    for (const t of tuples) { w.u16(t.data.length); w.u16((shared ? 0 : 0x2000) | 0x8000 | (t.intermediate ? 0x4000 : 0)); t.peak.forEach((v) => w.f2dot14(v)); if (t.intermediate) { t.start.forEach((v) => w.f2dot14(v)); t.end.forEach((v) => w.f2dot14(v)); } }
+    if (shared) w.u8(0); for (const t of tuples) w.raw(t.data); while (w.length % 2) w.u8(0); return w.bytes(); };
+  names.forEach((name, gi) => {
     const segsPerMaster = builds.map((b) => pathToSegs(b.otGlyphs[gi].path));
     const advPerMaster = builds.map((b) => b.otGlyphs[gi].advanceWidth);
+    const cp = compPlan.get(gi);
+    if (cp && segsPerMaster[0].length) { const per = builds.map((b) => compsOf(b, cp)); const myB = braceBuilds.filter((x) => braceOf[name] && braceOf[name].has(x.key)); const perB = myB.map((x) => compsOf(x.b, cp));
+      if (per.every(Boolean) && perB.every(Boolean)) {
+        const g0 = glyfEntry(toTTPoints([segsPerMaster[0]])[0]); const bbox = g0.bbox || [0, 0, 0, 0];
+        glyfParts.push(compositeBytes(cp, bbox)); nComp++;
+        maxPts = Math.max(maxPts, g0.nPts); if (g0.bbox) { bbAll[0] = Math.min(bbAll[0], bbox[0]); bbAll[1] = Math.min(bbAll[1], bbox[1]); bbAll[2] = Math.max(bbAll[2], bbox[2]); bbAll[3] = Math.max(bbAll[3], bbox[3]); }
+        advs.push(advPerMaster[0]); lsbs.push(bbox[0]);
+        const srcs = mLocs.map((l, mi) => ({ n: mN[mi], cs: per[mi], adv: advPerMaster[mi] })).concat(myB.map((x, k) => ({ n: nrmL(x.locs), cs: perB[k], adv: x.b.otGlyphs[gi].advanceWidth })));
+        const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
+        const vec = (src) => src.cs.map((c) => c.dx).concat([0, src.adv, 0, 0], src.cs.map((c) => c.dy), [0, 0, 0, 0]);
+        const model = modelFor(uniq.map((x) => x.n)); const ds = model.deltas(uniq.map(vec), vadd);
+        const advIdx = cp.comps.length + 1; const hv = []; for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
+        hvarRows[gi] = hv; gvarParts.push(gvarTuples(ds, model)); return; } }
     let compatible = segsPerMaster.every((s) => signature(s) === signature(segsPerMaster[0]));
     if (!compatible) warnings.push('„' + name + '“ ist zwischen den Mastern nicht kompatibel und variiert nicht.');
     const use = compatible ? segsPerMaster : segsPerMaster.map(() => segsPerMaster[0]);
@@ -432,25 +436,6 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
       if (!bs.every((x) => signature(x.segs) === signature(segsPerMaster[0]))) { warnings.push('„' + name + '“: Brace-Ebene nicht kompatibel, im variablen Font ignoriert.'); bs = []; }
     }
     const tt = toTTPoints(use.concat(bs.map((x) => x.segs)));
-    return { advPerMaster, compatible, use, bs, tt, keys: mN.map((x) => JSON.stringify(x)).concat(bs.map((x) => JSON.stringify(nrmL(x.locs)))) };
-  });
-  // Phase 2: Komposit-Glyphen (nur verschobene Komponenten, Umriss in allen Quellen identisch)
-  const vfComp = opts.noComposites ? new Map() : planVFComposites(p2, names, builds, braceBuilds, pre, opts.skip);
-  let maxEl = 0;
-  names.forEach((name, gi) => {
-    const { advPerMaster, use, bs, tt } = pre[gi];
-    if (vfComp.has(gi)) {
-      const C = vfComp.get(gi); maxEl = Math.max(maxEl, C.comps.length);
-      const all0 = tt[0].flat(); const bb = [Math.min(...all0.map((q) => q.x)), Math.min(...all0.map((q) => q.y)), Math.max(...all0.map((q) => q.x)), Math.max(...all0.map((q) => q.y))];
-      glyfParts.push(compositeEntry(C.comps.map((c) => ({ gid: c.gid, dx: c.off[0][0], dy: c.off[0][1], m: null })), bb));
-      bbAll[0] = Math.min(bbAll[0], bb[0]); bbAll[1] = Math.min(bbAll[1], bb[1]); bbAll[2] = Math.max(bbAll[2], bb[2]); bbAll[3] = Math.max(bbAll[3], bb[3]);
-      advs.push(advPerMaster[0]); lsbs.push(bb[0]);
-      const srcs = mLocs.map((l, mi) => ({ n: mN[mi], k: mi, adv: advPerMaster[mi] })).concat(bs.map((x, k) => ({ n: nrmL(x.locs), k: use.length + k, adv: x.adv })));
-      const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
-      const vec = (src) => C.comps.map((c) => c.off[src.k][0]).concat([0, src.adv, 0, 0], C.comps.map((c) => c.off[src.k][1]), [0, 0, 0, 0]);
-      gvarParts.push(gvarGlyph(modelFor(uniq.map((x) => x.n)), uniq.map(vec), C.comps.length + 1, defL, nA, vadd, hvarRows, gi));
-      return;
-    }
     const g = glyfEntry(tt[0]);
     glyfParts.push(g.bytes);
     maxPts = Math.max(maxPts, g.nPts); maxCont = Math.max(maxCont, tt[0].length);
@@ -460,12 +445,15 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     const srcs = mLocs.map((l, mi) => ({ n: mN[mi], tt: tt[mi], adv: advPerMaster[mi] })).concat(bs.map((x, k) => ({ n: nrmL(x.locs), tt: tt[use.length + k], adv: x.adv })));
     const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
     const vec = (src) => { const ps = src.tt.flat(); return ps.map((p) => p.x).concat([0, src.adv, 0, 0], ps.map((p) => p.y), [0, 0, 0, 0]); };
-    gvarParts.push(gvarGlyph(modelFor(uniq.map((x) => x.n)), uniq.map(vec), tt[0].flat().length + 1, defL, nA, vadd, hvarRows, gi));
+    const model = modelFor(uniq.map((x) => x.n));
+    const ds = model.deltas(uniq.map(vec), vadd);
+    const advIdx = tt[0].flat().length + 1; const hv = [];
+    for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
+    hvarRows[gi] = hv;
+    { const ends = []; let c0 = 0; for (const k of tt[0]) { c0 += k.length; ends.push(c0 - 1); }
+      gvarParts.push(gvarTuples(ds, model, { pts: tt[0].flat(), ends })); }
   });
 
-  if (vfComp.size) { const dep = (gi, d = 0) => (vfComp.has(gi) && d < 16 ? 1 + Math.max(...vfComp.get(gi).comps.map((c) => dep(c.gid, d + 1))) : 0);
-    compInfo = { n: vfComp.size, el: maxEl, depth: Math.max(...[...vfComp.keys()].map((gi) => dep(gi))), pts: Math.max(...[...vfComp.keys()].map((gi) => pre[gi].tt[0].flat().length)), cont: Math.max(...[...vfComp.keys()].map((gi) => pre[gi].tt[0].length)) };
-    warnings.push(vfComp.size + ' Glyphe(n) als TrueType-Komposit geschrieben.'); }
   const glyf = new W(), loca = new W(); let off = 0;
   for (const g of glyfParts) { loca.u32(off); glyf.raw(g); off += g.length; }
   loca.u32(off);
@@ -490,8 +478,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   tables.head = head;
   // maxp
   const mp = tables.maxp.slice(); const md = new DataView(mp.buffer);
-  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); md.setUint16(10, 0); md.setUint16(12, 0);
-    if (compInfo && compInfo.n && mp.length >= 32) { md.setUint16(10, compInfo.pts); md.setUint16(12, compInfo.cont); md.setUint16(28, Math.max(md.getUint16(28), compInfo.el)); md.setUint16(30, Math.max(md.getUint16(30), compInfo.depth)); } }
+  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); const cs = nComp ? compositeStats(glyfParts, new Map([...compPlan].filter(([gi]) => { const d = glyfParts[gi]; return d && d.length >= 2 && new DataView(d.buffer, d.byteOffset, 2).getInt16(0) < 0; }))) : { mP: 0, mC: 0, mE: 0, mD: 0 }; md.setUint16(10, cs.mP); md.setUint16(12, cs.mC); if (mp.length >= 32) { md.setUint16(28, cs.mE); md.setUint16(30, cs.mD); } }
   tables.maxp = mp;
   // hmtx neu
   const hm = new W(); advs.forEach((a, i) => { hm.u16(a); hm.i16(lsbs[i]); }); tables.hmtx = hm.bytes();
@@ -503,6 +490,9 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const iLocs = insts.map((it) => pad(multi && it.locs ? it.locs : [+it.loc]));
   const { table: nameT, ids } = addNames(tables.name, [...axNames, ...insts.map((i) => i.name)]);
   tables.name = nameT;
+  /* name-ID 25: Variations PostScript Name Prefix (Glyphs: Eigenschaft variationsPostScriptNamePrefix, auch als Parameter) */
+  { const pr = (project.props || []).find((x) => x && x.key === 'variationsPostScriptNamePrefix'); const cp = (project.customParams || []).find((x) => x && !x.disabled && (x.name === 'variationsPostScriptNamePrefix' || x.name === 'Variations PostScript Name Prefix'));
+    const v = String((cp && cp.value) || (pr && (pr.value || (pr.values && pr.values[0] && pr.values[0].value))) || '').replace(/[^\x21-\x7e]|[\[\](){}<>/%]/g, '').slice(0, 63); if (v) tables.name = setNameId(tables.name, 25, v); }
   const fv = new W();
   fv.u16(1); fv.u16(0); fv.u16(16); fv.u16(2); fv.u16(nA); fv.u16(20); fv.u16(insts.length); fv.u16(4 + 4 * nA);
   tags.forEach((t, a) => { fv.tag(t); fv.fixed(uLo(a)); fv.fixed(toUser(a, defL[a])); fv.fixed(uHi(a)); fv.u16(axesP[a] && +axesP[a].hidden ? 1 : 0); fv.u16(ids[axNames[a]]); }); /* Flag 1 = HIDDEN_AXIS (Achse in Font Info als versteckt markiert) */
@@ -540,7 +530,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   for (const v of axisValues) { const uv = v.user !== undefined ? v.user : toUser(v.axis, v.value); if (v.linked !== undefined) { st.u16(3); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(uv); st.fixed(v.linked); } else { st.u16(1); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(uv); } }
   tables.STAT = st.bytes();
   const ttf = writeTables(flavor, tables);
-  return { ttf, cff2: !!opts.cff2, warnings, axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };
+  return { ttf, cff2: !!opts.cff2, warnings, metrics: first.metrics, /* Standard-Master: für {{{glyph:width}}}-Tokens */ axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };
 }
 
 // Statische TTF: glyf/loca mit eigener Umwandlung (Toleranz = TrueType Curve Error) neu schreiben; Punktreihenfolge wie im Variable Font

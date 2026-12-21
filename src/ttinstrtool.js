@@ -5,7 +5,7 @@
 // Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
 import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab, editFont } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
-import { ttUI, TT_COL, addTT, addInterpolate, addDelta } from './ttinstruct.js';
+import { ttUI, TT_COL, addTT, addInterpolate, addDelta, ttPaths, ttPt } from './ttinstruct.js';
 import { evApi } from './editview.js';
 import { ttContext, zoneFor } from './ttzones.js';
 
@@ -15,10 +15,10 @@ export const ttDir = () => S().dir !== 'x'; // true = vertikal (y-Richtung), Sta
 export const ttToolOn = () => app.tool === 'ttinstr';
 let B = null; // Auswahlrahmen
 const same = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
-const key = (r) => 'n:' + r[0] + ':' + r[1];
+const key = (r, L = activeLayer()) => (L && r[0] >= L.paths.length ? 'tn:' : 'n:') + r[0] + ':' + r[1]; /* Punkte von Komponenten: tn: */
 function nearNode(L, p, tol) {
   let best = null, bd = tol;
-  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const d = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (d <= bd) { bd = d; best = [ci, i]; } }));
+  ttPaths(L).forEach((P, ci) => P.pts.forEach((q, i) => { const d = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (d <= bd) { bd = d; best = [ci, i]; } }));
   return best;
 }
 function badgeAt(p) {
@@ -30,23 +30,26 @@ function down(e, p, s) {
   const L = activeLayer(); if (!L) return;
   const k = badgeAt(p); if (k >= 0) { ttUI.sel = k; app.sel.clear(); B = null; changed('view'); return; }
   ttUI.sel = null; const n = nearNode(L, p, 8 / s);
-  if (n) { const id = key(n); if (e.shiftKey) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); } else if (!app.sel.has(id)) { app.sel.clear(); app.sel.add(id); } B = null; changed('sel'); return; }
+  if (n) { const id = key(n, L); if (e.shiftKey) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); } else if (!app.sel.has(id)) { app.sel.clear(); app.sel.add(id); } B = null; changed('sel'); return; }
   if (!e.shiftKey) app.sel.clear(); B = { a: p, b: p, add: e.shiftKey, base: new Set(app.sel) }; changed('sel');
 }
 function move(e, p) {
   if (!B) return false; B.b = p; const L = activeLayer(); if (!L) return true;
   const x0 = Math.min(B.a[0], p[0]), x1 = Math.max(B.a[0], p[0]), y0 = Math.min(B.a[1], p[1]), y1 = Math.max(B.a[1], p[1]);
-  app.sel = new Set(B.base); L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (q.a[0] >= x0 && q.a[0] <= x1 && q.a[1] >= y0 && q.a[1] <= y1) app.sel.add(key([ci, i])); }));
+  app.sel = new Set(B.base); ttPaths(L).forEach((P, ci) => P.pts.forEach((q, i) => { if (q.a[0] >= x0 && q.a[0] <= x1 && q.a[1] >= y0 && q.a[1] <= y1) app.sel.add(key([ci, i], L)); }));
   changed('sel'); return true;
 }
 function up() { if (!B) return false; B = null; changed('view'); return true; }
 function draw(ctx, T) {
+  { const L = activeLayer(); if (L && (L.components || []).length) { const TP = ttPaths(L); ctx.save(); /* Punkte der Komponenten: wählbar wie eigene Knoten */
+    for (let ci = L.paths.length; ci < TP.length; ci++) TP[ci].pts.forEach((q, i) => { const A = T(q.a); const on = app.sel.has('tn:' + ci + ':' + i); ctx.beginPath(); ctx.arc(A[0], A[1], on ? 4 : 3, 0, 7); ctx.fillStyle = on ? '#2f6fdf' : '#ffffff'; ctx.strokeStyle = on ? '#2f6fdf' : '#8a94a6'; ctx.lineWidth = 1; ctx.fill(); ctx.stroke(); });
+    ctx.restore(); } }
   if (!B) return; const a = T(B.a), b = T(B.b); ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.8)'; ctx.fillStyle = 'rgba(47,111,223,0.08)'; ctx.setLineDash([3, 3]);
   ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.restore();
 }
 
 // ---- Befehle ----
-const selPts = () => { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n') out.push([+s[1], +s[2]]); } return out; };
+const selPts = () => { const out = []; for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'n' || s[0] === 'tn') out.push([+s[1], +s[2]]); } return out; };
 // Punkte, die in dieser Richtung schon von einem Hint berührt sind (Ausgangspunkte für Shift)
 function touched(L, dir) {
   const t = []; for (const h of L.hints || []) { if (!h.tt || !!h.h !== dir) continue; for (const r of [h.o, h.t, h.p]) if (r && h.tt !== 'delta') t.push(r); }
@@ -77,7 +80,7 @@ function ppem(d) { const s = S(); s.ppem = Math.max(6, Math.min(200, (s.ppem || 
 // Autohint (wie Glyphs: nur Snap + Stem): Punkte in Zonen bekommen Snap, die gegenüberliegende Kante (andere Laufrichtung) einen Stem
 function flatNodes(L, dir) {
   const c = dir ? 1 : 0, o = 1 - c, out = [];
-  L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => {
+  ttPaths(L).forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => {
     const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n]; const flat = (a, b) => Math.abs(a[c] - b[c]) < 0.5 && Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5;
     const ln = (a, b) => Math.hypot(a.r[0] - a.a[0], a.r[1] - a.a[1]) < 0.01 && Math.hypot(b.l[0] - b.a[0], b.l[1] - b.a[1]) < 0.01;
     const outF = flat(q.a, q.r) || ((P.closed || i < n - 1) && ln(q, nx) && flat(q.a, nx.a)), inF = flat(q.a, q.l) || ((P.closed || i > 0) && ln(pv, q) && flat(q.a, pv.a));
@@ -142,13 +145,15 @@ function renderHintBox() {
   if (h.tt !== 'delta') html += '<select id="thRound" title="Rounding">' + ROUND.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
   const C = ttContext(app.master);
   if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Masters › TrueType Stems"><option value="-1">Auto (measured)</option>' + C.stems.map((d, k) => (!!+d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + esc(d.name || 'Stem ' + (k + 1)) + ' (' + d.width + ')</option>' : '')).join('') + '</select>';
-  if (h.tt === 'anchor' && h.h) { const q = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]]; const az = q && zoneFor(C, { }, q.a[1]);
+  if (h.tt === 'anchor' && h.h) { const qa = ttPt(ttPaths(L), h.o); const az = qa && zoneFor(C, { }, qa[1]);
     html += '<select id="thZone" title="Zone"><option value="">Auto' + (az ? ' (' + esc(az.name) + ')' : '') + '</option><option value="-"' + (h.zone === '-' ? ' selected' : '') + '>No Zone</option>' + C.zones.map((z) => '<option' + (h.zone === z.name ? ' selected' : '') + '>' + esc(z.name) + '</option>').join('') + '</select>'; }
   if (h.tt === 'delta') { const pp = S().ppem; html += '<span>' + pp + ' px:</span><input id="thDelta" type="number" step="1" min="-8" max="8" value="' + Math.round(((h.d || {})[pp] || 0) * 8) + '" title="Shift in 1/8 pixel at this size"><span>/8</span>'; }
   const sig = html; if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } box.hidden = false;
 }
 
 function onKey(e) {
+  /* Glyphs: Autohint = Cmd-Opt-Ctrl-Shift-I. Unter Windows gibt es keinen vierten Modifier: im TT-Werkzeug ist Strg+Alt+Umschalt+I Autohint, sonst Invert Selection */
+  if (ttToolOn() && e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.code === 'KeyI')) { e.preventDefault(); e.stopPropagation(); autohint(); return; }
   if (!ttToolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
   if (document.querySelector('.dlg, .modal')) return;

@@ -74,7 +74,7 @@ function ttTables(res, opts) {
 const ttOff = (opts) => [app.font.project.customParams, opts.instances && opts.instances[0] && opts.instances[0].customParams].some((l) => (l || []).some((c) => c && !c.disabled && c.name === 'Export TrueType Hints' && (c.value === false || !+c.value)));
 function manualTT(res, opts) {
   if (ttOff(opts) || res.ttfAutohinted || opts.autohint === false || !(opts.ttf || opts.woff || opts.variable)) return res; /* auch Variable Fonts (wie Glyphs: Hints aus dem Hint-Master, Punkte über die Reihenfolge) */
-  if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
+  if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => L.ttProgram || (L.hints || []).some((h) => h.tt)))) return res;
   const master = app.font.hintMaster(); /* Glyphs: Hints aus dem ersten Master bzw. „Get Hints From Master“, per Punktreihenfolge auf jede Instanz übertragen */
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
   const done = new Map(); for (const f of ttfs) { const r = instructTTF(f.data, master); (res.warnings = res.warnings || []).push(...(r.warnings || [])); if (r.n) done.set(f.name.replace(/\.ttf$/i, ''), r.bytes); res.ttInstructed = (res.ttInstructed || 0) + r.n; }

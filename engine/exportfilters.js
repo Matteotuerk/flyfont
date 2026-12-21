@@ -60,6 +60,6 @@ function sideMetrics(f, m) { if (!m || f.name.toLowerCase() !== 'transformations
 export function applyExportFilters(glyphs, list, warnings, metrics, ctx) {
   if (!list.length) return; const unknown = new Set();
   for (const g of glyphs) { for (const f of list) if (applies(f, g.name)) sideMetrics(f, metrics && metrics[g.name]); if (!g.contours || !g.contours.length) continue;
-    for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours, ctx); if (r == null) { unknown.add(f.name); continue; } g.contours = r; } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
+    for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours, ctx); if (r == null) { unknown.add(f.name); continue; } g.contours = r; g.filtered = true; /* zusammengesetzte Glyphe dann aufgelöst (ttcomposite.js) */ } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
   for (const n of unknown) warnings.push('Filter „' + n + '“ is not supported in Ductus exports and was skipped.');
 }

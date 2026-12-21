@@ -70,7 +70,7 @@ export function initFontView() {
   new ResizeObserver(() => resize()).observe(scroller);
   scroller.addEventListener('scroll', () => draw());
   cv.addEventListener('mousedown', onDown); cv.addEventListener('dblclick', onDbl);
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const g = at(e); if (g && !app.fontSel.has(g.name)) { app.fontSel = new Set([g.name]); draw(); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', glyph: g && g.name } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const g = at(e); if (g && !app.fontSel.has(g.name)) { app.fontSel = new Set([g.name]); draw(); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', alt: e.altKey, glyph: g && g.name } })); });
   const search = document.getElementById('fontSearch'); search.addEventListener('input', () => { refresh(); }); initSearchMenu(refresh);
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; refresh(); search.blur(); } if (e.key === 'Enter') { search.blur(); if (list[0]) { app.fontSel = new Set([list[0].name]); draw(); } } e.stopPropagation(); });
   const size = document.getElementById('cellSize'); size.value = app.settings.fontCellSize; size.addEventListener('input', () => { app.settings.fontCellSize = +size.value; saveSettings(); resize(); });

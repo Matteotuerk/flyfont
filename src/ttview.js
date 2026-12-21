@@ -2,7 +2,8 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints, ttUI, parseSimple, structMap } from './ttinstruct.js';
+import { drawTTHints, ttUI, parseSimple, structMap, ttPaths, glyphPoints, structMapAny } from './ttinstruct.js';
+import { compMatrix, transformPath } from './model.js';
 import { readTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
 import { ttContext } from './ttzones.js';
@@ -50,17 +51,24 @@ export function rasterFor(name, ppem, mode) {
   const L = app.font.layer(name, app.master); if (!L) return null; const upm = +app.font.project.unitsPerEm || 1000;
   let paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
   const g = app.font.glyph(name); const fam = hinted.face && g && g.unicode != null ? hinted.face : null;
-  const man = !fam && (L.hints || []).some((h) => h.tt); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
-  const key = [name, app.master, ppem, sub, fam || '', man ? JSON.stringify(L.hints) : '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
+  const man = !fam && ((L.hints || []).some((h) => h.tt) || (L.components || []).length > 0); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
+  const key = [name, app.master, ppem, sub, fam || '', man ? JSON.stringify(L.hints) + (L.components || []).map((c) => JSON.stringify((app.font.layer(c.ref, app.master) || {}).hints || null) + JSON.stringify([c.x, c.y])).join('') : '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
   if (cache.has(key)) return cache.get(key); if (cache.size > 300) cache.clear();
-  if (man) { const hp = hintedPaths(name, ppem); if (hp) paths = hp; }
-  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = fam ? 'ttfa' : man ? 'manual' : false; cache.set(key, r); return r;
+  let hp = null; if (man) { hp = hintedPaths(name, ppem); if (hp) paths = hp; }
+  const r = fam ? rasterHinted(fam, String.fromCodePoint(g.unicode), ppem, upm, L.width, sub) : rasterOutline(paths, L.width, ppem, upm, sub); r.hinted = fam ? 'ttfa' : man && hp ? 'manual' : false; cache.set(key, r); return r;
 }
-// gehinteter Umriss aus den eigenen TT-Anweisungen (Komponenten bleiben ungehintet)
-export function hintedPaths(name, ppem) {
-  const L = app.font.layer(name, app.master); if (!L || !(L.hints || []).some((h) => h.tt)) return null; const upm = +app.font.project.unitsPerEm || 1000;
-  const ctx = ttContext(app.master); const own = simulateHints(L.paths, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
-  return own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
+// gehinteter Umriss aus den eigenen TT-Anweisungen. Zusammengesetzte Glyphen wie im Rasterer: erst die Komponenten
+// mit ihren eigenen Anweisungen, Versatz aufs Pixelraster gerundet (ROUND_XY_TO_GRID), dann die Anweisungen der Glyphe selbst.
+export function hintedPaths(name, ppem, depth = 0) {
+  const L = app.font.layer(name, app.master); if (!L) return null; const has = (L.hints || []).some((h) => h.tt); const upm = +app.font.project.unitsPerEm || 1000;
+  const comps = L.components || []; const subH = depth < 6 ? comps.map((c) => hintedPaths(c.ref, ppem, depth + 1)) : [];
+  if (!has && !subH.some(Boolean)) return null;
+  const px = upm / ppem; const TP = comps.length ? L.paths.slice() : L.paths;
+  comps.forEach((c, i) => { const t = compMatrix(c); const plain = Math.abs(t[0] - 1) < 1e-6 && Math.abs(t[3] - 1) < 1e-6 && !t[1] && !t[2]; if (plain) { t[4] = Math.round(t[4] / px) * px; t[5] = Math.round(t[5] / px) * px; }
+    const sub = subH[i] || app.font.flatPaths(c.ref, app.master); for (const P of sub) TP.push(transformPath(P, t)); });
+  if (!has) return TP;
+  const ctx = ttContext(app.master); const own = simulateHints(TP, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
+  return comps.length ? own : own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus
 function pixel(r, x, y, mode) {
@@ -162,11 +170,12 @@ export function pointIndexes(name, L) {
   try { const inst = (app.font.project.instances || []).find((x) => x.name === app.master); const d = exportFonts({ ttf: true, instances: inst ? [inst] : undefined }).files[0].data;
     const f = opentype.parse(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); const { tables } = readTables(d); let gi = -1; for (let i = 0; i < f.numGlyphs; i++) if (f.glyphs.get(i).name === name) { gi = i; break; }
     if (gi >= 0) { const hv = new DataView(tables.head.buffer, tables.head.byteOffset); const lv = new DataView(tables.loca.buffer, tables.loca.byteOffset); const long = hv.getInt16(50) === 1; const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
-      const g = parseSimple(tables.glyf.slice(off(gi), off(gi + 1))); if (g) { const sm = structMap(L, g) || new Map(); map = new Map(); let mx = Infinity; for (const P of L.paths) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const dx = Math.min(...g.pts.map((p) => p[0])) - (isFinite(mx) ? mx : 0);
-        L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { let b = -1, bd = 1.5; g.pts.forEach((p, k) => { if (!p[2]) return; const dd = Math.hypot(p[0] - q.a[0] - dx, p[1] - q.a[1]); if (dd < bd) { bd = dd; b = k; } }); const v = b >= 0 ? b : sm.get(ci + ':' + i); if (v != null) map.set(ci + ':' + i, v); })); } } } catch (e) { map = null; }
+      const N = tables.loca.length / (long ? 4 : 2) - 1; const entry = (i) => (i >= 0 && i < N ? tables.glyf.slice(off(i), off(i + 1)) : null); const gp = glyphPoints(entry, gi); const g = gp && (gp.simple || gp);
+      if (g) { const sm = structMapAny(L, entry, gi) || new Map(); map = new Map(); const TP = ttPaths(L); let mx = Infinity; for (const P of TP) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const dx = Math.min(...g.pts.filter((p) => p[2]).map((p) => p[0])) - (isFinite(mx) ? mx : 0);
+        TP.forEach((P, ci) => P.pts.forEach((q, i) => { let b = -1, bd = 1.5; g.pts.forEach((p, k) => { if (!p[2]) return; const dd = Math.hypot(p[0] - q.a[0] - dx, p[1] - q.a[1]); if (dd < bd) { bd = dd; b = k; } }); const v = b >= 0 ? b : sm.get(ci + ':' + i); if (v != null) map.set(ci + ':' + i, v); })); } } } catch (e) { map = null; }
   pidCache = { key, map }; return map;
 }
 function drawPointIdx(ctx, name, L, T) {
   const m = pointIndexes(name, L); if (!m) return; ctx.save(); ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.fillStyle = '#5a6475'; ctx.textBaseline = 'bottom';
-  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const v = m.get(ci + ':' + i); if (v == null) return; const A = T(q.a); ctx.fillText(String(v), A[0] + 5, A[1] - 4); })); ctx.restore();
+  ttPaths(L).forEach((P, ci) => P.pts.forEach((q, i) => { const v = m.get(ci + ':' + i); if (v == null) return; const A = T(q.a); ctx.fillText(String(v), A[0] + 5, A[1] - 4); })); ctx.restore();
 }

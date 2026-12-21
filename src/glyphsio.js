@@ -4,6 +4,7 @@
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
 import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
+const TTPROG = 'com.ductus.ttProgram'; // { pts: Punktzahl, asm: Anweisungen } einer importierten TrueType-Glyphe
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
@@ -100,6 +101,7 @@ export function readLayers(d, font) {
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
       if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; if (a.orientation) o.orientation = a.orientation; if (a.userData) { const ud = { ...a.userData }; if (ud.GPOS_Context) { o.context = String(ud.GPOS_Context); delete ud.GPOS_Context; } if (Object.keys(ud).length) o.ud = ud; } return o; });
       if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
+      if (L.userData && L.userData[TTPROG]) FL.ttProgram = L.userData[TTPROG]; else delete FL.ttProgram;
       // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Ductus (Pfad, Punkt)
       FL.hints = [];
       delete FL.parts;
@@ -142,13 +144,15 @@ function associatedLayer(g, L, master, font) {
 const pairOf = (v) => (Array.isArray(v) ? v.map(Number) : String(v).replace(/[{}()]/g, '').split(',').map(Number));
 // Glyphs-Hint-Bezug (Form/Pfad, Knotenindex mit Off-Curves) → Ductus [Pfad, Punkt]
 export function hintRef(shapes, v3, o) {
-  const paths = shapes.filter((sh) => sh.nodes); const ci = v3 ? paths.indexOf(shapes[o[0]]) : o[0]; const sh = paths[ci]; if (!sh) return null;
+  const paths = shapes.filter((sh) => sh.nodes); if (v3 && !(shapes[o[0]] && shapes[o[0]].nodes) && o[0] >= paths.length && shapes.slice(paths.length).every((sh) => !sh.nodes)) return [o[0], o[1]]; /* TT-Hint an einer Komponente (ttinstruct ttPaths) */
+  const ci = v3 ? paths.indexOf(shapes[o[0]]) : o[0]; const sh = paths[ci]; if (!sh) return null;
   const nodes = nodeList(sh); if (!nodes[o[1]] || nodes[o[1]].t[0] === 'o') return null; const k = nodes.slice(0, o[1]).filter((n) => n.t[0] !== 'o').length;
   const n = nodes.filter((x) => x.t[0] !== 'o').length; const closed = !(sh.closed === 0 || sh.closed === false || sh.closed === '0');
   return [ci, closed ? (k + 1) % n : k];
 }
 // Ductus [Pfad, Punkt] → Glyphs (Form, Knotenindex) passend zu pathToShape
 export function hintOut(FL, r) {
+  if (r[0] >= FL.paths.length && (FL.components || []).length) return [r[0], r[1]]; /* Punkt einer Komponente: Formnummer dahinter (shapesOf: erst Pfade, dann Komponenten) */
   const P = FL.paths[r[0]]; if (!P || !P.pts[r[1]]) return null; const n = P.pts.length; const k = P.closed ? (r[1] - 1 + n) % n : r[1];
   const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [r[0], j]; } return null;
 }
@@ -256,6 +260,7 @@ export function buildGlyphsText(font) {
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
       delete L.metricLeft; delete L.metricRight; delete L.metricWidth;
       if (FL.keys) for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = FL.keys[k]; if (v) L[a] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; }
+      { const ud = { ...(L.userData || {}) }; if (FL.ttProgram) ud[TTPROG] = FL.ttProgram; else delete ud[TTPROG]; if (Object.keys(ud).length) L.userData = ud; else delete L.userData; } /* TrueType-Anweisungen aus einer importierten TTF */
     }
     // Sicherungs-Ebenen (Layers-Palette „+“) schreibt die Engine nicht: hier anhängen, gleich aufgebaut wie Master-Ebenen
     for (const k in g.layers) { const FL = g.layers[k]; if (!FL.meta || FL.meta.kind !== 'backup') continue; const mi = names.indexOf(FL.meta.master); if (mi < 0) continue;

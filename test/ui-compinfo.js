@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { window.__ff.app.sel.clear(); window.__ff.changed('sel'); });
   const cv = await p.$('#editCanvas') || await p.$('canvas'); const bb = await cv.boundingBox();
   await p.mouse.click(bb.x + 40, bb.y + 40, { button: 'right' }); await sleep(150);
-  ok(await p.evaluate(() => document.querySelectorAll('#ctxMenu .ctxColors button').length === 13), 'Rechtsklick zeigt Farbmarkierungen');
+  ok(await p.evaluate(() => document.querySelectorAll('#ctxMenu .ctxGlyphCol .ctxColors button').length === 13), 'Rechtsklick zeigt Farbmarkierungen');
   await p.screenshot({ path: '/tmp/ffshots/ctxcolor.png' });
   await p.click('#ctxMenu [data-ctx-color="blau"]'); await sleep(100); ok(await p.evaluate(() => (window.__ff.app.font.glyph('Adieresis').extra || {}).color === 'blau'), 'Farbe „Dark Blue“ gesetzt');
   await p.mouse.click(bb.x + 40, bb.y + 40, { button: 'right' }); await sleep(150);
