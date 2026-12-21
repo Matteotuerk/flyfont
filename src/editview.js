@@ -640,7 +640,10 @@ function selectDown(e, p, sp) {
   // Ziehen-Varianten wie Glyphs: Alt = Punkt gleitet / Griffwinkel bleibt / Duplikat; Strg+Alt = Nudge bzw. Gegengriff gleich lang
   const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
   const curveSeg = h.type === 'seg' && !isLine(segOf(L.paths[h.ci], h.i));
-  if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
+  /* wie Glyphs: Alt-Ziehen an einer bestehenden Auswahl (mehrere Punkte, ganzer Pfad, Komponente) dupliziert sie */
+  const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))));
+  if (dupSel) mode = 'dup';
+  else if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
@@ -683,7 +686,8 @@ function altSegClick(h, shift) {
 function altSegStart(d) {
   const L = activeLayer(), h = d.h, Pp = L.paths[h.ci], n = Pp.pts.length;
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
-  if (!isLine(segOf(Pp, h.i))) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n)); startMove(d.start, 'segKeep', { ci: h.ci, i: h.i, t: h.t }, before); }
+  const whole = Pp.pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i)); /* ganze Form markiert: Alt-Ziehen dupliziert auch an einer Kurve */
+  if (!isLine(segOf(Pp, h.i)) && !whole) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); app.sel.add('n:' + h.ci + ':' + ((h.i + 1) % n)); startMove(d.start, 'segKeep', { ci: h.ci, i: h.i, t: h.t }, before); }
   else { if (!Pp.pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i))) { app.sel.clear(); Pp.pts.forEach((_, i) => app.sel.add('n:' + h.ci + ':' + i)); } duplicateSel(L); startMove(d.start, 'dup', null, before); ui.drag.label = 'Duplicate'; }
   changed('sel');
 }

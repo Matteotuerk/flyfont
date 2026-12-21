@@ -62,6 +62,7 @@ const hasGlyph = () => !!activeGlyphName() && !!app.font.glyph(activeGlyphName()
 
 // =============== Werkzeuge ===============
 const ICON = {
+  infoPanel: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="3.5" width="14" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="5.5" y="11" width="9" height="3.2" rx="1" fill="currentColor"/></svg>',
   pencil: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 16 L5 12 L13.5 3.5 L16.5 6.5 L8 15 Z M12 5 L15 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   shape: '<svg viewBox="0 0 20 20" width="17" height="17"><rect x="3" y="3" width="9" height="9" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12.5" cy="12.5" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
   pivot: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M16 9.5 A6 6 0 1 0 10.5 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.2 13.4 L10.5 16 L13.4 18.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 6.3V7.6M10 12.4V13.7M6.3 10H7.6M12.4 10H13.7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
@@ -138,7 +139,9 @@ window.addEventListener('ff-open', (e) => openEdit(e.detail.names, e.detail.newT
 // =============== Ansicht-Knöpfe ===============
 function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
-  $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
+  /* wie Glyphs: ⓘ oben links öffnet die Schriftinfo; Info-Feld bzw. Glyph-Info hat einen eigenen Schalter */
+  const fi = '<button class="vbtn" data-cmd="fontInfo" data-tip="Font Info – font name, masters, exports" data-key="' + keyOf('fontInfo') + '">' + ICON.info + '</button>';
+  $('#viewBtns').innerHTML = isFont() ? fi + b('g', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Show glyph info (bottom left)', ICON.infoPanel) : isEdit() ? fi + b('g', 'toggleInfo', app.settings.infoBox, 'Show info box', ICON.infoPanel) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Sidebar', ICON.side) : fi;
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
   $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
