@@ -132,3 +132,17 @@ export function colorStack(font, FL, L, m) {
     return { paths, fill: rgba(c.hex, S === L ? c.a : c.a * 0.55) }; });
 }
 const rgba = (hex, a) => { const h = hex.replace('#', ''); return 'rgba(' + parseInt(h.slice(0, 2), 16) + ',' + parseInt(h.slice(2, 4), 16) + ',' + parseInt(h.slice(4, 6), 16) + ',' + a + ')'; };
+// Farbige Vorschau (Preview Panel, Text Preview; Handbuch F92): Glyphe mit Farbebenen bzw. voller Farbe zeichnen.
+// T: Glyphen- → Bildschirmkoordinaten. Gibt false zurück, wenn die Glyphe keine Farbe hat (dann normal einfarbig zeichnen).
+export function drawColorGlyph(ctx, font, name, m, T, trace) {
+  const g = font.glyph(name); if (!g || !g.layers[m]) return false; let cs; try { cs = colorContours(font, g, m); } catch (e) { cs = null; } if (!cs || !cs.length) return false;
+  for (const c of cs) {
+    ctx.beginPath(); trace(ctx, { closed: true, pts: c.pts }, T);
+    if (c.gradient && c.gradient.stops && c.gradient.stops.length) { const G = c.gradient; const s = T(G.start); let gr;
+      if (G.type === 'radial') { const e = T([G.start[0] + G.r, G.start[1]]); gr = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], Math.abs(e[0] - s[0])); } else { const e = T(G.end); gr = ctx.createLinearGradient(s[0], s[1], e[0], e[1]); }
+      for (const st of G.stops) gr.addColorStop(Math.max(0, Math.min(1, st.o)), rgba(st.color, st.alpha == null ? 1 : st.alpha)); ctx.fillStyle = gr; }
+    else ctx.fillStyle = rgba(c.color || '#000000', c.alpha == null ? 1 : c.alpha);
+    ctx.fill('nonzero');
+  }
+  return true;
+}
