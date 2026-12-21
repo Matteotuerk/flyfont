@@ -282,7 +282,13 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     doc.fontMaster.forEach((fm, i) => { const nv = (masters[i] && masters[i].numberValues) || {}; fm.numberValues = doc.numbers.map((n) => +(nv[n.name] || 0)); });
   }
   const stemDefs = [['stemH', true, 'Horizontal'], ['stemV', false, 'Vertical']].filter(([k]) => hasStem(k));
-  if (stemDefs.length) {
+  if ((project.stemDefs || []).length) { // vollständige Stammliste; der erste waagrechte/senkrechte Wert folgt stemH/stemV
+    const SD = project.stemDefs; doc.stems = SD.map((st) => Object.assign(st.filter != null ? { filter: st.filter } : {}, st.horizontal ? { horizontal: true } : {}, { name: st.name }));
+    const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal);
+    doc.fontMaster.forEach((fm, i) => { const m = masters[i] || {}; const vals = SD.map((_, k) => +(((m.stemValues || project.stemValues || [])[k]) || 0));
+      if (iH >= 0 && (m.stemH ?? project.stemH) != null && (m.stemH ?? project.stemH) !== '') vals[iH] = +(m.stemH ?? project.stemH); if (iV >= 0 && (m.stemV ?? project.stemV) != null && (m.stemV ?? project.stemV) !== '') vals[iV] = +(m.stemV ?? project.stemV);
+      fm.stemValues = vals; });
+  } else if (stemDefs.length) {
     doc.stems = stemDefs.map(([, h, n]) => (h ? { horizontal: true, name: n } : { name: n }));
     doc.fontMaster.forEach((fm, i) => { fm.stemValues = stemDefs.map(([k]) => +(masters[i][k] || project[k] || 0)); });
   }
@@ -514,6 +520,11 @@ export function parseGlyphsFile(text, opts = {}) {
   if (Array.isArray(d.numbers) && d.numbers.length) {
     project.numbers = d.numbers.map((x) => x.name).filter(Boolean);
     project.masters.forEach((pm, mi) => { const vals = (masters[mi] && masters[mi].raw.numberValues) || []; pm.numberValues = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) pm.numberValues[nm] = +vals[ni]; }); });
+  }
+  if ((d.stems || []).length) { // alle Stämme (Schriftinfo › Masters › Stems) mit Werten je Master; stemH/stemV = jeweils der erste
+    project.stemDefs = d.stems.map((st) => Object.assign({ name: st.name || 'Stem', horizontal: !!+st.horizontal }, st.filter != null ? { filter: st.filter } : {}));
+    if (masters.length > 1) project.masters.forEach((pm, mi) => { pm.stemValues = ((masters[mi].raw.stemValues) || []).map((v) => +v); });
+    else project.stemValues = ((first.raw.stemValues) || []).map((v) => +v);
   }
   (d.stems || []).forEach((st, si) => {
     const k = st.horizontal ? 'stemH' : 'stemV';

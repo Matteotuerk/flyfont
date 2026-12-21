@@ -3,7 +3,8 @@
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
 import { drawTTHints } from './ttinstruct.js';
-import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast } from './app.js';
+import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
+import { evHooks } from './editview.js';
 import { exportFonts } from './io.js';
 import { ttfaAvailable, ttfaRun } from './ttfautohint.js';
 
@@ -104,7 +105,27 @@ function renderBar() {
 }
 function setPpem(v) { st().ppem = Math.max(6, Math.min(200, Math.round(v) || 16)); saveSettings(); changed('view'); }
 
+// ---- View › Show Pixel Preview: die übrigen Glyphen der Textzeile als Pixel (Größe und Modus wie die TrueType-Ansicht) ----
+function drawPixelLine(ctx, S) {
+  if (!app.settings.pixelPreview || S.preview) return; const T0 = st(); const upm = +app.font.project.unitsPerEm || 1000; const u = upm / T0.ppem; const v = S.v; const p = app.font.project;
+  for (const it of S.items) {
+    if (it.nl || it.missing || (S.act && it.i === S.act.i)) continue; const T = (q) => [v.ox + (q[0] + it.x) * v.s, v.oy - (q[1] + it.y) * v.s];
+    const a = T([0, +p.ascender + 40]), b = T([it.w, +p.descender - 40]); if (b[0] < -50 || a[0] > S.W + 50) continue;
+    const r = rasterFor(it.name, T0.ppem, T0.mode); if (!r) continue;
+    ctx.save(); ctx.beginPath(); for (const P of app.font.flatPaths(it.name, app.master)) { if (!P.pts.length) continue; const n = P.pts.length, A0 = T(P.pts[0].a); ctx.moveTo(A0[0], A0[1]); for (let i = 1; i <= (P.closed === false ? n - 1 : n); i++) { const A = P.pts[i - 1], B = P.pts[i % n], c1 = T(A.r), c2 = T(B.l), e = T(B.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], e[0], e[1]); } ctx.closePath(); }
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.fill('nonzero'); ctx.stroke(); // ungerasterte Fläche wegnehmen
+    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const c = pixel(r, x, y, T0.mode); if (!c) continue;
+      const ux = (r.px0 + x) * u, uy = (r.asc - y) * u; const A = T([ux, uy]), B = T([ux + u, uy - u]);
+      ctx.fillStyle = T0.mode === 'cleartype' ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(23,23,26,' + c[3].toFixed(3) + ')'; ctx.fillRect(Math.floor(A[0]), Math.floor(A[1]), Math.ceil(B[0] - A[0]) + 0.5, Math.ceil(B[1] - A[1]) + 0.5); }
+    ctx.restore();
+  }
+}
+
 export function registerTTView() {
+  setTimeout(() => { const old = cmdById.get('showPixel'); const i = old ? commands.indexOf(old) : -1;
+    const c = cmd('showPixel', 'View', 'Show Pixel Preview', '', () => { app.settings.pixelPreview = !app.settings.pixelPreview; saveSettings(); changed('view'); }, { checked: () => !!app.settings.pixelPreview, syn: 'pixel preview raster small size ppem bitmap' });
+    if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; } }, 0); // nach main.js (dort noch als „soon“ angelegt)
+  evHooks.over.push(drawPixelLine);
   cmd('ttView', 'View', 'Show TrueType Pixels', '', () => { const S = st(); S.on = !S.on; saveSettings(); if (S.on && app.font.project.ttfAutohint && !ttfaAvailable()) toast('Pixels from the unhinted outline. ttfautohint runs in the Ductus Windows app.', 'info', 3500); changed('view'); },
     { checked: () => st().on, syn: 'truetype instructor pixel raster ppem cleartype grayscale hinting preview waterfall' });
   cmd('ttPpemUp', 'View', 'TrueType Pixels Larger', '', () => setPpem(st().ppem + 1), { enabled: () => st().on, hideDisabled: true });

@@ -545,3 +545,7 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #sideGrip { width: 5px; margin-right: -5px; flex: none; cursor: col-resize; position: relative; z-index: 3; }
 #sideGrip:hover, #sideGrip.on { background: rgba(47,111,223,0.25); }
 #sideGrip.off { display: none; }
+/* Font Info › Masters › Stems (Liste wie Glyphs) */
+.fiTable.stems .fiTr { grid-template-columns: 200px 110px 28px; justify-content: start; align-items: center; }
+.fiTable.stems .pill { display: flex; align-items: center; gap: 4px; }
+.fiTable.stems .stemName { border: none; background: transparent; width: 160px; padding: 0; font: inherit; color: inherit; }
