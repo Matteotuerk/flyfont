@@ -5,6 +5,7 @@ import { compAnchors } from './compview.js';
 import { hostAnchors, attachTo } from './anchors.js';
 import { compMatrix, transformPath, pathsBounds } from './model.js';
 import { dialog } from './main.js';
+import { takeMenuAlt } from './fontpal.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => String(Math.round(n * 100) / 100);
@@ -106,8 +107,8 @@ export function initCompAttr() {
   /* Handbuch B132: in der Übersicht wirkt Add Component auf alle gewählten Glyphen */
   const fsel = () => { const t = app.tabs[app.tab]; return t && t.type === 'font' ? [...app.fontSel].filter((n) => app.font.glyph(n)) : null; };
   const ac = cmdById.get('addComponent'); const en0 = ac && ac.enabled;
-  if (ac) { ac.run = () => addComponentPicker(false, fsel()); ac.enabled = () => !!(fsel() || []).length || (!en0 || en0()); }
-  cmd('addComponentAll', '', 'Add Component in all Masters', 'Ctrl+Alt+Shift+C', () => addComponentPicker(true, fsel()), { enabled: ac && ac.enabled, syn: 'component all masters' });
+  if (ac) { ac.run = () => addComponentPicker(takeMenuAlt(), fsel()); /* Alt-Klick im Menü = alle Master (wie Glyphs ⌥) */ ac.enabled = () => !!(fsel() || []).length || (!en0 || en0()); }
+  cmd('addComponentAll', '', 'Add Component in all Masters', '', /* Strg+Alt+Umschalt+C gehört Create Composite (Handbuch ⌘⌥⌃C); hier Alt-Klick im Menü */ () => addComponentPicker(true, fsel()), { enabled: ac && ac.enabled, syn: 'component all masters' });
   if (init) return; init = true;
   const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
   document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });

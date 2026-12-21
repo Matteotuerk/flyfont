@@ -967,6 +967,7 @@ function registerCommands() {
   todo('transformMetrics', 'Glyph', 'Transform Metrics');
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
+  cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
   cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
@@ -1270,8 +1271,8 @@ function updateGlyphInfo() {
   toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
 }
 /* Handbuch D55: aktueller Master; Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master (neue Glyphen immer alle Master) */
-function createComposite() {
-  const allM = takeMenuAlt() || !!app.settings.allMasters;
+function createComposite(all) {
+  const allM = all === true || takeMenuAlt() || !!app.settings.allMasters;
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set(); let none = 0;
   editFont('Create Composite', (f) => { for (const nm of names) { const g0 = f.glyph(nm); const fresh = !g0 || f.masters.every((m) => !g0.layers[m] || (!g0.layers[m].paths.length && !g0.layers[m].components.length)); const r = buildComposite(f, nm, allM || fresh ? null : [app.master]); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
   toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);

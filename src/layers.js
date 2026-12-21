@@ -172,6 +172,18 @@ export async function addAlternateLayer(range) {
   change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
   selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added. Draw the other shape here; it must stay compatible with the other alternate layers.', 'ok', 5000);
 }
+/* Glyphs: auch eine Master-Ebene kann Alternate sein (Kontextmenü › Alternate). Für den Export ist es gleich, ob der Master oder eine
+   andere Ebene die Wechselform trägt: der Master behält die Grundform, seine bisherige Zeichnung wird die Wechsel-Ebene mit dem Bereich;
+   gibt es schon eine „[]“-Ebene (Grundform), wird diese zur Master-Zeichnung. */
+export async function masterAsAlternate(m) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); selectLayer(m); const before = new Set(Object.keys(g.layers));
+  await addAlternateLayer(); const g2 = app.font.glyph(name); const nk = Object.keys(g2.layers).find((k) => !before.has(k)); if (!nk) return;
+  const empty = Object.keys(g2.layers).find((k) => k !== nk && g2.layers[k].meta && g2.layers[k].meta.kind === 'bracket' && g2.layers[k].meta.master === m && /\[\s*\]$/.test(k));
+  if (empty) { change('Master as Alternate', name, (gg) => { const E = clone(gg.layers[empty]); delete E.meta; E.anchors = E.anchors || []; gg.layers[m] = Object.assign(gg.layers[m], { paths: E.paths, components: E.components, anchors: E.anchors, width: E.width }); delete gg.layers[empty]; });
+    toast('“' + m + '” is now the alternate ' + layerLabel(g2, nk) + '; the “[]” drawing became the normal master drawing.', 'ok', 5000); }
+  else toast('The drawing of “' + m + '” is now the alternate ' + layerLabel(g2, nk) + '. Draw the normal shape on the master layer.', 'ok', 5000);
+  selectLayer(nk);
+}
 export function reinterpolateLayer(key) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); key = key || activeKey();
   if (isMasterKey(key)) { toast('Re-Interpolate works on intermediate, alternate and backup layers, not on masters.', 'info', 4000); return; }
@@ -341,7 +353,7 @@ function layerMenu(key, x, y) {
     { label: 'Duplicate', run: () => duplicateLayer(key) },
     '-',
     { label: 'Intermediate', checked: kind === 'brace', disabled: m || kind === 'brace' || kind === 'smart', run: () => convertLayer(key, 'brace') },
-    { label: 'Alternate', checked: kind === 'bracket', disabled: m || kind === 'bracket' || kind === 'smart', run: () => convertLayer(key, 'bracket') },
+    { label: 'Alternate', checked: kind === 'bracket', disabled: kind === 'bracket' || kind === 'smart', run: () => (m ? masterAsAlternate(key) : convertLayer(key, 'bracket')) },
     { label: 'Backup', checked: kind === 'backup', disabled: m || kind === 'backup' || kind === 'smart', run: () => convertLayer(key, 'backup') },
     '-',
     { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },

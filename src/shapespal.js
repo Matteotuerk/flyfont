@@ -27,13 +27,20 @@ export function moveShape(kind, from, to) {
   if (ok) { app.sel.clear(); select(kind, to, false); } return ok;
 }
 
+/* Glyphs: mehrere gewählte Formen wandern beim Ziehen gemeinsam (Reihenfolge untereinander bleibt) */
+export function moveShapes(kind, idx, to) {
+  idx = [...new Set(idx)].sort((a, b) => a - b); if (idx.length < 2) return moveShape(kind, idx[0], to); let ok = false, at = 0;
+  editLayer('Reorder Shapes', (L) => { const arr = kind === 'k' ? L.components : L.paths; if (idx.some((i) => !arr[i]) || to < 0 || to >= arr.length) return; const moving = idx.map((i) => arr[i]); const target = arr[to];
+    const rest = arr.filter((_, i) => !idx.includes(i)); let pos = target && !idx.includes(to) ? rest.indexOf(target) + (to > idx[0] ? 1 : 0) : Math.min(to, rest.length); rest.splice(pos, 0, ...moving); arr.splice(0, arr.length, ...rest); at = pos; ok = true; });
+  if (ok) { app.sel.clear(); idx.forEach((_, j) => select(kind, at + j, true)); } return ok;
+}
 export function initShapesPalette() {
   hooks.palettes.push(shapesPalette);
   const sb = document.getElementById('sidebar'); if (!sb) return;
   sb.addEventListener('click', (e) => { const r = e.target.closest('[data-shk]'); if (!r) return; select(r.dataset.shk, +r.dataset.shi, e.shiftKey); });
-  sb.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-shk]'); if (!r) return; dragFrom = { k: r.dataset.shk, i: +r.dataset.shi }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'shape'); } catch (er) { /* */ } });
+  sb.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-shk]'); if (!r) return; dragFrom = { k: r.dataset.shk, i: +r.dataset.shi, all: r.classList.contains('on') ? [...sb.querySelectorAll('.shRow.on[data-shk="' + r.dataset.shk + '"]')].map((x) => +x.dataset.shi) : null }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'shape'); } catch (er) { /* */ } });
   sb.addEventListener('dragover', (e) => { const r = e.target.closest('[data-shk]'); if (!r || !dragFrom || r.dataset.shk !== dragFrom.k) return; e.preventDefault(); sb.querySelectorAll('.shRow.drop').forEach((x) => x.classList.remove('drop')); r.classList.add('drop'); });
-  sb.addEventListener('drop', (e) => { const r = e.target.closest('[data-shk]'); const d = dragFrom; dragFrom = null; if (!r || !d || r.dataset.shk !== d.k) return; e.preventDefault(); moveShape(d.k, d.i, +r.dataset.shi); });
+  sb.addEventListener('drop', (e) => { const r = e.target.closest('[data-shk]'); const d = dragFrom; dragFrom = null; if (!r || !d || r.dataset.shk !== d.k) return; e.preventDefault(); if (d.all && d.all.length > 1) moveShapes(d.k, d.all, +r.dataset.shi); else moveShape(d.k, d.i, +r.dataset.shi); });
   sb.addEventListener('dragend', () => { dragFrom = null; sb.querySelectorAll('.shRow.drop').forEach((x) => x.classList.remove('drop')); });
-  window.__ffShapes = { moveShape };
+  window.__ffShapes = { moveShape, moveShapes };
 }

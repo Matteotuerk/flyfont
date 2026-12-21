@@ -18,7 +18,19 @@ export function fontPaletteHTML(pal, transform) {
   const n = sel().length;
   const head = '<div class="fpInfo muted">' + (n ? 'Applies to ' + n + ' selected glyph' + (n === 1 ? '' : 's') : 'Select glyphs in the grid') + '</div>' +
     '<label class="fpAll"><input type="checkbox" id="fpAll"' + (app.settings.fpAllMasters ? ' checked' : '') + '> All masters</label>';
-  return pal('transform', 'Transformations', head + transform);
+  return pal('layers', 'Layers', fontLayersHTML()) + pal('transform', 'Transformations', head + transform);
+}
+/* Glyphs: Ebenen-Palette auch in der Übersicht – Ebenen der gewählten Glyphe; Klick auf einen Master zeigt ihn im Raster, Auge = sichtbar im Hintergrund */
+const escP = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const EYE_S = '<svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true"><path d="M1.8 10 C4.2 5.6 7 4.2 10 4.2 C13 4.2 15.8 5.6 18.2 10 C15.8 14.4 13 15.8 10 15.8 C7 15.8 4.2 14.4 1.8 10 Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.8" fill="currentColor"/></svg>';
+function fontLayersHTML() {
+  const ns = sel(); if (ns.length !== 1) return '<div class="lyEmpty">' + (ns.length ? ns.length + ' glyphs selected.' : 'Select a glyph.') + '</div>';
+  const g = app.font.glyph(ns[0]); let h = '<div class="lyList fpLayers">';
+  app.font.masters.forEach((m, i) => { const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0;
+    h += '<div class="layerRow lyMaster' + (m === app.master ? ' on' : '') + '" data-flkey="' + escP(m) + '"><span class="dot"></span><span class="lyEye' + (L && L.visible ? ' on' : '') + '" data-fleye="' + escP(m) + '">' + EYE_S + '</span><span class="lyN">' + escP(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    for (const [k, X] of Object.entries(g.layers)) { if (!X || !X.meta || X.meta.master !== m) continue; const kind = X.meta.kind;
+      h += '<div class="layerRow lySub ' + kind + '" data-flkey="' + escP(k) + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '⇄', backup: '·' }[kind] || '·') + '</span><span class="lyEye' + (X.visible ? ' on' : '') + '" data-fleye="' + escP(k) + '">' + EYE_S + '</span><span class="lyN">' + escP(X.meta.name || k) + '</span></div>'; } });
+  return h + '</div>';
 }
 // Transformation (fn(p, origin, box)) auf die gewählten Glyphen; Ursprung je Glyphe aus ihrem Umriss
 export function transformFonts(label, fn, originOf) {
@@ -63,6 +75,11 @@ export function initFontPal() {
   const sb = document.getElementById('sidebar'), grip = document.getElementById('sideGrip'); if (!sb) return; const home = sb.parentNode;
   const place = () => { const fv = document.getElementById('fontView'); const want = isFont() ? fv : home; if (want && sb.parentNode !== want) { if (grip) want.appendChild(grip); want.appendChild(sb); } };
   onChange(place); setTimeout(place, 0);
+  sb.addEventListener('click', (e) => { if (!isFont()) return; const ey = e.target.closest('[data-fleye]'); const g = app.font.glyph(sel()[0]);
+    if (ey && g) { e.stopPropagation(); const k = ey.dataset.fleye; editFont('Layer Visibility', (f) => { const L = f.glyph(g.name).layers[k]; if (L) { if (L.visible) delete L.visible; else L.visible = true; } }); return; }
+    const r = e.target.closest('[data-flkey]'); if (!r || !g) return; const k = r.dataset.flkey; const m = app.font.masters.includes(k) ? k : (g.layers[k] && g.layers[k].meta && g.layers[k].meta.master);
+    const i = app.font.masters.indexOf(m); if (i >= 0) { const c = cmdById.get('master' + (i + 1)); if (c) c.run(); else { app.master = m; changed('master'); } }
+    if (!app.font.masters.includes(k)) { toast('Special layers are edited in the Edit view (double-click the glyph).', 'info', 2200); } });
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'fpAll') { app.settings.fpAllMasters = e.target.checked; changed('sel'); } }, true);
   setTimeout(() => {
     for (const id of ['flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', 'scaleDown', 'scaleUp', 'rotCcw', 'rotCw', 'slantLeft', 'slantRight', 'slantDown', 'slantUp']) { const x = cmdById.get(id); if (!x) continue; const en = x.enabled; x.enabled = () => (isFont() ? sel().length > 0 : (en ? en() : true)); }
