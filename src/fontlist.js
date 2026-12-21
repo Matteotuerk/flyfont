@@ -8,6 +8,7 @@ import { isAutoAligned } from './compview.js';
 import { glyphProps } from './extrametrics.js';
 import { predicateMatches, predicateError } from '../engine/predicate.js';
 import { isExported, setExported } from './model.js';
+import { staleSides } from './metrics.js';
 // Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
 export function nameCmp(a, b) {
   const ra = a.match(/\d+|\D+/g) || [], rb = b.match(/\d+|\D+/g) || [];
@@ -128,6 +129,7 @@ function onEdit(e) {
   if (k === 'export') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Export', (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; setExported(x, t.checked); } }); build(); return; }
   if (k === 'name') { if (v && v !== g.name) window.__ff.renameGlyph(g.name, v); build(); return; }
   if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); build(); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('Already used by “' + other.name + '”.', 'warn'); build(); return; } editFont('Unicode', () => { g.unicode = u; }); app.font.reindex(); build(); return; }
+  if ((k === 'leftGroup' || k === 'rightGroup') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Group names may only use A–Z, a–z, 0–9, underscore, period and hyphen.', 'warn'); build(); return; } /* Handbuch D31 */
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
   /* weitere Spalten: Produktionsname, Sortiername, Richtung, Tags (Komma), Komponenten (Namen mit Komma) */
   if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags' }[k]; let val = v;
@@ -179,11 +181,11 @@ export async function sortGlyphsDlg() {
 }
 
 // ================= Eigene Seitenleisten-Filter =================
-const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['unicodeVal', 'Unicode value'], ['production', 'Production name'], ['export', 'Exports'], ['color', 'Color label'], ['tags', 'Tags'], ['note', 'Note'],
+const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['unicodeVal', 'Unicode value'], ['production', 'Production name'], ['export', 'Exports'], ['color', 'Color label'], ['layerColor', 'Layer color label'], ['tags', 'Tags'], ['note', 'Note'],
   ['components', 'Has components'], ['containsComp', 'Contains component'], ['compCount', 'Count of components'], ['pathCount', 'Count of paths'], ['nodeCount', 'Count of nodes'], ['anchors', 'Has anchors'], ['anchorName', 'Has anchor named'], ['corners', 'Has corner components'],
-  ['hints', 'Has hints'], ['keys', 'Has metrics keys'], ['group', 'Kerning group'], ['hasGroups', 'Has kerning groups'], ['width', 'Width'], ['specialLayers', 'Has special layers'], ['annotations', 'Has annotations'], ['compatible', 'Master compatible'], ['empty', 'Is empty'], ['autoAligned', 'Is auto-aligned'], ['custom', 'Custom (expression)'], ['rules', 'Group of rules']];
+  ['hints', 'Has hints'], ['psHints', 'Has PostScript hints'], ['ttHints', 'Has TrueType hints'], ['keys', 'Has metrics keys'], ['keysSync', 'Metrics keys out of sync'], ['customInfo', 'Has custom glyph info'], ['hangulKey', 'Is Hangul key glyph'], ['group', 'Kerning group'], ['hasGroups', 'Has kerning groups'], ['width', 'Width'], ['specialLayers', 'Has special layers'], ['annotations', 'Has annotations'], ['compatible', 'Master compatible'], ['empty', 'Is empty'], ['autoAligned', 'Is auto-aligned'], ['custom', 'Custom (expression)'], ['rules', 'Group of rules']];
 const CNT = ['is', 'is not', 'is greater than', 'is less than'];
-const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], unicodeVal: ['is', 'begins with', 'in range'], production: ['contains', 'is'], export: ['yes', 'no'], color: ['is', 'none'], tags: ['contains', 'is empty'], note: ['contains', 'is empty'],
+const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], unicodeVal: ['is', 'begins with', 'in range'], production: ['contains', 'is'], export: ['yes', 'no'], color: ['is', 'none'], layerColor: ['is', 'none'], psHints: ['yes', 'no'], ttHints: ['yes', 'no'], keysSync: ['yes', 'no'], customInfo: ['yes', 'no'], hangulKey: ['yes', 'no'], tags: ['contains', 'is empty'], note: ['contains', 'is empty'],
   components: ['yes', 'no'], containsComp: ['is'], compCount: CNT, pathCount: CNT, nodeCount: CNT, anchors: ['yes', 'no'], anchorName: ['is'], corners: ['yes', 'no'], hints: ['yes', 'no'], keys: ['yes', 'no'], group: ['contains', 'is empty'], hasGroups: ['yes', 'no'], width: CNT, specialLayers: ['yes', 'no'], annotations: ['yes', 'no'], compatible: ['yes', 'no'], empty: ['yes', 'no'], autoAligned: ['yes', 'no'], custom: ['matches'], rules: ['all', 'any', 'none'] };
 export const tagsOf = (g) => { const t = g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
 const cmp = (n, op, v) => { const x = +v; return op === 'is' ? n === x : op === 'is not' ? n !== x : op === 'is greater than' ? n > x : n < x; };
@@ -200,6 +202,12 @@ function test(g, r) {
     case 'production': { const pn = (g.extra && g.extra.productionName) || info.production || g.name; return r.op === 'is' ? pn === v : pn.includes(v); }
     case 'export': return isExported(g) === yes;
     case 'color': { const c = g.extra && g.extra.color; if (r.op === 'none') return !c; const col = COLORS.find((x) => lc(x[1]) === lc(v) || x[0] === v); return !!c && !!col && col[0] === c; }
+    case 'layerColor': { const c = L.color; if (r.op === 'none') return c == null; const i = COLORS.findIndex((x) => lc(x[1]) === lc(v) || x[0] === v); return c != null && !Array.isArray(c) && +c === i; } /* Handbuch B174 */
+    case 'psHints': return Object.values(g.layers).some((Q) => (Q.hints || []).some((h) => !h.tt)) === yes; /* B169 */
+    case 'ttHints': return Object.values(g.layers).some((Q) => (Q.hints || []).some((h) => h.tt)) === yes;
+    case 'keysSync': return (!!(g.keys || Object.values(g.layers).some((Q) => Q && Q.keys)) && staleSides(app.font, g.name, app.master).length > 0) === yes; /* B173 */
+    case 'customInfo': { const x = g.extra || {}; return ['category', 'subCategory', 'case', 'script', 'productionName', 'direction', 'sortName'].some((k) => x[k] != null && x[k] !== '') === yes; } /* B171 */
+    case 'hangulKey': { const u = g.unicode; const jamo = u != null && ((u >= 0x1100 && u <= 0x11ff) || (u >= 0x3130 && u <= 0x318f) || (u >= 0xa960 && u <= 0xa97f) || (u >= 0xd7b0 && u <= 0xd7ff)); return (jamo || /^uni(11|31[3-8]|A96|D7[B-F])[0-9A-F]{2}(\.|$)/i.test(g.name)) === yes; } /* B175: Jamo-Bausteine, aus denen Silben zusammengesetzt werden */
     case 'tags': { const t = tagsOf(g); return r.op === 'is empty' ? !t.length : t.some((x) => lc(x).includes(lc(v))); }
     case 'note': { const n = (g.extra && g.extra.note) || ''; return r.op === 'is empty' ? !n : n.includes(v); }
     case 'components': return Object.values(g.layers).some((Q) => Q.components && Q.components.length) === yes;

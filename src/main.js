@@ -190,9 +190,10 @@ window.addEventListener('ff-context', (e) => {
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
-  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : null;
+  const fontLC = d.where === 'font' && d.alt && gn.length; /* Handbuch B103: Alt+Rechtsklick in der Übersicht = Ebenenfarbe (aktueller Master) der gewählten Glyphen */
+  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : fontLC ? app.font.layer(gn[0], app.master) : null;
   if (LC) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
-    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(fontLC ? () => editFont('Layer Color', (f) => { for (const n of gn) { const L = f.glyph(n) && f.glyph(n).layers[app.master]; if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : () => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
       h += '<button data-fn="' + i + '" data-ctx-lcolor="' + (idx ?? '') + '" class="' + (cur === idx ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; });
     pop.insertAdjacentHTML('beforeend', h + '</div>'); }
   if (gn.length && !LC) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
@@ -785,7 +786,13 @@ async function deleteGlyphs() {
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
   let dec = false; const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
   if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing. “Decompose” turns them into outlines first.</p>', [{ label: 'Cancel' }, { label: 'Decompose', value: 'dec' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok' && r !== 'dec') return; dec = r === 'dec'; }
-  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); for (const n of names) f.removeGlyph(n); });
+  /* Handbuch B92: Metrik-Schlüssel anderer Glyphen, die auf die gelöschten verweisen, auflösen (Wert bleibt, Schlüssel fällt weg) */
+  const refRe = new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.])');
+  const keyHit = (K) => K && Object.values(K).some((v) => typeof v === 'string' && refRe.test(v.replace(/^=+\|?/, ' ')));
+  const keyUsers = app.font.glyphs.filter((g) => !names.includes(g.name) && (keyHit(g.keys) || Object.values(g.layers).some((L) => keyHit(L.keys)))).map((g) => g.name);
+  let resolve = false; if (keyUsers.length) { const r = await dialog('Linked metrics keys', '<p>' + keyUsers.length + ' glyph(s) use the removed glyph(s) in a metrics key: <b>' + esc(keyUsers.slice(0, 8).join(', ')) + '</b>. “Resolve Keys” keeps their current values and removes those keys.</p>', [{ label: 'Cancel' }, { label: 'Keep Keys', value: 'keep' }, { label: 'Resolve Keys', primary: true, value: 'res' }]); if (r !== 'keep' && r !== 'res') return; resolve = r === 'res'; }
+  const dropKeys = (K) => { if (!K) return; for (const k of Object.keys(K)) if (typeof K[k] === 'string' && refRe.test(K[k].replace(/^=+\|?/, ' '))) delete K[k]; };
+  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); if (resolve) for (const n of keyUsers) { const g = f.glyph(n); if (!g) continue; dropKeys(g.keys); for (const L of Object.values(g.layers)) dropKeys(L.keys); } for (const n of names) f.removeGlyph(n); });
   app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
 }
 function stepGlyph(d, filtered) {

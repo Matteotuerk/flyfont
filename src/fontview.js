@@ -140,6 +140,8 @@ export function draw() {
     const g = list[k]; const r = cellRect(k); const sel = app.fontSel.has(g.name); const col = colorOf(g);
     ctx.fillStyle = sel ? '#e3ecfb' : '#fff'; ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
     if (col) { ctx.globalAlpha = sel ? 0.18 : 0.26; ctx.fillStyle = col[2]; ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2); ctx.globalAlpha = 1; }
+    { const LCc = g.layers[app.master] && g.layers[app.master].color; const lc = LCc == null ? null : Array.isArray(LCc) ? 'rgba(' + LCc.slice(0, 3).join(',') + ',1)' : (COLORS[+LCc] || [])[2]; /* Handbuch B67: Ebenenfarbe in der rechten Zellhälfte */
+      if (lc) { ctx.globalAlpha = sel ? 0.18 : 0.26; ctx.fillStyle = lc; ctx.fillRect(r.x + r.w / 2, r.y + 1, r.w / 2 - 1, r.h - 2); ctx.globalAlpha = 1; } }
     if (g.missing) ctx.setLineDash([3, 3]);
     ctx.strokeStyle = sel ? '#2f6fdf' : g.missing ? '#c0c6d1' : '#d7e0f0'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(r.x) + 0.5, Math.round(r.y) + 0.5, Math.round(r.w) - 1, r.h - 1); ctx.setLineDash([]);
     // Glyphe
@@ -251,12 +253,14 @@ function bindInfo(box, gs, miss) {
     const k = t.dataset.gi; if (!k) return; const v = t.value.trim();
     if (gs.length > 1) { // Mehrfachauswahl: Gruppen und Metriken (auch Schlüssel wie =O) für alle
       if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
+      if ((k === 'leftGroup' || k === 'rightGroup') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Group names may only use A–Z, a–z, 0–9, underscore, period and hyphen.', 'warn'); renderInfo(true); return; } /* Handbuch D31 */
       if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { for (const g of gs) { if (v) g[k] = v; else delete g[k]; } }); renderInfo(true); return; }
       if ((k === 'lsb' || k === 'rsb' || k === 'width') && v !== '') { editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => { for (const g of gs) applyMetricInput(f, g.name, app.master, k, v); }); draw(); }
       renderInfo(true); return; }
     const g = gs[0];
     if (k === 'name') { if (v && v !== g.name) { window.__ff.renameGlyph(g.name, v); app.fontSel = new Set([v]); refresh(); } return; }
     if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u < 0 || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); renderInfo(true); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('U+' + v.toUpperCase() + ' is already used by “' + other.name + '”.', 'err'); renderInfo(true); return; } editFont('Unicode', () => { g.unicode = u; }); refresh(); return; }
+    if ((k === 'leftGroup' || k === 'rightGroup') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Group names may only use A–Z, a–z, 0–9, underscore, period and hyphen.', 'warn'); renderInfo(true); return; } /* Handbuch D31 */
     if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { g[k] = v; }); renderInfo(true); return; }
     if (['productionName', 'script', 'category', 'subCategory', 'case'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }

@@ -152,3 +152,7 @@
 .hoiBox input { width: 54px; } .hoiBox select { flex: 1; }
 .hoiBox .hoiHint { color: #5a6b86; max-width: 230px; line-height: 1.35; }
 .hoiBox canvas { display: block; margin-top: 6px; }
+/* Kerning-Fenster: Suchoptionen (D37) */
+.kfSearch { display: flex; gap: 4px; align-items: center; } .kfSearch input { flex: 1; }
+.kfOpt { border: 1px solid #d5e2f7; background: #fff; border-radius: 6px; height: 26px; min-width: 26px; color: #4a5b78; cursor: pointer; }
+.kfOpt.on { background: #e3ecfb; color: #2f6fdf; border-color: #9fbdf0; }
