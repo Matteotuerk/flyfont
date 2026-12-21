@@ -49,6 +49,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await setF('leftGroup', 'H'); ok(await p.evaluate((s) => s.every((n) => window.__ff.app.font.glyph(n).leftGroup === 'H'), sel2), 'Left Group für alle gewählten');
   ok(await p.evaluate(() => document.querySelector('[data-gi="leftGroup"]').value === 'H'), 'gemeinsame Gruppe wird angezeigt');
   await setF('lsb', '40'); ok(await p.evaluate((s) => s.every((n) => { const f = window.__ff.app.font, m = window.__ff.app.master; const b = f.bounds(n, m); return !b || Math.abs(b.xMin - 40) < 0.01; }), sel2), 'LSB 40 für alle gewählten');
+  // Languages: weitere Schriftsysteme erscheinen, sobald die Schrift Zeichen davon hat
+  ok(await p.evaluate(() => !document.querySelector('[data-cat="lang:Greek"]')), 'ohne griechische Zeichen kein Greek in der Seitenleiste');
+  await p.evaluate(() => { window.__ff.addGlyphsFrom('alpha beta Alpha'); window.__ff.changed('font'); }); await sleep(200);
+  ok(await p.evaluate(() => { const b = document.querySelector('[data-cat="lang:Greek/basic"]'); return !!document.querySelector('[data-cat="lang:Greek"]') && b && /^3\//.test(b.querySelector('b').textContent) && !document.querySelector('[data-cat="lang:Cyrillic"]'); }), 'Greek › Basic mit Zähler 3/…, Cyrillic bleibt ausgeblendet');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

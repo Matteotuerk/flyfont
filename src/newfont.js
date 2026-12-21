@@ -29,11 +29,8 @@ export const SCRIPTS = [
     ['ipa', 'IPA', latinSub('ipa')],
     ['roman', 'Romanization', both('āīūṛṝḷḹēōṃḥṅñṭḍṇśṣǎěǐǒǔ')],
   ] },
-  { id: 'greek', label: 'Greek', sample: 'Ωω', regions: [['basic', 'Basic', R(0x391, 0x3a1) + R(0x3a3, 0x3a9) + R(0x3b1, 0x3c9) + 'ΆΈΉΊΌΎΏάέήίόύώϊϋΐΰΪΫ;·'], ['polytonic', 'Polytonic', R(0x1f00, 0x1f15) + R(0x1f18, 0x1f1d) + R(0x1f20, 0x1f45) + R(0x1f48, 0x1f4d) + R(0x1f50, 0x1f57) + R(0x1f60, 0x1f7d) + R(0x1f80, 0x1fb4)]] },
-  { id: 'cyrillic', label: 'Cyrillic', sample: 'Жж', regions: [['basic', 'Basic (Russian)', R(0x410, 0x44f) + 'Ёё№'], ['eastern', 'Ukrainian, Belarusian', 'ЄєІіЇїҐґЎў'], ['western', 'Serbian, Macedonian', 'ЂђЈјЉљЊњЋћЏџЃѓЌќЅѕ'], ['asian', 'Central Asian', 'ҒғҚқҢңҮүҰұҲҳӘәӨөҺһЁё']] },
-  { id: 'armenian', label: 'Armenian', sample: 'Աա', regions: [['basic', 'Basic', R(0x531, 0x556) + R(0x561, 0x587) + '։']] },
-  { id: 'georgian', label: 'Georgian', sample: 'ა', regions: [['basic', 'Basic (Mkhedruli)', R(0x10d0, 0x10f0)]] },
-  { id: 'hebrew', label: 'Hebrew', sample: 'א', regions: [['basic', 'Basic', R(0x5d0, 0x5ea) + '־׳״']] },
+  // weitere Schriftsysteme: dieselben Gruppen wie in der Seitenleiste (Languages)
+  ...LANGS.slice(1).map((L) => ({ id: L.id.toLowerCase(), label: L.label, sample: L.sample, regions: L.sub.map((x) => [x.id, x.label, x.chars]) })),
 ];
 let state = null;
 export async function newFromGlyphSets() {
