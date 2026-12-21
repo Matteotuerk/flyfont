@@ -46,5 +46,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   L = await LA(); const q = L.paths[0] && L.paths[0].pts[1];
   if (q) { const lo = Math.hypot(q.r[0] - q.a[0], q.r[1] - q.a[1]), li = Math.hypot(q.l[0] - q.a[0], q.l[1] - q.a[1]); const col = Math.abs((q.r[0] - q.a[0]) * (q.l[1] - q.a[1]) - (q.r[1] - q.a[1]) * (q.l[0] - q.a[0])) < 1;
     chk(Math.abs(lo - 200) < 6 && Math.abs(li - 100) < 6 && col, 'Strg: nächster Griff ' + Math.round(lo) + ', voriger bleibt ' + Math.round(li) + ', in einer Linie'); } else chk(false, 'Pen-Punkt fehlt');
+  // Align Selection: ein Punkt springt auf den nächsten Hintergrundpunkt; Punkt + Komponente = Komponente an den Punkt
+  await p.evaluate(() => { const a = window.__ff.app; window.__ff.setTool('select'); const L = a.font.layer('A', a.master); L.paths = [{ closed: false, pts: [{ a: [100, 100], l: [100, 100], r: [100, 100] }, { a: [300, 300], l: [300, 300], r: [300, 300] }] }]; L.background = { paths: [{ closed: false, pts: [{ a: [107, 95], l: [107, 95], r: [107, 95] }, { a: [500, 500], l: [500, 500], r: [500, 500] }] }], components: [], anchors: [] }; L.components = [{ ref: 'dieresis', x: 0, y: 0 }]; a.sel = new Set(['n:0:0']); window.__ff.changed('layer'); }); await sleep(100);
+  await p.evaluate(() => window.__ff.runCmd('alignSel')); await sleep(100);
+  L = await LA(); chk(L.paths[0].pts[0].a[0] === 107 && L.paths[0].pts[0].a[1] === 95, 'ein Punkt springt auf den Hintergrundpunkt');
+  await p.evaluate(() => { window.__ff.app.sel = new Set(['n:0:1', 'k:0']); }); await p.evaluate(() => window.__ff.runCmd('alignSel')); await sleep(100);
+  L = await LA(); chk(L.components[0].x === 300 && L.components[0].y === 300, 'Komponente mit Ursprung auf den Punkt');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
 })();

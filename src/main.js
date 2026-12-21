@@ -1286,7 +1286,14 @@ function addStemHint(horiz) {
 function resetAnchors() { editLayer('Reset Anchors', (L) => { L.anchors = []; }); autoAnchors(); }
 // ---- Path ----
 function roundCoords() { editLayer('Round Coordinates', (L) => { for (const P of L.paths) for (const q of P.pts) for (const k of ['a', 'l', 'r']) q[k] = [Math.round(q[k][0]), Math.round(q[k][1])]; for (const a of L.anchors) { a.x = Math.round(a.x); a.y = Math.round(a.y); } }); }
-function alignSelection() { const si = selectionInfo(); if (!si) return; align(si.x1 - si.x0 < si.y1 - si.y0 ? 'cx' : 'cy'); }
+function alignSelection() {
+  /* wie Glyphs: ein einzelner Punkt springt auf den nächsten Hintergrundpunkt; ein Punkt + eine Komponente: Komponente mit ihrem Ursprung auf den Punkt */
+  { const L = activeLayer(); const ns = selNodes(); const ks = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]); const hs = [...app.sel].some((k) => k[0] === 'h' || k[0] === 'a');
+    if (L && ns.length === 1 && !hs && ks.length === 1) { const q = L.paths[ns[0][0]].pts[ns[0][1]].a; editLayer('Align Component', (L2) => { const c = L2.components[ks[0]]; c.x = q[0]; c.y = q[1]; }); return; }
+    if (L && ns.length === 1 && !hs && !ks.length) { const bg = (L.background && L.background.paths) || []; const q = L.paths[ns[0][0]].pts[ns[0][1]].a; let best = null, bd = Infinity; for (const P of bg) for (const r of P.pts) { const d = Math.hypot(r.a[0] - q[0], r.a[1] - q[1]); if (d < bd) { bd = d; best = r.a; } }
+      if (!best) return toast('Align Selection with one point: the point jumps to the nearest point in the background – this glyph has no background yet.', 'info', 3000);
+      const dx = best[0] - q[0], dy = best[1] - q[1]; editLayer('Align to Background', (L2) => { const r = L2.paths[ns[0][0]].pts[ns[0][1]]; for (const k of ['a', 'l', 'r']) r[k] = [r[k][0] + dx, r[k][1] + dy]; }); return; } }
+  const si = selectionInfo(); if (!si) return; align(si.x1 - si.x0 < si.y1 - si.y0 ? 'cx' : 'cy'); }
 const closedTabs = []; /* zuletzt geschlossene Tabs (Strg+Alt+Umschalt+W holt sie zurück) */
 function closeTab(i) { if (app.tabs[i].type === 'font') return; closedTabs.push(JSON.parse(JSON.stringify(app.tabs[i]))); if (closedTabs.length > 20) closedTabs.shift(); app.tabs.splice(i, 1); showTab(Math.min(i, app.tabs.length - 1) === 0 && app.tabs.length > 1 ? Math.min(i, app.tabs.length - 1) : Math.max(0, i - 1)); }
 async function showShortcuts() {
