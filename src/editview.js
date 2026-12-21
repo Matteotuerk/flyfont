@@ -55,7 +55,7 @@ export function initEditView() {
     const inp = document.getElementById('mb_' + k);
     inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { inp.blur(); } if (e.key === 'Escape') { inp.value = ''; inp.blur(); } });
     inp.addEventListener('change', () => { setMetric(k, inp.value); });
-    inp.addEventListener('focus', () => inp.select());
+    inp.addEventListener('focus', () => inp.select()); inp.addEventListener('blur', () => setTimeout(draw, 0)); // danach „Schlüssel (Ergebnis)“ zeigen
   }
 }
 export const isVisible = () => curTab() && curTab().type === 'edit';
@@ -395,7 +395,7 @@ function placeMetricBox(act, preview) {
   box.hidden = false; box.style.left = Math.round(Math.max(x0, x1 - Math.max(x1 - x0, 190)) + (x1 - x0) / 2) + 'px'; box.style.top = Math.round(y) + 'px';
   box.style.width = Math.max(190, x1 - x0) + 'px';
   const b = app.font.bounds(act.name, app.master); const g = app.font.glyph(act.name);
-  const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : fmt(val); el.classList.toggle('key', !!key); el.title = key ? 'Metrics key ' + key : ''; };
+  const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : key ? key + ' (' + fmt(val) + ')' : fmt(val); /* wie Glyphs: „=H/4 (25)“ */ el.classList.toggle('key', !!key); el.title = key ? 'Metrics key ' + key : ''; };
   const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
@@ -412,7 +412,7 @@ export function applyMetricInput(f, name, master, k, raw) {
 export { shownKey };
 export function setMetric(k, raw) {
   const name = activeGlyphName(); if (!name) return;
-  const val = String(raw).trim(); if (val === '') { changed('layer'); return; }
+  const val = String(raw).replace(/\s*\([^)]*\)\s*$/, '').trim(); if (val === '') { changed('layer'); return; } /* „=n (100)“: Ergebnis in Klammern ignorieren */
   editLayer('Change Metrics', (L) => {
     const g = app.font.glyph(name);
     const r = evalMetric(app.font, name, app.master, k, val);
