@@ -106,6 +106,8 @@ const CP = [
   { n: 'Remove Glyphs', d: 'Glyph names that are left out on export.', t: 'list' },
   { n: 'Keep Glyphs', d: 'Only these glyphs are exported.', t: 'list' },
   { n: 'Decompose Glyphs', d: 'These glyphs are decomposed on export.', t: 'list' },
+  { n: 'Keep Overlapping Components', d: 'In TrueType files, glyphs made of overlapping components stay composites instead of being decomposed and merged.', t: 'bool' },
+  { n: 'Keep Transformed Components', d: 'In TrueType files, scaled, rotated or slanted components stay components instead of being decomposed.', t: 'bool' },
   { n: 'Rename Glyphs', d: 'Swap glyphs on export, e.g. "a=a.ss01".', t: 'list' },
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'CJK Grid', d: 'Divides the em box into this many rows and columns in the Edit view (CJK, Hangeul).', t: 'num' },
@@ -184,7 +186,9 @@ const CPI = [
   ['Export vmtx Table', 'Writes (on) or removes (off) vertical metrics in this instance.', 'bool'],
   ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
   ['Keep Glyphs', 'Only these glyphs are exported.', 'list'],
-  ['Decompose Glyphs', 'These glyphs are decomposed on export. (Ductus writes all glyphs as outlines anyway.)', 'list'],
+  ['Decompose Glyphs', 'These glyphs are decomposed on export (TrueType files otherwise keep glyphs made only of components as composites).', 'list'],
+  ['Keep Overlapping Components', 'In TrueType files, glyphs made of overlapping components stay composites.', 'bool'],
+  ['Keep Transformed Components', 'In TrueType files, scaled, rotated or slanted components stay components.', 'bool'],
   ['Reencode Glyphs', 'Give glyphs other Unicode values in this instance, e.g. "a.ss01=0061".', 'list'],
   ['Remove Features', 'Feature tags left out of this instance, e.g. "liga, dlig". Automatic code for them is not generated.', 'list'],
   ['Replace Feature', 'New code for a feature: the tag, a semicolon, then the code, e.g. "liga; sub f i by fi;".', 'str'],
@@ -246,7 +250,7 @@ for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK 
 let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
 function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
-{ const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (Ductus writes all glyphs as outlines anyway.)'; }
+{ const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (TrueType files otherwise keep glyphs made only of components as composites.)'; }
 const cpOf = (n) => cpListOf().find((c) => c.n === n) || CP.concat(CPM, CPI).find((c) => c.n === n); /* Parameter aus einer anderen Ebene (z. B. Instanz-Parameter in der Schrift) bleiben erklärt */
 function cpRows(p0) {
   const rows = []; const p = cpOwner(p0) || {};

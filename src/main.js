@@ -39,6 +39,7 @@ import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
 import { compAnchors, placeOn, isAutoAligned } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
+import { initHOI, HOI_TOOL, HOI_ICON } from './hoi.js';
 import { initScaler } from './scaler.js';
 import { initAngled } from './angledhandles.js';
 import { initTTTool, TT_TOOL, TT_ICON } from './ttinstrtool.js';
@@ -88,7 +89,7 @@ const TOOLS = [
   { id: 'annotate', label: 'Annotation (Text, Arrow, Circle, Plus, Minus)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
   { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
-TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr = TT_ICON; // eigenes Werkzeug am Ende (hinttool.js)
+TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr = TT_ICON; TOOLS.push(HOI_TOOL); ICON.hoi = HOI_ICON; // eigenes Werkzeug am Ende (hinttool.js)
 function renderTools() {
   $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (app.tool === t.id ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + ICON[t.id] + '</button>').join('');
   $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
@@ -1529,7 +1530,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }
