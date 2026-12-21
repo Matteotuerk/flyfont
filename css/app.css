@@ -573,6 +573,10 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .pfColors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 4px 0 8px; font-size: 13px; }
 .pfColors label { display: flex; align-items: center; gap: 8px; }
 .pfColors input[type=color] { width: 28px; height: 20px; padding: 0; border: 1px solid var(--line, #d6deea); border-radius: 4px; background: #fff; }
+.pfFilt { display: inline-flex; gap: 2px; background: #eef3fb; border-radius: 6px; padding: 2px; }
+.pfFilt button { border: 0; background: transparent; font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 4px; color: inherit; }
+.pfFilt button.on { background: #fff; box-shadow: 0 0 0 1px #d6deea; }
+.pfGrp { cursor: default; user-select: none; } .pfGrp::before { content: '▾'; display: inline-block; width: 14px; color: var(--mut); } .pfGrp.closed::before { content: '▸'; }
 /* Edit view scrollbars (editscroll.js): thin and light */
 #editWrap .evScroll { position: absolute; z-index: 3; background: transparent; }
 #editWrap .evScroll.h { left: 0; right: 10px; bottom: 0; height: 8px; }
