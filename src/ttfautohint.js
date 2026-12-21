@@ -6,6 +6,7 @@ import { exportFonts } from './io.js';
 import { makeWOFF } from '../engine/fontbuilder.js';
 import { dialog } from './main.js';
 import { sbixPostExport } from './sbix.js';
+import { instructTTF } from './ttinstruct.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -57,7 +58,17 @@ export async function ttfaRun(bytes, opts) {
 }
 
 // Nach dem Export: statische TrueType-Dateien (auch WOFF) hinten
-export async function postExport(res, opts) { return sbixPostExport(await ttfaPost(res, opts), opts); }
+export async function postExport(res, opts) { return sbixPostExport(manualTT(await ttfaPost(res, opts), opts), opts); }
+// Eigene TrueType-Anweisungen (Path › Add TrueType Stem/Align), wenn ttfautohint nicht gelaufen ist
+function manualTT(res, opts) {
+  if (res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
+  if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
+  const master = opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name) ? opts.instances[0].name : app.font.masters[0];
+  let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
+  const done = new Map(); for (const f of ttfs) { const r = instructTTF(f.data, master); (res.warnings = res.warnings || []).push(...(r.warnings || [])); if (r.n) done.set(f.name.replace(/\.ttf$/i, ''), r.bytes); res.ttInstructed = (res.ttInstructed || 0) + r.n; }
+  for (const f of res.files) { const h = done.get(f.name.replace(/\.(ttf|woff)$/i, '')); if (!h) continue; if (/\.ttf$/i.test(f.name)) f.data = h; else if (/\.woff$/i.test(f.name)) f.data = makeWOFF(h); }
+  return res;
+}
 async function ttfaPost(res, opts) {
   const p = app.font.project; if (!p.ttfAutohint || opts.autohint === false || opts.variable || !(opts.ttf || opts.woff)) return res;
   if (!ttfaAvailable()) { (res.warnings = res.warnings || []).push('TrueType autohinting needs the Ductus Windows app with ttfautohint installed; files were exported without it.'); return res; }
