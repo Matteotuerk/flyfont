@@ -224,15 +224,16 @@ function drawGhost(it, T) {
   const g = app.font.glyph(it.name); if (!g || g.unicode == null || g.unicode <= 32) return;
   const p = P(); const a = T([it.w / 2, 0]); const hpx = (T([0, 0])[1] - T([0, p.capHeight])[1]);
   ctx.fillStyle = '#d8dee8'; ctx.font = Math.round(hpx * 1.38) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  try { ctx.fillText(String.fromCodePoint(g.unicode), a[0], a[1]); } catch (e) { /* */ }
+  withSlant(ctx, a[0], a[1], () => { try { ctx.fillText(String.fromCodePoint(g.unicode), a[0], a[1]); } catch (e) { /* */ } });
 }
 function drawActive(it, T) {
   const LF = app.font.layer(it.name, activeKey()) || app.font.layer(it.name, app.master); const L = activeLayer() || LF; const p = P(); const v = V();
   // Glyphenkasten
   const a = T([0, p.ascender]), b = T([LF.width, p.descender]);
+  if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
   ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
-  for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke();
+  for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke(); }
   runHooks(evHooks.activeUnder, ctx, it, T, L);
   if (!L.paths.length && !L.components.length) drawGhost(it, T);
   // Hintergrund bzw. Vordergrund als Hilfe dahinter
@@ -293,7 +294,7 @@ function drawActive(it, T) {
     ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke();
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
-  const SH = app.settings.showHandles !== false;
+  const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
   if (SH) L.paths.forEach((Pp) => Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) { const A = T(q.a), B = T(q[s]); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); }
@@ -322,14 +323,14 @@ function drawActive(it, T) {
         const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   // Knoten
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
+  if (nodesFg()) L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = on ? 4.5 : 3.8; ctx.beginPath();
     if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2);
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
-    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) { ctx.beginPath(); ctx.arc(A[0], A[1], r + 3, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke(); }
+    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) openEndMark(ctx, Pp, i, T, col, r);
   }));
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
@@ -381,6 +382,7 @@ function startMark(Pp, T, col) {
 function handleVisible(Pp, i, s) { if (Pp.closed) return true; return !(i === 0 && s === 'l') && !(i === Pp.pts.length - 1 && s === 'r'); }
 function compPaths(c) { const { compMatrix, transformPath } = MODEL; const t = compMatrix(c); return (app.font.smartPaths(c, app.master) || app.font.flatPaths(c.ref, app.master)).map((Pp) => transformPath(Pp, t)); }
 import * as MODEL from './model.js';
+import { nodesFg, openEndMark, italicAngle, drawItalicFrame, withSlant } from './nodeview.js';
 
 // ---------- Maße unter der Glyphe ----------
 function placeMetricBox(act, preview) {
