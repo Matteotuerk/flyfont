@@ -363,6 +363,7 @@ function drawActive(it, T) {
         const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   /* gesperrte Pfade: Schloss am Startpunkt; außerhalb des Fokus: blass überdeckt */
+  { const g0 = app.font.glyph(it.name); if (g0 && g0.extra && +g0.extra.locked) { /* Handbuch: gesperrte Glyphe zeigt ein Schloss oben rechts */ const pr = P(); const S = T([L.width, pr.ascender]); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.3; const x = S[0] - 14, y = S[1] + 6; ctx.beginPath(); ctx.arc(x + 5, y + 4, 3.2, Math.PI, 0); ctx.stroke(); ctx.fillRect(x, y + 4, 10, 8); ctx.strokeRect(x + 0.5, y + 4.5, 10, 8); ctx.restore(); } }
   L.paths.forEach((Pp, ci) => { if (!Pp.pts.length || !pathOff(Pp, ci)) return; if (Pp.locked) { const q = T(Pp.pts[0].a); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(q[0] - 4.5, q[1] - 1, 9, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(q[0], q[1] - 1, 3, Math.PI, 0); ctx.stroke(); ctx.restore(); }
     else { ctx.save(); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); } });
   // Knoten
@@ -590,6 +591,7 @@ function onDbl(e) {
   if (app.tool !== 'select' && app.tool !== 'draw') return;
   const p = local(e); const h = hit(p);
   if (app.tool === 'draw' && !(h && h.type === 'node')) return;
+  if (h && h.type === 'node' && e.altKey && !e.shiftKey) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); editLayer('Toggle Smooth', (L2) => { const q = L2.paths[h.ci] && L2.paths[h.ci].pts[h.i]; if (q) q.smooth = !q.smooth; }); return; } /* Handbuch: Alt+Doppelklick schaltet Ecke/Rund, ohne den Umriss zu ändern */
   if (h && h.type === 'node') { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); runCmd(e.shiftKey ? 'superSmooth' : 'toggleSmooth'); return; } // Doppelklick auf Punkt: Ecke ↔ Rundung (Umschalt: Super Smooth)
   if (h && (h.type === 'seg' || h.type === 'path')) { // ganzen Pfad wählen
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
