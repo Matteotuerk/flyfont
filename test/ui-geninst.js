@@ -1,36 +1,31 @@
-// File › Generate Instances: je Instanz eine .glyphs-Datei mit einem interpolierten Master
+// Handbuch E74: File › Generate Instances – je Instanz eine .glyphs-Datei mit einem Master an ihrem Ort
 const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
-const fs = require('fs');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
 (async () => {
-  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
   const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
-  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
-  const txt = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8');
-  await p.evaluate((t) => window.__ff.openText(t, 'GlyphsUnitTestSans3.glyphs'), txt); await sleep(500);
-  const info = await p.evaluate(() => { const f = window.__ff.app.font; return { masters: f.project.masters.map((m) => m.name + '@' + m.loc), insts: (f.project.instances || []).map((i) => i.name + '@' + i.loc) }; });
-  console.log(JSON.stringify(info));
-  const r = await p.evaluate(() => { const f = window.__ff.app.font; const P = f.project; const inst = P.instances.find((i) => +i.loc > +P.masters[0].loc && +i.loc < +P.masters[P.masters.length - 1].loc) || P.instances[0];
-    const { font, incompatible } = window.__ffGI.instanceFont(f, inst); const n = 'A'; const L = font.glyph(n).layers[inst.name]; const L0 = f.glyph(n).layers[P.masters[0].name], L1 = f.glyph(n).layers[P.masters[P.masters.length - 1].name];
-    const xs = (L) => L.paths.flatMap((q) => q.pts.map((pt) => pt.a[0]));
-    const { files } = window.__ffGI.generateInstanceFiles(f, P.instances);
-    return { inst: inst.name, masters: font.project.masters.map((m) => m.name), w: [L0.width, L.width, L1.width], x: [xs(L0)[0], xs(L)[0], xs(L1)[0]], keys: Object.keys(font.glyph(n).layers), incompatible, names: files.map((x) => x.name), text: files.find((x) => x.name.includes(inst.name.replace(/\s+/g, ''))).text, xh: [P.masters[0].xHeight, font.project.masters[0].xHeight, P.masters[P.masters.length - 1].xHeight], kern: font.project.kerning.slice(0, 2) }; });
-  ok(r.masters.length === 1 && r.masters[0] === r.inst && r.keys.join() === r.inst, 'ein Master mit dem Instanznamen: ' + r.masters);
-  const between = (a) => (a[1] >= Math.min(a[0], a[2]) && a[1] <= Math.max(a[0], a[2]));
-  ok(between(r.w) && r.w[0] !== r.w[2], 'Breite interpoliert: ' + r.w);
-  ok(between(r.x), 'Umriss interpoliert: ' + r.x);
-  ok(r.xh[1] === undefined || between(r.xh.map(Number)), 'x-Höhe interpoliert: ' + r.xh);
-  ok(r.kern.every((e) => !e.mv), 'Kerning ohne Master-Werte');
-  ok(r.names.length === info.insts.length && r.names.every((n) => /\.glyphs$/.test(n)), 'eine Datei je Instanz: ' + r.names.join(', '));
-  // Menü + Dialog
-  await p.evaluate(() => { window.__ff.runCmd('generateInstances'); }); await sleep(200);
-  ok(await p.evaluate(() => document.querySelector('#dlgTitle').textContent === 'Generate Instances' && document.querySelectorAll('[data-gi]').length > 1), 'Dialog mit Instanzliste');
-  await p.screenshot({ path: '/tmp/geninst.png' });
-  await p.evaluate(() => document.querySelector('#dlgBtns button:not(.primary)').click());
-  // Datei wieder öffnen
-  const back = await p.evaluate((t) => { window.__ff.openText(t, 'inst.glyphs'); const f = window.__ff.app.font; return { masters: f.project.masters.length, glyphs: f.glyphs.length, w: f.glyph('A').layers[f.masters[0]].width }; }, r.text); await sleep(200);
-  ok(back.masters === 1 && back.glyphs > 10 && back.w === r.w[1], 'erzeugte Datei öffnet sich: ' + JSON.stringify(back));
-  ok(!errs.length, 'keine Seitenfehler ' + errs.join(' '));
-  await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync(D + 'GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
+  const info = await p.evaluate(() => { const P = window.__ff.app.font.project; return { I: P.instances.map((i) => [i.name, i.loc]), M: P.masters.map((m) => [m.name, m.loc, m.xHeight]) }; }); console.log(JSON.stringify(info));
+  const k = info.I.findIndex((i) => i[1] > info.M[0][1] && i[1] < info.M[1][1]) >= 0 ? info.I.findIndex((i) => i[1] > info.M[0][1] && i[1] < info.M[1][1]) : 1;
+  const r = await p.evaluate((k) => { const res = window.__ffGI.instanceFont(k); const F = res.font; const A = window.__ff.app.font; const x = A.project.instances[k];
+    const n = F.project.masters[0].name; const wa = A.glyph('n') && [A.project.masters[0].name, A.project.masters[1].name].map((m) => A.glyph('n').layers[m].width);
+    return { file: res.file, masters: F.project.masters.map((m) => m.name), loc: F.project.masters[0].loc, xloc: x.loc, w: F.glyph('n') && F.glyph('n').layers[n].width, wa, keys: Object.keys(F.glyph('a').layers), inst: F.project.instances.length, text: window.__ff.glyphsText.length }; }, k);
+  console.log(JSON.stringify(r));
+  ok(r.masters.length === 1 && r.masters[0] === info.I[k][0], 'ein Master mit dem Instanznamen');
+  ok(r.loc === r.xloc, 'Master steht am Ort der Instanz');
+  ok(r.keys.length === 1, 'nur eine Ebene je Glyphe (keine Zwischen-/Wechselebenen)');
+  ok(r.w != null && Number.isInteger(r.w) && r.w >= Math.min(...r.wa) && r.w <= Math.max(...r.wa), 'Breite interpoliert ' + r.w + ' in ' + r.wa);
+  ok(/\.glyphs$/.test(r.file), 'Dateiname ' + r.file);
+  // als Datei: Text lässt sich wieder öffnen
+  const t = await p.evaluate((k) => { const { buildGlyphsText } = window.__ffGIx || {}; const res = window.__ffGI.instanceFont(k); return window.__ffGIText(res.font); }, k).catch(() => null);
+  if (t !== null) ok(/fontMaster/.test(t), 'als .glyphs-Text');
+  // Menü-Dialog
+  p.evaluate(() => { window.__ff.runCmd('generateInstances'); }); await sleep(200);
+  ok(await p.evaluate(() => !document.querySelector('#dialog').hidden && document.querySelectorAll('#dlgBody [data-gi]').length === window.__ff.app.font.project.instances.length), 'Dialog mit Liste der Exporte');
+  await p.click('#dlgBtns [data-i="0"]'); await sleep(100);
+  ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
+  console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

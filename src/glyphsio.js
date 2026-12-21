@@ -108,7 +108,7 @@ export function readLayers(d, font) {
         if (r1 && r2) { const x = { h: !!+h.horizontal, o: r1, t: r2 }; if (h.type) x.typed = true; FL.hints.push(x); } else FL.hints.push({ raw: h }); }
       if (!FL.hints.length) delete FL.hints;
       const gl = L.guides || L.guideLines; // Hilfslinien: v3 pos/angle, v2 position "{x, y}"
-      if (gl && gl.length) FL.guides = gl.map((g) => { const pos = g.pos || (typeof g.position === 'string' ? g.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { x: +pos[0] || 0, y: +pos[1] || 0, angle: +g.angle || 0 }; if (g.name) o.name = g.name; if (g.locked) o.locked = true; return o; });
+      if (gl && gl.length) FL.guides = gl.map((g) => { const pos = g.pos || (typeof g.position === 'string' ? g.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { x: +pos[0] || 0, y: +pos[1] || 0, angle: +g.angle || 0 }; if (g.name) o.name = g.name; if (g.locked) o.locked = true; if (+g.showMeasurement) o.measure = true; return o; });
     }
   }
   readAssocLayers(d, font);
@@ -236,7 +236,7 @@ export function buildGlyphsText(font) {
         for (const P of FL.parts || []) { const x = { ...(P.raw || {}), name: P.name, type: P.type[0].toUpperCase() + P.type.slice(1) }; const o = P.at && hintOut(FL, P.at); if (P.at && !o) continue; if (o) x.origin = pt(o); if (P.to) { const t = hintOut(FL, P.to); if (t) x.target = pt(t); } hs.push(x); }
         for (const h of FL.hints || []) { if (h.raw) { hs.push(h.raw); continue; } if (h.tt) { const x = writeTTExtra(h, (r) => { const q = hintOut(FL, r); return q && pt(q); }, v3); if (x) hs.push(x); continue; } if (h.ghost) { const o = hintOut(FL, h.o); if (o) hs.push({ horizontal: 1, origin: pt(o), type: h.ghost === 'top' ? 'TopGhost' : 'BottomGhost' }); continue; } const o = hintOut(FL, h.o), t = hintOut(FL, h.t); if (!o || !t) continue; const x = {}; if (h.h) x.horizontal = 1; x.origin = pt(o); x.target = pt(t); if (h.typed !== false) x.type = 'Stem'; hs.push(x); }
         if (hs.length) L.hints = hs; else delete L.hints; }
-      if (FL.guides && FL.guides.length) { const v3 = +d['.formatVersion'] >= 3; const gk = v3 ? 'guides' : 'guideLines'; L[gk] = FL.guides.map((g) => { const o = {}; if (g.angle) o.angle = +g.angle; if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }); }
+      if (FL.guides && FL.guides.length) { const v3 = +d['.formatVersion'] >= 3; const gk = v3 ? 'guides' : 'guideLines'; L[gk] = FL.guides.map((g) => { const o = {}; if (g.angle) o.angle = +g.angle; if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; if (g.measure) o.showMeasurement = 1; return o; }); }
       if (FL.background && (FL.background.paths.length || FL.background.components.length)) L.background = { shapes: shapesOf({ paths: FL.background.paths, components: FL.background.components }) }; else delete L.background;
       delete L.metricLeft; delete L.metricRight; delete L.metricWidth;
       if (FL.keys) for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) { const v = FL.keys[k]; if (v) L[a] = /^=[A-Za-z_][\w.\-]*$/.test(v) ? v.slice(1) : v; }

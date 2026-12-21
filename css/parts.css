@@ -110,3 +110,6 @@
 .cfmCol, .cfmCell { width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .cfmCol em { color: #6b7f9f; font-style: normal; } .cfmCell i { font-style: normal; font-size: 10px; color: #6b7f9f; }
 .cfmCell.miss { color: #c0392b; font-size: 11px; } .cfmPin { padding: 0 4px; min-width: 0; }
+/* Smart Glyph Settings › Layers (smart.js) */
+.sgLayers { margin-top: 12px; border-top: 1px solid #dde8fa; padding-top: 8px; } .sgLHead { display: flex; gap: 8px; align-items: baseline; margin-bottom: 4px; }
+.sgLRow { display: flex; gap: 10px; align-items: center; } .sgLName { width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

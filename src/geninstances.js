@@ -1,74 +1,63 @@
-// Ductus – File › Generate Instances: jede Instanz als eigene .glyphs-Datei mit einem Master (interpoliert).
-// Mehrere Instanzen kommen in einer .zip; Umrisse, Komponenten, Anker, Breiten, Metriken und Kerning werden an der Stelle der Instanz berechnet.
-import { app, toast, cmd } from './app.js';
+// Ductus – File › Generate Instances (Handbuch E74, eigene Umsetzung nach der Beschreibung):
+// jede gewählte Instanz wird zu einer eigenen .glyphs-Datei mit genau einem Master an ihrem Ort –
+// Umrisse, Breiten, Anker und Komponenten interpoliert, Metriken und Kerning gewichtet gemischt.
+import { app, cmdById, toast } from './app.js';
 import { dialog } from './main.js';
-import { Font, clone } from './model.js';
+import { loadFontFromText, download } from './io.js';
 import { buildGlyphsText } from './glyphsio.js';
-import { download } from './io.js';
-import { zipStore } from './ufoexport.js';
 import { interpolateGlyph, masterLocs } from './layers.js';
 import { sourceWeights } from '../engine/varmodel.js';
+import { clone } from './model.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const NUM_KEYS = ['ascender', 'capHeight', 'xHeight', 'descender', 'italicAngle', 'stemV', 'stemH', 'overshoot', 'typoAscender', 'typoDescender', 'typoLineGap', 'hheaAscender', 'hheaDescender', 'hheaLineGap', 'winAscent', 'winDescent', 'underlinePosition', 'underlineThickness'];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const METRIC_KEYS = ['ascender', 'capHeight', 'xHeight', 'descender', 'italicAngle'];
 
-// Font-Modell für eine Instanz (ohne die Datei zu ändern)
-export function instanceFont(font, inst) {
-  const p = font.project; const ms = p.masters || []; const locs = masterLocs(inst); const mLocs = ms.map(masterLocs);
-  const w = ms.length > 1 ? sourceWeights(mLocs, locs, 0) : [1];
-  const blend = (vals) => (vals.every((v) => v === undefined || v === '') ? undefined : Math.round(vals.reduce((a, v, i) => a + (w[i] ? (+v || 0) * w[i] : 0), 0) * 100) / 100);
-  const nearest = mLocs.reduce((b, l, i) => { const d = l.reduce((a, v, j) => a + Math.abs(v - locs[j]), 0); return d < b[1] ? [i, d] : b; }, [0, Infinity])[0];
-  const name = inst.name || 'Regular';
-  const pj = clone(p);
-  const m = clone(ms[nearest] || { name }); m.name = name; m.loc = locs[0]; if (locs.length > 1) m.locs = locs.slice(); else delete m.locs; delete m.id;
-  for (const k of NUM_KEYS) { const v = blend(ms.map((q) => (q[k] === undefined || q[k] === '' ? p[k] : q[k]))); if (v !== undefined) m[k] = v; }
-  if (ms.some((q) => q.stemValues)) m.stemValues = (ms[0].stemValues || []).map((_, i) => blend(ms.map((q) => (q.stemValues || [])[i])));
-  delete m.customParams; const mcp = (ms[nearest] && ms[nearest].customParams) || []; if (mcp.length) m.customParams = clone(mcp.filter((c) => c.name !== 'Axis Location'));
-  pj.masters = [m];
-  if (inst.familyName) pj.familyName = inst.familyName;
-  pj.instances = [{ name, loc: locs[0], ...(locs.length > 1 ? { locs: locs.slice() } : {}), weightClass: inst.weightClass || 400, ...(inst.widthClass ? { widthClass: inst.widthClass } : {}), ...(inst.isBold ? { isBold: true } : {}), ...(inst.isItalic ? { isItalic: true } : {}) }];
-  // Instanz-Parameter wandern in die Schrift (wie bei Glyphs: die neue Datei ist schon „die Instanz“)
-  const icp = (inst.customParams || []).filter((c) => c && !c.disabled && !['Axis Location', 'fileName', 'Export Folder'].includes(c.name));
-  if (icp.length) pj.customParams = icp.concat((pj.customParams || []).filter((c) => !icp.some((x) => x.name === c.name)));
-  delete pj.vfSettings; delete pj.masterParams;
-  // Kerning: Werte je Master gewichtet
-  for (const e of pj.kerning || []) if (e.mv) { const v = blend(ms.map((q) => e.mv[q.name] ?? e.value ?? 0)); e.value = Math.round(v || 0); delete e.mv; }
-  const rm = new Set(String(inst.removeGlyphs || '').split(/[\s,]+/).filter(Boolean));
-  const glyphs = []; let bad = 0;
-  for (const g0 of font.glyphs) {
-    if (rm.has(g0.name)) continue;
-    const g = clone(g0); const r = interpolateGlyph(g0.name, locs); if (r && r.incompatible) bad++;
-    const L = r ? clone(r.layer) : clone(g0.layers[ms[nearest].name] || { width: 600, paths: [], components: [], anchors: [] }); delete L.meta; delete L.assoc;
-    g.layers = { [name]: L }; delete g.extraLayers; delete g.extraMetrics; glyphs.push(g);
+// wie Glyphs beim Erzeugen: auf ganze Einheiten runden
+function roundLayer(L) { const R = (v) => Math.round(+v || 0); if (L.width != null) L.width = R(L.width);
+  for (const P of L.paths || []) for (const q of P.pts) for (const k of ['a', 'l', 'r']) if (q[k]) q[k] = [R(q[k][0]), R(q[k][1])];
+  for (const a of L.anchors || []) { a.x = R(a.x); a.y = R(a.y); } for (const c of L.components || []) { if (c.x != null) c.x = R(c.x); if (c.y != null) c.y = R(c.y); } }
+// neue Schrift (Font) für Instanz k
+export function instanceFont(k) {
+  const src = app.font, p = src.project, x = (p.instances || [])[k]; if (!x) return null;
+  const locs = masterLocs(x); const mLocs = p.masters.map(masterLocs);
+  const w = p.masters.length > 1 ? sourceWeights(mLocs, locs, 0) : [1];
+  const mix = (vals) => { let s = 0, any = false; vals.forEach((v, i) => { if (v != null && v !== '' && !isNaN(+v)) { s += w[i] * +v; any = true; } }); return any ? Math.round(s * 100) / 100 : undefined; };
+  const F = loadFontFromText(buildGlyphsText(src), 'instance.glyphs'); const P = F.project;
+  const mName = x.name || 'Regular';
+  const m = clone(p.masters[0]); for (const key of Object.keys(m)) if (!['name', 'loc', 'locs'].includes(key) && !METRIC_KEYS.includes(key) && key !== 'zones') delete m[key];
+  m.name = mName; m.loc = locs[0]; if (locs.length > 1) m.locs = locs.slice(); else delete m.locs;
+  for (const key of METRIC_KEYS) { const v = mix(p.masters.map((q) => q[key] ?? p[key])); if (v !== undefined) m[key] = v; }
+  P.masters = [m];
+  let bad = 0;
+  for (const g of F.glyphs) {
+    const r = interpolateGlyph(g.name, locs);
+    let L = r && r.layer ? clone(r.layer) : clone(src.glyph(g.name).layers[p.masters[0].name] || { width: 600, paths: [], components: [], anchors: [] });
+    if (r && r.incompatible) bad++;
+    delete L.meta; delete L.assoc; roundLayer(L); g.layers = { [mName]: L };
   }
-  return { font: new Font(pj, glyphs), incompatible: bad };
+  for (const e of P.kerning || []) { if (!e.mv) continue; const v = mix(p.masters.map((q) => e.mv[q.name] ?? e.value ?? 0)); e.mv = { [mName]: Math.round(v || 0) }; e.value = Math.round(v || 0); }
+  if (x.familyName) P.familyName = x.familyName;
+  const it = clone(x); delete it.locs; it.loc = locs[0]; if (locs.length > 1) it.locs = locs.slice(); P.instances = [it];
+  P.customParams = (P.customParams || []).filter((c) => c && !['Virtual Master', 'Axis Mappings', 'Variable Font Origin', 'Disable Masters'].includes(c.name));
+  delete P.axisMappings; delete P.variableOrigin;
+  F.reindex && F.reindex();
+  return { font: F, file: ((P.familyName || 'Font') + '-' + mName).replace(/[\\/:*?"<>|\s]+/g, '') + '.glyphs', incompatible: bad };
 }
 
-function fileBase(inst, fam) { const fn = (inst.customParams || []).find((c) => c && c.name === 'fileName' && !c.disabled); return (fn ? String(fn.value) : (fam + '-' + (inst.name || 'Regular'))).replace(/[^\w\- .]+/g, '').replace(/\s+/g, ''); }
-
-export function generateInstanceFiles(font, insts) {
-  const fam = (font.project.familyName || 'Font').replace(/\s+/g, ''); const enc = new TextEncoder(); const files = []; const notes = [];
-  for (const it of insts) { const { font: f, incompatible } = instanceFont(font, it); files.push({ name: fileBase(it, fam) + '.glyphs', text: buildGlyphsText(f) }); if (incompatible) notes.push(it.name + ': ' + incompatible + ' incompatible glyph(s) copied from the nearest master'); }
-  return { files: files.map((x) => ({ name: x.name, text: x.text, data: enc.encode(x.text) })), notes };
+export async function generateInstances() {
+  if (!app.font) return; const I = app.font.project.instances || [];
+  if (!I.length || app.font.project.masters.length < 2) { toast('Generate Instances needs at least two masters and one export in File › Font Info › Exports.', 'warn', 4500); return; }
+  const body = '<p class="dlgHint">Each checked export becomes its own .glyphs file with a single master at its position (outlines, metrics and kerning interpolated). Use it to fine-tune a static style by hand.</p>' +
+    I.map((x, k) => '<label class="chk"><input type="checkbox" data-gi="' + k + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name || 'Instance ' + (k + 1)) + '</label>').join('');
+  const r = await dialog('Generate Instances', body, [{ label: 'Cancel', value: null }, { label: 'Generate', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return;
+  const ks = I.map((_, k) => k).filter((k) => { const el = document.querySelector('#dlgBody [data-gi="' + k + '"]'); return el && el.checked; });
+  let n = 0, bad = 0;
+  for (const k of ks) { try { const res = instanceFont(k); if (!res) continue; download(res.file, buildGlyphsText(res.font), 'text/plain'); n++; bad += res.incompatible; } catch (e) { console.error(e); toast('Could not generate “' + (I[k].name || '') + '”: ' + e.message, 'err'); } }
+  if (n) toast(n + ' file(s) generated' + (bad ? '; ' + bad + ' glyph(s) were not compatible and copy the nearest master' : '') + '.', 'ok', 4500);
 }
 
-async function generateDlg() {
-  const f = app.font; const insts = (f.project.instances || []); if (!insts.length) { toast('The font has no instances. Add them in Font Info › Exports.', 'err', 3500); return; }
-  const body = '<p>Each instance becomes its own .glyphs file with one master, interpolated at the instance’s position.</p><div class="giList" style="max-height:260px;overflow:auto;display:grid;gap:4px">' +
-    insts.map((it, i) => '<label class="chk"><input type="checkbox" data-gi="' + i + '"' + (it.exports === false ? '' : ' checked') + '> ' + esc(it.name || 'Instance') + '</label>').join('') + '</div>';
-  const r = await dialog('Generate Instances', body, [{ label: 'Cancel' }, { label: 'Generate', primary: true, value: 'ok' }]);
-  if (r !== 'ok') return; const pick = [...document.querySelectorAll('[data-gi]')].filter((x) => x.checked).map((x) => insts[+x.dataset.gi]);
-  if (!pick.length) { toast('No instance chosen.', 'err'); return; }
-  run(pick);
-}
-function run(pick) {
-  const { files, notes } = generateInstanceFiles(app.font, pick);
-  if (files.length === 1) download(files[0].name, files[0].text, 'text/plain');
-  else download((app.font.project.familyName || 'Font').replace(/\s+/g, '') + '-Instances.zip', zipStore(files.map((x) => ({ name: x.name, data: x.data }))), 'application/zip');
-  toast(files.length + ' instance file(s) generated' + (notes.length ? '. ' + notes.join('; ') : '.'), notes.length ? 'warn' : 'ok', 4000);
-}
-
-export function initGenerateInstances(replaceCmd) {
-  replaceCmd('generateInstances', 'File', 'Generate Instances', '', () => generateDlg(), { enabled: () => !!app.font, syn: 'instances glyphs files interpolate static masters' });
-  window.__ffGI = { instanceFont, generateInstanceFiles, run };
+export function initGenerateInstances() {
+  const c = cmdById.get('generateInstances'); if (c) { c.run = () => generateInstances(); c.enabled = () => !!app.font; delete c.todo; delete c.disabledMsg; c.syn = 'generate instances static glyphs file per instance interpolate'; }
+  window.__ffGI = { instanceFont, generateInstances }; window.__ffGIText = (F) => buildGlyphsText(F);
 }

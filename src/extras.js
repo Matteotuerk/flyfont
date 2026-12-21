@@ -18,7 +18,6 @@ import { initGlyphsPackage } from './glyphspackage.js';
 import { initFontProps } from './fontprops.js';
 import { initExtraMetrics } from './extrametrics.js';
 import { initMetricsIO } from './metricsio.js';
-import { initGenerateInstances } from './geninstances.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
@@ -70,7 +69,6 @@ export function registerExtras() {
   initFontProps();
   initExtraMetrics();
   initMetricsIO();
-  initGenerateInstances(replaceCmd);
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
