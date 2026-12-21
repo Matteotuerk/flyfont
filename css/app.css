@@ -589,3 +589,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Master Icon Glyph Name (mastericon.js) */
 #masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
 .dirSeg button { padding: 3px 6px; display: flex; align-items: center; }
+.pmFilter { display: flex; gap: 6px; margin: 8px 0; }
+.pmFilter input { flex: 1; }
+.pmRow[hidden], .pmNone[hidden] { display: none; }
