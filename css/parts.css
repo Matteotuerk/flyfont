@@ -156,3 +156,14 @@
 .kfSearch { display: flex; gap: 4px; align-items: center; } .kfSearch input { flex: 1; }
 .kfOpt { border: 1px solid #d5e2f7; background: #fff; border-radius: 6px; height: 26px; min-width: 26px; color: #4a5b78; cursor: pointer; }
 .kfOpt.on { background: #e3ecfb; color: #2f6fdf; border-color: #9fbdf0; }
+/* Anker-Name direkt auf der Fläche bzw. im Info-Feld (Glyphs 4) */
+.anchorEd { position: fixed; z-index: 60; height: 22px; min-width: 110px; border: 1px solid #2f6fdf; border-radius: 4px; padding: 0 6px; font: 12px system-ui, sans-serif; background: #fff; color: #17171a; box-shadow: 0 2px 6px rgba(47,111,223,.18); }
+.ib-an { width: 92px; height: 18px; border: 1px solid #d5e2f7; border-radius: 4px; padding: 0 4px; font: inherit; }
+/* Font Info: mehrere Master gewählt, unterschiedliche Werte */
+.fiMulti::placeholder { color: #9aa3b2; font-style: normal; }
+/* Annotation (Glyphs 4): Palette statt Info-Feld, unten mittig; Text direkt auf der Fläche */
+.annoBar { top: auto !important; bottom: 14px; }
+#infoBox.annoHide { display: none !important; }
+.annoBar button { color: #b42323 !important; }
+.annoBar button.on { background: #fde3e3 !important; border-color: #eea0a0 !important; }
+.annoEd { position: fixed; z-index: 60; min-width: 160px; min-height: 40px; border: 1px solid #2f6fdf; border-radius: 4px; padding: 3px 6px; font: 12px system-ui, sans-serif; line-height: 15px; color: #9b1c1c; background: #fff7f7; resize: both; }

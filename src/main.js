@@ -2,7 +2,7 @@
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
 import { drawColorGlyph } from './colorfont.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
@@ -34,6 +34,7 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
+import { renameAnchorInline, initAnchorEdit } from './anchoredit.js';
 import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
@@ -108,7 +109,7 @@ export function setTool(id) {
 function updateHint() {
   const h = { select: 'Click selects · Drag moves · Alt+click on a curve adds a point · Double-click a point: corner ↔ smooth', draw: 'Click = corner · Drag = curve · Click the start point to close · Esc finishes', text: 'Type to write · /name for glyphs · Esc back to Select', hand: 'Drag to move the view', zoom: 'Click zooms in · Alt+click zooms out',
     pivot: 'Click sets the pivot · Alt+click snaps to a corner, edge midpoint or the center · double-click: pivot back to the center · drag rotates (Shift = 15° steps)',
-    pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Annotations come in a later version', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
+    pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Notes and correction marks · pick a type in the palette below · Shift-click selects several · arrows move (Shift 10, Ctrl 100)', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
   $('#editHint').textContent = isEdit() ? h : '';
 }
 
@@ -293,7 +294,7 @@ function renderInfo() {
     if (!cc) {
     const ro9 = refPoint(si); const nN = selNodes().length, nAll = (activeLayer() ? activeLayer().paths.reduce((t, P) => t + P.pts.length, 0) : 0);
     const pick = sgl ? '' : '<span class="ib-ref" title="Reference point for X/Y and for scaling with W/H">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === (app.settings.ibOrigin ?? 6) ? 'on' : '') + '"></button>').join('') + '</span>';
-    sp += '<div class="ib-head"><span>' + (nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="Selected points / all points">' + (nN ? nN + ' / ' + nAll + ' ◇' : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
+    sp += '<div class="ib-head"><span>' + (nSel === 1 && ([...app.sel][0] || '')[0] === 'a' ? 'Anchor <input id="ib_an" class="ib-an" spellcheck="false" value="' + esc((activeLayer().anchors[+[...app.sel][0].split(':')[1]] || {}).name || '') + '">' : nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="Selected points / all points">' + (nN ? nN + ' / ' + nAll + ' ◇' : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
       f('ib_x', 'X', fmt(sgl ? sgl[0] : ro9[0]), { title: sgl ? 'X position' : 'X position of the reference point' }) + f('ib_y', 'Y', fmt(sgl ? sgl[1] : ro9[1]), { title: sgl ? 'Y position' : 'Y position of the reference point' });
     const hk = nSel === 1 && [...app.sel][0].startsWith('h:') ? [...app.sel][0].split(':') : null;
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
@@ -328,6 +329,7 @@ function glyphInfoPop(anchor) {
 }
 function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'Handle', a: 'Anchor ' + (activeLayer().anchors[+k.split(':')[1]] || {}).name, k: 'Component ' + (activeLayer().components[+k.split(':')[1]] || {}).ref }[k[0]] || ''; }
 function infoChange(e) {
+  if (e.target.id === 'ib_an') { const k = +([...app.sel][0] || 'a:-1').split(':')[1]; const L = activeLayer(); const nm = e.target.value.trim(); if (L && L.anchors[k] && nm && nm !== L.anchors[k].name) { if (L.anchors.some((x, i) => i !== k && x.name === nm)) toast('There is already an anchor “' + nm + '”.', 'warn'); else editLayer('Rename Anchor', (L2) => { L2.anchors[k].name = nm; }); } return; } /* Handbuch: Ankername im Info-Feld */
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
   if (compInfoChange(id, v)) return; // Schrägstellung, Bezugspunkt-Position/-Größe (compattr.js)
@@ -385,7 +387,7 @@ function renderSidebar() {
     numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
     '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
-    numRow(T('slantLeft', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 10, '°', T('slantRight', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant right')) +
+    numRow(T('slantLeft', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 1, '°', T('slantRight', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant right')) +
     numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
     '<div class="tIcons">' + T('alignLeft', sv('<path d="M4 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="9" height="3" fill="currentColor"/><rect x="6" y="11" width="6" height="3" fill="currentColor"/>'), 'Align left') +
     T('alignCenterX', sv('<path d="M10 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="10" height="3" fill="currentColor"/><rect x="7" y="11" width="6" height="3" fill="currentColor"/>'), 'Align horizontal centers') +
@@ -539,7 +541,8 @@ function transformSel(label, fn) {
   });
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
-function flipDir(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir(label, axis) { undoGroup(label, () => flipDir0(label, axis)); } /* Bedien-Abgleich P-E09: ein Spiegeln = ein Rückgängig-Schritt */
+function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -650,7 +653,7 @@ window.addEventListener('ff-guide-edit', async (e) => {
   if (r !== 'ok') return; const x = +$('#gdX').value, y = +$('#gdY').value, a = +$('#gdA').value, nm = $('#gdN').value.trim(), lk = $('#gdL').checked, ms = $('#gdM').checked, la = $('#gdLA').checked, al = $('#gdO').value;
   editLayer('Edit Guide', (L2) => { const g2 = L2.guides[e.detail.k]; if (!isNaN(x)) g2.x = x; if (!isNaN(y)) g2.y = y; if (!isNaN(a)) g2.angle = ((a % 180) + 180) % 180; if (la) g2.lockAngle = true; else delete g2.lockAngle; if (al) g2.align = al; else delete g2.align; if (nm) g2.name = nm; else delete g2.name; if (lk) g2.locked = true; else delete g2.locked; if (ms) g2.measure = true; else delete g2.measure; }); if (lk) { app.sel.delete('g:' + e.detail.k); changed('sel'); }
 });
-window.addEventListener('ff-anchor-rename', async (e) => {
+window.addEventListener('ff-anchor-rename', async (e) => { renameAnchorInline(e.detail.k); return; /* Glyphs 4: Name direkt auf der Fläche */
   const L = activeLayer(); const a = L && L.anchors[e.detail.k]; if (!a) return;
   const r = await dialog('Rename Anchor', '<label>Name <input type="text" id="anN" value="' + esc(a.name) + '" spellcheck="false"></label>', [{ label: 'Cancel' }, { label: 'Rename', primary: true, value: 'ok' }]);
   const nm = r === 'ok' ? $('#anN').value.trim() : ''; if (!nm || nm === a.name) return;
@@ -749,7 +752,7 @@ function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWi
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
-function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
+function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, axis === 'x' ? 1 : 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
 function pathOp(kind) {
   const L = activeLayer(); if (!L) return; let sel = selPathIdx().filter((i) => L.paths[i] && L.paths[i].closed);
   if (kind !== 'union' && !sel.length) { /* wie Glyphs: ohne Auswahl gilt der vorderste (letzte) geschlossene Pfad */ for (let i = L.paths.length - 1; i >= 0; i--) if (L.paths[i].closed) { sel = [i]; break; } }
@@ -1277,8 +1280,8 @@ function validateFont() {
 }
 // ---- Glyph ----
 async function newGlyphDlg() {
-  const r = await dialog('New Glyph', '<input type="text" id="dlgNG" value="newGlyph" spellcheck="false">', [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]); if (r !== 'ok') return;
-  let n = $('#dlgNG').value.trim() || 'newGlyph'; while (app.font.glyph(n)) n += '.001';
+  /* Handbuch: New Glyph bzw. „+“ unten links legt sofort eine leere Glyphe „newGlyph“ an (ohne Dialog) */
+  let n = 'newGlyph'; for (let i = 1; app.font.glyph(n); i++) n = 'newGlyph.' + String(i).padStart(3, '0');
   editFont('New Glyph', (f) => { f.addGlyph(n); }); app.fontSel = new Set([n]); if (isFont()) refreshFont(); else openEdit([n], false);
 }
 function duplicateGlyphs() {
@@ -1573,7 +1576,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

@@ -37,11 +37,22 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAAC07qxWA
   await p.click('[data-anno="plus"]'); { const a = await scr(300, 500); await p.mouse.click(a[0], a[1]); await sleep(100); }
   await p.click('[data-anno="circle"]'); { const a = await scr(100, 300); await p.mouse.move(a[0], a[1]); await p.mouse.down(); await p.mouse.move(a[0] + 20, a[1]); await p.mouse.move(a[0] + 40, a[1]); await p.mouse.up(); await sleep(100); }
   await p.click('[data-anno="text"]'); { const a = await scr(500, 650); await p.mouse.click(a[0], a[1]); await sleep(200); }
-  await F(() => { document.querySelector('#anTxt').value = 'Serife prüfen'; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(120);
+  await F(() => { const t = document.querySelector('.annoEd'); t.value = 'Serife prüfen'; t.blur(); }); await sleep(120);
   ok(await F(() => { const A = window.__ff.app.font.layer('H', window.__ff.app.master).annotations; return A && A.length === 3 && A[0].type === 'plus' && A[1].type === 'circle' && A[1].width > 40 && A[2].text === 'Serife prüfen'; }), 'Plus, Kreis (gezogen) und Text-Anmerkung gesetzt');
   { const a = await scr(300, 500); await p.mouse.move(a[0], a[1]); await p.mouse.down(); await p.mouse.move(a[0] + 30, a[1] - 30); await p.mouse.up(); await sleep(80); }
   ok(await F(() => { const A = window.__ff.app.font.layer('H', window.__ff.app.master).annotations[0]; return A.x !== 300 && A.y !== 500; }), 'Anmerkung verschoben');
   await key('Delete'); ok(await F(() => window.__ff.app.font.layer('H', window.__ff.app.master).annotations.length === 2), 'Entf löscht die gewählte Anmerkung');
+  // Glyphs 4: Strg+A wählt alle Anmerkungen, Pfeile verschieben (Umschalt 10), Entf löscht alle gewählten; Text mehrzeilig, Breiten-Griff
+  ok(await F(() => document.querySelector('#infoBox').classList.contains('annoHide') && document.querySelector('#annoBar [data-anno]').dataset.anno === 'select'), 'Palette ersetzt das Info-Feld, erstes Symbol = Auswahl');
+  await F(() => document.activeElement && document.activeElement.blur()); await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await sleep(80);
+  const pos0 = await F(() => window.__ff.app.font.layer('H', window.__ff.app.master).annotations.map((a) => a.x));
+  await p.keyboard.down('Shift'); await key('ArrowRight'); await p.keyboard.up('Shift'); await sleep(80);
+  const pos1 = await F(() => window.__ff.app.font.layer('H', window.__ff.app.master).annotations.map((a) => a.x));
+  ok(pos1.every((x, i) => x === pos0[i] + 10), 'Strg+A + Umschalt+→: alle Anmerkungen 10 nach rechts ' + pos0 + ' → ' + pos1);
+  ok(await F(() => window.__ff.app.font.layer('H', window.__ff.app.master).paths.every(() => true) && window.__ff.app.sel.size === 0), 'Strg+A wählt keine Knoten');
+  await F(() => { window.__ff.app.font.layer('H', window.__ff.app.master).annotations.push({ type: 'text', x: 50, y: 50, text: 'eins\nzwei' }); window.__ff.changed('layer'); });
+  await key('Delete'); ok(await F(() => window.__ff.app.font.layer('H', window.__ff.app.master).annotations.length === 1), 'Entf löscht alle gewählten (die neue bleibt)');
+  await F(() => window.__ff.runCmd('undo')); await sleep(60);
   // .glyphs hin und zurück
   const txt = await F(() => window.__ff.glyphsText());
   ok(/annotations = \(/.test(txt) && /type = Circle;/.test(txt) && /backgroundImage = \{/.test(txt) && /imagePath = "?sketch.png/.test(txt), 'Anmerkungen + Bild in .glyphs');

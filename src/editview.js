@@ -402,8 +402,10 @@ function drawActive(it, T) {
     const A = T([an.x, an.y]); const on = app.sel.has('a:' + k); ctx.beginPath(); const sh = anchorShape(an, aML);
     if (sh === 'diamond') { ctx.moveTo(A[0], A[1] - 5.5); ctx.lineTo(A[0] + 5.5, A[1]); ctx.lineTo(A[0], A[1] + 5.5); ctx.lineTo(A[0] - 5.5, A[1]); ctx.closePath(); }
     else if (sh === 'square') ctx.rect(A[0] - 4, A[1] - 4, 8, 8); else ctx.arc(A[0], A[1], 4.2, 0, Math.PI * 2); /* wie Glyphs: Raute auf Metriklinie, Quadrat in Zone, sonst Kreis */
-    ctx.fillStyle = on ? C.anchor : '#fff'; ctx.fill(); ctx.strokeStyle = C.anchor; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = C.anchor; ctx.font = '11px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(an.name, A[0] + 7, A[1] - 3);
+    /* Glyphs 4: farbiger Punkt; gewählt mit Ring, Name nur bei gewählten Ankern; „_“-Anker mit Loch */
+    ctx.fillStyle = C.anchor; ctx.fill(); ctx.strokeStyle = on ? '#1f4fae' : C.anchor; ctx.lineWidth = on ? 2 : 1.4; ctx.stroke();
+    if (an.name[0] === '_') { ctx.beginPath(); ctx.arc(A[0], A[1], 1.9, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); }
+    if (on || app.settings.allAnchorNames) { ctx.fillStyle = C.anchor; ctx.font = '11px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(an.name, A[0] + 7, A[1] - 3); }
   });
   // Stift: Vorschau zum Mauszeiger
   if (app.tool === 'draw' && ui.mouse && ui.pen && !ui.drag) {

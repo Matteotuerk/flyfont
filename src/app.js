@@ -154,6 +154,15 @@ export function undo() { const e = undoStack.pop(); if (!e) return null; apply(e
 export function redo() { const e = redoStack.pop(); if (!e) return null; apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
 export function canUndo() { return undoStack.length ? undoStack[undoStack.length - 1].label : null; }
 export function canRedo() { return redoStack.length ? redoStack[redoStack.length - 1].label : null; }
+/* mehrere Ebenen-Schritte eines Befehls zu einem Rückgängig-Schritt zusammenfassen (z. B. Spiegeln = Umriss + Pfadrichtung) */
+export function undoGroup(label, fn) {
+  const n0 = undoStack.length; const r = fn(); const add = undoStack.slice(n0);
+  if (add.length > 1 && add.every((e) => e.kind === 'layers' && e.name === add[0].name)) {
+    const layers = {}; for (const e of add) for (const M in e.layers) { if (!layers[M]) layers[M] = { before: e.layers[M].before, after: e.layers[M].after }; else layers[M].after = e.layers[M].after; }
+    undoStack.length = n0; undoStack.push({ ...add[add.length - 1], label, layers });
+  }
+  return r;
+}
 export function clearUndo() { undoStack.length = 0; redoStack.length = 0; }
 
 // ---- Befehle: eine Liste für Menü, Tastenkürzel, Befehlssuche und Rechtsklick ----

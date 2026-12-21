@@ -16,9 +16,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let L = await LA(); chk(L.anchors.length === 2 && L.anchors[0].x === 300 && L.anchors[1].name === 'top_' && L.anchors[1].x > 300, 'Alt-Ziehen dupliziert Anker als top_ ' + JSON.stringify(L.anchors));
   // Doppelklick benennt um
   await p.mouse.click(s[0], s[1], { count: 2 }); await sleep(200);
-  const dlg = await p.evaluate(() => !!document.querySelector('#anN'));
+  const dlg = await p.evaluate(() => !!document.querySelector('.anchorEd'));
   chk(dlg, 'Doppelklick auf Anker öffnet Umbenennen');
-  if (dlg) { await p.evaluate(() => { document.querySelector('#anN').value = 'topright'; }); await p.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'Rename').click()); await sleep(150); }
+  if (dlg) { await p.evaluate(() => { const i = document.querySelector('.anchorEd'); i.value = 'topright'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await sleep(150); }
   L = await LA(); chk(L.anchors[0].name === 'topright', 'Anker umbenannt');
   // Select All
   await p.evaluate(() => { window.__ff.app.sel.clear(); window.__ff.runCmd('selectAll'); }); await sleep(50);

@@ -150,7 +150,7 @@ export function toolDown(e, p, scale) {
   if (toolHooks[app.tool]) return toolHooks[app.tool].down(e, p, scale);
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.down(e, p);
   const tool = app.tool; const L = activeLayer(); if (!L) return;
-  if (tool === 'annotate') { toast('Annotations come in a later Ductus version.', 'info', 2000); return; }
+  if (tool === 'annotate') return; /* Anmerkungen: editextras.js */
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
   if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
   if (tool === 'rotate' || tool === 'scale') { const c = selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p }); return; }
