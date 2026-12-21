@@ -42,6 +42,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const nsel = await p.evaluate(() => window.__ff.app.fontSel.size); await p.click('[data-gi-color="blau"]'); await sleep(80);
   ok(await p.evaluate(() => [...window.__ff.app.fontSel].every((n) => window.__ff.app.font.glyph(n).extra.color === 'blau')) && nsel === 2, 'Mehrere gewählt: alle blau (' + nsel + ')');
   await p.screenshot({ path: '/tmp/ffshots/fv-color.png' });
+  // Mehrfachauswahl wie im Glyphs-Video: LSB/Width/RSB (Multiple Values) und Gruppen für alle (FD1)
+  const sel2 = await p.evaluate(() => [...window.__ff.app.fontSel]);
+  ok(await p.evaluate(() => ['lsb', 'width', 'rsb', 'leftGroup', 'rightGroup'].every((k) => document.querySelector('[data-gi="' + k + '"]'))), 'Mehrfachauswahl zeigt LSB/Width/RSB und Gruppen');
+  ok(await p.evaluate(() => { const el = document.querySelector('[data-gi="width"]'); return el.value === '' && el.placeholder === 'Multiple Values'; }), 'verschiedene Breiten: „Multiple Values“');
+  await setF('leftGroup', 'H'); ok(await p.evaluate((s) => s.every((n) => window.__ff.app.font.glyph(n).leftGroup === 'H'), sel2), 'Left Group für alle gewählten');
+  ok(await p.evaluate(() => document.querySelector('[data-gi="leftGroup"]').value === 'H'), 'gemeinsame Gruppe wird angezeigt');
+  await setF('lsb', '40'); ok(await p.evaluate((s) => s.every((n) => { const f = window.__ff.app.font, m = window.__ff.app.master; const b = f.bounds(n, m); return !b || Math.abs(b.xMin - 40) < 0.01; }), sel2), 'LSB 40 für alle gewählten');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
