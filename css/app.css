@@ -540,3 +540,8 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ttWater { position: absolute; right: 12px; top: 12px; bottom: 56px; width: 150px; overflow: auto; background: #fff; border: 1px solid #d6e2f5; border-radius: 8px; padding: 6px; z-index: 5; scrollbar-width: thin; }
 .ttwH { font-size: 11px; color: #5b6b88; margin-bottom: 4px; } .ttwR { display: flex; align-items: flex-end; gap: 6px; padding: 2px 4px; border-radius: 4px; cursor: pointer; } .ttwR.on { background: #e6effc; }
 .ttwR span { font-size: 10px; color: #5b6b88; width: 18px; text-align: right; } .ttwR canvas { image-rendering: pixelated; }
+
+/* Seitenleiste in der Breite ziehbar */
+#sideGrip { width: 5px; margin-right: -5px; flex: none; cursor: col-resize; position: relative; z-index: 3; }
+#sideGrip:hover, #sideGrip.on { background: rgba(47,111,223,0.25); }
+#sideGrip.off { display: none; }
