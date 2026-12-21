@@ -21,6 +21,7 @@ const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { 
 import { drawMarkPreview } from './anchors.js';
 import { drawPathExtras } from './patherrors.js';
 import { joinDraggedEnd } from './penextras.js';
+import { starPath, g2Snap, drawG2Target } from './g2.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -286,7 +287,7 @@ function drawActive(it, T) {
     if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
     else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
   if (app.settings.showBBox) { const bb = pathsBounds(app.font.flatPaths(it.name, itemKey(it))); if (bb) { const a1 = T([bb.xMin, bb.yMax]), b1 = T([bb.xMax, bb.yMin]); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#9b51e0'; ctx.strokeRect(a1[0] + 0.5, a1[1] + 0.5, b1[0] - a1[0], b1[1] - a1[1]); ctx.setLineDash([]); } }
-  if (!app.bgEdit) drawPathExtras(ctx, L, T); // Krümmungskamm, Pfadfehler (patherrors.js)
+  if (!app.bgEdit) { drawPathExtras(ctx, L, T); drawG2Target(ctx, L, T, ui.drag && ui.drag.kind === 'move' && ui.drag.mode === 'slide'); } // Krümmungskamm, Pfadfehler (patherrors.js)
   // Griffe
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
@@ -327,7 +328,7 @@ function drawActive(it, T) {
   if (nodesFg()) L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = on ? 4.5 : 3.8; ctx.beginPath();
-    if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2);
+    if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
@@ -513,7 +514,7 @@ function onDbl(e) {
   if (app.tool !== 'select' && app.tool !== 'draw') return;
   const p = local(e); const h = hit(p);
   if (app.tool === 'draw' && !(h && h.type === 'node')) return;
-  if (h && h.type === 'node') { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); runCmd('toggleSmooth'); return; } // Doppelklick auf Punkt: Ecke ↔ Rundung
+  if (h && h.type === 'node') { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); runCmd(e.shiftKey ? 'superSmooth' : 'toggleSmooth'); return; } // Doppelklick auf Punkt: Ecke ↔ Rundung (Umschalt: Super Smooth)
   if (h && (h.type === 'seg' || h.type === 'path')) { // ganzen Pfad wählen
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
   }
@@ -629,7 +630,7 @@ function moveDrag(d, p, shift) {
   if (shift && !d.handleKey) { dv = Math.abs(dv[0]) >= Math.abs(dv[1]) ? [dv[0], 0] : [0, dv[1]]; } // Umschalt: nur waagrecht oder senkrecht (90°), wie Glyphs
   const L = activeLayer();
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
-  if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); changed('layer'); return; }
+  if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   if (!d.handleKey && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];

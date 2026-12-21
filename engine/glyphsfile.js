@@ -21,7 +21,7 @@ function str(s) {
   return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 function ser(v, out) {
-  if (v instanceof Tuple) { out.push('(' + v.items.map((x) => (typeof x === 'number' ? num(x) : typeof x === 'boolean' ? (x ? '1' : '0') : str(x))).join(',') + ')'); return; }
+  if (v instanceof Tuple) { out.push('(' + v.items.map((x) => (typeof x === 'number' ? num(x) : typeof x === 'boolean' ? (x ? '1' : '0') : x && typeof x === 'object' ? (() => { const o = []; ser(x, o); return o.join(''); })() : str(x))).join(',') + ')'); return; } // Knoten-Daten: (x,y,l,{name = …;})
   if (typeof v === 'number') { out.push(num(v)); return; }
   if (typeof v === 'boolean') { out.push(v ? '1' : '0'); return; }
   if (typeof v === 'string') { out.push(str(v)); return; }
