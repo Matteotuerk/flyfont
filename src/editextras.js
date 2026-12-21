@@ -37,7 +37,10 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
   if (el) { const O = T([im.x, im.y]), X = T([im.x + Math.cos((im.angle || 0) * Math.PI / 180), im.y + Math.sin((im.angle || 0) * Math.PI / 180)]);
     const s = Math.hypot(X[0] - O[0], X[1] - O[1]); const ang = Math.atan2(X[1] - O[1], X[0] - O[0]);
     ctx.save(); ctx.globalAlpha = im.alpha ?? 0.5; ctx.translate(O[0], O[1]); ctx.rotate(ang); ctx.scale(s * im.sx, s * im.sy); ctx.translate(0, -el.naturalHeight); ctx.drawImage(el, 0, 0); ctx.restore(); }
-  else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4); ctx.restore(); }
+  else { ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(47,111,223,0.5)'; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); const S = T(cs[3]); ctx.fillStyle = 'rgba(47,111,223,0.8)'; ctx.font = UI; ctx.textBaseline = 'top'; ctx.fillText('Image: ' + (im.path || '') + ' (not embedded)', S[0] + 4, S[1] + 4);
+    /* Warnsymbol wie Glyphs: Datei fehlt (Doppelklick → Relink…) */ const c0 = T(cs[0]), c2 = T(cs[2]); const cx = (c0[0] + c2[0]) / 2, cy = (c0[1] + c2[1]) / 2, r = 16;
+    ctx.setLineDash([]); ctx.fillStyle = '#fff4d6'; ctx.strokeStyle = '#d68910'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 1.1, cy + r * 0.8); ctx.lineTo(cx - r * 1.1, cy + r * 0.8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#b06d00'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', cx, cy + 3); ctx.restore(); }
   if (sel.kind === 'img') { ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); }
 });
 async function pickImage() {
@@ -59,7 +62,8 @@ export async function imageSettings() {
   const n = (id, lbl, v, step = 1) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + v + '" step="' + step + '">';
   const body = '<div class="ocGrid">' + n('imX', 'X', fmt(im.x)) + n('imY', 'Y', fmt(im.y)) + n('imSX', 'Scale X %', fmt(im.sx * 100), 0.5) + n('imSY', 'Scale Y %', fmt(im.sy * 100), 0.5) + n('imA', 'Angle °', fmt(im.angle || 0), 0.5) + n('imO', 'Opacity %', Math.round((im.alpha ?? 0.5) * 100), 5) + '</div>' +
     '<label class="chk"><input type="checkbox" id="imL"' + (im.locked ? ' checked' : '') + '> Locked (cannot be moved by accident)</label><div class="hint">' + esc(im.path || '') + (im.data ? '' : ' – the picture file is not embedded and cannot be shown') + '</div>';
-  const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Relink…', value: 'relink' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  if (r === 'relink') { const f = await pickImage(); if (!f) return; const data = await readURL(f); editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { path: f.name, data }); }); toast('Image linked: ' + f.name + ' (saved next to the file name, like Glyphs; Ductus also keeps it inside the file).', 'ok', 3500); return; }
   if (r === 'del') { editLayer('Remove Image', (L2) => { delete L2.image; }); clearSel(); return; }
   if (r === 'fit') { const el = imageEl(im); const p = app.font.project; const h = el ? el.naturalHeight : 100; const s = (p.ascender - p.descender) / h; editLayer('Fit Image', (L2) => Object.assign(L2.image, { x: 0, y: p.descender, sx: s, sy: s, angle: 0 })); return; }
   if (r !== 'ok') return; const v = (id) => +document.getElementById(id).value;
@@ -142,6 +146,16 @@ function crossings(paths, y) {
         t0 = t1; y0 = y1; } } }
   xs.sort((a, b) => a - b); return xs.filter((x, i) => i === 0 || x - xs[i - 1] > 0.05);
 }
+/* Glyphs: Kanten, die in einer anderen Form liegen (Überlappungen), zählen beim Messen nicht und erscheinen hellgrau.
+   Eine Kreuzung liegt innen, wenn links und rechts davon Fläche ist (Nonzero-Regel wie beim Füllen). */
+const ovCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+function splitOverlap(paths, y, xs) {
+  if (!ovCtx || xs.length < 3) return { xs, gray: [] };
+  const P2 = new Path2D(); for (const P of paths) { if (!P.closed || P.pts.length < 2) continue; const n = P.pts.length; P2.moveTo(P.pts[0].a[0], P.pts[0].a[1]); for (let i = 1; i <= n; i++) { const A = P.pts[i - 1], B = P.pts[i % n]; P2.bezierCurveTo(A.r[0], A.r[1], B.l[0], B.l[1], B.a[0], B.a[1]); } P2.closePath(); }
+  const inside = (x) => ovCtx.isPointInPath(P2, x, y, 'nonzero'); const e = 0.6; const keep = [], gray = [];
+  for (const x of xs) (inside(x - e) && inside(x + e) ? gray : keep).push(x);
+  return { xs: keep, gray };
+}
 function pill(ctx, txt, x, y, bg, fg) { ctx.font = UI; const w = ctx.measureText(txt).width + 8; ctx.fillStyle = bg; ctx.fillRect(x - w / 2, y - 8, w, 16); ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y); }
 function measureLine(ctx, S) {
   const { v, items, act } = S; if (!act) return;
@@ -152,7 +166,8 @@ function measureLine(ctx, S) {
   ctx.strokeStyle = 'rgba(26,158,117,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + 0.5); ctx.lineTo(S.W, Math.round(sy) + 0.5); ctx.stroke();
   const line = items.filter((it) => !it.nl && !it.missing && it.y === act.y);
   line.forEach((it, idx) => {
-    const xs = crossings(app.font.flatPaths(it.name, app.master), y); const X = (x) => v.ox + (x + it.x) * v.s;
+    const fp = app.font.flatPaths(it.name, app.master); const so = splitOverlap(fp, y, crossings(fp, y)); const xs = so.xs; const X = (x) => v.ox + (x + it.x) * v.s;
+    for (const x of so.gray) { ctx.beginPath(); ctx.arc(X(x), sy, 2.6, 0, Math.PI * 2); ctx.fillStyle = 'rgba(160,168,180,0.7)'; ctx.fill(); }
     if (xs.length) {
       pill(ctx, fmt(xs[0]), (X(0) + X(xs[0])) / 2, sy - 11, 'rgba(255,255,255,0.9)', '#5e646d');
       pill(ctx, fmt(it.w - xs[xs.length - 1]), (X(it.w) + X(xs[xs.length - 1])) / 2, sy - 11, 'rgba(255,255,255,0.9)', '#5e646d');
@@ -341,3 +356,4 @@ evHooks.activeOver.push((ctx, it, T, L) => {
   for (const gd of (L.guides || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
   for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
 });
+if (typeof window !== 'undefined') window.__ffMeasure = { crossings, splitOverlap };

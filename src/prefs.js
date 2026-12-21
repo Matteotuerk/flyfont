@@ -1,4 +1,5 @@
 // Ductus – Preferences (Strg+,): Sample Strings, eigene Tastenkürzel, Appearance, Glyph Data
+import { openPinnedSamples, isSamplePinned } from './samplepin.js';
 import { app, saveSettings, toast, commands, cmdById, changed } from './app.js';
 import { resetKeyMap, dialog, MENU_SPEC } from './main.js';
 import { customGlyphDataDlg } from './glyphtools.js';
@@ -15,10 +16,12 @@ const allSamples = () => (app.settings.sampleStrings && app.settings.sampleStrin
 /* Zeilen mit „# Name“ sind Gruppen-Überschriften (wie die Gruppen der Probetexte in Glyphs) */
 export const samples = () => allSamples().filter((t) => !/^#\s/.test(t));
 export async function sampleTextDlg() {
+  if (isSamplePinned()) { openPinnedSamples(allSamples, useSample); return; }
   const list = samples();
   let si = -1; const rows = allSamples().map((t) => { if (/^#\s/.test(t)) return '<div class="smpGroup" style="font-weight:600;margin:8px 0 2px;color:#2f4d8a">' + esc(t.replace(/^#\s*/, '')) + '</div>'; const i = ++si; return '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === (app.settings.sampleIdx || 0) % list.length ? ' checked' : '') + '> ' + esc(t) + '</label>'; });
-  const r = await dialog('Select Sample Text', '<div class="sampleList">' + rows.join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px"><div class="hint">Edit this list in Preferences › Sample Strings.</div>', [{ label: 'Edit List…', value: 'edit' }, { label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  const r = await dialog('Select Sample Text', '<div class="sampleList">' + rows.join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px"><div class="hint">Edit this list in Preferences › Sample Strings.</div>', [{ label: 'Edit List…', value: 'edit' }, { label: 'Pin', value: 'pin' }, { label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
   if (r === 'edit') { openPrefs('samples'); return; }
+  if (r === 'pin') { openPinnedSamples(allSamples, useSample); return; } /* angeheftet: bleibt offen (samplepin.js) */
   if (r !== 'ok') return; const own = $('#dlgSmp').value; const idx = +(document.querySelector('[name="smp"]:checked') || { value: 0 }).value; app.settings.sampleIdx = idx; saveSettings();
   useSample(own || list[idx]);
 }

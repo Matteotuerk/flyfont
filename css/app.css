@@ -577,3 +577,15 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .pfFilt button { border: 0; background: transparent; font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 4px; color: inherit; }
 .pfFilt button.on { background: #fff; box-shadow: 0 0 0 1px #d6deea; }
 .pfGrp { cursor: default; user-select: none; } .pfGrp::before { content: '▾'; display: inline-block; width: 14px; color: var(--mut); } .pfGrp.closed::before { content: '▸'; }
+/* Edit view scrollbars (editscroll.js): thin and light */
+#editWrap .evScroll { position: absolute; z-index: 3; background: transparent; }
+#editWrap .evScroll.h { left: 0; right: 10px; bottom: 0; height: 8px; }
+#editWrap .evScroll.v { top: 0; bottom: 10px; right: 0; width: 8px; }
+#editWrap .evScroll .evThumb { position: absolute; background: rgba(47,111,223,0.18); border-radius: 4px; }
+#editWrap .evScroll.h .evThumb { top: 2px; bottom: 2px; }
+#editWrap .evScroll.v .evThumb { left: 2px; right: 2px; }
+#editWrap .evScroll:hover .evThumb { background: rgba(47,111,223,0.38); }
+#editWrap .evScroll.full .evThumb { opacity: 0.5; }
+/* Master Icon Glyph Name (mastericon.js) */
+#masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
+.dirSeg button { padding: 3px 6px; display: flex; align-items: center; }

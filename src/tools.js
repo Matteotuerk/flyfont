@@ -200,7 +200,12 @@ export function drawToolOverlay(ctx, T, scale) {
   if (D.kind === 'knife' || D.kind === 'measure') {
     const a = T(D.a), b = T(D.b); ctx.strokeStyle = D.kind === 'knife' ? '#e0573b' : '#1a9e75'; ctx.lineWidth = 1.2; ctx.setLineDash(D.kind === 'knife' ? [5, 3] : []); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
     if (D.kind === 'measure') {
-      const L = activeLayer(); const hits = []; if (L) for (const P of L.paths) hits.push(...lineHits(P, D.a, D.b)); hits.sort((x, y) => x.u - y.u);
+      const L = activeLayer(); let hits = []; if (L) for (const P of L.paths) hits.push(...lineHits(P, D.a, D.b)); hits.sort((x, y) => x.u - y.u);
+      /* wie Glyphs: Schnittpunkte innerhalb überlappender Formen zählen nicht (hellgrau) */
+      const gray = []; if (L && hits.length > 2) { const P2 = new Path2D(); for (const P of L.paths) { if (!P.closed || P.pts.length < 2) continue; const n = P.pts.length; P2.moveTo(...P.pts[0].a); for (let i = 1; i <= n; i++) { const A = P.pts[i - 1], B = P.pts[i % n]; P2.bezierCurveTo(...A.r, ...B.l, ...B.a); } P2.closePath(); }
+        const cx = ovCtx || (ovCtx = document.createElement('canvas').getContext('2d')); const dl = len(sub(D.b, D.a)) || 1; const e = [(D.b[0] - D.a[0]) / dl * 0.6, (D.b[1] - D.a[1]) / dl * 0.6];
+        const inside = (q) => cx.isPointInPath(P2, q[0], q[1], 'nonzero'); hits = hits.filter((h) => { const g = inside([h.p[0] - e[0], h.p[1] - e[1]]) && inside([h.p[0] + e[0], h.p[1] + e[1]]); if (g) gray.push(h); return !g; }); }
+      for (const h of gray) { const s = T(h.p); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(160,168,180,0.7)'; ctx.fill(); }
       const pts = [D.a, ...hits.map((h) => h.p), D.b];
       for (const h of hits) { const s = T(h.p); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
       for (let i = 0; i < pts.length - 1; i++) { const m = T([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]); const d = len(sub(pts[i + 1], pts[i])); if (d * scale > 24) pill(ctx, String(Math.round(d * 10) / 10), m[0] - 12, m[1] - 20, font); }
@@ -234,5 +239,6 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
   recordLayer('Add Guide', name, app.master, before); changed('layer'); toast('Measurement guide added.', 'ok', 1500);
 }, true);
 function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText(txt).width + 10; ctx.fillStyle = '#dde8fa'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9); }
+let ovCtx = null;
 export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };

@@ -1,6 +1,6 @@
 // Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
-import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
+import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -15,7 +15,7 @@ import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular , compSnap, isAutoAligned } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap, compSnapOff, isAutoAligned } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -53,11 +53,11 @@ export function initEditView() {
   new ResizeObserver(() => resize()).observe(wrap);
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
   // Umschalt/Alt mitten im Ziehen: sofort neu anwenden, damit Griff/Punkt ohne Mausbewegung hinspringt (wie Glyphs)
-  const modKey = (e) => { if (!ui.drag || !ui.lastMoveEv || !['Shift', 'Alt'].includes(e.key)) return; const o = ui.lastMoveEv; onMove({ clientX: o.clientX, clientY: o.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }); if (e.key === 'Alt') e.preventDefault(); };
+  const modKey = (e) => { if (!ui.drag || !ui.lastMoveEv || !['Shift', 'Alt', 'Control'].includes(e.key)) return; const o = ui.lastMoveEv; onMove({ clientX: o.clientX, clientY: o.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }); if (e.key === 'Alt') e.preventDefault(); };
   window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
   cv.addEventListener('pointerleave', () => { ui.mouse = null; if (app.tool === 'draw') draw(); });
   onChange(() => { if (isVisible()) draw(); });
   setInterval(() => { if (app.tool === 'text' && isVisible()) { ui.caretOn = !ui.caretOn; draw(); } }, 530);
@@ -98,7 +98,7 @@ export function layout(t) {
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
-  return t.rtl ? mirrorRTL(items) : items;
+  return t.vertical ? vertLayout(items, (it) => tabKey(t, it.i) || app.master) : t.rtl ? mirrorRTL(items) : items; /* senkrecht: scripts.js */
 }
 
 // Ansicht: s = Pixel pro Einheit, ox/oy = Bildschirmposition des Ursprungs
@@ -183,9 +183,10 @@ export function draw() {
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
+    if (items.vertical) { const vc = vertCaret(items, t.cursor ?? t.text.length); const y = v.oy - vc.top * v.s; ctx.beginPath(); ctx.moveTo(v.ox + vc.x0 * v.s, y); ctx.lineTo(v.ox + vc.x1 * v.s, y); ctx.stroke(); } else {
     const x = v.ox + c.x * v.s; ctx.beginPath(); ctx.moveTo(x, v.oy - (c.y + p.ascender) * v.s); ctx.lineTo(x, v.oy - (c.y + p.descender) * v.s); ctx.stroke();
     const nx = items.find((x2) => x2.i === t.cursor && !x2.nl); const pv = items.find((x2) => x2.i === t.cursor - 1 && !x2.nl);
-    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
+    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); } }
   }
   // Auswahlrahmen
   if (ui.drag && ui.drag.kind === 'zoomrect') { const a = ui.drag.start, b = ui.drag.cur; if (Math.abs(b[0] - a[0]) > 5 || Math.abs(b[1] - a[1]) > 5) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(Math.min(a[0], b[0])) + 0.5, Math.round(Math.min(a[1], b[1])) + 0.5, Math.round(Math.abs(b[0] - a[0])), Math.round(Math.abs(b[1] - a[1]))); ctx.setLineDash([]); } }
@@ -553,7 +554,7 @@ function onMove(e) {
   if (d.kind === 'scale') { scaleDrag(d, p, e); return; }
   if (d.kind === 'pivot') { setPivotAt(p, d.box, e.altKey); return; }
   if (d.kind === 'rotate') { if (d.clickSet && !d.moved && Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; rotateDrag(d, p, e); return; }
-  if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
+  if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } d.noSnap = !!(e.ctrlKey && !e.altKey); /* Strg: Einrasten aus (Komponenten-Punkte, Metrik-Magnet) */ moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
   if (d.kind === 'guideRot') { const gd = activeLayer().guides[d.k]; if (!gd) return; let a = d.a0 + (Math.atan2(p[1] - gd.y, p[0] - gd.x) - d.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15; gd.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; d.moved = true; changed('layer'); return; }
 }
@@ -709,8 +710,9 @@ function moveDrag(d, p, shift) {
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
   if (!d.handleKey && app.sel.size && [...app.sel].every((k) => k[0] === 'k' && isAutoAligned(L, L.components[+k.split(':')[1]] || {}))) dv = [0, dv[1]]; /* automatisch ausgerichtete Komponenten: nur senkrecht (Handbuch D67/D79, compview.js) */
-  if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
-  if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
+  if (d.noSnap) compSnapOff();
+  if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
+  if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];
@@ -866,6 +868,7 @@ function placeCaret(e) {
   const t = curTab(); const w = world(e); const items = layout(t); const p = P();
   // nächste Zeile, dann nächste Lücke
   let bestI = t.text.length, bd = Infinity;
+  if (items.vertical) { t.cursor = vertCaretIndex(items, w, t.text.length); syncActiveFromCaret(t); ui.caretOn = true; changed('active'); return; }
   const lines = new Map(); for (const it of items) { if (!lines.has(it.y)) lines.set(it.y, []); lines.get(it.y).push(it); }
   let ly = 0, lbd = Infinity; for (const y of lines.keys()) { const d = Math.abs(w[1] - (y + (p.ascender + p.descender) / 2)); if (d < lbd) { lbd = d; ly = y; } }
   const row = lines.get(ly) || [];
@@ -882,6 +885,7 @@ function caretPos(t, items) {
 export function textKey(e) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   if (ui.slash != null) return false;
+  if (t.vertical && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowUp' ? -1 : 1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }

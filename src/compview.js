@@ -54,15 +54,17 @@ export function compNodes(L, master) {
 // Einrasten gezogener Punkte an Komponenten-Punkten (Handbuch: Knoten in Komponenten, Einrasten daran)
 let snapView = null; // { pts, hit } für die Anzeige während des Ziehens
 export function compSnap(L, orig, sel, dv, tol) {
-  const pts = compNodes(L, app.master); snapView = pts.length ? { pts, hit: null } : null; if (!pts.length) return dv;
+  const pts = compNodes(L, app.master); snapView = pts.length ? { pts, hit: null, near: [] } : null; if (!pts.length) return dv;
   let best = null;
   for (const k of sel) { const s = k.split(':'); if (s[0] !== 'n') continue; const q = orig.paths[+s[1]] && orig.paths[+s[1]].pts[+s[2]]; if (!q) continue;
-    const nx = q.a[0] + dv[0], ny = q.a[1] + dv[1]; for (const t of pts) { const d = Math.hypot(t[0] - nx, t[1] - ny); if (d <= tol && (!best || d < best.d)) best = { d, ddx: t[0] - nx, ddy: t[1] - ny, t }; } }
+    const nx = q.a[0] + dv[0], ny = q.a[1] + dv[1]; snapView.near.push([nx, ny]); for (const t of pts) { const d = Math.hypot(t[0] - nx, t[1] - ny); if (d <= tol && (!best || d < best.d)) best = { d, ddx: t[0] - nx, ddy: t[1] - ny, t }; } }
   if (!best) return dv; snapView.hit = best.t; return [dv[0] + best.ddx, dv[1] + best.ddy];
 }
+export function compSnapOff() { snapView = null; }
 export function drawCompSnap(ctx, T) {
   if (!snapView) return; ctx.save();
-  ctx.fillStyle = 'rgba(47,111,223,0.45)'; for (const p of snapView.pts) { const s = T(p); ctx.beginPath(); ctx.arc(s[0], s[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
+  /* wie Glyphs: die kleinen Komponenten-Knoten erscheinen erst, wenn der gezogene Punkt in ihre Nähe kommt (60 px) */
+  const nearS = (snapView.near || []).map(T); ctx.fillStyle = 'rgba(47,111,223,0.45)'; for (const p of snapView.pts) { const s = T(p); if (nearS.length && !nearS.some((q) => Math.hypot(q[0] - s[0], q[1] - s[1]) < 60)) continue; ctx.beginPath(); ctx.arc(s[0], s[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
   if (snapView.hit) { const s = T(snapView.hit); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, Math.PI * 2); ctx.stroke(); }
   ctx.restore();
 }

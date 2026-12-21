@@ -96,7 +96,7 @@ function hookTop(ctx, S) {
       const b = app.font.bounds(it.name, app.master); if (!b) continue; const L = app.font.layer(it.name, app.master); const y = v.oy - (it.y + p.descender) * v.s + 4;
       ctx.textAlign = 'left'; ctx.fillText(fmt(b.xMin), x0 + 2, y); ctx.textAlign = 'right'; ctx.fillText(fmt(L.width - b.xMax), x1 - 2, y); }
     ctx.restore(); }
-  const u = evApi.uiState(); if (!u || !u.caretOn) return;
+  const u = evApi.uiState(); if (!u || !u.caretOn || S.items.vertical) return;
   const c = t.cursor ?? t.text.length; const it = S.items.find((x) => x.i === c); const pos = it ? (S.items.rtl ? { x: it.x + it.w + (it.kern || 0) / 2, y: it.y } : { x: it.x - (it.kern || 0) / 2, y: it.y }) : S.items.end; if (!pos) return;
   const x = v.ox + pos.x * v.s, yT = v.oy - (pos.y + p.ascender) * v.s, yB = v.oy - (pos.y + p.descender) * v.s; const k = 5;
   ctx.save(); ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(x - k, yT - k); ctx.lineTo(x + k, yT - k); ctx.lineTo(x, yT + 1); ctx.closePath(); ctx.fill();
