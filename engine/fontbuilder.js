@@ -795,10 +795,15 @@ const SUFFIX_FEATURES = {
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
   zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi', isol: 'isol',
   med2: 'med2', fin2: 'fin2', fin3: 'fin3', unic: 'unic', /* Syrisch (Alaph-Formen), Unicase */
+  /* Breiten (CJK/Kana), Japanisch, Kursiv, Ruby, vertikal: wie Glyphs aus den Endungen */
+  full: 'fwid', fullwidth: 'fwid', half: 'hwid', halfwidth: 'hwid', proportional: 'pwid', qartwidth: 'qwid', quarterwidth: 'qwid', thirdwidth: 'twid',
+  hojo: 'hojo', italic: 'ital', ruby: 'ruby', vert: 'vrt2', hori: 'hkna', ornm: 'ornm',
 };
+const KANA = (n) => /^[a-z]+-(hira|kata)$/.test(n) || /(hiragana|katakana)/i.test(n);
+const DIGW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 export function autoFeatures(names) {
   const has = new Set(names);
-  const singles = {}; const ligs = { liga: [], dlig: [], rlig: [] }; const alts = {};
+  const singles = {}; const ligs = { liga: [], dlig: [], rlig: [], hlig: [], afrc: [] }; const alts = {};
   const addS = (f, a, b) => { (singles[f] = singles[f] || []).push([a, b]); };
   for (const n of names) {
     const dot = n.indexOf('.', 1);
@@ -807,7 +812,7 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      if (parts.every((p) => has.has(p))) ligs[suf === 'dlig' ? 'dlig' : sm && sm[2] === '-ar' ? 'rlig' : 'liga'].push([parts, n]);
+      if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
     // Ligaturen mit eigenem Unicode ohne Unterstrich (fi, fl, ffi …): Bestandteile aus der Unicode-Zerlegung, wie Glyphs
@@ -818,6 +823,8 @@ export function autoFeatures(names) {
         if (parts.length > 1 && parts.every((p) => has.has(p)) && !has.has(parts.join('_') + (suf ? '.' + suf : ''))) { ligs[suf === 'dlig' || cp >= 0xfb05 ? 'dlig' : 'liga'].push([parts, n]); continue; }
       }
     }
+    /* Nut-Brüche wie oneovertwo: afrc aus Ziffer, Schrägstrich, Ziffer */
+    if (!suf) { const fm = new RegExp('^((?:' + DIGW.join('|') + ')+)over((?:' + DIGW.join('|') + ')+)$').exec(base); if (fm) { const dg = (x) => x.match(new RegExp(DIGW.join('|'), 'g')); const sl = has.has('slash') ? 'slash' : has.has('fraction') ? 'fraction' : null; const parts = sl ? dg(fm[1]).concat([sl], dg(fm[2])) : null; if (parts && parts.every((q) => has.has(q))) { ligs.afrc.push([parts, n]); continue; } } }
     if (!suf || !has.has(base)) continue;
     let m;
     if ((m = suf.match(/^(ss\d\d|cv\d\d)$/))) addS(m[1], base, n);
@@ -836,7 +843,9 @@ export function autoFeatures(names) {
           const ch = charFromName(base);
           if (ch && ch.toUpperCase() !== ch) { const up = glyphNameFor(ch.toUpperCase()); if (has.has(up) && !has.has(up + '.sc')) addS('c2sc', up, n); }
         }
-      } else addS(f, base, n);
+      } else if (KANA(base) && (f === 'pwid' || f === 'vrt2')) { addS(f === 'pwid' ? 'pkna' : 'vkna', base, n); if (f === 'vrt2') addS('vrt2', base, n); }
+      else if (f === 'ornm') { if (/^[A-Za-z]$/.test(base) && has.has('bullet')) { addS('ornm', base, n); (alts.__ornm = alts.__ornm || []).push(n); } }
+      else addS(f, base, n);
     } else if ((m = suf.match(/^(alt|salt)\d+$/))) (alts[base] = alts[base] || []).push(n);
   }
   for (const b in alts) alts[b].sort();
@@ -845,7 +854,7 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'afrc', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hlig', 'hist', 'titl', 'ornm', 'fwid', 'hwid', 'pwid', 'qwid', 'twid', 'hkna', 'vkna', 'pkna', 'hojo', 'ital', 'ruby', 'vrt2', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
 export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
@@ -855,7 +864,10 @@ export function autoFeaCode(names, userCode, skipTags) {
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
   for (const f in af.singles) for (const [a, b] of af.singles[f]) add(f, 'sub ' + a + ' by ' + b + ';');
-  for (const f of ['liga', 'dlig', 'rlig']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
+  for (const f of ['liga', 'dlig', 'rlig', 'hlig', 'afrc']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
+  if (af.alts.__ornm) { add('ornm', 'sub bullet from [' + af.alts.__ornm.join(' ') + '];'); delete af.alts.__ornm; } /* Ornamente: auch über den Aufzählungspunkt erreichbar */
+  if (rules.fwid && has.has('space') && has.has('emspace')) add('fwid', 'sub space by emspace;');
+  if (rules.hwid && has.has('space') && has.has('enspace')) add('hwid', 'sub space by enspace;');
   for (const b in af.alts) add('salt', af.alts[b].length === 1 ? 'sub ' + b + ' by ' + af.alts[b][0] + ';' : 'sub ' + b + ' from [' + af.alts[b].join(' ') + '];');
   // ccmp: i/j werden vor Akzenten oben zu dotlessi/dotlessj (wie Glyphs)
   const tops = TOP_MARKS.filter((m) => has.has(m));

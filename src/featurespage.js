@@ -107,7 +107,7 @@ export function featuresClick(t, p) {
   if (D.feaBack != null) { fea.sel = null; return true; }
   if (D.feaPick != null) { fea.pick = fea.pick === D.feaPick ? null : D.feaPick; return true; }
   if (D.feaPickClose != null) { fea.pick = null; return true; }
-  if (D.feaNew != null) { const tag = D.feaNew; const a = autoInfo(p); const can = (a.tags || []).includes(tag); p.features = ((p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + (can ? '    # Automatic Code\n' : '    \n') + '} ' + tag + ';\n').replace(/^\n+/, ''); fea.pick = null; return true; }
+  if (D.feaNew != null) { const tag = D.feaNew; const a = autoInfo(p); const can = (a.tags || []).includes(tag); p.features = ((p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + (can ? '    # Automatic Code\n' : tag === 'cpsp' ? cpspCode(p) : '    \n') + '} ' + tag + ';\n').replace(/^\n+/, ''); fea.pick = null; return true; }
   if (D.clsNew != null) { const k = D.clsNew; const nm = k === '' ? 'NewClass' : k; const body = k === '' ? ' ' : ' ' + autoClass(k).join(' ') + ' '; let name = nm, i = 2; while (new RegExp('@' + name + '\\s*=').test(p.features || '')) name = nm + i++;
     p.features = ('@' + name + ' = [' + body + '];\n' + (p.features || '')); fea.pick = null; return true; }
   if (D.feaToken != null) { const tok = TOKENS[+D.feaToken][0]; const ta = document.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setRangeText(tok, ta.selectionStart, ta.selectionEnd, 'end'); p.features = ta.value; } return 'keep'; }
@@ -144,3 +144,6 @@ function addClsBox() {
     AUTO_CLASSES.map(([k, d]) => { const n = autoClass(k).length; return '<button data-cls-new="' + k + '"' + (n ? '' : ' disabled') + '><b>@' + k + '</b> <span class="muted">' + n + '</span><em>' + esc(d) + ' – filled from the glyphs of this font</em></button>'; }).join('') + '</div></div>';
 }
 document.addEventListener('input', (e) => { if (e.target.id !== 'feaTagQ') return; const q = e.target.value.toLowerCase().trim(); document.querySelectorAll('#feaTagList [data-fea-new]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); }); });
+
+/* Capital Spacing (wie Glyphs über das Plus-Menü): Großbuchstaben etwas sperren, Wert nach UPM */
+function cpspCode(p) { const u = Math.max(1, Math.round((+p.unitsPerEm || 1000) / 200)); const hasCls = /@Uppercase\s*=/.test(p.features || ''); return (hasCls ? '' : '    @CPSP_Uppercase = [' + autoClass('Uppercase').join(' ') + '];\n') + '    pos ' + (hasCls ? '@Uppercase' : '@CPSP_Uppercase') + ' <' + u + ' 0 ' + 2 * u + ' 0>;\n'; }

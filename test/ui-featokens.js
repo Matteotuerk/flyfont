@@ -37,6 +37,11 @@ print(json.dumps(out))`]).toString());
   const t2 = await click('sub [$[case == upper]] by x;', 10); ok(t2 && /26 glyphs/.test(t2) && /A B C D/.test(t2), 'Alt-Klick Prädikat → Glyphenliste: ' + (t2 || '').slice(0, 80));
   const t3 = await click('pos a <${a:width} 0 0 0>;', 10); ok(t3 && /= \d+/.test(t3), 'Alt-Klick ${a:width}: ' + t3);
   await click('sub [$[case == upper]] by x;', 10); await p.screenshot({ path: '/tmp/featok.png' });
+  /* + Feature › cpsp: Capital Spacing mit Großbuchstaben */
+  await p.evaluate(() => { const b = document.querySelector('[data-fea-pick="addFea"]'); if (b) b.click(); }); await sleep(150);
+  await p.evaluate(() => { const b = document.querySelector('[data-fea-new="cpsp"]'); if (b) b.click(); }); await sleep(200);
+  const cp = await p.evaluate(() => window.__ff.app.font.project.features);
+  ok(/feature cpsp \{[\s\S]*pos @CPSP_Uppercase <5 0 10 0>;/.test(cp) && /@CPSP_Uppercase = \[A B C/.test(cp), 'cpsp aus dem Plus-Menü');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' '));
   await b.close(); console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();
