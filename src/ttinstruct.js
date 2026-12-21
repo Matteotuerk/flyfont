@@ -76,7 +76,7 @@ export function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Pun
   const flags = []; while (flags.length < n) { const f = d[p++]; flags.push(f); if (f & 8) { let r = d[p++]; while (r--) flags.push(f); } }
   const xs = [], ys = []; let v = 0; for (const f of flags) { if (f & 2) { const b = d[p++]; v += f & 16 ? b : -b; } else if (!(f & 16)) { v += dv.getInt16(p); p += 2; } xs.push(v); }
   v = 0; for (const f of flags) { if (f & 4) { const b = d[p++]; v += f & 32 ? b : -b; } else if (!(f & 32)) { v += dv.getInt16(p); p += 2; } ys.push(v); }
-  return { nc, ends, il, instrStart: 12 + 2 * nc, instrEnd, pts: xs.map((x, i) => [x, ys[i], !!(flags[i] & 1)]) };
+  return { nc, ends, il, instrStart: 12 + 2 * nc, instrEnd, end: p, pts: xs.map((x, i) => [x, ys[i], !!(flags[i] & 1)]) };
 }
 // Knoten ↔ TrueType-Punktnummer über die Reihenfolge (Kontur für Kontur, Startpunkt und Richtung per Formvergleich).
 // So passen Hints aus einem Master auch auf Instanzen mit anderen Koordinaten (wie Glyphs: Hints werden übertragen).
@@ -154,7 +154,7 @@ export function instructTTF(bytes, master) {
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
         const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1]); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
         const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs); for (const h of hs) delete h._d;
-        if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd); const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
+        if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
           nd.set(head, 0); new DataView(nd.buffer).setUint16(head.length, c.code.length); nd.set(c.code, head.length + 2); nd.set(rest, head.length + 2 + c.code.length); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); } } }
     glyphs.push(d);
   }
