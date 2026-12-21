@@ -142,13 +142,15 @@ function associatedLayer(g, L, master, font) {
 const pairOf = (v) => (Array.isArray(v) ? v.map(Number) : String(v).replace(/[{}()]/g, '').split(',').map(Number));
 // Glyphs-Hint-Bezug (Form/Pfad, Knotenindex mit Off-Curves) → Ductus [Pfad, Punkt]
 export function hintRef(shapes, v3, o) {
-  const paths = shapes.filter((sh) => sh.nodes); const ci = v3 ? paths.indexOf(shapes[o[0]]) : o[0]; const sh = paths[ci]; if (!sh) return null;
+  const paths = shapes.filter((sh) => sh.nodes); if (v3 && !(shapes[o[0]] && shapes[o[0]].nodes) && o[0] >= paths.length && shapes.slice(paths.length).every((sh) => !sh.nodes)) return [o[0], o[1]]; /* TT-Hint an einer Komponente (ttinstruct ttPaths) */
+  const ci = v3 ? paths.indexOf(shapes[o[0]]) : o[0]; const sh = paths[ci]; if (!sh) return null;
   const nodes = nodeList(sh); if (!nodes[o[1]] || nodes[o[1]].t[0] === 'o') return null; const k = nodes.slice(0, o[1]).filter((n) => n.t[0] !== 'o').length;
   const n = nodes.filter((x) => x.t[0] !== 'o').length; const closed = !(sh.closed === 0 || sh.closed === false || sh.closed === '0');
   return [ci, closed ? (k + 1) % n : k];
 }
 // Ductus [Pfad, Punkt] → Glyphs (Form, Knotenindex) passend zu pathToShape
 export function hintOut(FL, r) {
+  if (r[0] >= FL.paths.length && (FL.components || []).length) return [r[0], r[1]]; /* Punkt einer Komponente: Formnummer dahinter (shapesOf: erst Pfade, dann Komponenten) */
   const P = FL.paths[r[0]]; if (!P || !P.pts[r[1]]) return null; const n = P.pts.length; const k = P.closed ? (r[1] - 1 + n) % n : r[1];
   const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [r[0], j]; } return null;
 }

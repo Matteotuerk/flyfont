@@ -8,11 +8,47 @@ import { readTables, writeTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
 import { niceNameResolver } from '../engine/prodnames.js';
 import { ttContext, zoneFor, zoneThr } from './ttzones.js';
+import { compMatrix, transformPath } from './model.js';
+
+// Punkte für TrueType-Hints: eigene Pfade, dahinter die Pfade der Komponenten (aufgelöst, an ihrer Stelle).
+// Ein Hint-Verweis [k, i] mit k ≥ L.paths.length zeigt so auf einen Punkt einer Komponente (wie in Glyphs:
+// Formnummer der Komponente). In zusammengesetzten Glyphen landen die Anweisungen in der Composite-Glyphe.
+export function ttPaths(L, master = app.master, font = app.font) {
+  if (!L || !(L.components || []).length || !font) return L ? L.paths : [];
+  const out = L.paths.slice(); const mk = (font.masters || []).includes(master) ? master : (L.meta && L.meta.master) || master;
+  for (const c of L.components) { let sub = []; try { sub = (font.smartPaths && font.smartPaths(c, mk)) || font.flatPaths(c.ref, mk); } catch (e) { sub = []; } const t = compMatrix(c); for (const P of sub) out.push(transformPath(P, t)); }
+  return out;
+}
+if (typeof window !== 'undefined') window.__ffx = Object.assign(window.__ffx || {}, { ttPaths: (...a) => ttPaths(...a), glyphPoints: (...a) => glyphPoints(...a) });
+export const ttPt = (TP, k) => (k && TP[k[0]] && TP[k[0]].pts[k[1]] ? TP[k[0]].pts[k[1]].a : null);
+// gewählte Punkte im TT-Werkzeug: eigene Knoten (n:) und Komponenten-Punkte (tn:)
+export function ttSelNodes() { const out = selNodes(); for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'tn') out.push([+s[1], +s[2]]); } return out; }
+// Punkte einer Glyphe in der Datei (zusammengesetzte rekursiv aufgelöst, wie der Rasterer sie nummeriert)
+export function glyphPoints(entry, gi, depth = 0) {
+  const d = entry(gi); if (!d || d.length < 10) return null; const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  if (dv.getInt16(0) >= 0) { const g = parseSimple(d); return g ? { pts: g.pts, simple: g } : null; }
+  if (depth > 8) return null; let p = 10, more = true; const pts = [], gids = []; let lastFlagAt = -1, ends = 10;
+  while (more) { const fl = dv.getUint16(p), cg = dv.getUint16(p + 2); lastFlagAt = p; p += 4; let a, b; if (fl & 1) { a = dv.getInt16(p); b = dv.getInt16(p + 2); p += 4; } else { a = dv.getInt8(p); b = dv.getInt8(p + 1); p += 2; }
+    let m = [1, 0, 0, 1]; const f2 = (o) => dv.getInt16(o) / 16384; if (fl & 8) { m = [f2(p), 0, 0, f2(p)]; p += 2; } else if (fl & 0x40) { m = [f2(p), 0, 0, f2(p + 2)]; p += 4; } else if (fl & 0x80) { m = [f2(p), f2(p + 2), f2(p + 4), f2(p + 6)]; p += 8; }
+    gids.push(cg); const sub = glyphPoints(entry, cg, depth + 1); if (sub && fl & 2) for (const q of sub.pts) pts.push([m[0] * q[0] + m[2] * q[1] + a, m[1] * q[0] + m[3] * q[1] + b, q[2]]);
+    else if (sub) return null; /* Punkt-auf-Punkt-Ausrichtung nutzt Ductus nicht */ more = !!(fl & 0x20); ends = p; }
+  return { pts, gids, composite: { lastFlagAt, end: ends, hasInstr: !!(dv.getUint16(lastFlagAt) & 0x100) } };
+}
+// Knoten ↔ Punktnummer auch für zusammengesetzte Glyphen: je Komponente die Reihenfolge ihrer Glyphe (structMap), hintereinander
+export function structMapAny(L, entry, gi, master = app.master, font = app.font, depth = 0) {
+  const gp = glyphPoints(entry, gi); if (!gp || !L) return null; if (gp.simple) return structMap(L, gp.simple);
+  if (L.paths.length || depth > 6 || gp.gids.length !== (L.components || []).length) return null;
+  const map = new Map(); let ptBase = 0, ciBase = 0;
+  gp.gids.forEach((cg, k) => { const RL = font.layer(L.components[k].ref, master); const sub = RL ? structMapAny(RL, entry, cg, master, font, depth + 1) : null; const sp = glyphPoints(entry, cg);
+    if (sub) for (const [key, v] of sub) { const [a, b] = key.split(':'); map.set((+a + ciBase) + ':' + b, v + ptBase); }
+    ptBase += sp ? sp.pts.length : 0; ciBase += RL ? ttPaths(RL, master, font).length : 0; });
+  return map;
+}
 
 // Mehrere Punktpaare auf einmal (wie Glyphs): gewählte Punkte paarweise zu Stämmen, jeweils die schmalste Paarung zuerst.
 // horiz = Stamm misst in y (waagrechter Stamm). Ursprung = unterer bzw. linker Punkt.
 export function pairStems(L, sn, horiz) {
-  const P = (k) => L.paths[k[0]].pts[k[1]].a; const c = horiz ? 1 : 0; const left = sn.slice(); const out = [];
+  const TP = ttPaths(L); const P = (k) => ttPt(TP, k); const c = horiz ? 1 : 0; const left = sn.slice(); const out = [];
   while (left.length >= 2) { let best = null, bd = Infinity;
     for (let i = 0; i < left.length; i++) for (let j = i + 1; j < left.length; j++) { const a = P(left[i]), b = P(left[j]); const d = Math.abs(b[c] - a[c]); if (d < 1) continue; const cost = d + 0.5 * Math.abs(b[1 - c] - a[1 - c]); if (cost < bd) { bd = cost; best = [i, j]; } }
     if (!best) break; const [i, j] = best; const a = left[i], b = left[j]; out.push(P(a)[c] <= P(b)[c] ? [a, b] : [b, a]); left.splice(j, 1); left.splice(i, 1); }
@@ -20,10 +56,10 @@ export function pairStems(L, sn, horiz) {
 }
 // ---- Bearbeiten ----
 function addTT(kind, dir) {
-  const sn = selNodes(); const L = activeLayer(); if (!L) return;
+  const sn = ttSelNodes(); const L = activeLayer(); if (!L) return;
   if (kind === 'stem' && sn.length < 2) return toast('Select two points for a TrueType stem (or several pairs).', 'warn', 3000);
   if (kind === 'anchor' && !sn.length) return toast('Select one or more points to align to the pixel grid.', 'warn', 3000);
-  const P = (k) => L.paths[k[0]].pts[k[1]].a;
+  const TP = ttPaths(L); const P = (k) => ttPt(TP, k);
   editLayer(kind === 'stem' ? 'Add TrueType Stem' : 'Add TrueType Align', (L2) => {
     L2.hints = L2.hints || [];
     if (kind === 'stem' && sn.length === 2) { const a = P(sn[0]), b = P(sn[1]); L2.hints.push({ tt: 'stem', h: dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
@@ -33,14 +69,14 @@ function addTT(kind, dir) {
 }
 // Interpolate: drei Punkte, der mittlere (entlang der Achse) wird zwischen den beiden äußeren eingepasst
 function addInterpolate(dir) {
-  const sn = selNodes(); const L = activeLayer(); if (!L) return; if (sn.length !== 3) return toast('Select three points: the middle one is interpolated between the other two.', 'warn', 3000);
-  const P = (k) => L.paths[k[0]].pts[k[1]].a; const ys = sn.map(P); const spanY = Math.max(...ys.map((a) => a[1])) - Math.min(...ys.map((a) => a[1])), spanX = Math.max(...ys.map((a) => a[0])) - Math.min(...ys.map((a) => a[0]));
+  const sn = ttSelNodes(); const L = activeLayer(); if (!L) return; if (sn.length !== 3) return toast('Select three points: the middle one is interpolated between the other two.', 'warn', 3000);
+  const TP = ttPaths(L); const P = (k) => ttPt(TP, k); const ys = sn.map(P); const spanY = Math.max(...ys.map((a) => a[1])) - Math.min(...ys.map((a) => a[1])), spanX = Math.max(...ys.map((a) => a[0])) - Math.min(...ys.map((a) => a[0]));
   const h = dir != null ? dir : spanY >= spanX; const c = h ? 1 : 0; const s = sn.map((k) => k.slice(0, 2)).sort((a, b) => P(a)[c] - P(b)[c]);
   editLayer('Add TrueType Interpolate', (L2) => { (L2.hints = L2.hints || []).push({ tt: 'ip', h, o: s[0], t: s[2], p: s[1] }); });
 }
 // Delta: Punkte bei einer Pixelgröße um Achtelpixel verschieben (Feinkorrektur nach dem Runden)
 async function addDelta(dir) {
-  const sn = selNodes(); if (!sn.length) return toast('Select the points to shift at one pixel size.', 'warn', 3000);
+  const sn = ttSelNodes(); if (!sn.length) return toast('Select the points to shift at one pixel size.', 'warn', 3000);
   const { dialog } = await import('./main.js'); const S = app.settings.ttView || {};
   const r = await dialog('Add TrueType Delta', '<div class="fiGrid"><label class="fi"><span>Pixel size (ppem, 9–56)</span><input id="tdPpem" type="number" min="9" max="56" value="' + (S.ppem || 16) + '"></label>' +
     '<label class="fi"><span>Shift (pixels, steps of 1/8)</span><input id="tdShift" type="number" step="0.125" min="-1" max="1" value="0.25"></label>' +
@@ -59,7 +95,7 @@ const hasTT = (L) => !!(L && (L.hints || []).some((h) => h.tt));
 export const TT_COL = { anchor: '#8a3fd1', stem: '#1f9ad6', shift: '#1f3fae', ip: '#1a9e75', delta: '#d9731a' };
 export const ttUI = { sel: null, badges: [], dir: null }; // dir: true = vertikal (y), false = horizontal (x); null = alle gleich stark
 export function drawTTHints(ctx, L, T) {
-  ttUI.badges = []; const hs = L.hints || []; if (!hs.some((h) => h.tt)) return; const pt = (k) => k && L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
+  ttUI.badges = []; const hs = L.hints || []; if (!hs.some((h) => h.tt)) return; const TP = ttPaths(L); const pt = (k) => ttPt(TP, k);
   ctx.save(); ctx.font = '600 10px system-ui, "Segoe UI", sans-serif'; ctx.lineWidth = 1.5;
   const order = hs.map((h, k) => [h, k]).filter(([h]) => h.tt).sort((a, b) => (ttUI.dir == null ? 0 : (!!a[0].h === ttUI.dir) - (!!b[0].h === ttUI.dir)));
   for (const [h, k] of order) { const a = pt(h.o); if (!a) continue; const A = T(a); const col = TT_COL[h.tt] || '#8a3fd1'; const dim = ttUI.dir != null && !!h.h !== ttUI.dir; const on = ttUI.sel === k;
@@ -151,20 +187,23 @@ export function instructTTF(bytes, master) {
   const ctx = ttContext(master); const stemVal = ctx.stemVal; const zc = new Map(); // Zonen bekommen eigene cvt-Einträge (prep verschiebt sie um die Rundungsschwelle)
   const cvt = cvtValues(cpRaw('cvt Table')), zcv = []; /* Glyphs-Parameter cvt Table: diese Werte zuerst, eigene dahinter */ const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
   const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = []; const noV = (() => { const v = cpRaw('Ignore Vertical Hints'); return v != null && v !== false && v !== 0 && v !== '0'; })();
+  const entry = (i) => (i >= 0 && i < N ? tables.glyf.slice(off(i), off(i + 1)) : null);
   for (let gi = 0; gi < N; gi++) {
     let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = nice(f.glyphs.get(gi).name); const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
     const hs = L ? (L.hints || []).filter((h) => h.tt && !(noV && !h.h)) : []; /* Ignore Vertical Hints: Hints in x-Richtung (senkrechte Stämme) weglassen */
-    if (hs.length && d.length) { const g = parseSimple(d);
-      if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const nodes = (k) => L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
+    if (hs.length && d.length) { const gp = glyphPoints(entry, gi); const g = gp && (gp.simple || gp);
+      if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const TP = ttPaths(L, master); const nodes = (k) => ttPt(TP, k);
         // Versatz zwischen Zeichnung und Datei (z. B. Seitenabstand-Ausgleich) über die linkeste Kante schätzen
-        let mx = Infinity; for (const P of L.paths) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const tx = Math.min(...g.pts.map((p) => p[0])); const dx = isFinite(mx) ? tx - mx : 0; const tol = upm * 0.004 + 0.6;
-        const smap = structMap(L, g);
+        let mx = Infinity; for (const P of TP) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const tx = Math.min(...g.pts.filter((p) => p[2]).map((p) => p[0])); const dx = isFinite(mx) ? tx - mx : 0; const tol = upm * 0.004 + 0.6;
+        const smap = structMapAny(L, entry, gi, master);
         const idxOf = (k) => { const a = nodes(k); if (!a) return null; const sk = smap && smap.get(k[0] + ':' + k[1]); let best = null, bd = Infinity; for (const [p, i] of on) { const dd = Math.hypot(p[0] - a[0] - dx, p[1] - a[1]); if (dd < bd) { bd = dd; best = i; } } return bd <= tol ? best : sk != null ? sk : null; }; /* gleiche Koordinate (Master) zuerst, sonst Punktreihenfolge (Instanz) */
         for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sv = h.stem != null && h.stem >= 0 ? stemVal(h.stem) : 0; h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
         const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1]); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
         const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs); for (const h of hs) delete h._d;
-        if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
+        if (c.code.length && gp.composite) { const cm = gp.composite; const nd = new Uint8Array(cm.end + 2 + c.code.length); nd.set(d.slice(0, cm.end), 0); const ndv = new DataView(nd.buffer); /* WE_HAVE_INSTRUCTIONS an der letzten Komponente, Bytecode dahinter */
+          ndv.setUint16(cm.lastFlagAt, ndv.getUint16(cm.lastFlagAt) | 0x100); ndv.setUint16(cm.end, c.code.length); nd.set(c.code, cm.end + 2); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); }
+        else if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
           nd.set(head, 0); new DataView(nd.buffer).setUint16(head.length, c.code.length); nd.set(c.code, head.length + 2); nd.set(rest, head.length + 2 + c.code.length); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); } } }
     glyphs.push(d);
   }
