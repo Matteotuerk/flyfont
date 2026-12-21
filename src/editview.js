@@ -14,7 +14,7 @@ import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular , compSnap } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap, isVertOnly } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -677,6 +677,7 @@ function moveDrag(d, p, shift) {
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
+  if (!d.handleKey && isVertOnly(L) && [...app.sel].every((k) => k === 'k:0')) dv = [0, dv[1]]; /* einzelne automatisch ausgerichtete Komponente: nur senkrecht (compview.js) */
   if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);

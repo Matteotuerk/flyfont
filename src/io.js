@@ -6,6 +6,7 @@ import { makeWOFF2 } from '../engine/woff2.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
+import { mappingsFromParam } from '../engine/varmodel.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -99,6 +100,7 @@ export function exportFonts(opts) {
       { const dis = String(cpValue(pj, 'Disable Masters') || '').split(/\s*[,;\n]\s*/).map((x) => x.trim()).filter(Boolean); /* Teil-Designraum wie Glyphs: Master weglassen */
         if (dis.length) { const ms = pj.masters.filter((m) => !dis.includes(m.name)); if (ms.length < 2) { warnings.push('Disable Masters: fewer than two masters left, variable font ' + (v ? v.name : '') + ' skipped.'); continue; }
           const lo = Math.min(...ms.map((m) => +m.loc)), hi = Math.max(...ms.map((m) => +m.loc)); pj = { ...pj, masters: ms, instances: (pj.instances || []).filter((it) => +it.loc >= lo && +it.loc <= hi) }; } }
+      { const am = v && (v.customParams || []).find((c) => c && c.name === 'Axis Mappings' && !c.disabled); if (am) pj = { ...pj, axisMappings: mappingsFromParam(am.value, pj.axes, pj.axisMappings) }; } /* Axis Mappings nur für diese Variable-Font-Einstellung */
       const vf = GW.buildVariableFont(pj, raws, {}); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = applyExportParams(vf.ttf, pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
