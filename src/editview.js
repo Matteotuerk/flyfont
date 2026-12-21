@@ -4,7 +4,7 @@ import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJ
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks, saveSettings } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
 import { mcCss } from './ttformat.js';
@@ -902,6 +902,32 @@ export function textKey(e) {
 export function insertText(names) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   t.text.splice(t.cursor, 0, ...names); t.cursor += names.length; syncActiveFromCaret(t); ui.caretOn = true; changed('text'); ensureVisible();
+}
+/* Edit › Find… in der Edit-Ansicht wie Glyphs: Glyphen suchen (mehrere Wörter, Name/Unicode/Alle),
+   mehrere Treffer mit Umschalt/Strg wählen, Enter fügt sie an der Schreibmarke ein */
+export function openFindInsert() {
+  let box = document.getElementById('findIns');
+  if (!box) { box = document.createElement('div'); box.id = 'findIns'; document.getElementById('editWrap').appendChild(box); }
+  const scope0 = app.settings.findScope || 'name';
+  box.innerHTML = '<div class="fiHd"><b>Find Glyphs</b><span class="fiScope">' + [['name', 'Name'], ['uni', 'Unicode'], ['all', 'All']].map(([k, l]) => '<button data-fs="' + k + '" class="' + (k === scope0 ? 'on' : '') + '">' + l + '</button>').join('') + '</span></div><input placeholder="Search, e.g. a dieresis" spellcheck="false"><ul></ul><div class="fiFt muted">Shift/Ctrl-click for several · Enter inserts</div>';
+  box.hidden = false; const inp = box.querySelector('input'), list = box.querySelector('ul'); let res = [], on = new Set(), last = 0;
+  const scope = () => app.settings.findScope || 'name';
+  const hit = (g, w) => { const n = g.name.toLowerCase(); const u = g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : ''; const ch = g.unicode != null ? String.fromCodePoint(g.unicode) : '';
+    const byU = (w.length === 1 && ch === w) || (u && u.toLowerCase().startsWith(w.replace(/^u\+/, ''))); if (scope() === 'uni') return byU;
+    if (scope() === 'all') return n.includes(w) || byU || String(g.category || '').toLowerCase().includes(w) || String(g.script || '').toLowerCase().includes(w); return n.includes(w); };
+  const render = () => { const ws = inp.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    res = ws.length ? app.font.glyphs.filter((g) => ws.every((w) => hit(g, w))).slice(0, 300) : app.font.glyphs.slice(0, 300); on = new Set(res.length ? [0] : []); last = 0; paint(); };
+  const paint = () => { list.innerHTML = res.map((g, k) => '<li data-k="' + k + '" class="' + (on.has(k) ? 'on' : '') + '"><span>' + esc(g.name) + '</span><em>' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</em></li>').join(''); const el = list.querySelector('li[data-k="' + last + '"]'); if (el) el.scrollIntoView({ block: 'nearest' }); };
+  const close = (ok) => { if (ok && on.size) { const t = curTab(); if (t.cursor == null) t.cursor = t.active + 1; insertText([...on].sort((a, b) => a - b).map((k) => res[k].name)); } box.hidden = true; inp.onkeydown = null; draw(); };
+  box.onmousedown = (e) => { const b = e.target.closest('[data-fs]'); if (b) { e.preventDefault(); app.settings.findScope = b.dataset.fs; saveSettings(); box.querySelectorAll('[data-fs]').forEach((x) => x.classList.toggle('on', x === b)); render(); return; }
+    const li = e.target.closest('li'); if (!li) return; e.preventDefault(); const k = +li.dataset.k;
+    if (e.shiftKey) { const [a, z] = [Math.min(last, k), Math.max(last, k)]; for (let i = a; i <= z; i++) on.add(i); } else if (e.ctrlKey || e.metaKey) { if (on.has(k)) on.delete(k); else on.add(k); } else on = new Set([k]); last = k; paint(); };
+  list.ondblclick = (e) => { const li = e.target.closest('li'); if (li) { on = new Set([+li.dataset.k]); close(true); } };
+  inp.oninput = render;
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); close(true); } else if (e.key === 'Escape') { e.preventDefault(); close(false); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const k = Math.max(0, Math.min(res.length - 1, last + (e.key === 'ArrowDown' ? 1 : -1))); if (e.shiftKey) on.add(k); else on = new Set([k]); last = k; paint(); } };
+  inp.onblur = () => setTimeout(() => { if (!box.hidden && !box.contains(document.activeElement)) close(false); }, 150);
+  render(); inp.focus();
 }
 // „/Name“ eintippen wie in Glyphs
 function openSlash() {
