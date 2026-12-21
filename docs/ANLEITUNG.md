@@ -143,6 +143,8 @@ E51. **Text-Tokens**: Bei einer Instanz „Description“ oder einem Namen `{{{f
 E52. **Unicode in Kacheln**: Preferences › „Show Unicode in tiles“ → jede Kachel der Übersicht zeigt oben links den Unicode-Wert.
 E53. **UFO-Export-Optionen**: File › Export › UFO: einzelne Master abwählen, „Use Production Names“ benennt Glyphen, Komponenten, Kerning und Features um.
 E54. **PostScript-Hints beim Import**: Ein OTF mit Hinting öffnen → Font Info › Masters zeigt Overshoots aus den Zonen, Stämme (H/V) und blueScale/blueShift/blueFuzz, wenn sie vom Standard abweichen.
+E55. **Kerning-Tabelle**: Window › Kerning › Zahnrad › Table View…: Zeilen mit Umschalt/Strg mehrfach wählen, „Set“ gibt allen einen Wert, „Delete“ löscht sie. Doppelklick auf eine @Gruppe benennt sie um (Glyphen und Paare ziehen mit). Bei mehreren Mastern „Copy into …“ übernimmt die Werte eines anderen Masters (alle oder nur die gewählten).
+E56. **Benannte Präfixe**: Eine .glyphs-Datei mit mehreren Präfixen öffnen → im Feature-Code steht vor jedem „# Prefix: Name“; Speichern legt sie wieder getrennt ab. Bei einer Instanz „Remove Prefixes“ = Name lässt ihn weg, „Replace Prefix“ = Name; Code ersetzt ihn.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
