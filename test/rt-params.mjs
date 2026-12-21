@@ -7,6 +7,7 @@ for (const fp of process.argv.slice(2)) { const t = fs.readFileSync(fp, 'utf8');
   const out = GW.parsePlist(buildGlyphsText(f));
   const ai = sig(d, 'instances', 'name'), bi = sig(out, 'instances', 'name'), am = sig(d, 'fontMaster'), bm = sig(out, 'fontMaster');
   const diff = []; for (const n in ai) if (ai[n] !== bi[n]) diff.push('I ' + n + ': ' + ai[n] + ' → ' + bi[n]); for (const n in am) if (am[n] !== bm[n]) diff.push('M ' + n + ': ' + am[n] + ' → ' + bm[n]);
+  { const nv = (doc) => JSON.stringify([(doc.numbers || []).map((x) => x.name), (doc.fontMaster || []).map((m) => (m.numberValues || []).map(Number))]); if (d.numbers && nv(d) !== nv(out)) diff.push('Numbers: ' + nv(d) + ' → ' + nv(out)); }
   if (diff.length) { bad++; console.log('DIFF', fp.split('/').pop(), diff.slice(0, 3).join(' ; ')); } }
 console.log(bad ? 'FEHLER ' + bad + ' Dateien' : 'ok   alle Parameter erhalten');
 process.exit(bad ? 1 : 0);

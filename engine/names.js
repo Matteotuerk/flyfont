@@ -19,7 +19,7 @@ export function setCustomGlyphData(rows) {
 export const customGlyphCount = () => new Set(CUSTOM.values()).size;
 export function glyphData(name) {
   const r = GD.get(name); if (!r) return null;
-  return { name: r[0], unicode: r[1] ? parseInt(r[1], 16) : null, category: GD_CATS[r[2] - 1] || null, subCategory: GD_SUBS[r[3] - 1] || null, case: GD_CASES[r[4] - 1] || '', script: GD_SCRIPTS[r[5] - 1] || null, production: r[6] || null };
+  return { name: r[0], unicode: r[1] ? parseInt(r[1], 16) : null, category: GD_CATS[r[2] - 1] || null, subCategory: GD_SUBS[r[3] - 1] || null, case: GD_CASES[r[4] - 1] || '', script: GD_SCRIPTS[r[5] - 1] || null, production: r[6] === 1 ? (r[1].length > 4 ? 'u' : 'uni') + r[1] : r[6] || null };
 }
 // Zeichen -> Glyphenname (wie in Glyphs: A, adieresis, uni1E9E ...)
 export function glyphNameFor(ch) {

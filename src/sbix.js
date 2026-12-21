@@ -3,6 +3,7 @@
 // gespeichert als Parameter „Export sbix Table“ (Größen, z. B. „32 64 160“).
 import { app } from './app.js';
 import * as opentype from 'opentype.js';
+import { niceNameResolver } from '../engine/prodnames.js';
 import { setTables } from '../engine/fontbuilder.js';
 
 // Größen: eigener Parameter „Ductus sbix Sizes“ (früher unter „Export sbix Table“ gespeichert – das heißt in Glyphs
@@ -31,7 +32,7 @@ async function strikeGlyph(im, ppem, upm) {
 }
 export async function buildSbix(bytes, sizes, master) {
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const n = f.numGlyphs; const upm = f.unitsPerEm;
-  const names = []; for (let i = 0; i < n; i++) names.push(f.glyphs.get(i).name);
+  const nice = niceNameResolver(app.font.glyphs); const names = []; for (let i = 0; i < n; i++) names.push(nice(f.glyphs.get(i).name));
   // je Pixelgröße: Bild der iColor-Ebene mit genau dieser Größe, sonst das Glyphenbild der Master-Ebene
   const imgAt = (nm, ppem) => { const L = nm && app.font.glyph(nm) ? app.font.layer(nm, master) : null; if (!L) return null; const S = (L.assoc || []).find((e) => e.editable && +((e.attr || {}).sbixSize) === ppem && e.image && e.image.data); return S ? S.image : L.image && L.image.data ? L.image : null; };
   if (!sizes.some((pp) => names.some((nm) => imgAt(nm, pp)))) return null;

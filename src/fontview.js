@@ -84,9 +84,13 @@ function computeList() {
   const csItems = setItems(cat); const csCat = !!csItems;
   list = (csCat ? csItems : app.font.glyphs).filter((g) => (csCat || matches(g, cat)) && (!q || searchMatch(g, q)));
   // Abschnitte mit Überschrift (Großbuchstaben, Kleinbuchstaben, Ziffern …), Reihenfolge innerhalb bleibt
-  const ci = new Map(); list.forEach((g) => ci.set(g, SEC_ORDER.indexOf(catOf(g))));
+  // wie Glyphs: Buchstaben in einem Abschnitt je Schrift („Letter, Latin“), Groß- vor Kleinbuchstaben bleibt durch die Glyphenreihenfolge
+  const SCR = ['latin', 'greek', 'cyrillic', 'armenian', 'georgian', 'hebrew', 'arabic', 'devanagari']; const secOf = (g) => { const c = catOf(g); if (!c.startsWith('Letter')) return c; const sc = ((g.extra && g.extra.script) || (GW.glyphInfo(g.name) || {}).script || '').toLowerCase(); return 'Letter|' + (sc || 'other'); };
+  const secIdx = (k) => { if (!k.startsWith('Letter|')) return SEC_ORDER.indexOf(k); const sc = k.slice(7); const i = SCR.indexOf(sc); return (i < 0 ? SCR.length + (sc === 'other' ? 50 : 1) : i) * 0.01; };
+  const ci = new Map(); list.forEach((g) => ci.set(g, secIdx(secOf(g))));
   list = list.map((g, i) => [g, i]).sort((a, b) => ci.get(a[0]) - ci.get(b[0]) || a[1] - b[1]).map((x) => x[0]);
-  secs = []; for (let i = 0; i < list.length; i++) { const c = catOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: SEC_LABEL[c] || c, start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
+  const secLabel = (k) => (k.startsWith('Letter|') ? 'Letter, ' + (k.slice(7) === 'other' ? 'Other' : k.slice(7).replace(/^./, (x) => x.toUpperCase())) : SEC_LABEL[k] || k);
+  secs = []; for (let i = 0; i < list.length; i++) { const c = secOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: secLabel(c), start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
   layoutSecs();
   if (csCat) { const have = list.filter((g) => !g.missing).length; document.getElementById('fontCount').textContent = list.length + ' glyphs · ' + have + ' in font' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
   document.getElementById('fontCount').textContent = list.length + (list.length === app.font.glyphs.length ? ' glyphs' : ' of ' + app.font.glyphs.length + ' glyphs') + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : '');

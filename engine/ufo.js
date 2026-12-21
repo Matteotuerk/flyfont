@@ -39,7 +39,7 @@ export function parseGlif(xml) {
   const lib = xml.match(/<lib>([\s\S]*?)<\/lib>/); if (lib) { try { g.lib = parseXMLPlist(lib[1]); } catch (e) {} }
   return g;
 }
-const dirOf = (p) => p.replace(/[\\/][^\\/]*$/, '');
+const dirOf = (p) => (/[\\/]/.test(p) ? p.replace(/[\\/][^\\/]*$/, '') : '');
 const join = (a, b) => (a ? a.replace(/[\\/]+$/, '') + '/' : '') + b;
 
 // Ein UFO lesen: {info, glyphs: {name: glif}, order, groups, kerning, features}

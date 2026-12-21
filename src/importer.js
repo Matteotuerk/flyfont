@@ -3,6 +3,9 @@ import { app, toast, editLayer, activeLayer, changed } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
+import { applyUFODetails, ufoSources } from './ufoimport.js';
+import { importFeaDlg } from './feaimport.js';
+import { openPackageFiles } from './glyphspackage.js';
 import { inflate } from 'pako';
 
 const lower = (n) => String(n || '').toLowerCase();
@@ -116,10 +119,12 @@ export async function fontFromFolder(files) {
   const texts = new Map(); for (const [p, file] of files) if (/\.(plist|glif|fea|designspace|txt)$/i.test(p)) texts.set(p.replace(/\\/g, '/'), await file.text());
   const readText = (p) => texts.get(p.replace(/\\/g, '/').replace(/\/\.\//g, '/')) ?? null;
   const ds = [...texts.keys()].find((p) => /\.designspace$/i.test(p));
-  let res;
+  let res, ufoPath = null;
   if (ds) res = GW.parseDesignspace(ds, readText);
-  else { const meta = [...texts.keys()].find((p) => /(^|\/)[^/]+\.ufo\/metainfo\.plist$/i.test(p)) || [...texts.keys()].find((p) => /metainfo\.plist$/i.test(p)); if (!meta) throw new Error('No UFO found in this folder (metainfo.plist is missing).'); res = GW.parseUFO(meta.replace(/\/?metainfo\.plist$/i, ''), readText); }
-  const f = Font.fromEngine(res); f.warnings = res.warnings || []; return f;
+  else { const meta = [...texts.keys()].find((p) => /(^|\/)[^/]+\.ufo\/metainfo\.plist$/i.test(p)) || [...texts.keys()].find((p) => /metainfo\.plist$/i.test(p)); if (!meta) throw new Error('No UFO found in this folder (metainfo.plist is missing).'); ufoPath = meta.replace(/\/?metainfo\.plist$/i, ''); res = GW.parseUFO(ufoPath, readText); }
+  const f = Font.fromEngine(res); f.warnings = res.warnings || [];
+  try { applyUFODetails(f, ufoSources(f, readText, ds, ufoPath), readText); } catch (e) { console.warn(e); }
+  return f;
 }
 // .ufoz (ZIP) entpacken
 export function unzip(u8) {
@@ -138,18 +143,19 @@ export async function openFile(file, handle) {
   try {
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
-    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
+    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai)$/.test(n)) { await importOutlinesFile(file); return; }
+    if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
     toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
-export async function openFolderFiles(files, label) {
-  try { const f = await fontFromFolder(files); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
+export async function openFolderFiles(files, label, handle) {
+  try { if (await openPackageFiles(files, handle)) return; const f = await fontFromFolder(files); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
 async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
 export async function openUFOFolder() {
-  if ('showDirectoryPicker' in window) { try { const d = await window.showDirectoryPicker({ id: 'flyfont-ufo' }); const files = await walkDir(d, d.name); await openFolderFiles(files, d.name); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if ('showDirectoryPicker' in window) { try { const d = await window.showDirectoryPicker({ id: 'flyfont-ufo' }); const files = await walkDir(d, d.name); await openFolderFiles(files, d.name, /\.glyphspackage$/i.test(d.name) ? d : null); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const inp = document.createElement('input'); inp.type = 'file'; inp.webkitdirectory = true; inp.onchange = () => { const m = new Map([...inp.files].map((f) => [f.webkitRelativePath || f.name, f])); openFolderFiles(m, (inp.files[0] && (inp.files[0].webkitRelativePath || '').split('/')[0]) || 'UFO'); }; inp.click();
 }
 export async function openAnyDialog() {

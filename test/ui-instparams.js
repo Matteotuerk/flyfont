@@ -17,6 +17,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => { const i = document.querySelector('[data-cp="strikeoutSize"]'); i.value = '55'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(50);
   ok(JSON.stringify((await P()).masters[0].customParams) === '[{"name":"strikeoutSize","value":55}]', 'Master-Parameter am Master gespeichert');
   ok(!((await P()).customParams || []).some((c) => c.name === 'strikeoutSize'), 'nicht auf Schrift-Ebene');
+  // Number Values
+  await p.click('[data-num-add]'); await sleep(80);
+  await F(() => { const n = document.querySelector('[data-num-name="0"]'); n.value = 'stemBold'; n.dispatchEvent(new Event('change', { bubbles: true })); const v = document.querySelector('[data-num-val="0"]'); v.value = '80'; v.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(60);
+  ok(JSON.stringify((await P()).numbers) === '["stemBold"]' && (await P()).masters[0].numberValues.stemBold === 80, 'Number Values: Name + Wert je Master');
+  ok(/numbers = \(\s*\{\s*name = stemBold;/.test(await F(() => window.__ff.glyphsText())) && /numberValues = \(\s*80\s*\);/.test(await F(() => window.__ff.glyphsText())), 'Number Values in .glyphs');
   // Instanz
   await p.click('[data-page="instances"]'); await sleep(80);
   const hasI = await F(() => (window.__ff.app.font.project.instances || []).length); if (!hasI) { await p.click('[data-add-i-menu]'); await sleep(50); await p.click('[data-add-i]'); await sleep(80); }

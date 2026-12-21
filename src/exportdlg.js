@@ -75,20 +75,21 @@ export async function exportDlg() {
   const p = app.font.project; const inst = p.instances || []; const multi = app.font.masters.length > 1;
   const dir = await exportDir(); const dirName = dir ? dir.name : '';
   const seg = (v, l) => '<button class="segB' + (o.tab === v ? ' on' : '') + '" data-ex-tab="' + v + '">' + l + '</button>';
-  const body = '<div class="seg exSeg">' + seg('otf', 'OTF / TTF') + (multi ? seg('var', 'Variable Font') : '') + seg('web', 'Webfont') + '</div>' +
+  const body = '<div class="seg exSeg">' + seg('otf', 'OTF / TTF') + (multi ? seg('var', 'Variable Font') : '') + seg('web', 'Webfont') + seg('ufo', 'UFO') + '</div>' +
+    '<div class="exPane" data-pane="ufo"' + (o.tab === 'ufo' ? '' : ' hidden') + '><p class="hint">One UFO 3 per master' + (multi ? ' and a .designspace file with the axes and instances' : '') + ', for other font tools. Outlines, components, anchors, kerning, groups and feature code are included. With an export destination the folders are written there; otherwise you get ' + (multi ? 'a .zip file' : 'a .ufoz file') + '.</p></div>' +
     '<div class="exPane" data-pane="otf"' + (o.tab === 'otf' ? '' : ' hidden') + '><p class="exLbl">Outline flavor</p><label class="chk"><input type="radio" name="exFl" value="cff"' + (o.flavor !== 'ttf' ? ' checked' : '') + '> PostScript/CFF (.otf)</label><label class="chk"><input type="radio" name="exFl" value="ttf"' + (o.flavor === 'ttf' ? ' checked' : '') + '> TrueType (.ttf)</label></div>' +
     (multi ? '<div class="exPane" data-pane="var"' + (o.tab === 'var' ? '' : ' hidden') + '><p class="hint">One TrueType file with all masters (axes from Font Info › Font). Remove Overlap does not apply to variable fonts.</p></div>' : '') +
     '<div class="exPane" data-pane="web"' + (o.tab === 'web' ? '' : ' hidden') + '><label class="chk"><input type="checkbox" id="exWoff"' + (o.woff ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="exWoff2"' + (o.woff2 !== false ? ' checked' : '') + '> WOFF2</label><label class="chk"><input type="checkbox" id="exTtfToo"' + (o.otfWoff ? ' checked' : '') + '> also plain TTF</label></div>' +
-    (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
+    '<div class="exNotUfo"' + (o.tab === 'ufo' ? ' hidden' : '') + '>' + (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
     '<p class="exLbl">Options</p><label class="chk" title="Merge overlapping shapes into one outline (recommended)"><input type="checkbox" id="exR"' + (o.removeOverlap ? ' checked' : '') + '> Remove Overlap</label>' +
     '<label class="chk" title="PostScript hints for stems and alignment zones (CFF). TrueType autohinting needs the external ttfautohint program and is not built in."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label>' +
     '<label class="chk" title="Looks for missing components, incompatible masters, duplicate Unicodes, feature errors … before writing files"><input type="checkbox" id="exC"' + (o.check ? ' checked' : '') + '> Check font before export</label>' +
-    '<div class="exDest"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '> Export Destination</label><span class="exDir" id="exDirName">' + (dirName ? esc(dirName) : FS_DIR ? 'not chosen' : 'Downloads folder (browser)') + '</span><button class="pbtn" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + '>Choose…</button></div>' +
+    '</div><div class="exDest"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '> Export Destination</label><span class="exDir" id="exDirName">' + (dirName ? esc(dirName) : FS_DIR ? 'not chosen' : 'Downloads folder (browser)') + '</span><button class="pbtn" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + '>Choose…</button></div>' +
     '<div class="hint">Without a destination the files go to your Downloads folder.</div>';
   let pickedDir = dir;
   const pr = dialog('Export', body, [{ label: 'Cancel' }, { label: 'Next', primary: true, value: 'ok' }]);
   $('#dlgBody').onclick = async (e) => {
-    const t = e.target.closest('[data-ex-tab]'); if (t) { o.tab = t.dataset.exTab; document.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('on', b === t)); document.querySelectorAll('.exPane').forEach((x) => { x.hidden = x.dataset.pane !== o.tab; }); return; }
+    const t = e.target.closest('[data-ex-tab]'); if (t) { o.tab = t.dataset.exTab; document.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('on', b === t)); document.querySelectorAll('.exPane').forEach((x) => { x.hidden = x.dataset.pane !== o.tab; }); const nu = document.querySelector('.exNotUfo'); if (nu) nu.hidden = o.tab === 'ufo'; return; }
     if (e.target.id === 'exDirPick') { const h = await chooseDir(); if (h) { pickedDir = h; $('#exDirName').textContent = h.name; $('#exD').checked = true; } }
   };
   const r = await pr; if (r !== 'ok') return;
@@ -100,6 +101,12 @@ export async function exportDlg() {
   return runExport(o, chosen, o.useDir ? pickedDir : null);
 }
 export async function runExport(o, chosen, dir) {
+  if (o.tab === 'ufo') { // UFO: eigene Dateien, keine Prüfung der Instanzen
+    const { buildUFOFiles, zipStore } = await import('./ufoexport.js'); let files; try { files = buildUFOFiles(app.font); } catch (e) { console.error(e); toast('UFO export failed: ' + e.message, 'err'); return; }
+    const base = (app.font.project.familyName || 'Font').replace(/[^\w\-]+/g, ''); const multi = app.font.masters.length > 1;
+    if (dir) { try { await writeTo(dir, files); toast(app.font.masters.length + ' UFO(s) written to “' + dir.name + '”.', 'ok', 6000); return { files }; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); } }
+    const name = multi ? base + '-UFO.zip' : base + '.ufoz'; download(name, zipStore(files)); toast('Exported: ' + name, 'ok', 6000); app.lastExport = [name]; return { files, zipName: name };
+  }
   if (o.check) {
     const list = preflight(); const errs = list.filter((x) => x.level === 'err');
     if (errs.length || list.some((x) => x.level === 'warn')) {

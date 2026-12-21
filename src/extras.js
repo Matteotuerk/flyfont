@@ -13,6 +13,8 @@ import * as EX from './editextras.js';
 import { initSymbolTemplate } from './sfsymbol.js';
 import { initUserScripts } from './userscripts.js';
 import { initOverviewExtras } from './ovextras.js';
+import { initFeaImport } from './feaimport.js';
+import { initGlyphsPackage } from './glyphspackage.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
@@ -51,7 +53,7 @@ export function registerExtras() {
   // Import
   replaceCmd('open', 'File', 'Open…', 'Ctrl+O', () => IM.openAnyDialog(), { syn: 'open glyphs otf ttf woff ufo import font' });
   cmd('importFont', 'File', 'Font File (OTF, TTF, WOFF, UFOZ)…', '', () => IM.openAnyDialog(), { syn: 'import otf ttf woff opentype truetype' });
-  cmd('importUFO', 'File', 'UFO or Designspace Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder' });
+  cmd('importUFO', 'File', 'UFO or Glyphs Package Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder glyphspackage package open' });
   cmd('importOutlines', 'File', 'Outlines from SVG or PDF…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai paths vector' });
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
   { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
@@ -59,6 +61,8 @@ export function registerExtras() {
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   initUserScripts();
   initOverviewExtras();
+  initFeaImport();
+  initGlyphsPackage();
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });

@@ -51,7 +51,8 @@ export function initDropAndInput() {
 }
 
 export function glyphsText() { return buildGlyphsText(app.font); }
-export async function save(as) {
+export async function save(as, direct) {
+  if (!direct && app.saveHook) { const r = await app.saveHook(as); if (r !== undefined) return r; }
   let text; try { text = glyphsText(); } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'err'); return false; }
   let name = app.fileName.replace(/\.[^.]+$/, '') + '.glyphs';
   if (FS && (as || !app.fileHandle)) {

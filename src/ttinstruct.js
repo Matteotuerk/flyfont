@@ -5,6 +5,7 @@ import { app, activeLayer, activeGlyphName, editLayer, cmd, toast } from './app.
 import { selNodes } from './main.js';
 import { readTables, writeTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
+import { niceNameResolver } from '../engine/prodnames.js';
 import { ttContext, zoneFor, zoneThr } from './ttzones.js';
 
 // ---- Bearbeiten ----
@@ -112,7 +113,7 @@ function gaspTable(v) {
 export function stemValue(master) { return ttContext(master).stemVal; }
 export function instructTTF(bytes, master) {
   const { flavor, tables } = readTables(bytes); if (!tables.glyf || !tables.loca) return { bytes, n: 0 };
-  const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const N = f.numGlyphs; const upm = f.unitsPerEm;
+  const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const N = f.numGlyphs; const upm = f.unitsPerEm; const nice = niceNameResolver(app.font.glyphs);
   const hv = new DataView(tables.head.buffer, tables.head.byteOffset, tables.head.byteLength); const long = hv.getInt16(50) === 1; const lv = new DataView(tables.loca.buffer, tables.loca.byteOffset, tables.loca.byteLength);
   const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
@@ -120,7 +121,7 @@ export function instructTTF(bytes, master) {
   const cvt = [], zcv = []; const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
   const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = [];
   for (let gi = 0; gi < N; gi++) {
-    let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = f.glyphs.get(gi).name; const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
+    let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = nice(f.glyphs.get(gi).name); const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
     const hs = L ? (L.hints || []).filter((h) => h.tt) : [];
     if (hs.length && d.length) { const g = parseSimple(d);
       if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const nodes = (k) => L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
