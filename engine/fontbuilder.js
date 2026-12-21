@@ -1061,6 +1061,8 @@ export function styleNaming(project, inst, styleName) {
 }
 
 // opts: { instance: {name, loc, weightClass}, ttf: bool, woff: bool }
+/* Parameter „Propagate Anchors“ = aus: zusammengesetzte Glyphen übernehmen keine Anker ihrer Komponenten */
+const noPropagate = (project) => (project.customParams || []).some((c) => c && c.name === 'Propagate Anchors' && !c.disabled && (c.value === false || c.value === 0 || c.value === '0'));
 export function buildFont(projectIn, rawGlyphs, opts = {}) {
   setAxisTags(((projectIn && projectIn.axes) || []).map((a) => a.tag || 'wght'));
   GRID = projectIn && projectIn.gridSpacing !== undefined && projectIn.gridSpacing !== '' ? +projectIn.gridSpacing : 1;
@@ -1189,7 +1191,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         contours.push(...c.contours.map((k) => shiftContour(k, x + cm.dx, 0))); compPos.push({ ref: recipe[i], dx: x + cm.dx, dy: 0, side: true });
         x += cm.advance;
       }
-      g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; g.components = recipe;
+      g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe;
       return;
     }
     for (let i = 1; i < recipe.length; i++) {
@@ -1204,7 +1206,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         else if (idx >= 0 && pos.anchor === 'top') { const mb = bounds(mk.contours); if (mb) anchors[idx] = { name: 'top', x: anchors[idx].x, y: mb.yMax + pos.dy + 40 }; }
       }
     }
-    g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
+    g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
   };
   // Komponenten mit festen Positionen (aus .glyphs-Dateien): je Master gespeichert, für Instanzen interpoliert
   const compAt = (comps) => {
@@ -1261,7 +1263,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         }
         compPos.push({ ref: c.ref, dx: ox, dy: oy, piece: c.piece, ...(ctr ? { sx: csx, sy: csy, angle: +c.angle || 0, ...(ckx || cky ? { slant: [+c.slant[0] || 0, +c.slant[1] || 0] } : {}) } : {}) });
       });
-      g.contours = fixDir(g.name, contours); g.anchors = anchors; g.isComposite = true; g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
+      g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
       dirty.add(n);
     }
   }

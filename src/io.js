@@ -102,6 +102,13 @@ export function exportFonts(opts) {
   /* Enforce Compatibility Check (wie Glyphs): alle Glyphen, auch nicht exportierte, müssen zwischen den Mastern kompatibel sein, sonst kein Export von Instanzen/Variable Font */
   { const ec = cpValue(project, 'Enforce Compatibility Check'); if (ec != null && ec !== false && +ec !== 0 && app.font.masters.length > 1 && (opts.variable || (opts.instances || []).length)) {
     const bad = app.font.glyphs.filter((g) => incompatible(g.name)).map((g) => g.name); if (bad.length) throw new Error('Enforce Compatibility Check: ' + bad.length + ' glyph(s) are not compatible between the masters: ' + bad.slice(0, 12).join(', ') + (bad.length > 12 ? ' …' : '') + '. Fix them (Glyph › Master Compatibility) or turn the parameter off.'); } }
+  const locOf = (x) => (x.locs && x.locs.length ? x.locs : [x.loc]).map((v) => +v || 0).join(',');
+  const atMaster = (it) => project.masters.some((m) => locOf(m) === locOf(it));
+  /* Handbuch E26: auch ohne den Parameter – exportierte Glyphen, die zwischen den Mastern nicht kompatibel sind, verhindern Instanzen/Variable Font (wie Glyphs) */
+  if (app.font.masters.length > 1 && (opts.variable || (opts.instances || []).some((it) => it && !atMaster(it)))) {
+    const bad = app.font.glyphs.filter((g) => g.export !== false && incompatible(g.name)).map((g) => g.name);
+    if (bad.length) throw new Error(bad.length + ' exported glyph(s) are not compatible between the masters, so instances cannot be interpolated: ' + bad.slice(0, 12).join(', ') + (bad.length > 12 ? ' …' : '') + '. Fix them (Glyph › Master Compatibility) or set them to not export.');
+  }
   /* Instanzen außerhalb der Master werden extrapoliert (wie Glyphs) – Hinweis, damit es nicht unbemerkt passiert */
   if (project.masters.length > 1) { const ml = project.masters.map((m) => +m.loc); const lo = Math.min(...ml), hi = Math.max(...ml); for (const it of insts) if (it && !(it.locs && it.locs.length > 1) && (+it.loc < lo || +it.loc > hi)) warnings.push('Instance “' + it.name + '” (' + it.loc + ') lies outside the masters (' + lo + '–' + hi + ') and is extrapolated. Variable fonts cannot contain it.'); }
   if (opts.otf || opts.ttf || opts.woff || opts.woff2) for (const inst0 of insts) {

@@ -276,7 +276,8 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     if (!added) break;
   }
   const rawAll = altRaws.length ? rawGlyphs.concat(altRaws) : rawGlyphs;
-  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false };
+  /* Handbuch: Filter/PreFilter-Parameter gelten nur für statische Instanzen, nicht im Variable Font */
+  const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false, customParams: (project.customParams || []).filter((c) => !(c && (c.name === 'Filter' || c.name === 'PreFilter'))) };
   const tagIdx = (t) => axesP.findIndex((a) => (a.tag || 'wght').trim() === String(t).trim());
   const fvTag = (() => { const c = (project.customParams || []).find((x) => x && x.name === 'Feature for Feature Variations' && !x.disabled); const t = c && String(c.value || '').trim(); return t && /^[A-Za-z0-9 ]{1,4}$/.test(t) ? t.padEnd(4, ' ').slice(0, 4).trim() : 'rvrn'; })();
   const featureVariations = [...fvByRange.values()].map((r) => ({
