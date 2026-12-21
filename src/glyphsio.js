@@ -202,10 +202,12 @@ export function readZones(d, font) {
 // Dimensions palette (stem widths per master), stored like Glyphs: userData › GSDimensionPlugin.Dimensions › masterId › {HV, HH, …}
 export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH'];
 export function readDims(d, font) {
+  (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && fm.iconName) m.iconName = String(fm.iconName); }); /* Master-Symbol (Font Info › Masters) */
   const all = (d.userData || {})['GSDimensionPlugin.Dimensions']; if (!all) return;
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; const v = all[fm.id]; if (!m || !v) return; m.dims = {}; for (const k of DIM_KEYS) if (v[k] != null && v[k] !== '') m.dims[k] = +v[k]; });
 }
 function writeDims(d, font) {
+  (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; if (m.iconName && m.iconName !== 'Regular') fm.iconName = m.iconName; else delete fm.iconName; });
   const all = {}; (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && m.dims && Object.keys(m.dims).length) all[fm.id] = Object.fromEntries(Object.entries(m.dims).map(([k, v]) => [k, String(v)])); });
   if (Object.keys(all).length) { d.userData = d.userData || {}; d.userData['GSDimensionPlugin.Dimensions'] = all; }
 }

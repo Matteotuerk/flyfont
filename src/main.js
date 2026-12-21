@@ -34,6 +34,8 @@ import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { renameAnchorInline, initAnchorEdit } from './anchoredit.js';
+import { initMasterBar } from './masterbar.js';
+import { initPreviewPanel } from './pvpanel.js';
 import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
@@ -140,7 +142,8 @@ window.addEventListener('ff-open', (e) => openEdit(e.detail.names, e.detail.newT
 // =============== Ansicht-Knöpfe ===============
 function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
-  $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
+  $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) : '';
+  /* Glyphs 4: Palettenknopf oben rechts, Vorschau-Auge unten links */ $('#sideBtnBox').innerHTML = isEdit() || isFont() ? b('s', 'toggleSidebar', app.settings.sidebar, 'Palette (sidebar)', ICON.side) : ''; $('#pvEye').classList.toggle('on', !!app.settings.preview);
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
   $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
@@ -448,20 +451,24 @@ function drawPreview() {
     ctx.save(); previewMirror(ctx, ox + tw * s0 / 2, h / 2); let x = 0; ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center';
     for (const r of rs) { ctx.beginPath(); for (const P of r.g.paths) tracePath(ctx, P, (q) => [ox + (q[0] + x) * s0, oy - q[1] * s0]); ctx.fillStyle = r.g.incompatible ? '#d23c3c' : PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero'); ctx.fillStyle = PO.invert ? '#9fb6dc' : '#6c7a92'; ctx.fillText(r.name, ox + (x + r.g.width / 2) * s0, h - 8); x += r.g.width + gap; }
     ctx.restore(); return; } }
-  const lineNames = layout(t).filter((it) => !it.nl && it.y === 0 && !it.missing).map((it) => it.name);
+  /* Glyphs 4: ganzer Text des Reiters in einer Zeile (Zeilenumbrüche werden Abstände), die aktive Glyphe in der Mitte */
+  const LT = layout(t).filter((it) => it.nl || !it.missing); const lineNames = []; let actPos = -1;
+  for (const it of LT) { if (it.nl) { if (lineNames.length && lineNames[lineNames.length - 1] !== '|') lineNames.push('|'); continue; } if (it.i === t.active) actPos = lineNames.filter((n) => n !== '|').length; lineNames.push(it.name); }
   const names = proofNames(app.font, act, app.master, mode, lineNames);
   const items = proofLayout(app.font, names, app.master);
   // Variable-Vorschau: Breiten und Umrisse an der gewählten Stelle des Designraums (Kerning vom aktiven Master)
   renderVfBar($('#previewStrip'), drawPreview); const vl = vfLoc();
   const pathsOf = (n) => { if (!vl) return app.font.flatPaths(n, app.master); const r = glyphAt(n, vl); return r ? r.paths : []; };
   if (vl) { let dx = 0; items.forEach((it, k) => { const r = glyphAt(it.name, vl); const nw = r ? r.width : it.w; it.x += dx; dx += nw - it.w; it.w = nw; }); }
-  const s = (PO.px || h * 0.5) / (p.ascender - p.descender); const left = 110, room = w - left - 16; renderPreviewOpts($('#previewStrip'), drawPreview, PO.px || h * 0.5); // Größe, Weiß auf Schwarz, Spiegeln (previewopts.js)
-  // nur ganze Wörter zeigen, die in die Zeile passen
-  let cut = items.length; for (let k = 0; k < items.length; k++) if ((items[k].x + items[k].w) * s > room) { const wd = items[k].word; cut = items.findIndex((it) => it.word === wd); if (cut <= 0) cut = k; break; }
-  items.splice(cut); const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
-  const ox = left + Math.max(0, (room - total) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
-  pvHits = PO.flipH ? [] : items.map((it) => ({ x0: ox + it.x * s, x1: ox + (it.x + it.w) * s, name: it.name }));
-  ctx.save(); previewMirror(ctx, ox + total / 2, h / 2);
+  const s = (PO.px || h * 0.5) / (p.ascender - p.descender); renderPreviewOpts($('#previewStrip'), drawPreview, PO.px || h * 0.5); // Größe, Weiß auf Schwarz, Spiegeln (previewopts.js)
+  const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
+  /* Ausrichtung: aktive Glyphe mittig („Always Center Active Glyph“, Rechtsklick); waagrecht ziehen verschiebt (t.pvPan) */
+  const center = app.settings.pvCenter !== false; const key = t.active + '|' + names.length; if (center && t.pvKey !== key) { t.pvPan = 0; } t.pvKey = key;
+  const ai = mode === 'line' ? (actPos >= 0 && items[actPos] && items[actPos].name === act ? items[actPos] : items.find((it) => it.name === act)) : items.find((it) => it.name === act);
+  const base = ai ? w / 2 - (ai.x + ai.w / 2) * s : (total < w - 32 ? (w - total) / 2 : 16);
+  const ox = base + (t.pvPan || 0), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
+  pvHits = items.map((it) => { const a = ox + it.x * s, b = ox + (it.x + it.w) * s; return PO.flipH ? { x0: w - b, x1: w - a, name: it.name } : { x0: a, x1: b, name: it.name }; });
+  ctx.save(); previewMirror(ctx, w / 2, h / 2);
   ctx.beginPath(); for (const it of items) { for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
   if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#7fa8ff' : '#2f6fdf'; ctx.fill('nonzero'); }
@@ -881,7 +888,7 @@ async function exportDlg() {
     catch (e) { console.error(e); toast('Export fehlgeschlagen: ' + e.message, 'err'); }
   }, 30);
 }
-function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; for (const t of app.tabs) if (t.keys) { t.keys = null; t.allMasters = false; } if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
+export function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; for (const t of app.tabs) if (t.keys) { t.keys = null; t.allMasters = false; } if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
 
 // =============== Commands ===============
 // Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
@@ -1115,7 +1122,7 @@ function registerCommands() {
   cmd('welcome2', 'Window', 'Start Window', '', showWelcome);
   todo('glyphPanel', 'Window', 'Glyph Panel');
   todo('pluginManager', 'Window', 'Plugin Manager');
-  toggle('togglePreview', 'Window', 'Preview Panel', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
+  toggle('togglePreview', 'View', 'Show Preview', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
   cmd('textPreview', 'Window', 'Text Preview', '', () => toggleTextPreview(), { enabled: () => !!app.font, syn: 'preview window sample text proof waterfall' }); registerTextPreviewCmds();
   // Kerning at the text cursor (no menu, but shortcuts + command search)
   const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
@@ -1142,7 +1149,7 @@ export const MENU_SPEC = {
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
-  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
+  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => openRecent(n) })).concat(['-', { label: 'Clear Menu', run: () => { app.settings.recent = []; saveSettings(); } }]) : [{ label: 'No recent files', disabled: true }]; }
@@ -1493,6 +1500,11 @@ function bind() {
   /* Zoomfeld unten rechts wie Glyphs: Prozent eintippen */
   $('#zoomLabel').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.target.blur(); renderStatus(); } if (e.key !== 'Enter') return; const t = curTab(); const v = parseFloat(e.target.value); if (t && t.view && v > 0) { const cur = t.view.s * 100 * 1000 / app.font.project.unitsPerEm; zoomBy(Math.min(6400, Math.max(1, v)) / cur); } e.target.blur(); renderStatus(); });
   $('#zoomLabel').addEventListener('focus', (e) => e.target.select());
+  { const cv = $('#previewCanvas'); let pd = null; /* Glyphs 4: Vorschau-Text waagrecht ziehen; Rechtsklick „Always Center Active Glyph“ */
+    cv.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const t = curTab(); if (!t) return; pd = { x: e.clientX, p0: t.pvPan || 0, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', (e) => { if (!pd) return; const dx = e.clientX - pd.x; if (Math.abs(dx) > 2) pd.moved = true; const t = curTab(); if (!t) return; t.pvPan = pd.p0 + (previewOpts().flipH ? -dx : dx); cv.style.cursor = 'grabbing'; drawPreview(); });
+    cv.addEventListener('pointerup', () => { pd = null; cv.style.cursor = ''; });
+    cv.addEventListener('contextmenu', (e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, items: [{ label: 'Always Center Active Glyph', checked: app.settings.pvCenter !== false, run: () => { app.settings.pvCenter = app.settings.pvCenter === false; const t = curTab(); if (t) t.pvPan = 0; saveSettings(); drawPreview(); } }] } })); }); }
   $('#previewCanvas').addEventListener('dblclick', (e) => { const r = e.currentTarget.getBoundingClientRect(); const x = e.clientX - r.left; const hit = pvHits.find((q) => x >= q.x0 && x <= q.x1); if (!hit) return; const t = curTab(); const i = t.text.indexOf(hit.name); if (i >= 0) { t.active = i; app.sel.clear(); changed('active'); } else openEdit([hit.name], true); });
   { const g = $('#pvGrip'); let d = null; /* Vorschau-Leiste höher/niedriger ziehen, Text wächst mit (wie Glyphs) */
     g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { y: e.clientY, h: $('#previewStrip').getBoundingClientRect().height }; g.classList.add('on'); });
@@ -1534,7 +1546,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initMasterBar(); initPreviewPanel(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }
