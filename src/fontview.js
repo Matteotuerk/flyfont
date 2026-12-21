@@ -5,6 +5,7 @@ import { tracePath } from './geom.js';
 import * as GW from '../engine/fontbuilder.js';
 import { layerStruct } from './app.js';
 import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
+import { staleSides } from './metrics.js';
 import { LANGS } from './charsets.js';
 import { buildComposite } from './composite.js';
 
@@ -145,6 +146,8 @@ export function draw() {
       ctx.fillStyle = g.missing ? '#d9dfe9' : '#c9cfda'; ctx.font = Math.round(cell * 0.55) + 'px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       try { ctx.fillText(String.fromCodePoint(g.unicode), r.x + r.w / 2, oy); } catch (e) { /* */ }
     }
+    /* veraltete Metrik-Schlüssel: Warndreieck oben rechts wie Glyphs */
+    if (!g.missing && (g.keys || Object.values(g.layers || {}).some((Lx) => Lx && Lx.keys)) && staleSides(app.font, g.name, m).length) { const tx = r.x + r.w - 13, ty = r.y + 5; ctx.beginPath(); ctx.moveTo(tx + 5, ty); ctx.lineTo(tx + 10, ty + 9); ctx.lineTo(tx, ty + 9); ctx.closePath(); ctx.fillStyle = '#f2b233'; ctx.fill(); ctx.fillStyle = '#5a3d00'; ctx.fillRect(tx + 4.4, ty + 3, 1.2, 3.4); ctx.fillRect(tx + 4.4, ty + 7, 1.2, 1.2); }
     // Name
     ctx.fillStyle = sel ? '#1f4fa8' : g.missing ? '#9ba1ac' : '#545962'; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     let nm = g.name; const maxW = r.w - 8; while (ctx.measureText(nm).width > maxW && nm.length > 2) nm = nm.slice(0, -2) + '…';
