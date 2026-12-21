@@ -406,6 +406,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (it.removeGlyphs) cp.push({ name: 'Remove Glyphs', value: String(it.removeGlyphs).split(/[ ,]+/).filter(Boolean) });
     if (it.renameGlyphs) cp.push({ name: 'Rename Glyphs', value: String(it.renameGlyphs).split(/[ ,]+/).filter((x) => x.includes('=')) });
     for (const x of it.filters || []) { const c = { name: x.name, value: x.value }; if (x.disabled) c.disabled = 1; cp.push(c); }
+    if (it.statEntry) cp.push({ name: 'Style Name as STAT entry', value: it.statEntry }); if (it.statElidable) cp.push({ name: 'Elidable STAT Axis Value Name', value: it.statElidable });
     if (cp.length) o.customParameters = cp;
     if (it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;
     if (it.isBold) o.isBold = true;
@@ -948,6 +949,7 @@ export function parseGlyphsFile(text, opts = {}) {
     }
     const rg = cp(it.customParameters, 'Remove Glyphs'); if (rg) o.removeGlyphs = rg.join(' ');
     const rn = cp(it.customParameters, 'Rename Glyphs'); if (rn) o.renameGlyphs = rn.join(' ');
+    { const se = cp(it.customParameters, 'Style Name as STAT entry'); if (se) o.statEntry = String(se); const el = cp(it.customParameters, 'Elidable STAT Axis Value Name'); if (el) o.statElidable = String(el); }
     { const fl = (it.customParameters || []).filter((x) => x && (x.name === 'Filter' || x.name === 'PreFilter')).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (fl.length) o.filters = fl; }
     if (it.exports === 0) o.exports = false;
     if (+it.widthClass && +it.widthClass !== 5) o.widthClass = +it.widthClass;

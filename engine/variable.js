@@ -115,6 +115,25 @@ function packDeltas(ds) {
 }
 
 // ---- name-Tabelle erweitern ----
+// STAT-Achsenwerte wie Glyphs: je Achse und Wert ein Name aus den Instanznamen (das Wort, das alle Instanzen mit diesem
+// Wert gemeinsam haben); Instanz-Parameter „Style Name as STAT entry“ (Achsen-Tag) nimmt den ganzen Stilnamen,
+// „Elidable STAT Axis Value Name“ (Achsen-Tag) macht den Eintrag weglassbar. Standard-Wert namens Regular/Normal ist weglassbar.
+export function statAxisValues(insts, iLocs, tags, defL, multi) {
+  const out = []; const T = tags.map((t) => t.trim());
+  const words = (n) => String(n || '').split(/\s+/).filter(Boolean);
+  for (let a = 0; a < T.length; a++) {
+    const byVal = new Map(); insts.forEach((it, k) => { const v = iLocs[k][a]; if (!byVal.has(v)) byVal.set(v, []); byVal.get(v).push(it); });
+    if (!multi) { insts.forEach((it, k) => out.push({ axis: 0, value: iLocs[k][0], name: it.name, elidable: (iLocs[k][0] === defL[0] && /regular|normal/i.test(it.name)) || (it.statElidable && it.statElidable.trim() === T[0]) })); continue; }
+    for (const [v, its] of byVal) {
+      const forced = its.find((it) => it.statEntry && it.statEntry.trim() === T[a]); let name = forced ? forced.name : null;
+      if (!name) { const common = words(its[0].name).filter((w) => its.every((it) => words(it.name).includes(w))); const others = insts.filter((it) => !its.includes(it)); const own = common.filter((w) => !others.every((it) => words(it.name).includes(w))); name = own.join(' ') || (v === defL[a] ? 'Regular' : null); }
+      if (!name) continue;
+      const el = (v === defL[a] && /^(regular|normal)$/i.test(name)) || its.some((it) => it.statElidable && it.statElidable.trim() === T[a]);
+      out.push({ axis: a, value: v, name, elidable: el });
+    }
+  }
+  return out;
+}
 function addNames(nameTable, strings) {
   const dv = new DataView(nameTable.buffer, nameTable.byteOffset, nameTable.byteLength);
   const count = dv.getUint16(2), strOff = dv.getUint16(4);
@@ -439,11 +458,12 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   }
   // STAT: Achsen; bei einer Achse zusätzlich Achsenwerte mit den Instanznamen
   const st = new W();
-  const axisValues = multi ? [] : insts.map((it, k) => ({ nameID: ids[it.name], value: iLocs[k][0], elidable: iLocs[k][0] === defL[0] && /regular|normal/i.test(it.name) }));
+  const axisValues = statAxisValues(insts, iLocs, tags, defL, multi);
+  { const extra = axisValues.map((v) => v.name).filter((n) => ids[n] === undefined); if (extra.length) { const r = addNames(tables.name, extra); tables.name = r.table; Object.assign(ids, r.ids); } }
   st.u16(1); st.u16(1); st.u16(8); st.u16(nA); st.u32(20); st.u16(axisValues.length); st.u32(axisValues.length ? 20 + 8 * nA : 0); st.u16(2);
   tags.forEach((t, a) => { st.tag(t); st.u16(ids[axNames[a]]); st.u16(a); });
   const avOff = 2 * axisValues.length; axisValues.forEach((_, k) => st.u16(avOff + k * 12));
-  for (const v of axisValues) { st.u16(1); st.u16(0); st.u16(v.elidable ? 2 : 0); st.u16(v.nameID); st.fixed(toUser(0, v.value)); }
+  for (const v of axisValues) { st.u16(1); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(toUser(v.axis, v.value)); }
   tables.STAT = st.bytes();
   const ttf = writeTables(flavor, tables);
   return { ttf, cff2: !!opts.cff2, warnings, axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };
