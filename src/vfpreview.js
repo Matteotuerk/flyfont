@@ -25,10 +25,30 @@ export function glyphAt(name, locs, depth = 0) {
   const r = { paths, width: L.width, incompatible: !!ip.incompatible }; cache.set(ck, r); return r;
 }
 // Leiste über der Vorschau: Master / Instanz / freie Regler je Achse
+// Achse als Animation hin und her abspielen (zum Prüfen von Wechsel-Ebenen, Formsprüngen und Interpolation)
+const PLAY = '<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9 Z" fill="currentColor"/></svg>';
+const PAUSE = '<svg width="10" height="10" viewBox="0 0 10 10"><rect x="2" y="1" width="2.2" height="8" fill="currentColor"/><rect x="5.8" y="1" width="2.2" height="8" fill="currentColor"/></svg>';
+let play = null;
+export function stopPlay() { if (!play) return; cancelAnimationFrame(play.raf); const b = play.bar.querySelector('[data-vfplay="' + play.i + '"]'); if (b) b.innerHTML = PLAY; play = null; saveSettings(); }
+function togglePlay(bar, i, redraw) {
+  const was = play && play.i === i; stopPlay(); if (was) return;
+  const s = app.settings.vfPreview || (app.settings.vfPreview = {}); const R = axisRanges(); if (!R[i] || R[i].max <= R[i].min) return;
+  s.locs = ((s.mode === 'custom' && s.locs) || vfLoc() || R.map((a) => a.min)).slice(); s.mode = 'custom';
+  const sel = bar.querySelector('select'); if (sel) sel.value = 'custom';
+  play = { i, bar, dir: 1, t: performance.now(), raf: 0 }; bar.querySelector('[data-vfplay="' + i + '"]').innerHTML = PAUSE;
+  const step = (now) => {
+    if (!play || !bar.isConnected) { play = null; return; } const a = R[i]; const dt = Math.min(0.1, (now - play.t) / 1000); play.t = now;
+    let v = s.locs[i] + play.dir * (a.max - a.min) * dt / 3; if (v >= a.max) { v = a.max; play.dir = -1; } if (v <= a.min) { v = a.min; play.dir = 1; }
+    s.locs[i] = v; bar.querySelectorAll('[data-vfax="' + i + '"]').forEach((x) => { x.value = x.type === 'range' ? v : Math.round(v); }); redraw();
+    play.raf = requestAnimationFrame(step);
+  };
+  play.raf = requestAnimationFrame(step);
+}
 export function renderVfBar(strip, redraw) {
   if (!strip) return; let bar = strip.querySelector('.vfBar');
   if (app.font.masters.length < 2) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.className = 'vfBar vfFloat'; strip.appendChild(bar);
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-vfplay]'); if (b) togglePlay(bar, +b.dataset.vfplay, redraw); });
     bar.addEventListener('input', (e) => { const s = app.settings.vfPreview || (app.settings.vfPreview = { mode: 'master' });
       if (e.target.dataset.vfax != null) { s.mode = 'custom'; s.locs = s.locs || axisRanges().map((a) => a.min); s.locs[+e.target.dataset.vfax] = +e.target.value; bar.querySelectorAll('[data-vfax="' + e.target.dataset.vfax + '"]').forEach((x) => { if (x !== e.target) x.value = e.target.value; }); bar.querySelector('select').value = 'custom'; }
       saveSettings(); redraw(); });
@@ -42,5 +62,5 @@ export function renderVfBar(strip, redraw) {
   bar.innerHTML = '<select title="Preview the text at a master, an instance or anywhere in the design space"><option value="master"' + (s.mode === 'master' || !s.mode ? ' selected' : '') + '>Active master</option>' +
     ins.map((x, i) => '<option value="i' + i + '"' + (s.mode === 'instance' && (s.instance | 0) === i ? ' selected' : '') + '>' + esc(x.name || 'Instance ' + (i + 1)) + '</option>').join('') +
     '<option value="custom"' + (s.mode === 'custom' ? ' selected' : '') + '>Custom</option></select>' +
-    axisRanges().map((a, i) => '<label title="' + esc(a.name) + ' axis (' + esc(a.tag || '') + ')"><span>' + esc(a.tag || a.name) + '</span><input type="range" data-vfax="' + i + '" min="' + a.min + '" max="' + a.max + '" step="1" value="' + loc[i] + '"><input class="vfVal" type="number" data-vfax="' + i + '" value="' + Math.round(loc[i] * 100) / 100 + '"></label>').join('');
+    axisRanges().map((a, i) => '<label title="' + esc(a.name) + ' axis (' + esc(a.tag || '') + ')"><span>' + esc(a.tag || a.name) + '</span><input type="range" data-vfax="' + i + '" min="' + a.min + '" max="' + a.max + '" step="1" value="' + loc[i] + '"><input class="vfVal" type="number" data-vfax="' + i + '" value="' + Math.round(loc[i] * 100) / 100 + '"><button type="button" class="vfPlay" data-vfplay="' + i + '" title="Play: run this axis back and forth (click again to pause)">' + (play && play.i === i ? PAUSE : PLAY) + '</button></label>').join('');
 }
