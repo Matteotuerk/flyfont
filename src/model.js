@@ -137,6 +137,7 @@ export class Font {
       const info = GW.glyphInfo(g.name) || {};
       if (g.unicode != null && (g.unicode !== info.unicode || (g.moreUnicodes && g.moreUnicodes.length))) s.unicode = [g.unicode, ...(g.moreUnicodes || [])].map((u) => u.toString(16).toUpperCase().padStart(4, '0')).join(' ');
       if (g.export === false) s.export = false; else if (g.export === true) s.export = true;
+      { const cx = {}; for (const L of Object.values(g.layers)) for (const an of (L && L.anchors) || []) if (an.context && String(an.name)[0] === '*') cx[an.name] = an.context; if (Object.keys(cx).length) s.anchorContexts = cx; } /* Anchor Context (*-Anker) */
       s.masterMetrics = {}; const comps = {}; let anyComp = false;
       const raw = { name: g.name, layers: {} };
       const mixed = this.masters.some((m) => g.layers[m] && g.layers[m].paths.length && g.layers[m].components.length);

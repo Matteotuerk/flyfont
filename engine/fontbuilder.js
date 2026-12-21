@@ -1510,6 +1510,16 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const locObj = (arr) => { const o = {}; axTags.forEach((t, i) => { if (arr && arr[i] != null) o[t] = +arr[i]; }); return o; };
   const originM = masters.find((m) => m.name === project.variableOrigin) || masters[0];
   const featLocation = instLocs ? locObj(instLocs) : instLoc != null ? locObj([instLoc]) : null; const featDefault = originM ? locObj(locsOf(originM)) : null;
+  /* Kontext-Anker wie Glyphs: „*bottom“ mit Anchor Context ersetzt „bottom“ nur in diesem Zusammenhang (* = diese Glyphe, & = das Zeichen) */
+  { let code = '', n = 0; const fn = (x) => String(Math.round(x));
+    for (const g of exported) { const cx = (g.settings && g.settings.anchorContexts) || {}; for (const a of g.anchors || []) { const ctx = cx[a.name]; if (!a.name.startsWith('*') || !ctx) continue;
+      const an = a.name.slice(1).split('.')[0]; const marks = exported.filter((m) => (m.anchors || []).some((q) => q.name === '_' + an)); if (!marks.length) continue; n++;
+      const mc = '@CTXMC' + n, cls = '@CTXM' + n, dx = metrics[g.name] ? metrics[g.name].dx : 0;
+      code += marks.map((m) => { const q = m.anchors.find((z) => z.name === '_' + an); return 'markClass ' + m.name + ' <anchor ' + fn(q.x + (metrics[m.name] ? metrics[m.name].dx : 0)) + ' ' + fn(q.y) + '> ' + mc + ';'; }).join('\n') + '\n';
+      code += cls + ' = [' + marks.map((m) => m.name).join(' ') + '];\nlookup CTXMB' + n + ' { pos base ' + g.name + ' <anchor ' + fn(a.x + dx) + ' ' + fn(a.y) + '> mark ' + mc + '; } CTXMB' + n + ';\n';
+      const lines = String(ctx).split(/;\s*/).map((x) => x.trim()).filter(Boolean); const flags = lines.filter((x) => /^lookupflag\b/.test(x)); const pats = lines.filter((x) => !/^lookupflag\b/.test(x));
+      code += 'feature mark { lookup CTXR' + n + ' { ' + flags.map((x) => x + '; ').join('') + pats.map((x) => 'pos ' + (x.includes('&') ? x.replace(/\*/g, g.name).replace(/&/g, cls + "' lookup CTXMB" + n) : x.replace(/\*/g, g.name) + ' ' + cls + "' lookup CTXMB" + n) + '; ').join('') + '} CTXR' + n + '; } mark;\n'; } }
+    if (code) userBody += '\n' + code; }
   const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};

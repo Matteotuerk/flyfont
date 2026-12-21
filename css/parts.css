@@ -198,3 +198,9 @@
 .mIconGrid button { height: 36px; border: 1px solid transparent; border-radius: 6px; background: none; color: #33415a; cursor: pointer; display: grid; place-items: center; }
 .mIconGrid button:hover { background: #eef3fc; } .mIconGrid button.on { background: #e3ecfb; border-color: #b9cff3; color: #1f4fae; }
 .mIconGl { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: #4b5463; } .mIconGl input { flex: 1; height: 24px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 6px; }
+/* Edit › Info for Selection in der Übersicht: Fenster „Selection Info“ */
+.siWin { width: 300px; left: auto; right: 280px; top: 120px; max-height: 80vh; }
+.siWin .siBody { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: 8px 10px 10px; position: static; box-shadow: none; border: 0; width: auto; }
+.fiSideList button .fiLIcon { float: left; width: 34px; height: 30px; display: grid; place-items: center; margin-right: 6px; color: #33415a; }
+.fiSideList button.on .fiLIcon { color: #1f4fae; }
+#sidebar .ancCtx { width: 100%; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; font: 12px ui-monospace, Consolas, monospace; resize: vertical; }
