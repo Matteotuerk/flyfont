@@ -67,5 +67,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   s = await p.evaluate(() => window.__ff.screenOf([-40, 300]));
   await p.keyboard.down('Alt'); await p.mouse.move(s[0], s[1]); await p.mouse.down(); await p.mouse.move(s[0], s[1] - 40, { steps: 4 }); await p.mouse.up(); await p.keyboard.up('Alt'); await sleep(150);
   L = await LA(); chk(L.guides.length === 2 && L.guides[0].y === 300 && L.guides[1].y > 300, 'Alt-Ziehen dupliziert Hilfslinie ' + JSON.stringify(L.guides));
+  // Transformations-Ursprung an Metrikpunkt (x-Höhe): Spiegeln senkrecht um die x-Höhe
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.guides = []; L.paths = [{ closed: true, pts: [{ a: [0, 0], l: [0, 0], r: [0, 0] }, { a: [100, 0], l: [100, 0], r: [100, 0] }, { a: [100, 100], l: [100, 100], r: [100, 100] }] }]; a.sel = new Set(['n:0:0', 'n:0:1', 'n:0:2']); window.__ff.changed('layer'); }); await sleep(200);
+  const xh = await p.evaluate(() => { const a = window.__ff.app; const m = a.font.project.masters.find((x) => x.name === a.master) || {}; return +(m.xHeight ?? a.font.project.xHeight); });
+  await p.evaluate(() => { const s = document.querySelector('#tOriginY'); s.value = 'xh'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+  await p.evaluate(() => window.__ff.runCmd('flipV')); await sleep(100);
+  L = await LA(); chk(Math.min(...L.paths[0].pts.map((q) => q.a[1])) === 2 * xh - 100 && Math.max(...L.paths[0].pts.map((q) => q.a[1])) === 2 * xh, 'Spiegeln um die x-Höhe (' + xh + ')');
+  await p.evaluate(() => { const s = document.querySelector('#tOriginY'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(80);
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
 })();

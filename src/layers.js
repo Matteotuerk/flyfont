@@ -275,7 +275,7 @@ export function showAllMasters() {
   const t = curTab(); if (!t || t.type !== 'edit') return;
   const keysOn = t.keys && t.keys.length === t.text.length && t.keys.some(Boolean);
   if (keysOn && t.allMasters) { // zweites Mal: wieder normale Zeile (Ductus-Ergänzung)
-    const text = [], keys = []; t.text.forEach((n, i) => { if (i > 0 && t.text[i - 1] === n && t.keys[i] && t.keys[i - 1] && n !== '\n') return; text.push(n); keys.push(null); });
+    const text = [], keys = []; let lastK = null; t.text.forEach((n, i) => { if (t.keys[i] === '') return; if (text.length && text[text.length - 1] === n && t.keys[i] && lastK && n !== '\n') return; lastK = t.keys[i]; text.push(n); keys.push(null); });
     const act = t.text[t.active]; t.text = text; t.keys = null; t.allMasters = false; t.active = Math.max(0, text.indexOf(act)); t.cursor = Math.min(text.length, t.active + 1); changed('text'); return;
   }
   const ms = app.font.masters; const text = [], keys = [];
@@ -285,7 +285,8 @@ export function showAllMasters() {
   // wie Glyphs: nach den Mastern auch die Zwischen- und Wechsel-Ebenen der Glyphe
   const extraKeys = (n) => { const g = app.font.glyph(n); if (!g) return []; const ks = Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && (g.layers[k].meta.kind === 'brace' || g.layers[k].meta.kind === 'bracket'));
     const br = ks.filter((k) => g.layers[k].meta.kind === 'brace').sort((x, y) => (layerLoc(g, x)[0] || 0) - (layerLoc(g, y)[0] || 0)); return br.concat(ks.filter((k) => g.layers[k].meta.kind === 'bracket').sort()); };
-  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms.concat(extraKeys(n))) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
+  const gap = app.font.glyph('space') ? 'space' : null; /* Handbuch E51: Wechsel-Ebenen mit Abstand nach den Mastern */
+  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } let gapDone = false; for (const m of ms.concat(extraKeys(n))) { const g0 = app.font.glyph(n); if (gap && !gapDone && g0 && g0.layers[m] && g0.layers[m].meta && g0.layers[m].meta.kind === 'bracket') { text.push(gap); keys.push(''); gapDone = true; } if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
   t.text = text; t.keys = keys; t.allMasters = true; t.active = a; t.cursor = Math.min(text.length, a + 1);
   changed('text'); toast('Showing “' + (actName || '') + '” and the rest of the line in all ' + ms.length + ' masters. Choose the command again to go back.', 'info', 3500);
 }
