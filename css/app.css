@@ -585,3 +585,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Master Icon Glyph Name (mastericon.js) */
 #masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
 .dirSeg button { padding: 3px 6px; display: flex; align-items: center; }
+.ocGrid .ocV { display: flex; gap: 6px; align-items: center; } .ocGrid .ocV input { flex: 1; min-width: 0; }
+.ocLock { border: 1px solid var(--line2); background: #fff; color: var(--mut); border-radius: 6px; height: 26px; width: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ocLock.on { color: #2f6fdf; background: #e3ecfb; border-color: #b9cdf2; }
