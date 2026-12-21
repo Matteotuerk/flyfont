@@ -164,3 +164,11 @@
 .pmRow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #edf2fa}.pmRow:last-child{border-bottom:0}
 .pmName{flex:1;min-width:0;display:flex;flex-direction:column}.pmName em{font-style:normal;color:#6a7a94;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pmEmpty{padding:14px;color:#6a7a94;font-size:13px}.pmActs{display:flex;gap:8px;margin:10px 0 4px;align-items:center}.pmActs input{flex:1}
+/* verschachtelte Regelgruppen im Smart Filter */
+.cfRule.cfGroup { grid-template-columns: 130px 1fr 30px; } .cfGHead { align-self: center; color: var(--ink2, #555); } .cfGHead select { height: 30px; margin: 0 4px; border: 1px solid var(--line2); border-radius: 6px; background: #fff; }
+.cfSub { grid-column: 1 / -1; margin-left: 18px; padding-left: 10px; border-left: 2px solid #d5e2f7; } .cfSub [data-add-sub] { width: auto; padding: 0 10px; }
+/* Suchfeld der Übersicht: Optionen aktiv = Lupe blau */
+label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .searchMenu .chk { display: block; margin: 3px 0; }
+/* Glyph-Inspector: aufklappbarer Bereich „More“ (Production Name, Script, Category …) */
+.giMore { margin: 4px 0 2px; } .giMore summary { cursor: pointer; color: #5a6270; font-size: 12px; padding: 2px 0; } .giMore[open] summary { color: #2f6fdf; }
+.psModes .chk, .psParts .chk { display: block; margin: 3px 0; } .psParts .chk.sub { margin-left: 22px; }

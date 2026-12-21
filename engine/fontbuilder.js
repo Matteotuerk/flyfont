@@ -844,9 +844,10 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode) {
+export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
+  for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
   const af = autoFeatures(names);
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
@@ -1369,7 +1370,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
 
   // 5. Features: automatischer Feature-Code (wie Glyphs) + eigener Feature-Code -> GSUB/GPOS (eigener Compiler)
   const userCode = project.features || '';
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode) : { code: '', inserts: {} };
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });

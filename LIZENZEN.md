@@ -12,6 +12,7 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 | GlyphData (Georg Seifert) | Glyphennamen, Kategorien, Unicode | MIT |
 | Tauri (nur Windows-App) | Programmfenster für Windows | MIT oder Apache-2.0 (frei wählbar) |
 | Pyodide (Python im Makro-Panel, wird erst beim ersten Skript aus dem Internet geladen, nicht mitgeliefert) | Python-Skripte und Erweiterungen | MPL-2.0 (unverändert benutzt); enthält CPython (PSF-Lizenz) |
+| brotli-wasm 3.0.1 (wird erst beim ersten WOFF2-Export aus dem Internet geladen, nicht mitgeliefert; ohne Netz entsteht unkomprimiertes, gültiges WOFF2) | WOFF2-Kompression | Apache-2.0 (unverändert benutzt); enthält Brotli (MIT) |
 | Microsoft Edge WebView2 (nur Windows-App) | Darstellung, von Windows mitgeliefert | Microsoft-Lizenz, Weitergabe erlaubt |
 
 Nur zum Bauen und Testen (nicht im fertigen Programm): esbuild (MIT), puppeteer-core (Apache-2.0).
