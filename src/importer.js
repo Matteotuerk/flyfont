@@ -1,4 +1,5 @@
 // Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
+import { ttTablesToParams } from './ttasm.js';
 import { app, toast, editLayer, activeLayer, changed, editFont } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
@@ -150,6 +151,7 @@ export function fontFromOpenType(bytes, fileName) {
   if (os2.achVendID && /^[\x20-\x7e]{4}$/.test(os2.achVendID) && os2.achVendID.trim() !== 'UKWN') project.vendorID = os2.achVendID;
   if (ot.tables.fvar) warnings.push('Variable font: only the default instance is imported.');
   try { psPrivate(ot, project, bytes); } catch (e) { /* ohne Hinting-Werte weiter */ }
+  try { const u8b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); const sig = (u8b[0] << 24 | u8b[1] << 16 | u8b[2] << 8 | u8b[3]) >>> 0; if (sig === 0x00010000 || sig === 0x74727565) { const cps = ttTablesToParams(GW.readTables(u8b).tables); if (cps.length) { project.customParams = (project.customParams || []).concat(cps); warnings.push('TrueType hinting: fpgm, prep and cvt were kept as Custom Parameters; glyph instructions are not imported.'); } } } catch (e) { /* ohne TT-Tabellen weiter */ }
   const used = new Set(); const names = [];
   for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;

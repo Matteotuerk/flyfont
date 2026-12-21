@@ -1,6 +1,7 @@
 // Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
+import { drawColorGlyph } from './colorfont.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
@@ -461,7 +462,8 @@ function drawPreview() {
   const ox = left + Math.max(0, (room - total) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
   pvHits = PO.flipH ? [] : items.map((it) => ({ x0: ox + it.x * s, x1: ox + (it.x + it.w) * s, name: it.name }));
   ctx.save(); previewMirror(ctx, ox + total / 2, h / 2);
-  ctx.beginPath(); for (const it of items) { for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
+  const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
+  ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
   if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#7fa8ff' : '#2f6fdf'; ctx.fill('nonzero'); }
   ctx.restore();
@@ -1295,17 +1297,19 @@ async function offsetCurveDlg() {
   const L0 = activeLayer(); if (!L0 || !L0.paths.length) return toast('This layer has no paths to offset.', 'warn');
   const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: false, cap: 0 }, app.settings.offsetCurve || {});
   const only = (() => { const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; })();
-  const before = clone(L0.paths);
-  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
+  const before = clone(L0.paths); let lockOC = st.lock != null ? !!st.lock : st.v === '' || st.v == null; /* Schloss wie Glyphs: H gilt für beide */
+  const LOCK_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocL').classList.contains('on') ? '' : $('#ocV').value.trim(), lock: $('#ocL').classList.contains('on'), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
   const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; $('#ocC').disabled = !o.stroke; $('#ocK').disabled = o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
-  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><input type="number" id="ocV" value="' + st.v + '" placeholder="same">' +
+  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><div class="ocV"><input type="number" id="ocV" value="' + (lockOC ? st.h : st.v) + '"' + (lockOC ? ' disabled' : '') + '><button type="button" id="ocL" class="ocLock' + (lockOC ? ' on' : '') + '" title="Lock: use the horizontal value for both directions">' + LOCK_SVG + '</button></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
     '<label>Cap Style</label><select id="ocC">' + [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']].map(([k, l]) => '<option value="' + k + '"' + (+st.cap === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label></div>' +
     '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';
-  setTimeout(preview, 30);
+  setTimeout(() => { preview(); const lb = $('#ocL'); if (!lb) return; const sync = () => { const on = lb.classList.contains('on'); $('#ocV').disabled = on; if (on) $('#ocV').value = $('#ocH').value; };
+    lb.onclick = () => { lb.classList.toggle('on'); sync(); preview(); }; $('#ocH').addEventListener('input', sync); }, 30);
   const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { onInput: () => { $('#ocPv').textContent = $('#ocP').value + ' %'; preview(); } });
   const o = $('#ocH') ? read() : st; L0.paths = before; drawEdit();
   if (r !== 'ok') return;

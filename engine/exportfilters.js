@@ -1,9 +1,9 @@
 // Ductus – Filter als Export-Parameter (wie die Glyphs-Parameter „Filter“ und „PreFilter“ in Schrift oder Instanz):
 // „RoundCorner;30;1“, „RoundCornerInverted;20“, „Roughenizer;20;6;6;0“, „OffsetCurve;10;10;0;0.5“,
-// „HatchOutlineFilter;0;0;10;45;30“, „Extrude;40;-35;0“ (0 = Don't Subtract), „RoundedFont;20“, „AddExtremes“, „RemoveOverlap“,
+// „Cursivy;12;50“ (Winkel, Kurvenkorrektur %, optional Ursprung y, Stammdicke), „HatchOutlineFilter;0;0;10;45;30“, „Extrude;40;-35;0“ (0 = Don't Subtract), „RoundedFont;20“, „AddExtremes“, „RemoveOverlap“,
 // „Transformations;LSB:+20;RSB:-10;Width:+40;OffsetX:10;OffsetY:-5;ScaleX:110;ScaleY:95;Slant:10“, jeweils optional mit „include:a,b“ / „exclude:c,d“.
 // PreFilter läuft vor dem Entfernen der Überlappungen, Filter danach. Wirkt auf die interpolierten Exportglyphen.
-import { roundCornersPath, roughenPath, hatchOutline, extrude, roundedFont, copyPath } from './glyphfilters.js';
+import { roundCornersPath, roughenPath, hatchOutline, extrude, roundedFont, copyPath, cursivyPaths } from './glyphfilters.js';
 import { offsetContour, strokeContour } from './stroke.js';
 import { addExtremesPath } from './pathops.js';
 import { removeOverlap } from './overlap.js';
@@ -20,7 +20,7 @@ const applies = (f, name) => (!f.include || f.include.some((r) => r.test(name)))
 const toPath = (c) => ({ closed: c.closed !== false, pts: c.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice(), smooth: !!q.smooth })) });
 
 // Ein Filter auf die Konturen einer Glyphe; unbekannte Filter → null (Hinweis)
-export function runFilter(f, contours) {
+export function runFilter(f, contours, ctx = {}) {
   const P = contours.map(toPath); const a = f.args; const k = f.name.toLowerCase();
   switch (k) {
     case 'roundcorner': return P.map((p) => roundCornersPath(p, num(a[0], 30), { visual: num(a[1], 0) === 1 }).path);
@@ -42,6 +42,8 @@ export function runFilter(f, contours) {
       return P.map((p) => ({ closed: p.closed, pts: p.pts.map((q) => ({ a: f(q.a), l: f(q.l), r: f(q.r), smooth: q.smooth })) }));
     }
     case 'roundedfont': return roundedFont(P, num(a[0], 20));
+    /* „Cursivy;Winkel;Kurvenkorrektur %;Ursprung y“ – Stammdicke und halbe x-Höhe vom Master, wenn nicht angegeben */
+    case 'cursivy': case 'cursify': return cursivyPaths(P, num(a[0], 12), num(a[2], ctx.xHeight != null ? Math.round(ctx.xHeight / 2) : 250), num(a[1], 50) / 100, num(a[3], ctx.stemV || 0));
     default: return null;
   }
 }
@@ -55,9 +57,9 @@ export function filtersOf(project, instance, kind) {
 // Seitenabstände aus „Transformations“ (LSB/RSB/Width) in die Metriken der Glyphe
 function sideMetrics(f, m) { if (!m || f.name.toLowerCase() !== 'transformations') return; const kv = {}; for (const x of f.args) { const r = /^(\w+)\s*:\s*([+-]?[\d.]+)/.exec(x); if (r) kv[r[1].toLowerCase()] = +r[2]; }
   const l = (kv.lsb || 0) + (kv.width || 0) / 2, r = (kv.rsb || 0) + (kv.width || 0) / 2; if (l || r) { m.dx = (m.dx || 0) + Math.round(l); m.advance = Math.round(m.advance + l + r); } }
-export function applyExportFilters(glyphs, list, warnings, metrics) {
+export function applyExportFilters(glyphs, list, warnings, metrics, ctx) {
   if (!list.length) return; const unknown = new Set();
   for (const g of glyphs) { for (const f of list) if (applies(f, g.name)) sideMetrics(f, metrics && metrics[g.name]); if (!g.contours || !g.contours.length) continue;
-    for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours); if (r == null) { unknown.add(f.name); continue; } g.contours = r; } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
+    for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours, ctx); if (r == null) { unknown.add(f.name); continue; } g.contours = r; } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
   for (const n of unknown) warnings.push('Filter „' + n + '“ is not supported in Ductus exports and was skipped.');
 }
