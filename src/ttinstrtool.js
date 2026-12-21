@@ -7,7 +7,9 @@ import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast,
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { ttUI, TT_COL, addTT, addInterpolate, addDelta } from './ttinstruct.js';
 import { evApi } from './editview.js';
+import { ttContext, zoneFor } from './ttzones.js';
 
+const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const S = () => (app.settings.ttView = Object.assign({ on: false, ppem: 16, mode: 'gray' }, app.settings.ttView || {}));
 export const ttDir = () => S().dir !== 'x'; // true = vertikal (y-Richtung), Standard wie Glyphs
 export const ttToolOn = () => app.tool === 'ttinstr';
@@ -120,13 +122,17 @@ function renderHintBox() {
   if (!box) { box = document.createElement('div'); box.id = 'ttHint'; box.className = 'ttHint'; wrap.appendChild(box);
     box.addEventListener('change', (e) => { const t = e.target;
       if (t.id === 'thRound') { const v = +t.value; setHint('TrueType Rounding', (x) => { const tr = (x.round || 0) & 128; const r = v === defRound(x) && !tr ? null : v | tr; if (r == null) delete x.round; else x.round = r; }); }
+      if (t.id === 'thZone') { const v = t.value; setHint('TrueType Zone', (x) => { if (v) x.zone = v; else delete x.zone; }); }
       if (t.id === 'thStem') { const v = +t.value; setHint('TrueType Stem', (x) => { if (v < 0) delete x.stem; else x.stem = v; }); }
       if (t.id === 'thDelta') { const v = Math.round(+t.value); const pp = S().ppem; setHint('TrueType Delta', (x) => { x.d = x.d || {}; if (v) x.d[pp] = Math.max(-8, Math.min(8, v)) / 8; else delete x.d[pp]; }); } });
     box.addEventListener('keydown', (e) => e.stopPropagation()); }
-  const cur = h.round != null ? h.round & 7 : defRound(h); const SD = app.font.project.stemDefs || [];
+  const cur = h.round != null ? h.round & 7 : defRound(h);
   let html = '<i style="background:' + (TT_COL[h.tt] || '#8a3fd1') + '"></i><b>' + NAMES[h.tt] + '</b><span>' + (h.h ? 'vertical' : 'horizontal') + '</span>';
   if (h.tt !== 'delta') html += '<select id="thRound" title="Rounding">' + ROUND.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
-  if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Stems"><option value="-1">Measured</option>' + SD.map((d, k) => (!!d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + (d.name || 'Stem ' + (k + 1)) + '</option>' : '')).join('') + '</select>';
+  const C = ttContext(app.master);
+  if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Masters › TrueType Stems"><option value="-1">Auto (measured)</option>' + C.stems.map((d, k) => (!!+d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + esc(d.name || 'Stem ' + (k + 1)) + ' (' + d.width + ')</option>' : '')).join('') + '</select>';
+  if (h.tt === 'anchor' && h.h) { const q = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]]; const az = q && zoneFor(C, { }, q.a[1]);
+    html += '<select id="thZone" title="Zone"><option value="">Auto' + (az ? ' (' + esc(az.name) + ')' : '') + '</option><option value="-"' + (h.zone === '-' ? ' selected' : '') + '>No Zone</option>' + C.zones.map((z) => '<option' + (h.zone === z.name ? ' selected' : '') + '>' + esc(z.name) + '</option>').join('') + '</select>'; }
   if (h.tt === 'delta') { const pp = S().ppem; html += '<span>' + pp + ' px:</span><input id="thDelta" type="number" step="1" min="-8" max="8" value="' + Math.round(((h.d || {})[pp] || 0) * 8) + '" title="Shift in 1/8 pixel at this size"><span>/8</span>'; }
   const sig = html; if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } box.hidden = false;
 }

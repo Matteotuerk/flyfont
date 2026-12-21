@@ -3,7 +3,7 @@
 // (Umrisse, Komponenten, Anker, Breite, Hintergrund) schreibt Ductus direkt aus seinem Modell – so geht nichts verloren.
 import { onlyStrokeAttr } from './monoline.js';
 import { readAssocLayers, writeAssocLayers } from './colorfont.js';
-import { readTTExtra, writeTTExtra } from './ttformat.js';
+import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
@@ -250,6 +250,6 @@ export function buildGlyphsText(font) {
   }
   writeAssocLayers(d, font, out);
   d.glyphs = out; writeLayerExtras(d, font);
-  writeZones(d, font); writeDims(d, font);
+  writeZones(d, font); writeDims(d, font); writeTTZones(d, font);
   return GW.stringifyPlist(d);
 }

@@ -5,6 +5,7 @@ import { app, activeLayer, activeGlyphName, editLayer, cmd, toast } from './app.
 import { selNodes } from './main.js';
 import { readTables, writeTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
+import { ttContext, zoneFor, zoneThr } from './ttzones.js';
 
 // ---- Bearbeiten ----
 function addTT(kind, dir) {
@@ -76,39 +77,47 @@ function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Punkte + L
   return { nc, ends, il, instrStart: 12 + 2 * nc, instrEnd, pts: xs.map((x, i) => [x, ys[i], !!(flags[i] & 1)]) };
 }
 const push = (vals) => { const out = []; for (let i = 0; i < vals.length; i += 8) { const ch = vals.slice(i, i + 8); if (ch.every((v) => v < 256)) out.push(0xb0 + ch.length - 1, ...ch); else { out.push(0xb8 + ch.length - 1); for (const v of ch) out.push((v >> 8) & 255, v & 255); } } return out; };
-export function compileGlyph(hints, idxOf, cvtIdx) {
+export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs) {
   const code = []; let maxStack = 0;
   for (const axis of [true, false]) { const hs = hints.filter((h) => !!h.h === axis); if (!hs.length) continue; code.push(axis ? 0x00 : 0x01); // SVTCA y / x
     // in der Reihenfolge, in der sie angelegt wurden (wie Glyphs); Delta erst nach IUP
     // Rundung je Hint wie Glyphs (options): 0 Round, 1 Up, 2 Down, 4 None; ohne Angabe: Snap/Stem runden, Shift/Interpolate nicht
     const mode = (h, def) => { const r = h.round != null ? h.round & 7 : def; return r === 1 ? 0x7c : r === 2 ? 0x7d : r === 4 ? null : 0x18; }; // RUTG/RDTG/RTG
     const wrap = (m, ops) => (m === 0x7c || m === 0x7d ? [m, ...ops, 0x18] : ops);
-    for (const h of hs) { const o = idxOf(h.o); if (o == null) continue;
-      if (h.tt === 'anchor') { const m = mode(h, 0); code.push(...wrap(m, [...push([o]), m == null ? 0x2e : 0x2f])); maxStack = Math.max(maxStack, 1); continue; } // Snap: MDAP[rnd]
+    for (const [hk, h] of hs.entries()) { const o = idxOf(h.o); if (o == null) continue;
+      if (h.tt === 'anchor') { const m = mode(h, 0); const cz = axis && zoneCvt ? zoneCvt(h) : null;
+        if (cz != null) { const miap = wrap(m, [...push([o, cz]), m == null ? 0x3e : 0x3f]); // Snap in einer Zone: MIAP auf die Zonenkante (cvt), Überhang bleibt über der cut-in-Grenze
+          if (ovs > 0) code.push(0x4b, ...push([ovs]), 0x50, 0x58, 0xb8, 0x40, 0x00, 0x1d, ...miap, ...push([68]), 0x1d, 0x1b, ...miap, 0x59); // unter ovs ppem: cut-in groß → immer flach
+          else code.push(...miap); maxStack = Math.max(maxStack, 2); continue; }
+        code.push(...wrap(m, [...push([o]), m == null ? 0x2e : 0x2f])); maxStack = Math.max(maxStack, 1); continue; } // Snap: MDAP[rnd]
       if (h.tt === 'delta') continue;
       if (h.tt === 'ip' || h.tt === 'shift') { const m = mode(h, 4); let tgt;
         if (h.tt === 'ip') { const b = idxOf(h.t), q = idxOf(h.p); if (b == null || q == null) continue; code.push(...push([o]), 0x11, ...push([b]), 0x12, ...push([q]), 0x39); tgt = q; } // Interpolate: SRP1/SRP2, IP
         else { const t = idxOf(h.t); if (t == null) continue; code.push(...push([o]), 0x11, ...push([t]), 0x33); tgt = t; } // Shift: SRP1, SHP[rp1]
         if (m != null) code.push(...wrap(m, [...push([tgt]), 0x2f])); maxStack = Math.max(maxStack, 1); continue; }
-      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); const m = mode(h, 0); code.push(...push([o]), 0x2f, ...wrap(m, [...push([t, c]), m == null ? 0xe9 : 0xed])); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd?,black]
+      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); const m = mode(h, 0); const done = hs.slice(0, hk).some((x) => x.tt !== 'delta' && [x.tt === 'shift' || x.tt === 'ip' ? null : x.o, x.t, x.p].some((r) => r && idxOf(r) === o)); code.push(...push([o]), done ? 0x10 : 0x2f, ...wrap(m, [...push([t, c]), m == null ? 0xe9 : 0xed])); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd?,black]
     code.push(axis ? 0x30 : 0x31); // IUP
     for (const h of hs) { if (h.tt !== 'delta') continue; const q = idxOf(h.o); if (q == null) continue; // Delta nach IUP: DELTAP1/2/3 (Basis 9 ppem, Schritt 1/8 px)
       for (const [pp, v] of Object.entries(h.d || {})) { const ppem = +pp, e = Math.max(-8, Math.min(8, Math.round(+v * 8))); if (!e || ppem < 9 || ppem > 56) continue; const band = Math.floor((ppem - 9) / 16);
         code.push(...push([(((ppem - 9) % 16) << 4) | (e < 0 ? e + 8 : e + 7), q, 1]), [0x5d, 0x71, 0x72][band]); maxStack = Math.max(maxStack, 3); } } }
   return { code, maxStack };
 }
-export function stemValue(master) {
-  const P = app.font.project, mi = Math.max(0, app.font.masters.indexOf(master)), pm = (P.masters || [])[mi] || {}; const SD = P.stemDefs || [];
-  return (k) => { const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal); if (k === iH && (pm.stemH ?? P.stemH) != null) return +(pm.stemH ?? P.stemH); if (k === iV && (pm.stemV ?? P.stemV) != null) return +(pm.stemV ?? P.stemV); return +((pm.stemValues || P.stemValues || [])[k] || 0); };
+// gasp wie Glyphs: zwei Grenzen (Standard 8 und 20 ppem) → ohne Hinting/symmetrisch, Hinting, Hinting + symmetrisch
+function gaspTable(v) {
+  let R; if (v && !Array.isArray(v) && typeof v === 'object') R = Object.entries(v).map(([k, f]) => [+k, +f]).sort((a, b) => a[0] - b[0]);
+  else { const a = (Array.isArray(v) ? v : [8, 20]).map(Number).filter((x) => x > 0).sort((x, y) => x - y); R = [[a[0] || 8, 0x0a], [a[1] || 20, 0x07], [0xffff, 0x0f]]; }
+  if (!R.length || R[R.length - 1][0] !== 0xffff) R.push([0xffff, 0x0f]);
+  const g = new Uint8Array(4 + 4 * R.length); const gv = new DataView(g.buffer); gv.setUint16(0, 1); gv.setUint16(2, R.length); R.forEach(([p, f], i) => { gv.setUint16(4 + 4 * i, p); gv.setUint16(6 + 4 * i, f); }); return g;
 }
+export function stemValue(master) { return ttContext(master).stemVal; }
 export function instructTTF(bytes, master) {
   const { flavor, tables } = readTables(bytes); if (!tables.glyf || !tables.loca) return { bytes, n: 0 };
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const N = f.numGlyphs; const upm = f.unitsPerEm;
   const hv = new DataView(tables.head.buffer, tables.head.byteOffset, tables.head.byteLength); const long = hv.getInt16(50) === 1; const lv = new DataView(tables.loca.buffer, tables.loca.byteOffset, tables.loca.byteLength);
   const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
   // gewählter Stamm (Glyphs: stem = Index in Font Info › Stems) → Wert dieses Masters
-  const stemVal = stemValue(master);
-  const cvt = []; const cvtIdx = (h) => { const v = h._d; let k = cvt.indexOf(v); if (k < 0) { k = cvt.length; cvt.push(v); } return k; };
+  const ctx = ttContext(master); const stemVal = ctx.stemVal; const zc = new Map(); // Zonen bekommen eigene cvt-Einträge (prep verschiebt sie um die Rundungsschwelle)
+  const cvt = [], zcv = []; const stemCvt = new Map(); const cvtIdx = (h) => { const v = h._d; if (!stemCvt.has(v)) { stemCvt.set(v, cvt.length); cvt.push(v); } return stemCvt.get(v); };
   const glyphs = []; let n = 0, maxStack = 0, maxIns = 0; const warn = [];
   for (let gi = 0; gi < N; gi++) {
     let d = tables.glyf.slice(off(gi), off(gi + 1)); const name = f.glyphs.get(gi).name; const L = name && app.font.glyph(name) ? app.font.layer(name, master) : null;
@@ -120,7 +129,8 @@ export function instructTTF(bytes, master) {
         const idxOf = (k) => { const a = nodes(k); if (!a) return null; let best = null, bd = Infinity; for (const [p, i] of on) { const dd = Math.hypot(p[0] - a[0] - dx, p[1] - a[1]); if (dd < bd) { bd = dd; best = i; } } return bd <= tol ? best : null; };
         for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sv = h.stem != null && h.stem >= 0 ? stemVal(h.stem) : 0; h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
-        const c = compileGlyph(hs, idxOf, cvtIdx); for (const h of hs) delete h._d;
+        const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1]); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
+        const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs); for (const h of hs) delete h._d;
         if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd); const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
           nd.set(head, 0); new DataView(nd.buffer).setUint16(head.length, c.code.length); nd.set(c.code, head.length + 2); nd.set(rest, head.length + 2 + c.code.length); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); } } }
     glyphs.push(d);
@@ -132,7 +142,9 @@ export function instructTTF(bytes, master) {
   tables.glyf = glyf; tables.loca = loca; tables.head = tables.head.slice(); new DataView(tables.head.buffer).setInt16(50, 1);
   const cv = new Uint8Array(2 * cvt.length); const cdv = new DataView(cv.buffer); cvt.forEach((v, i) => cdv.setInt16(2 * i, v)); if (cv.length) tables['cvt '] = cv; else delete tables['cvt ']; // leere cvt lehnt OTS ab
   if (tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); if (m.getUint16(14) < 1) m.setUint16(14, 1); /* maxZones */ m.setUint16(24, Math.max(m.getUint16(24), maxStack + 4)); m.setUint16(26, Math.max(m.getUint16(26), maxIns)); }
-  if (!tables.gasp) { const g = new Uint8Array(8); const gv = new DataView(g.buffer); gv.setUint16(0, 1); gv.setUint16(2, 1); gv.setUint16(4, 0xffff); gv.setUint16(6, 0x000f); tables.gasp = g; }
+  // prep: Mindestabstand (TTMinimumDistance) und Rundungsschwelle der Zonen (TTZoneRoundingThreshold, xHeight doppelt)
+  { const pr = [...push([Math.max(0, Math.round(ctx.minDist * 64))]), 0x1a]; zc.forEach((k, name) => { const z = zcv.find((x) => x.name === name); const t = Math.round(zoneThr(ctx, z) * 64); if (t > 0) pr.push(...push([k, k]), 0x45, ...push([t]), 0x60, 0x44); }); tables.prep = new Uint8Array(pr); }
+  tables.gasp = gaspTable(ctx.gasp);
   return { bytes: writeTables(flavor, tables), n, warnings: warn };
 }
 

@@ -24,7 +24,7 @@ function readDelta(s) {
 }
 export function readTTExtra(h, ref) {
   const H = !!+h.horizontal;
-  if ((h.type === 'TTSnap' || h.type === 'TTAnchor') && h.origin && only(h, [])) { const o = ref(h.origin); if (o) return common(h, { tt: 'anchor', h: H, o }); }
+  if ((h.type === 'TTSnap' || h.type === 'TTAnchor') && h.origin && only(h, ['name'])) { const o = ref(h.origin); if (o) { const x = common(h, { tt: 'anchor', h: H, o }); if (h.name != null) x.zone = String(h.name); return x; } }
   if (h.type === 'TTStem' && h.origin && h.target && only(h, ['target'])) { const o = ref(h.origin), t = ref(h.target); if (o && t) return common(h, { tt: 'stem', h: H, o, t }); }
   if (h.type === 'TTInterpolate' && h.origin && h.target && h.other1 && only(h, ['target', 'other1'])) {
     const o = ref(h.origin), t = ref(h.target), p = ref(h.other1); if (o && t && p) return common(h, { tt: 'ip', h: H, o, t, p });
@@ -37,7 +37,7 @@ export function readTTExtra(h, ref) {
 }
 export function writeTTExtra(h, pt, v3 = true) {
   const o = pt(h.o); if (!o) return null; const x = {}; if (h.h) x.horizontal = 1;
-  const fin = (type) => { if (h.round) x.options = h.round; if (h.stem != null) x.stem = h.stem; x.type = type; return Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])); }; // Glyphs schreibt Schlüssel alphabetisch
+  const fin = (type) => { if (h.round) x.options = h.round; if (h.tt === 'anchor' && h.zone) x.name = h.zone; if (h.stem != null) x.stem = h.stem; x.type = type; return Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])); }; // Glyphs schreibt Schlüssel alphabetisch
   if (h.tt === 'anchor') { x.origin = o; return fin(v3 ? 'TTSnap' : 'TTAnchor'); }
   if (h.tt === 'stem') { const t = pt(h.t); if (!t) return null; x.origin = o; x.target = t; return fin('TTStem'); }
   if (h.tt === 'ip') { const t = pt(h.t), p = pt(h.p); if (!t || !p) return null; x.origin = o; x.other1 = p; x.target = t; return fin('TTInterpolate'); }
@@ -48,3 +48,19 @@ export function writeTTExtra(h, pt, v3 = true) {
   }
   return null;
 }
+
+// ---- TTFZones / TTFStems / TTFBlueFuzz der Master (ttzones.js) lesen/schreiben ----
+export function readTTZones(d, font) {
+  (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; for (const c of fm.customParameters || []) {
+    if (c.name === 'TTFZones' && Array.isArray(c.value)) m.ttZones = c.value.map((z) => ({ ...z, position: +z.position || 0, size: +z.size || 0 }));
+    if (c.name === 'TTFStems' && Array.isArray(c.value)) m.ttStems = c.value.map((z) => ({ ...z, horizontal: +z.horizontal ? 1 : 0, width: +z.width || 0 }));
+    if (c.name === 'TTFBlueFuzz') m.ttBlueFuzz = +c.value; } });
+}
+export function writeTTZones(d, font) {
+  (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; const cp = (fm.customParameters || []).filter((c) => !/^(TTFZones|TTFStems|TTFBlueFuzz)$/.test(c.name));
+    if (m.ttStems) cp.push({ name: 'TTFStems', value: m.ttStems.map((z) => ({ ...z })) });
+    if (m.ttZones) cp.push({ name: 'TTFZones', value: m.ttZones.map((z) => ({ ...z })) });
+    if (m.ttBlueFuzz != null) cp.push({ name: 'TTFBlueFuzz', value: m.ttBlueFuzz });
+    if (cp.length) fm.customParameters = cp; else delete fm.customParameters; });
+}
+

@@ -4,7 +4,8 @@
 // Linie (wie der rote Umriss im Glyphs-Instructor) und die Pixel der TrueType-Ansicht.
 const RND = { 0: Math.round, 1: Math.ceil, 2: Math.floor };
 const rnd = (v, r) => (r === 4 ? v : (RND[r] || Math.round)(v));
-export function simulateHints(paths, hints, ppem, upm, stemVal) {
+import { zoneFor, zoneThr } from './ttzones.js';
+export function simulateHints(paths, hints, ppem, upm, stemVal, ctx) {
   const s = ppem / upm; const tt = (hints || []).filter((h) => h.tt); if (!tt.length) return null;
   // Punkte je Kontur in Umlaufreihenfolge: a, r, (nächstes) l, a … (wie On-/Off-Curve-Punkte im glyf)
   const P = paths.map((Pa) => { const seq = []; Pa.pts.forEach((q, i) => { seq.push({ i, k: 'l' }, { i, k: 'a' }, { i, k: 'r' }); }); return seq; });
@@ -17,11 +18,12 @@ export function simulateHints(paths, hints, ppem, upm, stemVal) {
     const set = (r, v) => { const q = cur[r[0]][r[1]], d = v - q.a; q.a = v; q.l += d; q.r += d; touched[r[0]][r[1]].a = true; }; // Griffe am Punkt bewegen sich mit (wie in Glyphs)
     const isT = (r) => !!touched[r[0]][r[1]].a;
     for (const h of hs) { if (!ok(h.o)) continue; const r = h.round != null ? h.round & 7 : undefined;
-      if (h.tt === 'anchor') { set(h.o, rnd(org(h.o), r ?? 0)); continue; }
+      if (h.tt === 'anchor') { const z = axis && ctx ? zoneFor(ctx, h, org(h.o) / s) : null; // in einer Zone: auf die (gerundete) Zonenkante, Überhang erst ab cut-in 17/16 px bzw. ab TTFOvershootSuppressionBelowPPM
+        if (z) { const zp = z.pos * s + zoneThr(ctx, z); set(h.o, rnd(ppem < (ctx.ovs || 0) || Math.abs(zp - org(h.o)) <= 17 / 16 ? zp : org(h.o), r ?? 0)); } else set(h.o, rnd(org(h.o), r ?? 0)); continue; }
       if (h.tt === 'delta') continue;
       if (h.tt === 'stem') { if (!ok(h.t)) continue; if (!isT(h.o)) set(h.o, Math.round(org(h.o)));
         const d0 = org(h.t) - org(h.o); const sv = h.stem != null && h.stem >= 0 && stemVal ? stemVal(h.stem) : 0; let w = sv > 0 ? sv * s : Math.abs(d0);
-        if ((r ?? 0) !== 4) w = Math.max(1, rnd(w, r ?? 0)); set(h.t, get(h.o) + (d0 < 0 ? -w : w)); continue; }
+        if ((r ?? 0) !== 4) w = Math.max(ctx ? ctx.minDist : 1, rnd(w, r ?? 0)); set(h.t, get(h.o) + (d0 < 0 ? -w : w)); continue; }
       if (h.tt === 'shift') { if (!ok(h.t)) continue; let v = org(h.t) + (get(h.o) - org(h.o)); if ((r ?? 4) !== 4) v = rnd(v, r); set(h.t, v); continue; }
       if (h.tt === 'ip') { if (!ok(h.t) || !ok(h.p)) continue; const a0 = org(h.o), b0 = org(h.t), a1 = get(h.o), b1 = get(h.t);
         let v = b0 === a0 ? org(h.p) + (a1 - a0) : a1 + (org(h.p) - a0) * (b1 - a1) / (b0 - a0); if ((r ?? 4) !== 4) v = rnd(v, r); set(h.p, v); }

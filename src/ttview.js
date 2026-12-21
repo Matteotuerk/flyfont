@@ -2,7 +2,8 @@
 // Pixel der aktiven Glyphe bei einer Pixelgröße (ppem) über der Zeichnung, Modus Schwarzweiß / Graustufen / ClearType
 // (farbige Subpixel), Wasserfall 8–40 px am rechten Rand, Leiste „px ▲▼ / Modus“ unten. Mit eingeschaltetem
 // ttfautohint (Windows-App) kommen die Pixel aus der gehinteten Schrift, sonst aus dem ungehinteten Umriss.
-import { drawTTHints, ttUI, stemValue } from './ttinstruct.js';
+import { drawTTHints, ttUI } from './ttinstruct.js';
+import { ttContext } from './ttzones.js';
 import { simulateHints } from './ttsim.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
 import { evHooks } from './editview.js';
@@ -56,7 +57,7 @@ export function rasterFor(name, ppem, mode) {
 // gehinteter Umriss aus den eigenen TT-Anweisungen (Komponenten bleiben ungehintet)
 export function hintedPaths(name, ppem) {
   const L = app.font.layer(name, app.master); if (!L || !(L.hints || []).some((h) => h.tt)) return null; const upm = +app.font.project.unitsPerEm || 1000;
-  const own = simulateHints(L.paths, L.hints, ppem, upm, stemValue(app.master)); if (!own) return null;
+  const ctx = ttContext(app.master); const own = simulateHints(L.paths, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
   return own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus
