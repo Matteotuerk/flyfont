@@ -48,6 +48,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Autohint aus: keine Stamm-Hints
   const hs = await p.evaluate(() => { const a = window.__ff.exportFonts({ otf: true, autohint: true, instances: [window.__ff.app.font.project.instances[0]] }).files[0].data.length; const c = window.__ff.exportFonts({ otf: true, autohint: false, instances: [window.__ff.app.font.project.instances[0]] }).files[0].data.length; return [a, c]; });
   ok(hs[0] > hs[1], 'Autohint an/aus ändert die CFF-Daten (' + hs.join(' > ') + ' Byte)');
+  // Devanagari: automatische Features landen mit dev2/deva im GSUB
+  await p.evaluate(() => window.__ff.addGlyphsFrom('ka-deva ssa-deva ra-deva halant-deva k-deva k_ssa-deva reph-deva rakar-deva')); await sleep(150);
+  const gs = await p.evaluate(() => { const res = window.__ff.exportFonts({ otf: true, instances: [window.__ff.app.font.project.instances[0]] }); const t = window.__ffx.readTables(res.files[0].data).tables; const s = String.fromCharCode(...t.GSUB); return ['dev2', 'deva', 'half', 'akhn', 'rphf', 'blwf'].filter((x) => s.includes(x)).join(); });
+  ok(gs === 'dev2,deva,half,akhn,rphf,blwf', 'Export: Devanagari-Features im GSUB (' + gs + ')');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

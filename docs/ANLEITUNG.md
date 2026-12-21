@@ -104,6 +104,7 @@ E22. **Schriftinfo › Exports und Features:** „+“ › Add Variable Font Set
 E23. **Schriftinfo › Masters / Exports / Other / ?:** Unter Exports zeigt „Preview“ eine Textprobe der gewählten Instanz (Text änderbar). Masters-„+“ zeigt Add Master, Add Other Font… (Master aus einer anderen .glyphs-Datei) und Duplicate Selected, unten steht „1 of 2“. Other hat „Use Custom Naming“ und die Dateiformat-Version. Das „?“ oben rechts erklärt jeden Reiter.
 E24. **Übersicht › Listenansicht und Filter:** Rechtsklick auf die Spaltenköpfe blendet Spalten ein/aus (Script, Subcategory, Case …). Das „+“ unter den Filtern bietet Add Smart Filter, Add List Filter, Add Folder und Remove Filter; Filter kommen per Doppelklick › Folder in einen Ordner.
 E25. **File › Export Symbol Template…:** Eine oder mehrere Glyphen wählen. Im Dialog den Gewichten Ultralight, Regular und Black je einen Master zuordnen und dann auf Export klicken. Pro Glyphe entsteht eine SVG-Vorlage für Symbol-Apps (Größe S, mit Grundlinie, Capline und Rändern).
+E26. **Devanagari und Arabisch automatisch:** Glyphen wie `ka-deva ssa-deva ra-deva halant-deva k-deva k_ssa-deva reph-deva rakar-deva` anlegen (Glyph › Add Glyphs). In Schriftinfo › Features auf Update klicken: half, akhn, rphf, blwf, pres usw. erscheinen von selbst. Für Arabisch `beh-ar.init/.medi/.fina/.isol` und `lam_alef-ar` anlegen, dann entstehen init/medi/fina/isol und rlig.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
