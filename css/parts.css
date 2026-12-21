@@ -72,3 +72,10 @@
 .pvOpts button { display: grid; place-items: center; width: 24px; height: 22px; border: 1px solid transparent; border-radius: 5px; background: none; color: #4b5463; cursor: pointer; }
 .pvOpts button:hover { background: #e8f0fd; }
 .pvOpts button.on { background: #dde8fa; border-color: #b9cdf3; color: #1f4fae; }
+/* Info-Feld bei gewähltem Bauteil: Ausrichtung (Ecke) und Fit (Kappe) */
+#infoBox .ib-palign { display: inline-flex; gap: 2px; align-items: center; }
+#infoBox .ib-palign button { width: 24px; height: 22px; border: 1px solid var(--line2); border-radius: 5px; background: #fff; color: #4b5463; cursor: pointer; font-size: 12px; }
+#infoBox .ib-palign button.on { background: #dde8fa; border-color: #b9cdf3; color: #1f4fae; }
+#infoBox .ib-chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #4b5463; }
+#infoBox #ib_pname { cursor: pointer; }
+#infoBox .ib-f select { flex: 1; min-width: 0; border: 1px solid var(--line2); border-radius: 5px; background: #fff; font: 12px var(--font); padding: 1px 3px; color: inherit; }

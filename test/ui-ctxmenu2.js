@@ -32,12 +32,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   m = await menu(); chk(m.includes('Unlock All Paths'), 'Unlock All Paths im Menü'); await p.keyboard.press('Escape');
   await p.evaluate(() => { window.__ff.runCmd('unlockPaths'); }); await sleep(80);
   // Locked (Glyphe)
-  await p.evaluate(() => { window.__ff.runCmd('toggleGlyphLock'); }); await sleep(80);
+  await p.evaluate(() => { window.__ff.runCmd('lockGlyph'); }); await sleep(80);
   const w0 = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).paths[0].pts[0].a[0]; });
   await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('n:0:0'); window.__ff.changed('sel'); }); await p.keyboard.press('ArrowRight'); await sleep(80);
   chk(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).paths[0].pts[0].a[0]; }) === w0, 'gesperrte Glyphe lässt sich nicht verschieben');
   txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/locked = 1;/.test((/glyphname = a;[\s\S]*?(?=glyphname = )/.exec(txt) || [''])[0].replace(/closed = 1;\s*locked = 1;/g, '')), 'Glyphe als locked = 1 gespeichert');
-  await p.evaluate(() => { window.__ff.runCmd('toggleGlyphLock'); }); await sleep(80);
+  await p.evaluate(() => { window.__ff.runCmd('lockGlyph'); }); await sleep(80);
   // Autohint (PostScript)
   await p.evaluate(() => { window.__ff.openEdit(['h'], false); }); await sleep(150);
   await p.evaluate(() => { window.__ff.openEdit(['a'], false); window.__ff.runCmd('psAutohint'); }); await sleep(100);

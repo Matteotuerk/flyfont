@@ -1,0 +1,44 @@
+// Ductus – Komponenten wie im Glyphs-Handbuch: Farben (automatisch ausgerichtet = grün, einzelne Ziffern-Komponente = blau,
+// sonst grau), Platzhalter (fehlende Glyphe, leere Basis, Zirkelbezug), Anker einer Komponente durch ihre Transformation
+// (vertikal gespiegelt: top ↔ bottom), Verbindung von Basis-Teilen über #exit/#entry
+import { app } from './app.js';
+import { compMatrix } from './model.js';
+import * as GW from '../engine/fontbuilder.js';
+
+const ap = (m, p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
+// automatisch ausgerichtet: Ebene nur aus Komponenten, Ausrichtung nicht abgeschaltet (einzeln oder für die Schrift)
+export function isAutoAligned(L, c) { return !!L && !(L.paths && L.paths.length) && c.alignment !== -1 && app.font.project.autoAlign !== false; }
+function isNumberComp(L, c) { if (L.components.length !== 1) return false; const i = GW.glyphInfo(c.ref) || {}; return i.category === 'Number'; }
+export function compColor(L, c, selected) {
+  if (isNumberComp(L, c)) return selected ? 'rgba(47,111,223,0.45)' : 'rgba(47,111,223,0.24)';
+  if (isAutoAligned(L, c)) return selected ? 'rgba(46,140,60,0.50)' : 'rgba(70,160,70,0.34)';
+  return selected ? 'rgba(47,111,223,0.30)' : 'rgba(110,112,125,0.38)';
+}
+// führt die Komponente (über weitere Komponenten) zurück zur Glyphe selbst?
+export function isCircular(name, ref, depth = 0) {
+  if (ref === name) return true; if (depth > 12) return true;
+  const g = app.font.glyph(ref); if (!g) return false;
+  for (const L of Object.values(g.layers)) for (const c of L.components || []) if (isCircular(name, c.ref, depth + 1)) return true;
+  return false;
+}
+// Platzhalter: gestrichelter Rahmen in Glyphenbreite mit kurzer Erklärung
+export function drawCompPlaceholder(ctx, c, T, kind) {
+  const p = app.font.project; const g = app.font.glyph(c.ref); const L = g && app.font.layer(c.ref, app.master);
+  const w = L && L.width ? L.width : 500, x = +c.x || 0, y = +c.y || 0; const top = +p.capHeight || 700;
+  const a = T([x, y + top]), b = T([x + w, y]);
+  ctx.save(); ctx.setLineDash([5, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = kind === 'empty' ? 'rgba(110,112,125,0.8)' : 'rgba(214,72,72,0.85)';
+  ctx.fillStyle = kind === 'empty' ? 'rgba(110,112,125,0.06)' : 'rgba(214,72,72,0.06)';
+  ctx.beginPath(); ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = ctx.strokeStyle; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const msg = kind === 'missing' ? 'No glyph “' + c.ref + '”' : kind === 'circular' ? 'Bad reference: “' + c.ref + '” contains this glyph' : 'Empty base glyph “' + c.ref + '”';
+  ctx.fillText(msg, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); ctx.restore();
+}
+// Anker der Komponente in Koordinaten der Ebene; vertikal gespiegelt → top/bottom getauscht (wie Glyphs)
+const SWAP = (n) => n.replace(/^(_?)(top|bottom)(?=$|_|\.)/, (m, u, w) => u + (w === 'top' ? 'bottom' : 'top'));
+export function compAnchors(c, master) {
+  const C = app.font.layer(c.ref, master); if (!C) return [];
+  const m = compMatrix(c); const flipV = m[0] * m[3] - m[1] * m[2] < 0 && m[3] < 0;
+  return C.anchors.map((a) => { const q = ap(m, [a.x, a.y]); return { name: flipV ? SWAP(a.name) : a.name, x: q[0], y: q[1] }; });
+}
+// Lage einer Komponente, damit ihr Anker „want“ (bzw. _want) auf host liegt; berücksichtigt die eigene Transformation
+export function placeOn(c, ownAnchor, host) { c.x = Math.round((+c.x || 0) + host.x - ownAnchor.x); c.y = Math.round((+c.y || 0) + host.y - ownAnchor.y); }

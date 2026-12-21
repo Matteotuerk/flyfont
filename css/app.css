@@ -76,6 +76,7 @@ kbd { font: 11px var(--font); background: #fff; border: 1px solid var(--line2); 
 #metricBox .w input { font-weight: 600; }
 #metricBox input:focus { border-color: var(--acc); box-shadow: 0 0 0 3px var(--accSoft); }
 #metricBox input.key { color: var(--acc); }
+#metricBox input.key.stale { color: #d23c3c; }
 #mb_kern { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 3px; font-size: 11px; color: var(--warn); white-space: nowrap; }
 #slashBox { position: absolute; z-index: 5; background: #fff; border: 1px solid var(--acc); border-radius: 8px; box-shadow: 0 6px 20px rgba(40,80,150,.12); width: 200px; }
 #slashBox input { width: 100%; border: 0; outline: 0; padding: 7px 9px; font: 13px var(--font); border-bottom: 1px solid var(--line); background: none; }

@@ -33,7 +33,7 @@ export function shapeToPath(sh) {
     if (off.length >= 2) { pts[pts.length - 1].r = off[0]; pts[0].l = off[off.length - 1]; }
     pts.unshift(pts.pop()); // Glyphs: letzter Knoten = Startpunkt
   }
-  const P = { closed, pts }; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; if (+sh.locked) P.locked = true; return P;
+  const P = { closed, pts }; if (+sh.locked) P.locked = true; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; return P;
 }
 // Knoten-Daten (name, userData) bleiben erhalten; Super-Smooth (G2, Stern-Punkt) als userData-Merker
 const G2KEY = 'com.ductus.superSmooth';
@@ -54,7 +54,7 @@ export function pathToShape(P) {
   return withAttr(P, { closed: 0, nodes });
 }
 // Strich-Attribute (Kontur) wie Glyphs 3 vor closed/nodes
-const withAttr = (P, sh0) => { const sh = P.locked ? { closed: sh0.closed, locked: 1, nodes: sh0.nodes } : sh0; return P.attr && Object.keys(P.attr).length ? { attr: { ...P.attr }, ...sh } : sh; }; // Lock Path (Glyphs 3: locked = 1)
+const withAttr = (P, sh0) => { const sh = P.locked ? { closed: sh0.closed, locked: 1, nodes: sh0.nodes } : sh0; return P.attr && Object.keys(P.attr).length ? { attr: { ...P.attr }, ...sh } : sh; }; /* locked = Pfad gesperrt (Glyphs: Lock) */
 export function compToShape(c) {
   const sh = { ref: c.ref };
   if (c.angle) sh.angle = +c.angle;

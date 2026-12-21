@@ -10,16 +10,28 @@ let page = 'samples', root = null, rec = null, q = '';
 
 // ---- Sample Strings ----
 export const DEFAULT_SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
-export const samples = () => (app.settings.sampleStrings && app.settings.sampleStrings.length ? app.settings.sampleStrings : DEFAULT_SAMPLES);
+const allSamples = () => (app.settings.sampleStrings && app.settings.sampleStrings.length ? app.settings.sampleStrings : DEFAULT_SAMPLES);
+/* Zeilen mit „# Name“ sind Gruppen-Überschriften (wie die Gruppen der Probetexte in Glyphs) */
+export const samples = () => allSamples().filter((t) => !/^#\s/.test(t));
 export async function sampleTextDlg() {
   const list = samples();
-  const r = await dialog('Select Sample Text', '<div class="sampleList">' + list.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === (app.settings.sampleIdx || 0) % list.length ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px"><div class="hint">Edit this list in Preferences › Sample Strings.</div>', [{ label: 'Edit List…', value: 'edit' }, { label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  let si = -1; const rows = allSamples().map((t) => { if (/^#\s/.test(t)) return '<div class="smpGroup" style="font-weight:600;margin:8px 0 2px;color:#2f4d8a">' + esc(t.replace(/^#\s*/, '')) + '</div>'; const i = ++si; return '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === (app.settings.sampleIdx || 0) % list.length ? ' checked' : '') + '> ' + esc(t) + '</label>'; });
+  const r = await dialog('Select Sample Text', '<div class="sampleList">' + rows.join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px"><div class="hint">Edit this list in Preferences › Sample Strings.</div>', [{ label: 'Edit List…', value: 'edit' }, { label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
   if (r === 'edit') { openPrefs('samples'); return; }
   if (r !== 'ok') return; const own = $('#dlgSmp').value; const idx = +(document.querySelector('[name="smp"]:checked') || { value: 0 }).value; app.settings.sampleIdx = idx; saveSettings();
   useSample(own || list[idx]);
 }
+/* Probetext in Glyphennamen: /Name (bis Leerzeichen oder nächstem /) wie in Glyphs, \\n = neue Zeile, /Placeholder = Platzhalter */
+export function sampleNames(txt) {
+  const out = []; const s = String(txt).replace(/\\n/g, '\n'); const cs = [...s];
+  for (let i = 0; i < cs.length; i++) { const c = cs[i];
+    if (c === '\n') { out.push('\n'); continue; }
+    if (c === '/' && i + 1 < cs.length && /[A-Za-z0-9_.\-]/.test(cs[i + 1])) { let j = i + 1, nm = ''; while (j < cs.length && /[A-Za-z0-9_.\-]/.test(cs[j])) nm += cs[j++]; if (nm === 'Placeholder') { out.push('/Placeholder'); i = j - (cs[j] === ' ' ? 0 : 1); continue; } { out.push(nm); /* wie Glyphs: auch fehlende Glyphen erscheinen (als fehlend) */ i = j - (cs[j] === ' ' ? 0 : 1); continue; } }
+    out.push(app.font.glyphForChar(c)); }
+  return out;
+}
 export function useSample(txt) {
-  const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
+  const names = sampleNames(txt);
   window.dispatchEvent(new CustomEvent('ff-sample', { detail: { names } }));
 }
 export function stepSample(d) { const list = samples(); const i = (((app.settings.sampleIdx || 0) + d) % list.length + list.length) % list.length; app.settings.sampleIdx = i; saveSettings(); useSample(list[i]); toast('Sample ' + (i + 1) + '/' + list.length + ': ' + list[i].slice(0, 40), 'info', 1500); }
@@ -69,7 +81,7 @@ function appearancePage() {
     '<div class="hint">The interface stays light. Sizes and colors are stored on this computer.</div>';
 }
 function samplesPage() {
-  return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="hint">One text per line. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them (give them a shortcut under Shortcuts).</div><textarea id="pfSamples" rows="14" spellcheck="false">' + esc(samples().join('\n')) + '</textarea><div class="pfLine"><button class="pbtn" id="pfSamplesReset">Restore defaults</button><span class="spacer"></span><span class="muted">' + samples().length + ' texts</span></div>';
+  return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="hint">One text per line. A line starting with “# ” starts a group. /name inserts a glyph by name (also without Unicode), \\n a new line, /Placeholder a placeholder. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them (give them a shortcut under Shortcuts).</div><textarea id="pfSamples" rows="14" spellcheck="false">' + esc(samples().join('\n')) + '</textarea><div class="pfLine"><button class="pbtn" id="pfSamplesReset">Restore defaults</button><span class="spacer"></span><span class="muted">' + samples().length + ' texts</span></div>';
 }
 function glyphDataPage() {
   const n = (app.settings.customGlyphData || []).length;
