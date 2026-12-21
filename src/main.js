@@ -966,7 +966,7 @@ function registerCommands() {
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
   cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
-  cmd('transformations', 'Path', 'Transformations', '', () => { app.settings.sidebar = true; saveSettings(); renderViewBtns(); renderSidebar(); const el = document.querySelector('[data-pal="transform"]'); if (el) el.scrollIntoView(); }, { enabled: E, syn: 'scale rotate flip' });
+  cmd('transformations', 'Path', 'Transformations', '', () => hooks.transformDlg ? hooks.transformDlg() : null, { enabled: E, syn: 'scale rotate flip translate slant cursivy' }); /* Handbuch: eigener Dialog (filters.js) */
   cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
   cmd('bgCopy', 'Path', 'Selection to Background', 'Ctrl+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : L.paths; L.background = { paths: clone(src).concat(app.sel.size ? [] : app.font.flatPaths(activeGlyphName(), app.master).slice(L.paths.length)), components: [], anchors: [] }; }); app.bgEdit = was; toast('Copied to background.', 'ok', 1500); }, { enabled: E });

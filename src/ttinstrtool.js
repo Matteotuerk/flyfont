@@ -152,6 +152,8 @@ function renderHintBox() {
 }
 
 function onKey(e) {
+  /* Glyphs: Autohint = Cmd-Opt-Ctrl-Shift-I. Unter Windows gibt es keinen vierten Modifier: im TT-Werkzeug ist Strg+Alt+Umschalt+I Autohint, sonst Invert Selection */
+  if (ttToolOn() && e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.code === 'KeyI')) { e.preventDefault(); e.stopPropagation(); autohint(); return; }
   if (!ttToolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
   if (document.querySelector('.dlg, .modal')) return;

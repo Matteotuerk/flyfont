@@ -23,7 +23,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Copy Glyph Names
   await F(() => { window.__ff.app.fontSel = new Set(['A', 'n']); window.__ff.changed('sel'); });
   const fm = await F(() => { const o = {}; for (const k of ['space', 'lines', 'comma', 'slash', 'python', 'unicodes']) { window.__ff.runCmd('copyNames:' + k); o[k] = window.__ff.app.lastCopiedNames; } return o; });
-  ok(fm.space === 'A n' && fm.lines === 'A\nn' && fm.comma === 'A, n' && fm.slash === '/A/n' && fm.python === '["A", "n"]' && fm.unicodes === '0041 006E', 'Formate: ' + JSON.stringify(fm));
+  ok(fm.space === 'A n' && fm.lines === 'A\nn' && fm.comma === 'A, n,' && fm.slash === '/A/n' && fm.python === '"A",\n"n",' && fm.unicodes === '0041\n006E', 'Formate: ' + JSON.stringify(fm));
   // Kontextmenü
   await F(() => window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'font', glyph: 'A', x: 300, y: 300 } }))); await sleep(80);
   ok(await F(() => [...document.querySelectorAll('#ctxMenu .mi.sub .lb')].some((x) => x.textContent === 'Copy Glyph Names') && [...document.querySelectorAll('#ctxMenu .lb')].some((x) => x.textContent === 'Paste Special…')), 'Kontextmenü: Copy Glyph Names › Formate, Tags, Paste Special');

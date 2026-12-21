@@ -42,7 +42,9 @@ function copyNames(kind) {
   const t = kind === 'python' ? '[' + names.map((n) => '"' + n + '"').join(', ') + ']' : kind === 'slash' ? names.map((n) => '/' + n).join('') : names.join(SEP[kind]);
   try { navigator.clipboard.writeText(t); } catch (e) { /* ohne Zwischenablage-Recht */ } window.__ffLastCopy = t; toast('Copied: ' + (t.length > 40 ? t.slice(0, 40) + '…' : t), 'ok', 1500);
 }
-const COPY = { sub: 'Copy Glyph Names', items: [['space', 'Space Separated'], ['line', 'One per Line'], ['comma', 'Comma Separated'], ['slash', 'Slash Separated'], ['python', 'Python List']].map(([k, l]) => ({ label: l, run: () => copyNames(k) })) };
+const COPY = { sub: 'Copy Glyph Names', items: [['space', 'Space Separated'], ['lines', 'One per Line'], ['comma', 'Comma Separated'], ['slash', 'Slashed'], ['python', 'Python List'], ['unicodes', 'Unicodes']].map(([k, l]) => ({ label: l, run: () => copyNamesHere(k) })) };
+/* gleiche Formate wie in der Übersicht (ovextras.js), für die aktive Glyphe bzw. die Auswahl */
+async function copyNamesHere(k) { const { copyNamesAs } = await import('./ovextras.js'); if (activeGlyphName() && !(app.fontSel && app.fontSel.size)) { const keep = new Set(app.fontSel || []); app.fontSel = new Set([activeGlyphName()]); try { copyNamesAs(k); } finally { app.fontSel = keep; } } else copyNamesAs(k); }
 
 // Reihenfolge wie Glyphs; was es bei Glyphs dort nicht gibt, kommt ans Ende der passenden Gruppe
 const G1 = ['addCorner', 'openCorner', 'sharpenCorner', 'lockPath', 'reverseSelected', 'focusPath', 'compFromSel'];

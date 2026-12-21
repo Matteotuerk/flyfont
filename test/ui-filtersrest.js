@@ -24,12 +24,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(200);
   const ro = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); return L.paths.map((P) => (P.closed ? 'c' : 'o') + P.pts.length).join(' '); });
   chk(ro === 'c4 o2', 'Remove Overlap: Streupunkt weg, offene Linie bleibt (' + ro + ')');
-  // Extrapolierte Instanz → Hinweis
-  const w = await p.evaluate(() => { const pj = window.__ff.app.font.project; const hi = Math.max(...pj.masters.map((m) => +m.loc)); return window.__ff.exportFonts({ otf: true, instances: [{ name: 'Ultra', loc: hi + 50, weightClass: 900 }] }).warnings; });
+  // Extrapolierte Instanz → Hinweis (A ist nach den Filtern oben in einem Master inkompatibel und blockiert seit E26 Zwischen-Instanzen → kurz nicht exportieren)
+  const w = await p.evaluate(() => { const pj = window.__ff.app.font.project; const hi = Math.max(...pj.masters.map((m) => +m.loc)); const g = window.__ff.app.font.glyphs.find((x) => x.name === 'A'); const ex = g.export; g.export = false; try { return window.__ff.exportFonts({ otf: true, instances: [{ name: 'Ultra', loc: hi + 50, weightClass: 900 }] }).warnings; } finally { g.export = ex; } });
   chk(w.some((x) => /outside the masters/.test(x)), 'extrapolierte Instanz: Hinweis ' + JSON.stringify(w.filter((x) => /outside/.test(x))));
   // Enforce Compatibility Check: inkompatible Glyphe stoppt den Export von Instanzen
   const ec = await p.evaluate(() => { const f = window.__ff.app.font; const pj = f.project; const L = f.layer('A', f.masters[1]); L.paths = L.paths.slice(0, 0); window.__ff.changed('layer');
-    const one = () => { try { window.__ff.exportFonts({ otf: true, instances: [pj.instances[0] || { name: 'X', loc: pj.masters[0].loc }] }); return 'ok'; } catch (e) { return e.message; } };
+    const one = () => { try { window.__ff.exportFonts({ otf: true, instances: [{ name: 'X', loc: pj.masters[0].loc, locs: pj.masters[0].locs }] /* Instanz auf einem Master: ohne den Parameter erlaubt */ }); return 'ok'; } catch (e) { return e.message; } };
     const before = one(); pj.customParams = (pj.customParams || []).concat([{ name: 'Enforce Compatibility Check', value: 1 }]); const after = one(); return { before, after }; });
   chk(ec.before === 'ok' && /Enforce Compatibility Check: \d+ glyph/.test(ec.after) && /\bA\b/.test(ec.after), 'Enforce Compatibility Check stoppt den Export: ' + ec.after.slice(0, 120));
   // Rounded Font: Radius 0 = halber dünnster Stamm
