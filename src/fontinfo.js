@@ -63,6 +63,7 @@ const CP = [
   { n: 'Variable Font Family Name', d: 'Family name used only for the variable font export.', t: 'str' },
   { n: 'Variable Font File Name', d: 'File name used only for the variable font export.', t: 'str' },
   { n: 'Axis Mappings', d: 'Maps user values (what apps show on the slider) to design values of the masters (avar table). Edit with Axes › Mappings….', t: 'str', fx: 1 },
+  { n: 'Virtual Master', d: 'An extra point in the design space without a full master, e.g. Height = 100 on a new axis. Only glyphs that get an intermediate layer there change along that axis. Value: [{"Axis": "Height", "Location": 100}].', t: 'str', fx: 1 },
   { n: 'Disable Masters', d: 'Leaves these masters out of this variable font (smaller design space). Master names, comma separated.', t: 'str' },
   { n: 'Feature for Feature Variations', d: 'Feature tag that switches the alternate layers in the variable font (default rvrn). With e.g. ss01 and an alternate layer without limits “[]”, the alternate becomes a stylistic set.', t: 'str', fx: 1 },
   { n: 'Filter', d: 'Runs a filter on every glyph during export.', t: 'str' },

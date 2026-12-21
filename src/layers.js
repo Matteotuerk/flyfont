@@ -4,7 +4,7 @@
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
 import { clone, newLayer, partsHook } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
-import { sourceWeights, locsOf } from '../engine/varmodel.js';
+import { sourceWeights, locsOf, virtualMasters } from '../engine/varmodel.js';
 import { dialog } from './main.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,8 +99,11 @@ export function addBackupLayer() {
 }
 async function locDialog(title, defLocs, hint) {
   const ax = axesOf();
-  const body = '<p class="dlgHint">' + hint + '</p>' + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
-  const r = await dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return null;
+  const VM = virtualMasters(app.font.project);
+  const body = '<p class="dlgHint">' + hint + '</p>' + (VM.length ? '<div class="dlgRow vmPick"><span>Virtual Master</span>' + VM.map((v, k) => '<button class="pbtn" data-vm="' + k + '" title="Put the layer at this virtual master">' + esc(v.label) + '</button>').join('') + '</div>' : '') + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
+  const pr = dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]);
+  const B = document.querySelector('#dlgBody'); B.onclick = (e) => { const t = e.target.closest('[data-vm]'); if (!t) return; const v = VM[+t.dataset.vm]; ax.forEach((_, i) => { const el = B.querySelector('[data-ax="' + i + '"]'); if (el && v.locs[i] != null) el.value = fmtN(v.locs[i]); }); };
+  const r = await pr; B.onclick = null; if (r !== 'ok') return null;
   return ax.map((_, i) => +(document.querySelector('#dlgBody [data-ax="' + i + '"]') || {}).value);
 }
 // Zwischen-Ebene (Brace): Ort abfragen, gleich richtig interpoliert anlegen und auswählen (Glyphs: erst kopieren, dann Re-Interpolate)
@@ -108,6 +111,7 @@ export async function addIntermediateLayer(locs) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name);
   const ms = app.font.project.masters; const cur = masterLocs(masterObj(app.master)); const i0 = ms.findIndex((m) => m.name === app.master);
   const other = masterLocs(ms[i0 + 1] || ms[i0 - 1] || masterObj(app.master)); const mid = cur.map((v, i) => Math.round((v + other[i]) / 2));
+  { const vm = virtualMasters(app.font.project).find((v) => !g.layers[braceKey(v.locs)]); if (vm && !locs) { mid.length = 0; mid.push(...vm.locs); } } /* Virtual Master: dort fehlt die Ebene noch */
   if (!locs) locs = await locDialog('Add Intermediate Layer', mid, 'Where in the design space should this glyph get an extra drawing? The new layer is interpolated there right away, so you can start correcting it.');
   if (!locs || locs.some((v) => isNaN(v))) return;
   const key = braceKey(locs); if (g.layers[key]) { selectLayer(key); toast('This glyph already has a layer at ' + key + '.', 'info'); return; }

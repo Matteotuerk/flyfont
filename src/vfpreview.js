@@ -3,11 +3,12 @@
 import { app, changed, saveSettings } from './app.js';
 import { compMatrix, transformPath } from './model.js';
 import { interpolateGlyph, masterLocs } from './layers.js';
+import { virtualMasters } from '../engine/varmodel.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const axes = () => { const a = app.font.project.axes || []; return a.length ? a : [{ name: 'Weight', tag: 'wght' }]; };
 // Achsenbereich aus den Mastern
-export function axisRanges() { const ls = app.font.project.masters.map(masterLocs); return axes().map((a, i) => ({ name: a.name || a.tag, tag: a.tag, min: Math.min(...ls.map((l) => l[i])), max: Math.max(...ls.map((l) => l[i])) })); }
+export function axisRanges() { const ls = app.font.project.masters.map(masterLocs).concat(virtualMasters(app.font.project).map((v) => v.locs)); return axes().map((a, i) => ({ name: a.name || a.tag, tag: a.tag, min: Math.min(...ls.map((l) => l[i])), max: Math.max(...ls.map((l) => l[i])) })); }
 // Aktueller Vorschau-Ort oder null (= aktiver Master wie bisher)
 export function vfLoc() {
   const s = app.settings.vfPreview; if (!s || s.mode === 'master') return null;

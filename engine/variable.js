@@ -2,7 +2,7 @@
 import { preprocessFea, applyConditions } from './feapre.js';
 import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuilder.js';
 import { normalizeName } from './names.js';
-import { VariationModel, locsOf } from './varmodel.js';
+import { VariationModel, locsOf, virtualMasters } from './varmodel.js';
 import { buildCFF2 } from './cff2.js';
 
 class W {
@@ -226,7 +226,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   let defL = null; defL = pad(multi ? locsOf(def) : [+def.loc]);
   const mLocs = masters.map((m) => pad(multi ? locsOf(m) : [+m.loc]));
   // Achsenbereich: Master und Brace-Ebenen (wie in Glyphs dürfen Brace-Ebenen außerhalb der Master liegen)
-  const allLocs = mLocs.concat(rawGlyphs.flatMap((r) => specialLayersOf(r).braces.map((b) => pad(b.locs || [b.loc]))));
+  const allLocs = mLocs.concat(rawGlyphs.flatMap((r) => specialLayersOf(r).braces.map((b) => pad(b.locs || [b.loc]))), virtualMasters(project).map((v) => pad(multi ? v.locs : [v.locs[0]])));
   const mins = defL.map((_, a) => Math.min(...allLocs.map((l) => l[a]))), maxs = defL.map((_, a) => Math.max(...allLocs.map((l) => l[a])));
   const nrmA = (a, v) => (v === Infinity ? 1 : v === -Infinity ? -1 : (() => { v = Math.max(mins[a], Math.min(maxs[a], v)); const d = defL[a]; return v === d ? 0 : v < d ? (v - d) / ((d - mins[a]) || 1) : (v - d) / ((maxs[a] - d) || 1); })());
   const nrmL = (l) => { const o = {}; l.forEach((v, a) => { const n = nrmA(a, v); if (n) o[a] = Math.round(n * 16384) / 16384; }); return o; };
