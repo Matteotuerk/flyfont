@@ -164,6 +164,11 @@ function fontPage(p) {
   h += cpSect(p);
   return h;
 }
+// Number Values (wie Glyphs: Namen gelten für alle Master, Wert je Master; im Feature-Code als ${name} nutzbar)
+function numbersSect(p, m) {
+  const N = p.numbers || []; const nv = m.numberValues || {};
+  return sect('Number Values', '<button class="pbtn add" data-num-add title="Add a number">+</button>') + (N.length ? '<div class="fiTable nums">' + N.map((n, k) => '<div class="fiTr"><input data-num-name="' + k + '" value="' + esc(n) + '" spellcheck="false" title="Name (the same in all masters)"><input data-num-val="' + k + '" value="' + esc(nv[n] ?? '') + '" placeholder="0" inputmode="decimal" title="Value in this master"><button class="pbtn" data-num-del="' + k + '" title="Remove">−</button></div>').join('') + '</div>' : '<div class="hint">No numbers. Numbers have one value per master and can be used in feature code as ${name}, e.g. for kerning that changes with the weight.</div>');
+}
 const ZL = { ascender: 'Ascender', capHeight: 'Cap Height', xHeight: 'x-Height', baseline: 'Baseline', descender: 'Descender' };
 const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regular'], [500, 'Medium'], [600, 'SemiBold'], [700, 'Bold'], [800, 'ExtraBold'], [900, 'Black']];
 const WIDTHS = [[1, 'Ultra Condensed'], [2, 'Extra Condensed'], [3, 'Condensed'], [4, 'Semi Condensed'], [5, 'Medium (normal)'], [6, 'Semi Expanded'], [7, 'Expanded'], [8, 'Extra Expanded'], [9, 'Ultra Expanded']];
@@ -212,6 +217,7 @@ function mastersPage(p) {
     sect('Metrics') + '<div class="fiTable met"><div class="fiTh"><span></span><span>Position</span><span>Overshoot</span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
     stemsSect(p, m, i) +
+    numbersSect(p, m) +
     vmetricsSect(p, m, i) +
     cpSect(p) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
@@ -286,7 +292,8 @@ function otherPage(p) {
     sect('Keyboard Increment') + '<div class="fiGrid">' + field('Arrow keys', 'nudgeStep', p.nudgeStep ?? 1, { num: true }) + field('with Shift', 'shiftStep', p.shiftStep ?? 10, { num: true }) + field('with Ctrl', 'bigStep', p.bigStep ?? 100, { num: true }) + '</div>' +
     sect('Behaviour') + chk('productionNames', !!p.productionNames, 'Use Custom Naming', 'Glyph names stay exactly as typed; no automatic nice names') + chk('autoAlignOff', p.autoAlign === false, 'Disable automatic alignment of components') + chk('keepAlternatesNext', !!p.keepAlternatesNext, 'Keep alternates next to base glyph (Font view)') + chk('previewRemoveOverlap', !!p.previewRemoveOverlap, 'Preview Remove Overlap in Edit view') +
     sect('Font') + '<div class="fiGrid"><label class="fi"><span>Font Type</span><select data-k="fontType"><option value="default"' + (p.fontType !== 'variable' ? ' selected' : '') + '>Default</option><option value="variable"' + (p.fontType === 'variable' ? ' selected' : '') + '>Variable</option></select></label><label class="fi"><span>File Format Version</span><select id="fiFormat" title="Files are saved in this format"><option value="3" selected>Version 3</option><option value="2" disabled>Version 2 (open only)</option></select></label>' + field('Default Overshoot', 'overshoot', p.overshoot ?? '', { num: true, hint: 'Used where a master has no own overshoots' }) + field('Italic Angle', 'italicAngle', p.italicAngle ?? 0, { num: true }) + '</div>' +
-    sect('Export') + chk('removeOverlap', p.removeOverlap !== false, 'Remove overlaps on export') + chk('psHinting', p.psHinting !== false, 'PostScript hinting on export');
+    sect('Export') + chk('removeOverlap', p.removeOverlap !== false, 'Remove overlaps on export') + chk('psHinting', p.psHinting !== false, 'PostScript hinting on export') +
+    sect('File Settings') + '<div class="fiGrid"><label class="fi"><span>File Format Version</span><select id="fiFormat" title="Ductus saves .glyphs files in version 3. Version 2 files can be opened."><option value="3" selected>Version 3</option><option value="2" disabled>Version 2 (open only)</option></select></label></div>';
 }
 function render() {
   const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? 'i' : 'font';
@@ -350,6 +357,8 @@ function bind() {
     if (add) { const h = add.dataset.stemAdd === 'h'; const n = p.stemDefs.filter((x) => x.horizontal === h).length; p.stemDefs.push({ name: (h ? 'hStem' : 'vStem') + n, horizontal: h }); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); while (m.stemValues.length < p.stemDefs.length) m.stemValues.push(0); } }
     if (del) { const k = +del.dataset.stemDel; const sd = p.stemDefs[k]; const first = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal) === k; p.stemDefs.splice(k, 1); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); m.stemValues.splice(k, 1); if (first) { const nk = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal); const key = sd.horizontal ? 'stemH' : 'stemV'; if (nk >= 0) m[key] = m.stemValues[nk]; else delete m[key]; } } if (!p.stemDefs.length) delete p.stemDefs; }
     delete p.stemValues; changed('font'); render(); }, true);
+  if (!root._numName) root._numName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-num-name]'); if (!t) return; const p = app.font.project; const k = +t.dataset.numName; const old = p.numbers[k], nn = t.value.trim().replace(/\s+/g, '');
+    if (!nn || nn === old || p.numbers.includes(nn) || !/^[A-Za-z_][\w.]*$/.test(nn)) { t.value = old; if (nn && nn !== old) toast('Use a new name with letters, digits, _ and . only.', 'warn'); return; } p.numbers[k] = nn; for (const m of p.masters) if (m.numberValues && old in m.numberValues) { m.numberValues[nn] = m.numberValues[old]; delete m.numberValues[old]; } changed('font'); }, true);
   if (!root._stemName) root._stemName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-stem-name]'); if (!t) return; const sd = (app.font.project.stemDefs || [])[+t.dataset.stemName]; if (sd && t.value.trim()) { sd.name = t.value.trim(); changed('font'); } }, true);
   if (!root._cpEdit) root._cpEdit = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-edit]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); if (!inp) return;
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
@@ -361,6 +370,8 @@ function bind() {
     if (D.addAx != null) { const tag = D.addAx === 'XXXX' ? 'XXXX' : D.addAx; const def = { wght: 400, wdth: 100, opsz: 12, ital: 0, slnt: 0 }[tag] ?? 0; p.axes.push({ name: D.name === 'Custom' ? 'Custom' : D.name, tag }); for (const m of p.masters) m.locs = (m.locs || [m.loc]).concat([def]); for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([def]); cpPick = null; render(); return; }
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
     if (D.cpSel != null) { cpSel = D.cpSel; root.querySelectorAll('.cpNames [data-cp-sel]').forEach((x) => x.classList.toggle('on', x.dataset.cpSel === cpSel)); const q0 = root.querySelector('#cpSearch'); cpListRender(q0 ? q0.value : '', true); return; }
+    if (D.numAdd != null) { const N = (p.numbers = p.numbers || []); let k = N.length + 1, n = 'number' + k; while (N.includes(n)) n = 'number' + ++k; N.push(n); render(); const el = root.querySelector('[data-num-name="' + (N.length - 1) + '"]'); if (el) { el.focus(); el.select(); } return; }
+    if (D.numDel != null) { const n = p.numbers[+D.numDel]; p.numbers.splice(+D.numDel, 1); for (const m of p.masters) if (m.numberValues) delete m.numberValues[n]; if (!p.numbers.length) delete p.numbers; render(); return; }
     if (D.cpAdd != null) { cpPick = cpPick === 'cp' ? null : 'cp'; render(); return; }
     if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpScope === 'font' && c && c.set) c.set(p, def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
     if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpScope === 'font' && c && c.del) c.del(p); render(); return; }
@@ -397,6 +408,7 @@ function bind() {
       p[k] = v; if (t.id === 'feaCode') syncNums(); }
     if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
     if (t.dataset.cpon != null) { const x = cpOwner(p).customParams[+t.dataset.cpon]; if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
+    if (t.dataset.numVal != null) { const m = p.masters[selM]; const n = p.numbers[+t.dataset.numVal]; m.numberValues = m.numberValues || {}; if (t.value === '') delete m.numberValues[n]; else m.numberValues[n] = +t.value || 0; return; }
     if (t.dataset.ax != null) { const a = p.axes[+t.dataset.ax]; if (t.dataset.f === 'hidden') { if (t.checked) a.hidden = true; else delete a.hidden; } else { a[t.dataset.f] = t.value; if (t.dataset.f === 'name' && +t.dataset.ax === 0) p.axisName = t.value; } }
     if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
       if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; const b = root.querySelector('[data-sel-m="' + t.dataset.m + '"] b'); if (b) b.textContent = nn; }

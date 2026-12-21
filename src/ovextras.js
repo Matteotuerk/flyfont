@@ -3,7 +3,7 @@
 import { app, editFont, toast, curTab, hooks } from './app.js';
 import { commands, cmdById } from './app.js';
 import { replaceCmd } from './extras.js';
-import { tileHooks, refresh as refreshFont, renderInfo, isIncompat } from './fontview.js';
+import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers } from './fontview.js';
 import { keyFor, evalMetric, sideValue } from './metrics.js';
 import { filterMatch } from './fontlist.js';
 
@@ -114,7 +114,8 @@ function tileMarks(ctx, g, r, cell, sel) {
   // Notiz: kleines Blatt-Symbol
   if (g.extra && g.extra.note) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
   // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
-  const st = metricState(g); if (st === 'stale') dot('#e5484d'); else if (st === 'orphan') dot('#1fb5b0');
+  // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
+  const st = metricState(g); if (st === 'stale') { ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(x1 - 7, y + 7); ctx.lineTo(x1 - 3.5, y); ctx.lineTo(x1, y + 7); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 2.4, 1, 2.6); ctx.fillRect(x1 - 4, y + 5.6, 1, 0.9); y += 10; } else if (st === 'orphan') dot('#1fb5b0');
   // Master nicht kompatibel
   if (isIncompat(g)) { ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x1 - 6, y + 6); ctx.lineTo(x1 - 3, y); ctx.lineTo(x1, y + 6); ctx.closePath(); ctx.stroke(); y += 10; }
   // Tags: kleines Etikett links oben
@@ -143,6 +144,13 @@ export function initOverviewExtras() {
   replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
   hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, { sub: 'Tags', items: () => tagItems() }] : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
   tileHooks.push(tileMarks);
+  // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
+  { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
+    if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }
+    customMatchers.set('metricsync', (g) => { const s = metricState(g); return s === 'stale' || s === 'orphan'; }); }
+  // Master-Parameter und Number Values einer Ein-Master-Datei an den Master hängen (Schriftinfo zeigt sie dort)
+  const migrate = () => { const p = app.font && app.font.project; if (!p || !p.masters) return; for (const m of p.masters) { const cp = (p.masterParams || {})[m.name]; if (cp && !m.customParams) m.customParams = cp; const nv = (p.masterNumberValues || {})[m.name]; if (nv && !m.numberValues) m.numberValues = nv; } delete p.masterParams; delete p.masterNumberValues; };
+  migrate(); window.addEventListener('ff-fontloaded', migrate);
   window.__ffov = { copyGlyphs, pasteGlyphs, copyNamesAs, setTags, tagsOf, filterMatch, metricState };
 }
 function tagItems() {

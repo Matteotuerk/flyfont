@@ -69,6 +69,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.length === 1), 'Keep Existing lässt sie unverändert');
   await addG('n+A=nA.test'); await F(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Replace').click()); await sleep(120);
   ok(await F(() => window.__ff.app.font.glyph('nA.test').layers[window.__ff.app.master].components.length === 2), 'Replace baut neu');
+  // Seitenleiste: Metrics out of sync zählt den verwaisten Schlüssel
+  await F(() => { window.__ff.app.settings.category = 'metricsync'; window.__ff.changed('font'); }); await sleep(150);
+  ok(await F(() => /^1 of/.test(document.getElementById('fontCount').textContent) && document.querySelector('[data-cat="metricsync"] b').textContent === '1'), 'Filter „Metrics out of sync“ mit Zähler');
+  await F(() => { window.__ff.app.settings.category = 'all'; window.__ff.changed('font'); });
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.slice(0, 2).join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

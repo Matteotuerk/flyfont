@@ -280,7 +280,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   const hasStem = (k) => project[k] || masters.some((m) => m[k]);
   if ((project.numbers || []).length) {
     doc.numbers = project.numbers.map((n) => ({ name: typeof n === 'string' ? n : n.name }));
-    doc.fontMaster.forEach((fm, i) => { const nv = (masters[i] && masters[i].numberValues) || {}; fm.numberValues = doc.numbers.map((n) => +(nv[n.name] || 0)); });
+    doc.fontMaster.forEach((fm, i) => { const nv = (masters[i] && masters[i].numberValues) || (masters[i] && (project.masterNumberValues || {})[masters[i].name]) || {}; fm.numberValues = doc.numbers.map((n) => +(nv[n.name] || 0)); });
   }
   const stemDefs = [['stemH', true, 'Horizontal'], ['stemV', false, 'Vertical']].filter(([k]) => hasStem(k));
   if ((project.stemDefs || []).length) { // vollständige Stammliste; der erste waagrechte/senkrechte Wert folgt stemH/stemV
@@ -523,6 +523,7 @@ export function parseGlyphsFile(text, opts = {}) {
   if (Array.isArray(d.numbers) && d.numbers.length) {
     project.numbers = d.numbers.map((x) => x.name).filter(Boolean);
     project.masters.forEach((pm, mi) => { const vals = (masters[mi] && masters[mi].raw.numberValues) || []; pm.numberValues = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) pm.numberValues[nm] = +vals[ni]; }); });
+    if (!project.masters.length && masters[0]) { const vals = masters[0].raw.numberValues || []; const nv = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) nv[nm] = +vals[ni]; }); project.masterNumberValues = { [masters[0].name]: nv }; }
   }
   if ((d.stems || []).length) { // alle Stämme (Schriftinfo › Masters › Stems) mit Werten je Master; stemH/stemV = jeweils der erste
     project.stemDefs = d.stems.map((st) => Object.assign({ name: st.name || 'Stem', horizontal: !!+st.horizontal }, st.filter != null ? { filter: st.filter } : {}));
