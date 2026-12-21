@@ -5,6 +5,7 @@ import { app, editLayer, editFont, toast, cmd, cmdById, curTab, activeLayer } fr
 import { pathToQuadratic, pathToCubic, pathsToQuadratic } from './quadratic.js';
 import { initQuadEdit } from './quadedit.js';
 import * as GW from '../engine/fontbuilder.js';
+import { nudgeTension } from '../engine/curvetools.js';
 import { gridStep } from './textline.js';
 import { compMatrix, transformPath, clone as cloneM, reversePath } from './model.js';
 
@@ -52,7 +53,7 @@ function convertCurves(fn, label) {
   toast(label + ': ' + n + ' path(s) in ' + ns.length + ' glyph(s).', 'ok', 2500);
 }
 export function initPathPlus() {
-  setTimeout(initQuadEdit, 0);
+  setTimeout(initQuadEdit, 0); initFitPm();
   const en = () => names().length > 0;
   for (const [id, fn, lab] of [['toQuadratic', pathToQuadratic, 'Convert to Quadratic'], ['toCubic', pathToCubic, 'Convert to Cubic']]) { const x = cmdById.get(id); if (!x) continue; delete x.todo; delete x.disabledMsg; x.enabled = en; x.run = () => convertCurves(fn, lab); }
   for (const [id, c] of [['correctDirection', 'direction'], ['tidy', 'tidy'], ['addExtremes', 'extremes']]) { const x = cmdById.get(id); if (x) { x.run = () => runPathCommand(c, false); x.enabled = en; } }
@@ -95,4 +96,29 @@ export function decomposeAllMasters() {
         L.paths.push(...ps); L.components.splice(k, 1); n++; } }
   });
   app.sel.clear(); toast(n ? n + ' component(s) decomposed in all masters.' : 'No components to decompose.', n ? 'ok' : 'info');
+}
+
+// ---- Handbuch B11: Fit Curve „−“/„+“ verkürzt/verlängert die Griffe der gewählten Segmente gleichmäßig (Umschalt: größerer Schritt) ----
+function tensionStep(d) {
+  const by = new Map(); for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'n') continue; if (!by.has(+s[1])) by.set(+s[1], []); by.get(+s[1]).push(+s[2]); }
+  let n = 0; editLayer(d > 0 ? 'Rounder Curves' : 'Flatter Curves', (L) => { const it = by.size ? by : new Map(L.paths.map((P, ci) => [ci, null]));
+    for (const [ci, idx] of it) { const P = L.paths[ci]; if (!P || P.quad) continue; const r = nudgeTension(P.pts, P.closed, idx, d); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } });
+  if (!n) toast('Select curve segments (both of their nodes) first.', 'info', 2500);
+}
+export function initFitPm() {
+  if (cmdById.get('curveRounder')) return;
+  const E = () => { const t = curTab(); return !!t && t.type === 'edit' && !!activeLayer(); };
+  cmd('curveRounder', '', 'Rounder Curves (longer handles)', '', () => tensionStep(0.02), { enabled: E, syn: 'fit curve plus tension' });
+  cmd('curveFlatter', '', 'Flatter Curves (shorter handles)', '', () => tensionStep(-0.02), { enabled: E, syn: 'fit curve minus tension' });
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.fitPm'); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!E()) return; const d = (b.textContent.trim() === '+' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02); tensionStep(d); }, true);
+}
+
+// Handbuch B91: vor dem Löschen von Glyphen die Komponenten, die auf sie zeigen, in allen Ebenen auflösen (innerhalb von editFont aufrufen)
+export function decomposeRefs(f, refs) {
+  const R = new Set(refs); let n = 0;
+  for (const g of f.glyphs) { if (R.has(g.name)) continue; for (const key of Object.keys(g.layers)) { const L = g.layers[key]; if (!L.components || !L.components.some((c) => R.has(c.ref))) continue; const mk = f.masterOfKey(g.name, key);
+    for (let k = L.components.length - 1; k >= 0; k--) { const c = L.components[k]; if (!R.has(c.ref)) continue; const sub = f.smartPaths(c, mk) || f.flatPaths(c.ref, mk); const at = c.attr || {};
+      const ps = sub.map((P) => transformPath(+at.reverse ? reversePath(P) : P, compMatrix(c))).map((P) => { const q = cloneM(P); if (+at.mask) q.attr = { ...(q.attr || {}), mask: 1 }; return q; });
+      L.paths.push(...ps); L.components.splice(k, 1); n++; } } }
+  return n;
 }

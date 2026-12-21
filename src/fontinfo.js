@@ -9,19 +9,44 @@ import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
-import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null, cpSel = null;
+const multi2 = { m: new Set(), i: new Set() }; /* Mehrfachauswahl in den Listen Masters/Exports (Strg/Umschalt-Klick) */
 const PAGES = [['font', 'Font'], ['masters', 'Masters'], ['instances', 'Exports'], ['features', 'Features'], ['other', 'Other'], ['notes', 'Notes']];
 
 export function openFontInfo(p) {
-  root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p;
+  root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear();
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
   root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); close(); }
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
+}
+/* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
+export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }
+function pickMulti(set, i, cur, e) {
+  if (e && (e.ctrlKey || e.metaKey)) { if (!set.size) set.add(cur); if (set.has(i) && set.size > 1) { set.delete(i); return i === cur ? [...set][0] : cur; } set.add(i); return i; }
+  if (e && e.shiftKey) { set.clear(); for (let k = Math.min(cur, i); k <= Math.max(cur, i); k++) set.add(k); return i; }
+  set.clear(); return i;
+}
+/* erster Master = Standardwert des Kernings (k.value) */
+function fixFirstMaster(p) { const f = p.masters[0] && p.masters[0].name; if (!f) return; for (const k of p.kerning || []) if (k.mv && k.mv[f] != null) k.value = k.mv[f]; }
+/* Eintrag in Masters/Exports ziehen: an die Stelle des Ziels schieben */
+export function moveListItem(p, kind, from, to) {
+  const L = kind === 'm' ? p.masters : p.instances; if (!L || from === to || from < 0 || to < 0 || from >= L.length || to >= L.length) return false;
+  const [x] = L.splice(from, 1); L.splice(to, 0, x); if (kind === 'm') fixFirstMaster(p); return true;
+}
+let dragItem = null;
+function bindListDrag() {
+  if (root._fiDrag) return; root._fiDrag = true;
+  const key = (el) => (el.dataset.selM != null ? ['m', +el.dataset.selM] : el.dataset.selI != null ? ['i', +el.dataset.selI] : null);
+  root.addEventListener('dragstart', (e) => { const b = e.target.closest && e.target.closest('[data-sel-m],[data-sel-i]'); if (!b) return; dragItem = key(b); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'fi'); } catch (er) { /* */ } b.classList.add('dragging'); });
+  root.addEventListener('dragover', (e) => { const b = e.target.closest && e.target.closest('[data-sel-m],[data-sel-i]'); if (!b || !dragItem) return; const k = key(b); if (k[0] !== dragItem[0]) return; e.preventDefault(); root.querySelectorAll('.fiSideList .dropAt').forEach((x) => x.classList.remove('dropAt')); b.classList.add('dropAt'); });
+  root.addEventListener('drop', (e) => { const b = e.target.closest && e.target.closest('[data-sel-m],[data-sel-i]'); if (!b || !dragItem) return; const k = key(b); if (k[0] !== dragItem[0]) return; e.preventDefault();
+    if (moveListItem(app.font.project, k[0], dragItem[1], k[1])) { if (k[0] === 'm') { selM = k[1]; multi2.m.clear(); } else { selI = k[1]; multi2.i.clear(); } changed('font'); } dragItem = null; render(); });
+  root.addEventListener('dragend', () => { dragItem = null; root.querySelectorAll('.fiSideList .dropAt, .fiSideList .dragging').forEach((x) => x.classList.remove('dropAt', 'dragging')); });
 }
 function close() {
   // alle Änderungen als ein Rückgängig-Schritt
@@ -241,7 +266,7 @@ function fontPage(p) {
   const ax = p.axes || [];
   let h = sect('General') + '<div class="fiGrid">' + field('Family Name', 'familyName', p.familyName, { wide: true }) +
     '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn" id="fiScale" title="Scale all outlines, metrics and kerning to the new size">Scale…</button></div></label>' +
-    field('Version', 'version', p.version, { hint: 'e.g. 1.000' }) +
+    field('Version', 'version', p.version, { hint: 'e.g. 1.000 · <button class="verStep" data-ver-step="1" title="Next minor version (↑ in the field)">▲</button><button class="verStep" data-ver-step="-1" title="Previous minor version (↓ in the field)">▼</button>' }) +
     '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
   h += fiHooks.fontSects.map((f) => f(p)).join('');
@@ -261,7 +286,8 @@ const WIDTHS = [[1, 'Ultra Condensed'], [2, 'Extra Condensed'], [3, 'Condensed']
 const mf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-m="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
 const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-inst="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
 function sideList(items, sel, attr, buttons) {
-  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '" class="' + (i === sel ? 'on' : '') + (t.off ? ' off' : '') + '">' + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
+  const ms = attr === 'sel-m' ? multi2.m : attr === 'sel-i' ? multi2.i : null; const drag = !!ms;
+  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
 // Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Ductus rechnet den Wert beim Export aus (grau angezeigt)
 const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
@@ -454,9 +480,13 @@ function bind() {
   if (!root._cpEdit) root._cpEdit = true, root.addEventListener('click', async (e) => { const b = e.target.closest('[data-cp-edit]'); if (!b) return; e.stopPropagation(); const inp = b.parentElement.querySelector('[data-cp]'); if (!inp) return;
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
+  bindListDrag();
+  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
+  if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; showNoteBar(P(), featureAtLine(ta.value, ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
   root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
-    if (D.selM != null) { selM = +D.selM; render(); return; }
-    if (D.selI != null) { selI = +D.selI; cpPick = null; render(); return; }
+    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
+    if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
+    if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }
     if (D.addAx != null) { const tag = D.addAx === 'XXXX' ? 'XXXX' : D.addAx; const def = { wght: 400, wdth: 100, opsz: 12, ital: 0, slnt: 0 }[tag] ?? 0; p.axes.push({ name: D.name === 'Custom' ? 'Custom' : D.name, tag }); for (const m of p.masters) m.locs = (m.locs || [m.loc]).concat([def]); for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([def]); cpPick = null; render(); return; }
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
@@ -471,7 +501,9 @@ function bind() {
     if (D.addMMenu != null) { cpPick = cpPick === 'mast' ? null : 'mast'; render(); return; }
     if (D.addMFont != null) { cpPick = null; render(); addOtherFont(); return; }
     if (D.addM != null || D.dupM != null) { cpPick = null; addMasterCopy(p, D.dupM != null ? +D.dupM : selM, D.addM != null); render(); return; }
-    if (D.delM != null) { const i = +D.delM; const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; selM = Math.max(0, i - 1); render(); return; }
+    if (D.delM != null) { const idx = multi2.m.size > 1 ? [...multi2.m].sort((a, b) => b - a) : [+D.delM]; if (idx.length >= p.masters.length) { toast('A font needs at least one master.', 'warn'); return; }
+      for (const i of idx) { const nm = p.masters[i].name; p.masters.splice(i, 1); for (const g of app.font.glyphs) delete g.layers[nm]; if (app.master === nm) app.master = p.masters[0].name; }
+      fixFirstMaster(p); multi2.m.clear(); selM = Math.max(0, Math.min(...idx) - 1); render(); return; }
     if (D.addIMenu != null) { cpPick = cpPick === 'inst' ? null : 'inst'; render(); return; }
     if (D.addI != null) { (p.instances = p.instances || []).push({ name: 'Regular', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); selI = p.instances.length - 1; cpPick = null; render(); return; }
     if (D.instMaster != null) { cpPick = null; instanceAsMaster(p, +D.instMaster); render(); return; }
@@ -479,11 +511,11 @@ function bind() {
     if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; render(); return; }
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
-    if (D.delI != null) { p.instances.splice(+D.delI, 1); selI = Math.max(0, selI - 1); render(); return; }
+    if (D.delI != null) { const idx = multi2.i.size > 1 ? [...multi2.i].sort((a, b) => b - a) : [+D.delI]; for (const i of idx) p.instances.splice(i, 1); multi2.i.clear(); selI = Math.max(0, Math.min(...idx) - 1); render(); return; }
     if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
     if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
     if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
-    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); return; }
+    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); showNoteBar(p, featureAtLine(p.features || '', +D.feaLine)); return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
     if (t.id === 'feaUpdate') { render(); return; }
     if (t.id === 'feaCheck') checkFea();

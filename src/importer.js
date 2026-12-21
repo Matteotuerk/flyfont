@@ -1,5 +1,5 @@
 // Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
-import { app, toast, editLayer, activeLayer, changed } from './app.js';
+import { app, toast, editLayer, activeLayer, changed, editFont } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -178,7 +178,7 @@ export async function openFile(file, handle) {
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
-    if (/\.(svg|pdf|ai)$/.test(n)) { await importOutlinesFile(file); return; }
+    if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
     toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
@@ -201,10 +201,12 @@ export async function openAnyDialog() {
 // Ablegen: Schriften, UFO-Ordner und Umriss-Dateien (vor dem einfachen .glyphs-Ablegen)
 export function initDrop() {
   window.__ffOpenFile = openFile; /* für Tests und Skripte */
+  window.__ffImportOutlines = importOutlinesMany;
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
+    { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai|eps)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }
     if (fl && !/\.glyphs$/i.test(fl.name)) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); openFile(fl); }
   }, true);
 }
@@ -303,6 +305,28 @@ export function pdfOutlines(u8) {
   const paths = []; for (const id of contents) { const s = streamOf(id); if (s) paths.push(...pdfOps(s)); }
   return { paths, box: media ? { x: media[0], y: media[1], w: media[2] - media[0], h: media[3] - media[1] } : null, yDown: false };
 }
+/* EPS (Illustrator und einfaches PostScript): Pfad-Befehle aus dem Hauptteil in PDF-Schreibweise übersetzen und wie PDF lesen */
+export function epsOutlines(u8) {
+  let bin = new TextDecoder('latin1').decode(u8); const ps = bin.indexOf('%!PS'); if (ps > 0) bin = bin.slice(ps); if (ps < 0 && !/^%!/.test(bin)) throw new Error('not a PostScript file');
+  const bb = /%%(?:HiRes)?BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/.exec(bin);
+  const a0 = Math.max(bin.indexOf('%%EndSetup'), bin.indexOf('%%EndProlog')); let body = a0 > 0 ? bin.slice(a0) : bin; const tr = body.indexOf('%%Trailer'); if (tr > 0) body = body.slice(0, tr);
+  body = body.replace(/%%BeginData[\s\S]*?%%EndData/g, ' ').replace(/%%BeginBinary[\s\S]*?%%EndBinary/g, ' ').replace(/%[^\n\r]*/g, ' ');
+  const MAP = { moveto: 'm', lineto: 'l', curveto: 'c', closepath: 'h', fill: 'f', eofill: 'f', stroke: 'S', gsave: 'q', grestore: 'Q', L: 'l', C: 'c', V: 'v', Y: 'y', H: 'h', F: 'f', N: 'n', newpath: '' };
+  const toks = body.match(/\([^)]*\)|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?|[A-Za-z*]+|\S/g) || []; const out = []; let st = [], x = 0, y = 0, sx = 0, sy = 0;
+  for (const t of toks) {
+    if (/^[-+]?(\d|\.)/.test(t)) { st.push(+t); continue; }
+    let op = Object.prototype.hasOwnProperty.call(MAP, t) ? MAP[t] : t; const a = st; st = [];
+    if (op === 'rmoveto') { op = 'm'; a.splice(0, 2, x + a[a.length - 2], y + a[a.length - 1]); a.length = 2; }
+    else if (op === 'rlineto') { op = 'l'; const dx = a[a.length - 2], dy = a[a.length - 1]; a.length = 0; a.push(x + dx, y + dy); }
+    else if (op === 'rcurveto') { op = 'c'; const r = a.slice(-6); a.length = 0; a.push(x + r[0], y + r[1], x + r[2], y + r[3], x + r[4], y + r[5]); }
+    const need = { m: 2, l: 2, c: 6, v: 4, y: 4 }[op];
+    if (need) { const v = a.slice(-need); if (v.length < need) continue; out.push(v.join(' ') + ' ' + op); x = v[need - 2]; y = v[need - 1]; if (op === 'm') { sx = x; sy = y; } continue; }
+    if (op === 'h') { x = sx; y = sy; }
+    if (['h', 'f', 'f*', 'S', 's', 'b', 'B', 'b*', 'B*', 'n', 'q', 'Q'].includes(op)) out.push(op);
+  }
+  const box = bb ? { x: +bb[1], y: +bb[2], w: bb[3] - bb[1], h: bb[4] - bb[2] } : null;
+  return { paths: pdfOps(out.join('\n')), box, yDown: false };
+}
 function pdfOps(s) {
   const toks = s.replace(/%[^\n\r]*/g, ' ').match(/\[|\]|\(.*?\)|<<|>>|\/[^\s/\[\]()<>]+|[-+]?(?:\d*\.\d+|\d+\.?)|[A-Za-z*'"]+/g) || []; const st = []; let ctm = [1, 0, 0, 1, 0, 0]; const stack = [];
   const out = []; let cur = [], c = null, x = 0, y = 0; const flush = (keep) => { if (keep) out.push(...contoursToPaths(cur, ctm)); cur = []; c = null; };
@@ -344,11 +368,21 @@ export function insertOutlines(res, label) {
 }
 export async function importOutlinesFile(file) {
   const n = lower(file.name);
-  try { const res = n.endsWith('.svg') ? svgOutlines(await file.text()) : pdfOutlines(new Uint8Array(await file.arrayBuffer())); insertOutlines(res, 'Import Outlines'); }
+  try { const res = n.endsWith('.svg') ? svgOutlines(await file.text()) : n.endsWith('.eps') ? epsOutlines(new Uint8Array(await file.arrayBuffer())) : pdfOutlines(new Uint8Array(await file.arrayBuffer())); insertOutlines(res, 'Import Outlines'); }
   catch (e) { console.error(e); toast('Could not read outlines from “' + file.name + '”: ' + e.message, 'err', 7000); }
 }
+const baseName = (n) => String(n).split(/[\\/]/).pop().replace(/\.(svg|pdf|ai|eps)$/i, '');
+/* Mehrere Dateien (oder eine in der Übersicht): je Datei in die Glyphe mit gleichem Namen (a.svg → a, A.ss01.svg → A.ss01), wie Glyphs */
+export async function importOutlinesMany(files) {
+  const plan = []; const missing = [], bad = [];
+  for (const f of files) { const g = app.font.glyph(baseName(f.name)); if (!g) { missing.push(f.name); continue; }
+    try { const res = lower(f.name).endsWith('.svg') ? svgOutlines(await f.text()) : lower(f.name).endsWith('.eps') ? epsOutlines(new Uint8Array(await f.arrayBuffer())) : pdfOutlines(new Uint8Array(await f.arrayBuffer())); if (res.paths.length) plan.push([g.name, res]); else bad.push(f.name); } catch (e) { bad.push(f.name); } }
+  if (plan.length) editFont('Import Outlines', () => { for (const [n, res] of plan) { const L = app.font.layer(n, app.master); if (L) placeOutlines(res, L); } app.sel.clear(); });
+  const msg = plan.length + ' file' + (plan.length === 1 ? '' : 's') + ' placed into glyphs of the same name' + (missing.length ? '; no glyph for ' + missing.slice(0, 5).join(', ') + (missing.length > 5 ? ' …' : '') : '') + (bad.length ? '; no outlines in ' + bad.slice(0, 5).join(', ') : '') + '.';
+  toast(msg, plan.length ? (missing.length || bad.length ? 'warn' : 'ok') : 'warn', 6000); return { placed: plan.map((x) => x[0]), missing, bad };
+}
 export function importOutlinesDialog() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,.pdf,.ai'; inp.onchange = () => { if (inp.files[0]) importOutlinesFile(inp.files[0]); }; inp.click();
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,.pdf,.ai,.eps'; inp.multiple = true; inp.onchange = () => { const fs = [...inp.files]; if (fs.length > 1 || (fs.length === 1 && !activeLayer())) importOutlinesMany(fs); else if (fs[0]) importOutlinesFile(fs[0]); }; inp.click();
 }
 // Zwischenablage: SVG-Code (Illustrator legt beim Kopieren SVG als Text ab)
 export async function clipboardSVG() {

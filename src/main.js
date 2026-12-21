@@ -34,7 +34,7 @@ import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { fontPaletteHTML, transformFonts, initFontPal } from './fontpal.js';
-import { initPathPlus, transformComponent } from './pathplus.js';
+import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
 import { compAnchors, placeOn } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
@@ -773,9 +773,9 @@ async function renameDlg() {
 }
 async function deleteGlyphs() {
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
-  const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
-  if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing.</p>', [{ label: 'Cancel' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok') return; }
-  editFont('Remove Glyphs', (f) => { for (const n of names) f.removeGlyph(n); });
+  let dec = false; const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
+  if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing. “Decompose” turns them into outlines first.</p>', [{ label: 'Cancel' }, { label: 'Decompose', value: 'dec' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok' && r !== 'dec') return; dec = r === 'dec'; }
+  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); for (const n of names) f.removeGlyph(n); });
   app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
 }
 function stepGlyph(d, filtered) {
@@ -1101,6 +1101,7 @@ function registerCommands() {
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('openGlyphNewTab', 'Glyph', 'Open in New Tab', 'Ctrl+Enter', () => openSelected(true), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('tool_lasso', 'Tool', 'Lasso Select (Shift+V switches between rectangle and lasso)', 'Shift+V', () => { app.settings.lasso = app.tool === 'select' ? !app.settings.lasso : true; setTool('select'); toast(app.settings.lasso ? 'Lasso selection' : 'Rectangle selection'); }, { enabled: () => isEdit(), tool: true });
+  cmd('shapeToggle', 'Tool', 'Primitives: Rectangle ↔ Oval', 'Shift+F', () => { app.settings.shapeKind = app.settings.shapeKind === 'oval' ? 'rect' : 'oval'; saveSettings(); setTool('shape'); renderTools && renderTools(); toast(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', 'info', 900); }, { enabled: isEdit, tool: true }); /* wie Glyphs: Umschalt+F wechselt die Grundform */
   for (const t of TOOLS) cmd('tool_' + t.id, 'Tool', typeof t.label === 'function' ? t.label() : t.label, t.key, () => setTool(t.id), { enabled: () => isEdit() || t.id === 'text', tool: true });
   // Help
   cmd('shortcuts', 'Help', 'Keyboard Shortcuts', 'F1', showShortcuts);

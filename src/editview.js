@@ -532,6 +532,7 @@ function onMove(e) {
   if (d.kind === 'rotate') { if (d.clickSet && !d.moved && Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; rotateDrag(d, p, e); return; }
   if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
+  if (d.kind === 'guideRot') { const gd = activeLayer().guides[d.k]; if (!gd) return; let a = d.a0 + (Math.atan2(p[1] - gd.y, p[0] - gd.x) - d.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15; gd.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; d.moved = true; changed('layer'); return; }
 }
 function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
@@ -544,6 +545,7 @@ function onUp(e) {
     const v = V(); const f = d.out ? Math.max(w / W, h / H) : Math.min(W / Math.max(w, 1), H / Math.max(h, 1)); const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; zoomAt(c, f); v.ox += W / 2 - c[0]; v.oy += H / 2 - c[1]; draw(); return; }
   if (d.kind === 'rotate' && d.clickSet && !d.moved) { setPivotAt(d.start, d.box, e.altKey); return; }
   if (d.kind === 'rotate') { if (d.moved) recordLayer('Rotate', d.name, d.master, d.before); changed('layer'); return; }
+  if (d.kind === 'guideRot') { if (d.moved) recordLayer('Rotate Guide', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'move' && d.moved && !d.others) { const L = activeLayer(); const nk = L && joinDraggedEnd(L, 6 / V().s); if (nk) { app.sel = new Set([nk]); d.label = 'Connect Paths'; } } // offenes Ende auf offenes Ende (penextras.js)
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
@@ -598,6 +600,8 @@ function selectDown(e, p, sp) {
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
+  /* wie Glyphs: gewählte Hilfslinie außerhalb des Knaufs ziehen = um den Knauf drehen (Umschalt: 15°-Schritte) */
+  if (h && h.type === 'guide' && !e.altKey && app.sel.has('g:' + h.k)) { const gd = L.guides[h.k]; const ks = toScreen([gd.x, gd.y], activeItem()); if (Math.hypot(ks[0] - sp[0], ks[1] - sp[1]) > 14) { const name = activeGlyphName(); ui.drag = { kind: 'guideRot', k: h.k, name, master: app.master, before: snapshotLayer(name, app.master), a0: +gd.angle || 0, m0: Math.atan2(p[1] - gd.y, p[0] - gd.x) }; return; } }
   if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel), lasso: app.settings.lasso ? [p] : null, lassoS: app.settings.lasso ? [sp] : null }; changed('sel'); return; }
   let keys = [];
   if (h.type === 'seg') { const Pp = L.paths[h.ci], n = Pp.pts.length; keys = ['n:' + h.ci + ':' + h.i, 'n:' + h.ci + ':' + ((h.i + 1) % n)]; }
@@ -795,6 +799,10 @@ function penDown(e, p0) {
       ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), closing: true, label: 'Close Path' }; ui.pen = null; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('layer'); return;
     }
     if (!Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1) && !cur) { ui.pen = { ci: h.ci, end: h.i === 0 && Pp.pts.length > 1 ? 0 : 1 }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
+    if (!cur && !e.altKey && !e.shiftKey) { /* wie Glyphs: Klick mit dem Zeichenwerkzeug auf einen Punkt öffnet den Pfad dort (geschlossen → offen, offen → zwei Pfade) */
+      const n = Pp.pts.length; const cl = (q) => ({ ...q, a: q.a.slice(), l: q.l.slice(), r: q.r.slice() });
+      if (Pp.closed && n > 1) { const rot = Pp.pts.slice(h.i).concat(Pp.pts.slice(0, h.i)).map(cl); const first = rot[0], last = cl(first); first.l = first.a.slice(); last.r = last.a.slice(); first.smooth = last.smooth = false; Pp.pts = rot.concat([last]); Pp.closed = false; app.sel.clear(); app.sel.add('n:' + h.ci + ':0'); recordLayer('Open Path', name, app.master, before); changed('layer'); return; }
+      if (!Pp.closed && h.i > 0 && h.i < n - 1) { const a = Pp.pts.slice(0, h.i + 1).map(cl), b = Pp.pts.slice(h.i).map(cl); a[a.length - 1].r = a[a.length - 1].a.slice(); b[0].l = b[0].a.slice(); a[a.length - 1].smooth = b[0].smooth = false; Pp.pts = a; L.paths.splice(h.ci + 1, 0, { ...Pp, pts: b }); app.sel.clear(); app.sel.add('n:' + h.ci + ':' + (a.length - 1)); recordLayer('Open Path', name, app.master, before); changed('layer'); return; } }
     if (!cur) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; } // vorhandener Punkt: nur wählen (Doppelklick schaltet Ecke ↔ rund)
   }
   // Auf einer Kurve: Punkt einfügen

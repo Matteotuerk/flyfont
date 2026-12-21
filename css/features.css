@@ -228,3 +228,7 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .kwTable tr[data-row] { cursor: default; }
 .kwSelT { align-items: center; border-top: 1px solid var(--line2); }
 .kwSelT[hidden] { display: none; }
+.feaNoteBar { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12px; }
+.feaNoteBar[hidden] { display: none; }
+.feaNoteBar input { flex: 1; min-width: 120px; }
+.feaNoteBar a.pbtn { text-decoration: none; }
