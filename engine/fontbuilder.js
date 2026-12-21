@@ -11,7 +11,7 @@ import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
-import { makePrivateDict, setPrivateDict, findStems, stemOps, hintMasks } from './pshint.js';
+import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
 export { parseUFO, parseDesignspace, parseXMLPlist, readUFO } from './ufo.js';
@@ -1511,7 +1511,14 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         const val = vm(tmp); for (const m of all) delete m[tmp]; if (val > 0) snap[sd.horizontal ? 'h' : 'v'].push(Math.round(val)); });
       for (const [k, v] of [['h', sh], ['v', sv]]) if (v > 0 && !snap[k].includes(Math.round(v))) snap[k].unshift(Math.round(v));
       const sortSnap = (a) => [...new Set(a)].sort((x, y) => x - y).slice(0, 12);
-      const priv = makePrivateDict({ blues, otherBlues: vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [], stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
+      // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
+      const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; };
+      const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
+      const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
+      if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
+      const fuzz = pv('blueFuzz'); for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);
+      const bsc = fitBlueScale(blues.concat(otherBlues, famB, famO), pv('blueScale')); if (bsc.warn) warnings.push(bsc.warn);
+      const priv = makePrivateDict({ blues, otherBlues, familyBlues: famB, familyOtherBlues: famO, blueScale: bsc.value, blueShift: pv('blueShift'), blueFuzz: fuzz, stdHW: sh || snap.h[0], stdVW: sv || snap.v[0], snapH: snap.h.length > 1 ? sortSnap(snap.h) : [], snapV: snap.v.length > 1 ? sortSnap(snap.v) : [] });
       const t = readTables(otf).tables;
       if (t['CFF ']) { const nc = setPrivateDict(t['CFF '], priv); if (nc) extra['CFF '] = nc; }
     } catch (e) { warnings.push('Hinting-Zonen: ' + e.message); }

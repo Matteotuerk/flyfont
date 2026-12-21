@@ -34,6 +34,8 @@ function sect(p, m, i) {
   h += '<div class="fiSec ttzSect"><h3>TrueType Stems</h3>' + btn('sadd:0', 'Add a stem in x direction (vertical stems)', '+ X') + btn('sadd:1', 'Add a stem in y direction (horizontal stems)', '+ Y') + btn('sps', 'Get PS stems: copy the stems of this master', 'Get PS stems') + '</div>';
   if (!S) h += '<div class="hint">No TrueType stems: TrueType hints use the stems of this master.</div>';
   else h += '<div class="fiTable tts">' + S.map((z, k) => '<div class="fiTr"><button class="pbtn" data-ttz="sdir:' + k + '" title="' + (z.horizontal ? 'Y direction (horizontal stem)' : 'X direction (vertical stem)') + ' – click to switch">' + (z.horizontal ? '⇅' : '⇄') + '</button><input data-ttzf="s:' + k + ':name" value="' + esc(z.name) + '" spellcheck="false"><input data-ttzf="s:' + k + ':width" value="' + esc(z.width) + '"><button class="pbtn" data-ttz="sdel:' + k + '" title="Remove this stem">−</button></div>').join('') + '</div>';
+  const mc = m.masterColor; const hex = mc ? '#' + mc.slice(0, 3).map((v) => (+v).toString(16).padStart(2, '0')).join('') : '#17171a';
+  h += '<div class="fiSec mcSect"><h3>Master Color</h3><input type="color" data-ttzf="mc" value="' + hex + '" title="Color of the inactive glyphs of this master in the Edit view">' + (mc ? btn('mcclear', 'Use the default color again', 'Default') : '') + '</div>';
   return h + '<div class="hint">Snap hints in a zone are flattened to the zone below the overshoot suppression size; Stem hints use the stem chosen in their Info box.</div>';
 }
 const curM = () => { const el = document.querySelector('.fiSplit .sel, [data-sel-m].on'); const P = app.font.project; const i = el ? +(el.dataset.selM ?? el.dataset.sel ?? 0) : 0; return P.masters[i] || P.masters[0]; };
@@ -47,11 +49,14 @@ function onClick(e) {
   else if (a === 'sps') m.ttStems = psStems(m.name);
   else if (a === 'sadd') { m.ttStems = m.ttStems || []; m.ttStems.push({ horizontal: +k, name: 'Stem:' + m.ttStems.length, width: 80 }); }
   else if (a === 'sdel') { m.ttStems.splice(+k, 1); if (!m.ttStems.length) delete m.ttStems; }
+  else if (a === 'mcclear') delete m.masterColor;
   else if (a === 'sdir') { const s = m.ttStems[+k]; s.horizontal = s.horizontal ? 0 : 1; }
   changed('font'); fiRender();
 }
 function onChange(e) {
-  const t = e.target.closest('[data-ttzf]'); if (!t) return; const m = masterOfEvent(e); if (!m) return; const [w, k, f] = t.dataset.ttzf.split(':'); const L = w === 'z' ? m.ttZones : m.ttStems; const x = L && L[+k]; if (!x) return;
+  const t = e.target.closest('[data-ttzf]'); if (!t) return; const m = masterOfEvent(e); if (!m) return;
+  if (t.dataset.ttzf === 'mc') { const v = t.value; m.masterColor = [1, 3, 5].map((k) => parseInt(v.slice(k, k + 2), 16)).concat(255); changed('font'); fiRender(); return; }
+  const [w, k, f] = t.dataset.ttzf.split(':'); const L = w === 'z' ? m.ttZones : m.ttStems; const x = L && L[+k]; if (!x) return;
   if (f === 'name') x.name = t.value.trim() || x.name; else if (f === 'align') { if (t.value) x.align = t.value; else delete x.align; } else x[f] = +t.value || 0; changed('font');
 }
 export function registerTTZones() {
