@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => document.querySelector('#textPreviewWin').hidden), 'nochmal = schließen');
   // Add Selection to Background
   await p.evaluate(() => { window.__ff.openEdit(['n'], false); const L = window.__ff.app.font.layer('n', window.__ff.app.master); L.background = { paths: [{ closed: true, pts: [{ a: [0, 0], l: [0, 0], r: [0, 0] }, { a: [10, 0], l: [10, 0], r: [10, 0] }, { a: [10, 10], l: [10, 10], r: [10, 10] }] }], components: [], anchors: [] }; window.__ff.changed('layer'); }); await sleep(100);
-  const nP = await p.evaluate(() => window.__ff.app.font.layer('n', window.__ff.app.master).paths.length);
+  const nP = await p.evaluate(() => window.__ff.app.font.flatPaths('n', window.__ff.app.master).length);
   await p.evaluate(() => window.__ff.runCmd('bgAdd')); await sleep(150);
   chk(await p.evaluate((nP) => window.__ff.app.font.layer('n', window.__ff.app.master).background.paths.length === 1 + nP, nP), 'Add Selection to Background behält vorhandenen Hintergrund');
   await p.evaluate(() => window.__ff.runCmd('bgCopy')); await sleep(150);
