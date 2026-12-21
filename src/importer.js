@@ -4,6 +4,7 @@ import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
 import { applyUFODetails, ufoSources } from './ufoimport.js';
+import { importFeaDlg } from './feaimport.js';
 import { inflate } from 'pako';
 
 const lower = (n) => String(n || '').toLowerCase();
@@ -143,6 +144,7 @@ export async function openFile(file, handle) {
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai)$/.test(n)) { await importOutlinesFile(file); return; }
+    if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
     toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }

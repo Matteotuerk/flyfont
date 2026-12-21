@@ -13,6 +13,7 @@ import * as EX from './editextras.js';
 import { initSymbolTemplate } from './sfsymbol.js';
 import { initUserScripts } from './userscripts.js';
 import { initOverviewExtras } from './ovextras.js';
+import { initFeaImport } from './feaimport.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
@@ -59,6 +60,7 @@ export function registerExtras() {
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   initUserScripts();
   initOverviewExtras();
+  initFeaImport();
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
