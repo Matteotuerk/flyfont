@@ -15,7 +15,7 @@ import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular , compSnap, isAutoAligned } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap, compSnapOff, isAutoAligned } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -53,7 +53,7 @@ export function initEditView() {
   new ResizeObserver(() => resize()).observe(wrap);
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp);
   // Umschalt/Alt mitten im Ziehen: sofort neu anwenden, damit Griff/Punkt ohne Mausbewegung hinspringt (wie Glyphs)
-  const modKey = (e) => { if (!ui.drag || !ui.lastMoveEv || !['Shift', 'Alt'].includes(e.key)) return; const o = ui.lastMoveEv; onMove({ clientX: o.clientX, clientY: o.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }); if (e.key === 'Alt') e.preventDefault(); };
+  const modKey = (e) => { if (!ui.drag || !ui.lastMoveEv || !['Shift', 'Alt', 'Control'].includes(e.key)) return; const o = ui.lastMoveEv; onMove({ clientX: o.clientX, clientY: o.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey }); if (e.key === 'Alt') e.preventDefault(); };
   window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
@@ -545,7 +545,7 @@ function onMove(e) {
   if (d.kind === 'scale') { scaleDrag(d, p, e); return; }
   if (d.kind === 'pivot') { setPivotAt(p, d.box, e.altKey); return; }
   if (d.kind === 'rotate') { if (d.clickSet && !d.moved && Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; rotateDrag(d, p, e); return; }
-  if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } moveDrag(d, p, e.shiftKey); return; }
+  if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } d.noSnap = !!(e.ctrlKey && !e.altKey); /* Strg: Einrasten aus (Komponenten-Punkte, Metrik-Magnet) */ moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
   if (d.kind === 'guideRot') { const gd = activeLayer().guides[d.k]; if (!gd) return; let a = d.a0 + (Math.atan2(p[1] - gd.y, p[0] - gd.x) - d.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15; gd.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; d.moved = true; changed('layer'); return; }
 }
@@ -701,8 +701,9 @@ function moveDrag(d, p, shift) {
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
   if (!d.handleKey && app.sel.size && [...app.sel].every((k) => k[0] === 'k' && isAutoAligned(L, L.components[+k.split(':')[1]] || {}))) dv = [0, dv[1]]; /* automatisch ausgerichtete Komponenten: nur senkrecht (Handbuch D67/D79, compview.js) */
-  if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
-  if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
+  if (d.noSnap) compSnapOff();
+  if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
+  if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];
