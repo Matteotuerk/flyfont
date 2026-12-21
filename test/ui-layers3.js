@@ -27,6 +27,11 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   const fl = await p.evaluate(() => { const P = window.__ff.app.font.project; P.axes[P.axes.length - 1].hidden = 1; const { files } = window.__ff.exportFonts({ variable: true }); const out = [];
     for (const f of files) { const d = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data); const dv = new DataView(d.buffer, d.byteOffset); const n = dv.getUint16(4); for (let i = 0; i < n; i++) { const o = 12 + 16 * i; if (String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]) !== 'fvar') continue; const off = dv.getUint32(o + 8); const na = dv.getUint16(off + 8); for (let a = 0; a < na; a++) out.push(dv.getUint16(off + 16 + 20 * a + 16)); } } return out.join(); });
   ok(fl === '0,1', 'versteckte Achse: fvar-Flag 1, andere 0 (' + fl + ')');
+  // Handbuch E19: Disable Masters → kleinerer Designraum
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync(D + 'GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
+  const rng = await p.evaluate(() => { const P = window.__ff.app.font.project; const ax = () => { const { files } = window.__ff.exportFonts({ variable: true }); const d = new Uint8Array(files[0].data); const dv = new DataView(d.buffer, d.byteOffset); const n = dv.getUint16(4); for (let i = 0; i < n; i++) { const o = 12 + 16 * i; if (String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]) !== 'fvar') continue; const off = dv.getUint32(o + 8); return [dv.getInt32(off + 16 + 4) / 65536, dv.getInt32(off + 16 + 12) / 65536]; } };
+    const a = ax(); P.customParams = (P.customParams || []).concat([{ name: 'Disable Masters', value: P.masters[P.masters.length - 1].name }]); const b = ax(); return [a, b, P.masters.map((m) => m.loc)]; });
+  ok(rng[1][1] < rng[0][1], 'Disable Masters: Achse endet früher ' + JSON.stringify(rng));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();
