@@ -847,8 +847,6 @@ function registerCommands() {
   cmd('useSelFind', 'Edit', 'Use Selection for Find', '', () => useSel('find'));
   cmd('useSelReplace', 'Edit', 'Use Selection for Replace', '', () => useSel('replace'));
   // Edit › Other wie Glyphs
-  cmd('nextSample', 'Edit', 'Select Next Sample String', '', () => stepSample(1));
-  cmd('prevSample', 'Edit', 'Select Previous Sample String', '', () => stepSample(-1));
   cmd('commentSel', 'Edit', 'Comment Selection', 'Ctrl+/', () => codeLines('comment'), { syn: 'features code' });
   cmd('shiftRight', 'Edit', 'Shift Right', 'Ctrl+]', () => codeLines('right'), { syn: 'indent' });
   cmd('shiftLeft', 'Edit', 'Shift Left', 'Ctrl+[', () => codeLines('left'), { syn: 'outdent' });
