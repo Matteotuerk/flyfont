@@ -201,3 +201,6 @@
 /* Edit › Info for Selection in der Übersicht: Fenster „Selection Info“ */
 .siWin { width: 300px; left: auto; right: 280px; top: 120px; max-height: 80vh; }
 .siWin .siBody { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: 8px 10px 10px; position: static; box-shadow: none; border: 0; width: auto; }
+.fiSideList button .fiLIcon { float: left; width: 34px; height: 30px; display: grid; place-items: center; margin-right: 6px; color: #33415a; }
+.fiSideList button.on .fiLIcon { color: #1f4fae; }
+#sidebar .ancCtx { width: 100%; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; font: 12px ui-monospace, Consolas, monospace; resize: vertical; }
