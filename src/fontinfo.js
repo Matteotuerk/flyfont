@@ -21,9 +21,35 @@ export function openFontInfo(p) {
   root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear();
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
-  root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); close(); }
+  root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } 
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
+  /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
+  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
+      if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
+      if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
+      if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
+      if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); const R = window.__ff && window.__ff.runCmd; if (R) R('save'); return; }
+      if (k === 'w') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
+      if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
+      if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
+      if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
+      e.preventDefault(); e.stopImmediatePropagation(); };
+    document.addEventListener('keydown', openFontInfo.guard, true); }
+}
+/* Strg+C / Strg+V: Exporte (Seite Exports) bzw. Custom Parameters der aktuellen Ebene als Zeilen kopieren und einfügen */
+let fiClip = null;
+function copyPasteRows(k) {
+  const p = app.font.project;
+  if (page === 'instances') {
+    if (k === 'c') { const idx = multi2.i.size ? [...multi2.i].sort((a, b) => a - b) : [selI]; fiClip = { kind: 'inst', rows: idx.map((i) => JSON.parse(JSON.stringify(p.instances[i]))).filter(Boolean) }; toast(fiClip.rows.length + ' export(s) copied.', 'ok', 1200); }
+    else if (fiClip && fiClip.kind === 'inst') { const names = new Set(p.instances.map((x) => x.name)); for (const r of fiClip.rows) { const c = JSON.parse(JSON.stringify(r)); let n = c.name, k2 = 1; while (names.has(n)) n = c.name + ' ' + ++k2; c.name = n; names.add(n); p.instances.push(c); } selI = p.instances.length - 1; multi2.i.clear(); render(); toast(fiClip.rows.length + ' export(s) pasted.', 'ok', 1200); }
+    return; }
+  const o = cpOwner(p); if (!o) return;
+  if (k === 'c') { fiClip = { kind: 'cp', rows: JSON.parse(JSON.stringify(o.customParams || [])) }; try { navigator.clipboard.writeText(JSON.stringify(fiClip.rows)); } catch (e) { /* */ } toast(fiClip.rows.length + ' parameter(s) copied.', 'ok', 1200); }
+  else if (fiClip && fiClip.kind === 'cp' && fiClip.rows.length) { o.customParams = (o.customParams || []).concat(JSON.parse(JSON.stringify(fiClip.rows))); render(); toast(fiClip.rows.length + ' parameter(s) pasted.', 'ok', 1200); }
 }
 /* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
 export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }

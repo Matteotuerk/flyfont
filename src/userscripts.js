@@ -194,8 +194,8 @@ export function initUserScripts() {
   replaceCmd('pluginManager', 'Window', 'Plugin Manager…', '', () => openPluginManager(), { syn: 'plugins scripts modules extensions install python' });
   replaceCmd('installPython', 'Script', 'Install Python Runtime', '', async () => { toast('Loading Python…', 'info', 3000); try { const v = await pythonVersion(); toast('Python ' + v + ' is ready.', 'ok'); } catch (e) { toast('Python could not be loaded: ' + e.message, 'err', 6000); } }, { syn: 'python pyodide' });
   replaceCmd('runLastScript', 'Script', 'Run Last Script', 'Ctrl+Alt+R', () => { const n = app.settings.lastScript; if (!n) { toast('No script has been run yet.'); return; } runScriptFile(n); }, { enabled: () => !!app.settings.lastScript, syn: 'repeat again' });
-  replaceCmd('scriptsFolder', 'Script', 'Open Scripts Folder', 'Ctrl+Alt+Shift+Y', async () => { if (!(await store.openFolder('Scripts'))) openPluginManager('scripts'); }, { syn: 'scripts folder' });
-  cmd('reloadScripts', 'Script', 'Reload Scripts', '', () => reloadScripts(), { syn: 'refresh scripts plugins' });
+  replaceCmd('scriptsFolder', 'Script', 'Open Scripts Folder', 'Ctrl+Shift+Y', async () => { if (!(await store.openFolder('Scripts'))) openPluginManager('scripts'); }, { syn: 'scripts folder' });
+  cmd('reloadScripts', 'Script', 'Reload Scripts', 'Ctrl+Alt+Shift+Y', () => reloadScripts(), { syn: 'refresh scripts plugins' });
   addToMenu('Script', ['reloadScripts']);
   setTimeout(() => { import('./winapp.js').then((m) => m.launchInfo()).catch(() => null).then(() => reloadScripts(true)).catch(() => {}); }, 0);
 }
