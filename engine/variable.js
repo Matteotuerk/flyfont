@@ -467,11 +467,19 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   // STAT: Achsen; bei einer Achse zusätzlich Achsenwerte mit den Instanznamen
   const st = new W();
   const axisValues = statAxisValues(insts, iLocs, tags, defL, multi);
-  { const extra = axisValues.map((v) => v.name).filter((n) => ids[n] === undefined); if (extra.length) { const r = addNames(tables.name, extra); tables.name = r.table; Object.assign(ids, r.ids); } }
-  st.u16(1); st.u16(1); st.u16(8); st.u16(nA); st.u32(20); st.u16(axisValues.length); st.u32(axisValues.length ? 20 + 8 * nA : 0); st.u16(2);
-  tags.forEach((t, a) => { st.tag(t); st.u16(ids[axNames[a]]); st.u16(a); });
-  const avOff = 2 * axisValues.length; axisValues.forEach((_, k) => st.u16(avOff + k * 12));
-  for (const v of axisValues) { st.u16(1); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(toUser(v.axis, v.value)); }
+  /* Italic Style Linking (Glyphs-Parameter): aufrechte Schrift verweist im STAT auf die Kursive (ital 0 → 1, Format 3) */
+  const sAx = tags.map((t, a) => ({ tag: t, name: axNames[a] }));
+  { const isl = (project.customParams || []).find((c) => c && c.name === 'Italic Style Linking' && !c.disabled);
+    if (isl && isl.value !== undefined && isl.value !== false && +isl.value !== 0 && isl.value !== '0') { let ia = tags.findIndex((t) => t.trim() === 'ital');
+      if (ia < 0) { ia = sAx.length; sAx.push({ tag: 'ital', name: 'Italic' }); }
+      const keep = axisValues.filter((v) => !(v.axis === ia && toUser(ia, v.value) === 0)); /* vorhandener Eintrag ital = 0 wird durch die Verknüpfung ersetzt */
+      axisValues.length = 0; axisValues.push(...keep, { axis: ia, user: 0, name: 'Regular', elidable: true, linked: 1 }); } }
+  { const extra = axisValues.map((v) => v.name).concat(sAx.map((x) => x.name)).filter((n, i, a) => ids[n] === undefined && a.indexOf(n) === i); if (extra.length) { const r = addNames(tables.name, extra); tables.name = r.table; Object.assign(ids, r.ids); } }
+  const nS = sAx.length;
+  st.u16(1); st.u16(1); st.u16(8); st.u16(nS); st.u32(20); st.u16(axisValues.length); st.u32(axisValues.length ? 20 + 8 * nS : 0); st.u16(2);
+  sAx.forEach((x, a) => { st.tag(x.tag); st.u16(ids[x.name]); st.u16(a); });
+  { let off = 2 * axisValues.length; for (const v of axisValues) { st.u16(off); off += v.linked !== undefined ? 16 : 12; } }
+  for (const v of axisValues) { const uv = v.user !== undefined ? v.user : toUser(v.axis, v.value); if (v.linked !== undefined) { st.u16(3); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(uv); st.fixed(v.linked); } else { st.u16(1); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(uv); } }
   tables.STAT = st.bytes();
   const ttf = writeTables(flavor, tables);
   return { ttf, cff2: !!opts.cff2, warnings, axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };

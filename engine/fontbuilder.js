@@ -1449,6 +1449,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const id = 256 + i; ssNameRecords.push({ id, text: ssAll[t] });
     const w = new W(); w.u16(0); w.u16(id); compiled.ssParams[t] = w.bytes();
   });
+  /* Optical Size (Glyphs-Parameter): „Designgröße; Subfamily-ID; von; bis; Menüname“ (Größen in Zehntelpunkt) → GPOS-Feature „size“ */
+  { const os = (project.customParams || []).find((c) => c && c.name === 'Optical Size' && !c.disabled);
+    if (os && os.value !== undefined && os.value !== '') { const parts = String(os.value).split(';').map((x) => x.trim()); const [ds, sid, lo, hi] = parts.slice(0, 4).map((x) => Math.round(+x || 0)); const menu = parts.slice(4).join(';').trim();
+      if (ds > 0) { let nid = 0; if (menu && (sid || lo || hi)) { nid = 256 + ssNameRecords.length; ssNameRecords.push({ id: nid, text: menu }); }
+        const w = new W(); w.u16(ds); w.u16(sid); w.u16(nid); w.u16(sid || nid ? lo : 0); w.u16(sid || nid ? hi : 0); compiled.sizeParams = w.bytes(); }
+      else warnings.push('Optical Size: expected "design size; subfamily ID; range start; range end; name" (sizes in tenths of a point).'); } }
 
   // 6. Kerning + Mark-Positionierung + Cursive (GPOS, automatisch wie in Glyphs)
   const kernList = (project.kerning || []).map((k) => ({ ...k, value: kernValueAt(k, masters, instLocs || instLoc) }));

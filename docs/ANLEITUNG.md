@@ -145,6 +145,7 @@ E53. **UFO-Export-Optionen**: File › Export › UFO: einzelne Master abwählen
 E54. **PostScript-Hints beim Import**: Ein OTF mit Hinting öffnen → Font Info › Masters zeigt Overshoots aus den Zonen, Stämme (H/V) und blueScale/blueShift/blueFuzz, wenn sie vom Standard abweichen.
 E55. **Kerning-Tabelle**: Window › Kerning › Zahnrad › Table View…: Zeilen mit Umschalt/Strg mehrfach wählen, „Set“ gibt allen einen Wert, „Delete“ löscht sie. Doppelklick auf eine @Gruppe benennt sie um (Glyphen und Paare ziehen mit). Bei mehreren Mastern „Copy into …“ übernimmt die Werte eines anderen Masters (alle oder nur die gewählten).
 E56. **Benannte Präfixe**: Eine .glyphs-Datei mit mehreren Präfixen öffnen → im Feature-Code steht vor jedem „# Prefix: Name“; Speichern legt sie wieder getrennt ab. Bei einer Instanz „Remove Prefixes“ = Name lässt ihn weg, „Replace Prefix“ = Name; Code ersetzt ihn.
+E57. **Optical Size / Italic Style Linking**: Bei einer Instanz „Optical Size“ = 120; 1; 90; 140; Text → das OTF hat ein size-Feature (Designgröße 12 pt, Bereich 9–14 pt, Menüname „Text“). Bei einer Variable-Font-Einstellung „Italic Style Linking“ an → im STAT verweist Regular (ital 0) auf die Kursive (ital 1).
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
