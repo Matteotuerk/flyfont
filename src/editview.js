@@ -124,6 +124,7 @@ export function draw() {
   const v = t.view, p = P();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   applyDrawColors(); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  guidesFollowWidth();
   const items = layout(t); const act = items.find((it) => it.i === t.active && !it.nl);
   const preview = ui.space || app.tool === 'text' && false;
   // Grid: visible when zoomed in far enough (spacing from Font Info › Other › Grid Spacing)
@@ -218,6 +219,13 @@ function drawStem(act) {
   ctx.fillStyle = hitDim ? '#d9f2e8' : '#dde8fa'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = hitDim ? '#1a6a45' : '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
 }
 
+/* Hilfslinien mit Bezug „rechter Rand“ / „beide Ränder“ wandern mit, wenn sich die Breite ändert (wie Glyphs) */
+const lastW = new WeakMap();
+function guidesFollowWidth() {
+  const L = activeLayer(); if (!L || !L.guides || !L.guides.length) return; const w0 = lastW.get(L); lastW.set(L, L.width);
+  if (w0 == null || w0 === L.width) return; const dw = L.width - w0;
+  for (const g of L.guides) if (g.align === 'right') g.x = Math.round((g.x + dw) * 100) / 100; else if (g.align === 'center') g.x = Math.round((g.x + dw / 2) * 100) / 100;
+}
 export function anchorShape(an, ml) {
   const y = Math.round(an.y * 100) / 100;
   if (ml.some((m) => Math.abs(m.y - y) < 0.005)) return 'diamond';
@@ -616,7 +624,7 @@ function selectDown(e, p, sp) {
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
   /* wie Glyphs: gewählte Hilfslinie außerhalb des Knaufs ziehen = um den Knauf drehen (Umschalt: 15°-Schritte) */
-  if (h && h.type === 'guide' && !e.altKey && app.sel.has('g:' + h.k)) { const gd = L.guides[h.k]; const ks = toScreen([gd.x, gd.y], activeItem()); if (Math.hypot(ks[0] - sp[0], ks[1] - sp[1]) > 14) { const name = activeGlyphName(); ui.drag = { kind: 'guideRot', k: h.k, name, master: app.master, before: snapshotLayer(name, app.master), a0: +gd.angle || 0, m0: Math.atan2(p[1] - gd.y, p[0] - gd.x) }; return; } }
+  if (h && h.type === 'guide' && !e.altKey && app.sel.has('g:' + h.k)) { const gd = L.guides[h.k]; const ks = toScreen([gd.x, gd.y], activeItem()); if (Math.hypot(ks[0] - sp[0], ks[1] - sp[1]) > 14 && !gd.lockAngle) { const name = activeGlyphName(); ui.drag = { kind: 'guideRot', k: h.k, name, master: app.master, before: snapshotLayer(name, app.master), a0: +gd.angle || 0, m0: Math.atan2(p[1] - gd.y, p[0] - gd.x) }; return; } }
   if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel), lasso: app.settings.lasso ? [p] : null, lassoS: app.settings.lasso ? [sp] : null }; changed('sel'); return; }
   let keys = [];
   if (h.type === 'seg') { const Pp = L.paths[h.ci], n = Pp.pts.length; keys = ['n:' + h.ci + ':' + h.i, 'n:' + h.ci + ':' + ((h.i + 1) % n)]; }

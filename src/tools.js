@@ -7,6 +7,7 @@ import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 const round = (x, g) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
 const grid = () => gridStep();
 import { gridStep } from './textline.js';
+import { italicAngle } from './nodeview.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
 
 let D = null; // current drag
@@ -189,6 +190,7 @@ export function toolUp(e, p, scale) {
 // ---------- overlay ----------
 export function drawToolOverlay(ctx, T, scale) {
   if (toolHooks[app.tool] && toolHooks[app.tool].draw) return toolHooks[app.tool].draw(ctx, T, scale);
+  if (app.tool === 'measure') drawAllCoords(ctx, T, scale);
   if (!D) return; const font = '11px system-ui, "Segoe UI", sans-serif';
   if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
   if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
@@ -206,6 +208,31 @@ export function drawToolOverlay(ctx, T, scale) {
     }
   }
 }
+/* Messwerkzeug wie Glyphs: alle Koordinaten auf einmal – blau = Kurvenpunkte, grün = Griffe,
+   rot = Abstand zum nächsten Kurvenpunkt (Δx berücksichtigt den Kursivwinkel) */
+function drawAllCoords(ctx, T, scale) {
+  const L = activeLayer(); if (!L) return; const f = (x) => String(Math.round(x * 10) / 10);
+  const tn = Math.tan((italicAngle() || 0) * Math.PI / 180);
+  ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+  const lab = (txt, x, y, col) => { const w = ctx.measureText(txt).width + 4; ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(x - 2, y - 1, w, 12); ctx.fillStyle = col; ctx.fillText(txt, x, y); };
+  for (const P of L.paths || []) {
+    const n = P.pts.length;
+    for (let i = 0; i < n; i++) { const q = P.pts[i]; const A = T(q.a); lab(f(q.a[0]) + ', ' + f(q.a[1]), A[0] + 6, A[1] + 5, '#1f5fd0');
+      for (const h of [q.l, q.r]) if (h && (h[0] !== q.a[0] || h[1] !== q.a[1])) { const H = T(h); lab(f(h[0]) + ', ' + f(h[1]), H[0] + 5, H[1] + 4, '#16865f'); }
+      if (!P.closed && i === n - 1) continue; const q2 = P.pts[(i + 1) % n]; if (q2 === q) continue;
+      const dy = q2.a[1] - q.a[1], dx = q2.a[0] - q.a[0] - dy * tn; const M = T([(q.a[0] + q2.a[0]) / 2, (q.a[1] + q2.a[1]) / 2]);
+      if (len(sub(q2.a, q.a)) * scale > 30) lab(f(dx) + ', ' + f(dy), M[0] + 4, M[1] - 14, '#d2412a'); }
+  }
+  for (const an of L.anchors || []) { const A = T([an.x, an.y]); lab(f(an.x) + ', ' + f(an.y), A[0] + 7, A[1] + 4, '#1f5fd0'); }
+}
+/* G beim Ziehen des Lineals legt eine Messhilfslinie an (wie Glyphs) */
+if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
+  if (app.tool !== 'measure' || !D || D.kind !== 'measure' || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+  e.preventDefault(); e.stopPropagation(); const L = activeLayer(); if (!L || len(sub(D.b, D.a)) < 1) return;
+  const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const d = sub(D.b, D.a);
+  (L.guides = L.guides || []).push({ x: Math.round(D.a[0] * 100) / 100, y: Math.round(D.a[1] * 100) / 100, angle: Math.round(Math.atan2(d[1], d[0]) * 18000 / Math.PI) / 100, measure: true });
+  recordLayer('Add Guide', name, app.master, before); changed('layer'); toast('Measurement guide added.', 'ok', 1500);
+}, true);
 function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText(txt).width + 10; ctx.fillStyle = '#dde8fa'; ctx.fillRect(x, y, w, 18); ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 5, y + 9); }
 export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };
