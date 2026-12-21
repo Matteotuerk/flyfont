@@ -248,7 +248,10 @@ function strokePalette(pal) {
   const { L, idx } = strokeTargets(); if (!idx.length) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px">Draw a path first. Open paths get a stroke here (monoline).</div>');
   const P = idx.map((i) => L.paths[i]).find(hasStroke); const at = (P && P.attr) || {};
   const scope = selPaths() ? idx.length + ' selected path(s)' : 'all ' + idx.length + ' path(s)';
-  if (!P) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px;margin-bottom:6px">No stroke on ' + scope + '.</div><div class="prow"><button class="pbtn" data-stk="add">Add Stroke</button></div>');
+  /* Handbuch (Masking): gewählter Pfad mit „Mask“ schneidet alle Formen darunter aus */
+  const mk = selPaths() ? idx.map((i) => L.paths[i]).filter((Q) => Q && Q.closed) : []; const mOn = mk.length && mk.every((Q) => Q.attr && +Q.attr.mask === 1);
+  const maskRow = mk.length ? '<div class="prow"><label class="chk" title="Subtract this path from all shapes below it (Filter › Shape Order sets the order)"><input type="checkbox" data-stk="mask"' + (mOn ? ' checked' : '') + '> Mask</label></div>' : '';
+  if (!P) return pal('stroke', 'Stroke', maskRow + '<div class="muted" style="font-size:12px;margin-bottom:6px">No stroke on ' + scope + '.</div><div class="prow"><button class="pbtn" data-stk="add">Add Stroke</button></div>');
   const pos = at.strokePos === undefined || at.strokePos === '' ? 0.5 : +at.strokePos;
   const seg = (v, l, tip) => '<button class="stkSeg' + (Math.abs(pos - v) < 0.01 ? ' on' : '') + '" data-stk="pos" data-v="' + v + '" title="' + tip + '">' + l + '</button>';
   const sel = (id, v) => '<select data-stk="' + id + '">' + CAPS.map(([k, l]) => '<option value="' + k + '"' + ((+v || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
@@ -259,7 +262,7 @@ function strokePalette(pal) {
     '<label>Join</label><select data-stk="lineJoin">' + JOINS.map(([k, l]) => '<option value="' + k + '"' + ((+at.lineJoin || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     (P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill inside</label>' : '') + '</div>' +
     penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points). Alt-click: on all masters">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
-  return pal('stroke', 'Stroke', body);
+  return pal('stroke', 'Stroke', maskRow + body);
 }
 function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
 function strokeEvent(e) {
@@ -274,6 +277,7 @@ function strokeEvent(e) {
     return;
   }
   if (e.type !== 'change') return;
+  if (k === 'mask') return setStroke('Mask', (P) => { if (!P.closed) return; if (el.checked) P.attr = { ...(P.attr || {}), mask: 1 }; else if (P.attr) { delete P.attr.mask; if (!Object.keys(P.attr).length) delete P.attr; } });
   if (k === 'fill') return setStroke('Stroke Fill', (P) => { if (hasStroke(P)) { if (el.checked) P.attr.fill = 1; else delete P.attr.fill; } });
   if (k === 'lineCapStart' || k === 'lineCapEnd') return setStroke('Line Cap', (P) => { if (hasStroke(P)) { if (+el.value) P.attr[k] = +el.value; else delete P.attr[k]; } });
   const v = el.value.trim();

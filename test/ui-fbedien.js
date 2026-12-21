@@ -1,4 +1,4 @@
-// Bedien-Abgleich (Glyphs 4 Handbuch): FL14 Path › Transformations als eigener Dialog, K139 Autohint-Kürzel im TT-Werkzeug
+// Filter-Strang: Bedien-Abgleich (Glyphs 4 Handbuch): FL14 Path › Transformations als eigener Dialog, K139 Autohint-Kürzel im TT-Werkzeug
 const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = require('fs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
@@ -94,6 +94,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.mouse.click(s3[0], s3[1], { button: 'right' }); await sleep(200);
   await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.trim() === 'Reset Crop').click()); await sleep(150);
   chk(await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).image.crop == null), 'Reset Crop');
+  // P-I06: Mask-Kästchen für gewählte Pfade, wirkt nur auf Formen darunter
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.sidebar = true; const L = a.font.layer('A', a.master); delete L.image; const sq = (x0, y0, x1, y1) => ({ closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((q) => ({ a: q, l: q, r: q })) }); L.paths = [sq(0, 0, 400, 400), sq(100, 100, 300, 300)]; a.sel = new Set([0, 1, 2, 3].map((i) => 'n:1:' + i)); window.__ff.changed('layer'); window.__ff.changed('sel'); }); await sleep(300);
+  const mb = await p.$('[data-pal="stroke"] input[data-stk="mask"]'); chk(!!mb, 'Stroke-Palette zeigt „Mask“ beim gewählten Pfad');
+  if (mb) { await mb.click(); await sleep(250); }
+  const fp = await p.evaluate(() => { const a = window.__ff.app; return { m: (a.font.layer('A', a.master).paths[1].attr || {}).mask, n: a.font.flatPaths('A', a.master).length }; });
+  chk(fp.m === 1 && fp.n === 2, 'Maske schneidet ein Loch in die Form darunter ' + JSON.stringify(fp));
+  const fo = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.paths.reverse(); window.__ff.changed('layer'); return a.font.flatPaths('A', a.master).length; });
+  chk(fo === 1, 'Maske unten in der Reihenfolge wirkt nicht auf die Form darüber (' + fo + ')');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
