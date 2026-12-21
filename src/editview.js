@@ -10,7 +10,7 @@ import { zonesOf } from './glyphsio.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
-import { evalMetric, shownKey } from './metrics.js';
+import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
@@ -407,7 +407,8 @@ function placeMetricBox(act, preview) {
   box.hidden = false; box.style.left = Math.round(Math.max(x0, x1 - Math.max(x1 - x0, 190)) + (x1 - x0) / 2) + 'px'; box.style.top = Math.round(y) + 'px';
   box.style.width = Math.max(190, x1 - x0) + 'px';
   const b = app.font.bounds(act.name, app.master); const g = app.font.glyph(act.name);
-  const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : key ? key + ' (' + fmt(val) + ')' : fmt(val); /* wie Glyphs: „=H/4 (25)“ */ el.classList.toggle('key', !!key); el.title = key ? 'Metrics key ' + key : ''; };
+  const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : key ? key + ' (' + fmt(val) + ')' : fmt(val); /* wie Glyphs: „=H/4 (25)“ */ el.classList.toggle('key', !!key); el.classList.toggle('stale', !!key && stale.includes(id.slice(3))); el.title = key ? 'Metrics key ' + key + (stale.includes(id.slice(3)) ? ' – out of date: Glyph › Update Metrics (Ctrl+Alt+M)' : '') : ''; };
+  const stale = staleSides(app.font, act.name, app.master);
   const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
