@@ -32,7 +32,7 @@ import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { fontPaletteHTML, transformFonts, initFontPal } from './fontpal.js';
-import { initPathPlus, transformComponent } from './pathplus.js';
+import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
 import { compAnchors, placeOn } from './compview.js';
 import { initHintTool, HINT_TOOL, HINT_ICON } from './hinttool.js';
@@ -765,9 +765,9 @@ async function renameDlg() {
 }
 async function deleteGlyphs() {
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
-  const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
-  if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing.</p>', [{ label: 'Cancel' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok') return; }
-  editFont('Remove Glyphs', (f) => { for (const n of names) f.removeGlyph(n); });
+  let dec = false; const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
+  if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing. “Decompose” turns them into outlines first.</p>', [{ label: 'Cancel' }, { label: 'Decompose', value: 'dec' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok' && r !== 'dec') return; dec = r === 'dec'; }
+  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); for (const n of names) f.removeGlyph(n); });
   app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
 }
 function stepGlyph(d, filtered) {

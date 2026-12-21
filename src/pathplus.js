@@ -112,3 +112,13 @@ export function initFitPm() {
   cmd('curveFlatter', '', 'Flatter Curves (shorter handles)', '', () => tensionStep(-0.02), { enabled: E, syn: 'fit curve minus tension' });
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.fitPm'); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!E()) return; const d = (b.textContent.trim() === '+' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02); tensionStep(d); }, true);
 }
+
+// Handbuch B91: vor dem Löschen von Glyphen die Komponenten, die auf sie zeigen, in allen Ebenen auflösen (innerhalb von editFont aufrufen)
+export function decomposeRefs(f, refs) {
+  const R = new Set(refs); let n = 0;
+  for (const g of f.glyphs) { if (R.has(g.name)) continue; for (const key of Object.keys(g.layers)) { const L = g.layers[key]; if (!L.components || !L.components.some((c) => R.has(c.ref))) continue; const mk = f.masterOfKey(g.name, key);
+    for (let k = L.components.length - 1; k >= 0; k--) { const c = L.components[k]; if (!R.has(c.ref)) continue; const sub = f.smartPaths(c, mk) || f.flatPaths(c.ref, mk); const at = c.attr || {};
+      const ps = sub.map((P) => transformPath(+at.reverse ? reversePath(P) : P, compMatrix(c))).map((P) => { const q = cloneM(P); if (+at.mask) q.attr = { ...(q.attr || {}), mask: 1 }; return q; });
+      L.paths.push(...ps); L.components.splice(k, 1); n++; } } }
+  return n;
+}
