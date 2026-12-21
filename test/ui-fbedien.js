@@ -114,6 +114,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => { window.__ff.app.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(200);
   await p.evaluate(() => { const el = document.getElementById('ibpen_progOut'); el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
   const a2 = await area(); chk(a2 > a1 * 1.03, 'Verlauf aus = 2 verteilt die Breite weiter ins Segment (Fläche ' + a1 + ' → ' + a2 + ')');
+  // L047: Taste I = TrueType Instructor (Glyphs 4), nochmal I = HOI
+  await p.evaluate(() => { window.__ff.setTool('select'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); }); await sleep(100);
+  const tl = []; for (let i = 0; i < 3; i++) { await p.keyboard.press('i'); await sleep(80); tl.push(await p.evaluate(() => window.__ff.app.tool)); }
+  chk(tl.join() === 'ttinstr,hoi,ttinstr', 'Taste I: TrueType Instructor, nochmal I: HOI ' + tl.join());
+  await p.evaluate(() => window.__ff.setTool('select'));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
