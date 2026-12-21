@@ -549,3 +549,5 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .fiTable.stems .fiTr { grid-template-columns: 200px 110px 28px; justify-content: start; align-items: center; }
 .fiTable.stems .pill { display: flex; align-items: center; gap: 4px; }
 .fiTable.stems .stemName { border: none; background: transparent; width: 160px; padding: 0; font: inherit; color: inherit; }
+.ttHint { position: absolute; right: 172px; top: 12px; display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #d6e2f5; border-radius: 8px; padding: 4px 8px; font-size: 12px; color: #1d2a44; box-shadow: 0 2px 8px rgba(47,111,223,0.08); z-index: 5; }
+.ttHint b { font-weight: 600; } .ttHint i { width: 9px; height: 9px; border-radius: 5px; display: inline-block; } .ttHint select, .ttHint input { font-size: 12px; } .ttHint input { width: 44px; text-align: right; }

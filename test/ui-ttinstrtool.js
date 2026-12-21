@@ -40,10 +40,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const bd = await p.evaluate(() => { const u = window.__ffTT.ttUI; const c = document.querySelector('#editWrap canvas').getBoundingClientRect(); const x = u.badges[0]; return x ? { k: x.k, x: c.left + x.x + 4, y: c.top + x.y + 7, n: u.badges.length } : null; });
   chk(bd && bd.n === 1, 'nur Abzeichen der aktiven Richtung wählbar (' + (bd && bd.n) + ')');
   if (bd) { await p.mouse.click(bd.x, bd.y); await sleep(100); chk(await p.evaluate(() => window.__ffTT.ttUI.sel) === bd.k, 'Klick auf Abzeichen wählt den Hint'); await p.keyboard.press('Delete'); await sleep(100); chk((await tt()).length === n0, 'Entf löscht nur diesen Hint'); }
-  await p.keyboard.press('x'); await sleep(50);
+  // Info-Feld: Stem wählen, Rundung „No Rounding“
+  { const k = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.findIndex((x) => x.tt === 'stem'); }); await p.keyboard.press('x'); await sleep(80);
+    await p.evaluate((k) => { window.__ffTT.ttUI.sel = k; window.__ff.changed('view'); }, k); await sleep(100);
+    chk(await p.evaluate(() => { const b = document.getElementById('ttHint'); return b && !b.hidden && /Stem/.test(b.textContent); }), 'Info-Feld zeigt den gewählten Stem');
+    await p.select('#thRound', '4'); await sleep(100); chk(await p.evaluate((k) => { const a = window.__ff.app; return a.font.layer('a', a.master).hints[k].round; }, k) === 4, 'Rundung No Rounding gespeichert (options 4)');
+    await p.evaluate(() => { window.__ffTT.ttUI.sel = null; window.__ff.changed('view'); }); }
   await p.evaluate(() => window.__ffTT.autohint()); await sleep(100); h = await tt(); chk(h.some((x) => x.tt === 'anchor') && h.some((x) => x.tt === 'stem'), 'Autohint setzt Snap + Stem (' + h.length + ')');
   await p.evaluate(() => { window.__ff.runCmd('undo'); }); await sleep(100);
-  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/type = TTShift;/.test(txt), 'als TTShift gespeichert');
+  const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/type = TTShift;/.test(txt) && /type = TTSnap;/.test(txt) && /options = 4;\s*origin/.test(txt), 'als TTShift/TTSnap mit options gespeichert');
   h = await tt(); await p.evaluate((t) => window.__ff.openText(t, 'R2.glyphs'), txt); await sleep(300);
   chk(JSON.stringify(await tt()) === JSON.stringify(h), 'wieder geladen gleich (Reihenfolge erhalten)');
   await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(200);
@@ -54,7 +59,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   fs.writeFileSync('/tmp/ffshots/ttit.ttf', Buffer.from(bytes));
   chk(await p.evaluate(async (a) => { try { const ff = new FontFace('TTIT', new Uint8Array(a)); await ff.load(); return true; } catch (e) { return false; } }, bytes), 'Browser lädt die Schrift (OTS)');
   const out = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/ttit.ttf')\nprint(f['glyf']['a'].program.getAssembly())"]).toString(); console.log(out.trim().replace(/\n/g, ' '));
-  chk(/SHP\[1\]/.test(out) && /MIRP/.test(out) && /IP\[ ?\]/.test(out), 'Bytecode mit SHP, MIRP, IP');
+  chk(/SHP\[1\]/.test(out) && /MIRP\[01001\]/.test(out) && /IP\[ ?\]/.test(out), 'Bytecode mit SHP, MIRP ohne Rundung, IP');
+  // Glyphs-3-Musterdatei: TTSnap/TTDelta (deltaV pro Ort, Achtelpixel) werden gelesen
+  await p.evaluate((t) => window.__ff.openText(t, 'V3.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsFileFormatv3.glyphs', 'utf8')); await sleep(300);
+  const v3 = await p.evaluate(() => { const a = window.__ff.app; const g = a.font.glyph('A.ss01'); const L = g && Object.values(g.layers)[0]; return (L && L.hints || []).filter((x) => x.tt); });
+  chk(v3.some((x) => x.tt === 'anchor' && x.h) && v3.some((x) => x.tt === 'delta' && x.d[100] === 1), 'Glyphs-3-Datei: TTSnap + TTDelta gelesen ' + JSON.stringify(v3));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();

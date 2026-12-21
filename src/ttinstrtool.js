@@ -3,9 +3,9 @@
 // X wechselt die Richtung (vertikal = y ↔ horizontal = x); Hints der anderen Richtung sind blass und nicht wählbar.
 // Klick auf ein Abzeichen wählt den Hint (Entf löscht ihn); . / + und , / - ändern die Pixelgröße.
 // Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
-import { app, activeLayer, activeGlyphName, editLayer, changed, toast, saveSettings, hooks, cmd, cmdById } from './app.js';
+import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
-import { ttUI, addTT, addInterpolate, addDelta } from './ttinstruct.js';
+import { ttUI, TT_COL, addTT, addInterpolate, addDelta } from './ttinstruct.js';
 import { evApi } from './editview.js';
 
 const S = () => (app.settings.ttView = Object.assign({ on: false, ppem: 16, mode: 'gray' }, app.settings.ttView || {}));
@@ -103,6 +103,29 @@ function autohint() {
   toast(add.length + ' ' + (dir ? 'vertical' : 'horizontal') + ' hints added (Snap + Stem).', 'info', 2000);
 }
 
+// ---- Info-Feld des gewählten Hints (wie das Info-Feld im Glyphs-Instructor): Rundung, Stamm, Delta ----
+const NAMES = { anchor: 'Snap', stem: 'Stem', shift: 'Shift', ip: 'Interpolate', delta: 'Delta' };
+const ROUND = [[0, 'Round'], [1, 'Round Up'], [2, 'Round Down'], [4, 'No Rounding']];
+export const defRound = (h) => (h.tt === 'shift' || h.tt === 'ip' ? 4 : 0);
+function setHint(label, fn) { const k = ttUI.sel; if (k == null) return; editLayer(label, (L) => { const h = L.hints && L.hints[k]; if (h && h.tt) fn(h); }); }
+function renderHintBox() {
+  const wrap = document.getElementById('editWrap'); if (!wrap) return; let box = document.getElementById('ttHint');
+  const L = activeLayer(); const h = ttToolOn() && L && ttUI.sel != null && L.hints ? L.hints[ttUI.sel] : null;
+  if (!h || !h.tt || !(curTab() && curTab().type === 'edit')) { if (box) box.hidden = true; return; }
+  if (!box) { box = document.createElement('div'); box.id = 'ttHint'; box.className = 'ttHint'; wrap.appendChild(box);
+    box.addEventListener('change', (e) => { const t = e.target;
+      if (t.id === 'thRound') { const v = +t.value; setHint('TrueType Rounding', (x) => { const tr = (x.round || 0) & 128; const r = v === defRound(x) && !tr ? null : v | tr; if (r == null) delete x.round; else x.round = r; }); }
+      if (t.id === 'thStem') { const v = +t.value; setHint('TrueType Stem', (x) => { if (v < 0) delete x.stem; else x.stem = v; }); }
+      if (t.id === 'thDelta') { const v = Math.round(+t.value); const pp = S().ppem; setHint('TrueType Delta', (x) => { x.d = x.d || {}; if (v) x.d[pp] = Math.max(-8, Math.min(8, v)) / 8; else delete x.d[pp]; }); } });
+    box.addEventListener('keydown', (e) => e.stopPropagation()); }
+  const cur = h.round != null ? h.round & 7 : defRound(h); const SD = app.font.project.stemDefs || [];
+  let html = '<i style="background:' + (TT_COL[h.tt] || '#8a3fd1') + '"></i><b>' + NAMES[h.tt] + '</b><span>' + (h.h ? 'vertical' : 'horizontal') + '</span>';
+  if (h.tt !== 'delta') html += '<select id="thRound" title="Rounding">' + ROUND.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Stems"><option value="-1">Measured</option>' + SD.map((d, k) => (!!d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + (d.name || 'Stem ' + (k + 1)) + '</option>' : '')).join('') + '</select>';
+  if (h.tt === 'delta') { const pp = S().ppem; html += '<span>' + pp + ' px:</span><input id="thDelta" type="number" step="1" min="-8" max="8" value="' + Math.round(((h.d || {})[pp] || 0) * 8) + '" title="Shift in 1/8 pixel at this size"><span>/8</span>'; }
+  const sig = html; if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } box.hidden = false;
+}
+
 function onKey(e) {
   if (!ttToolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
@@ -124,7 +147,7 @@ function onKey(e) {
 
 export function initTTTool() {
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
-  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
   const T = () => ttToolOn() && !!activeGlyphName();
   cmd('ttAutohint', 'Path', 'TrueType Autohint (Snap + Stem)', '', autohint, { enabled: T, hideDisabled: true, syn: 'truetype instructor autohint' });
   cmd('ttReverseStem', 'Path', 'Reverse TrueType Stem', '', reverseSel, { enabled: () => { const L = activeLayer(); return T() && ttUI.sel != null && L && L.hints && L.hints[ttUI.sel] && L.hints[ttUI.sel].tt === 'stem'; }, hideDisabled: true });
