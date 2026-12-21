@@ -98,7 +98,7 @@ const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', '
 export function copyNamesAs(fmt) { const names = selectedGlyphs().map((g) => g.name); if (!names.length) { toast('Select glyphs first.', 'warn'); return ''; } const F = FORMATS.find((x) => x[0] === fmt) || FORMATS[3]; const s = F[2](names); try { navigator.clipboard && navigator.clipboard.writeText(s).catch(() => {}); } catch (e) { /* */ } app.lastCopiedNames = s; toast('Copied: ' + s.slice(0, 60).replace(/\n/g, ' '), 'ok'); return s; }
 
 // ---------- Tags ----------
-export const tagsOf = (g) => { const t = g && g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
+export const tagsOf = (g) => { const t = g && g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/\s*,\s*/).filter(Boolean) : []; };
 export function setTags(names, tags, mode = 'set') {
   editFont('Tags', (f) => { for (const n of names) { const g = f.glyph(n); if (!g) continue; let cur = tagsOf(g);
     cur = mode === 'add' ? [...new Set(cur.concat(tags))] : mode === 'remove' ? cur.filter((t) => !tags.includes(t)) : [...new Set(tags)];
@@ -140,11 +140,14 @@ export function initOverviewExtras() {
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
   if (op) replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', () => (isFont() ? pasteGlyphs('new') : op.run()), { enabled: () => (isFont() ? true : !op.enabled || op.enabled()) });
-  replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+Shift+V', pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });
+  replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+V', /* Glyphs ⌘⌥V; in der Edit-Ansicht bleibt Strg+Alt+V = Flip Vertically */ pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });
+  { const i = commands.findIndex((c) => c.id === 'pasteSpecial'); if (i > 0) commands.unshift(commands.splice(i, 1)[0]); } /* in der Übersicht gewinnt Paste Special vor Flip Vertically (Palette) */
   for (const [id, label, fn] of FORMATS) replaceCmd('copyNames:' + id, '', label, '', () => copyNamesAs(id), { enabled: () => app.fontSel.size > 0 });
   replaceCmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => copyNamesAs('slash'), { enabled: () => app.fontSel.size > 0, syn: 'names list python comma unicodes' });
   replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
   hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, { sub: 'Tags', items: () => tagItems() }] : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
+  /* „+“ unten links wie Glyphs: legt sofort eine leere Glyphe „newGlyph“ an (Alt-Klick: Add Glyphs-Dialog) */
+  { const pb = document.querySelector('.bottombar [data-cmd="addGlyphs"]'); if (pb) { pb.title = 'Add a new glyph (Alt-click: Add Glyphs…)'; pb.addEventListener('click', (e) => { if (e.altKey) return; e.stopImmediatePropagation(); e.stopPropagation(); newGlyphNow(); }, true); } }
   tileHooks.push(tileMarks);
   // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
   { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
@@ -163,6 +166,10 @@ async function tagsDlg() {
   const { dialog } = await import('./main.js'); const sel = [...app.fontSel]; const gs = sel.map((n) => app.font.glyph(n)).filter(Boolean);
   const common = allTags().filter((t) => gs.every((g) => tagsOf(g).includes(t)));
   const r = await dialog('Tags', '<p>Tags of ' + (gs.length === 1 ? '“' + esc(gs[0].name) + '”' : gs.length + ' glyphs') + ', separated by commas or spaces. Existing: ' + (allTags().map(esc).join(', ') || '–') + '</p><input id="tagIn" value="' + esc(common.join(', ')) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
-  if (r !== 'ok') return; const v = (document.getElementById('tagIn') || {}).value || ''; const tags = v.split(/[\s,]+/).filter(Boolean);
+  if (r !== 'ok') return; const v = (document.getElementById('tagIn') || {}).value || ''; const tags = v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
   if (gs.length === 1) setTags(sel, tags, 'set'); else { setTags(sel, common.filter((t) => !tags.includes(t)), 'remove'); setTags(sel, tags, 'add'); }
+}
+export function newGlyphNow() {
+  let n = 'newGlyph', k = 0; while (app.font.glyph(n)) n = 'newGlyph.' + String(++k).padStart(3, '0');
+  editFont('New Glyph', (f) => { f.addGlyph(n); }); app.fontSel = new Set([n]); refreshFont(); toast('Glyph “' + n + '” added.', 'ok', 1500); return n;
 }

@@ -52,6 +52,7 @@ function charsetChars(enc) {
 }
 function langChars(id) { const [l, sub] = id.slice(5).split('/'); const L = LANGS.find((x) => x.id === l); if (!L) return []; return sub ? [...(L.sub.find((x) => x.id === sub) || { chars: '' }).chars] : [...new Set(L.sub.flatMap((x) => [...x.chars]))]; }
 // Glyphen eines Zeichensatzes/einer Sprache: vorhandene oder Platzhalter für fehlende
+export const customItems = new Map(); /* eigene Listen-Filter: erwartete Glyphen (für Missing Glyphs) */
 export function setItems(cat) { const C = CATS.find((c) => c.id === cat && c.charset); if (C) return charsetItems(C.charset); if (cat && cat.startsWith('lang:')) return charItems(langChars(cat)); return null; }
 function charItems(chars) { const f = app.font; const seen = new Set(); return chars.map((ch) => { const n = f.glyphForChar(ch); if (seen.has(n)) return null; seen.add(n); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }).filter(Boolean); }
 function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((ch) => { const n = f.glyphForChar(ch); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }); }
@@ -175,10 +176,12 @@ function onDown(e) {
   const g = at(e); if (!g) { if (!e.shiftKey && !e.ctrlKey) { app.fontSel.clear(); computeList(); draw(); } return; }
   if (e.shiftKey && anchor != null) { const a = list.findIndex((x) => x.name === anchor), b = list.indexOf(g); const [lo, hi] = a < b ? [a, b] : [b, a]; if (!e.ctrlKey) app.fontSel.clear(); for (let k = lo; k <= hi; k++) app.fontSel.add(list[k].name); }
   else if (e.ctrlKey || e.metaKey) { if (app.fontSel.has(g.name)) app.fontSel.delete(g.name); else app.fontSel.add(g.name); anchor = g.name; }
+  else if (e.button === 0 && app.fontSel.size > 1 && app.fontSel.has(g.name)) { /* Klick in eine Mehrfachauswahl: erst einzeln wählen, wenn kein Doppelklick folgt (Doppelklick öffnet die ganze Auswahl, wie Glyphs) */
+    anchor = g.name; clearTimeout(onDown.t); if (e.detail >= 2) return; const nm = g.name; onDown.t = setTimeout(() => { if (onDown.dbl) { onDown.dbl = false; return; } app.fontSel = new Set([nm]); computeList(); draw(); renderInfo(); window.dispatchEvent(new CustomEvent('ff-fontsel')); }, 320); return; }
   else if (!(e.button === 2 && app.fontSel.has(g.name))) { app.fontSel = new Set([g.name]); anchor = g.name; }
   computeList(); draw(); renderInfo(); window.dispatchEvent(new CustomEvent('ff-fontsel'));
 }
-function onDbl(e) { const g = at(e); if (!g) return; if (g.missing) { addMissing([g.name]); return; } openSelected(e.ctrlKey || e.metaKey); }
+function onDbl(e) { clearTimeout(onDown.t); onDown.dbl = false; const g = at(e); if (!g) return; if (g.missing) { addMissing([g.name]); return; } openSelected(e.ctrlKey || e.metaKey); }
 function addMissing(names) { const n2 = names.filter((n) => !app.font.glyph(n)); if (!n2.length) return; editFont('Add Glyphs', (f) => { for (const n of n2) f.addGlyph(n); }); toast(n2.length === 1 ? 'Glyph “' + n2[0] + '” added.' : n2.length + ' glyphs added.', 'ok'); refresh(); }
 export function openSelected(newTab) { const names = list.filter((g) => app.fontSel.has(g.name)).map((g) => g.name); if (names.length) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names, newTab } })); }
 export function fontKey(e) {
@@ -203,7 +206,7 @@ export function selectAll() { app.fontSel = new Set(list.map((g) => g.name)); co
 const escH = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let infoSig = '';
 const TAGS = (g) => { const t = g.extra && g.extra.tags; return (Array.isArray(t) ? t : t ? String(t).split(/[\s,]+/) : []).filter(Boolean).join(', '); };
-const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/[\s,]+/).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
+const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
 export function renderInfo(force) {
   const box = document.getElementById('fontInfo'); if (!box) return;
   const names = [...app.fontSel]; const sig = names.join('\u0001') + '|' + app.master + '|' + app.font.glyphs.length;
@@ -246,6 +249,7 @@ function bindInfo(box, gs, miss) {
   { const d = box.querySelector('.giMore'); if (d) d.ontoggle = () => { app.settings.giMore = d.open; saveSettings(); }; }
   box.onclick = (e) => { const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.giAdd != null) { addMissing(miss); return; }
+    if (t.dataset.giColor != null && e.altKey) { const v = t.dataset.giColor; const ci = COLORS.findIndex((c) => c[0] === v); editFont('Layer Color', (f) => { for (const g of gs) { const L = f.layer(g.name, app.master); if (!L) continue; if (ci >= 0) L.color = ci; else delete L.color; } }); draw(); renderInfo(true); return; } /* Alt-Klick: Farbe der aktuellen Ebene (wie Glyphs) */
     if (t.dataset.giColor != null) { const v = t.dataset.giColor; editFont('Color Label', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), color: v }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }); draw(); renderInfo(true); }
   };
   box.onchange = (e) => { const t = e.target; if (t.dataset.giExport != null) { editFont('Export', () => { for (const g of gs) { if (t.checked) delete g.export; else g.export = false; } }); refresh(); return; }
@@ -271,7 +275,7 @@ function bindInfo(box, gs, miss) {
 
 // ---- Missing Glyphs: Liste mit Häkchen, „Generate“ legt an und baut Akzente aus Komponenten ----
 export function showMissing(cat, anchorEl) {
-  document.getElementById('ffMissing')?.remove(); const it = setItems(cat) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
+  document.getElementById('ffMissing')?.remove(); const it = (customItems.has(cat) ? customItems.get(cat)() : setItems(cat)) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
   const d = document.createElement('div'); d.id = 'ffMissing'; d.className = 'missPop'; d.tabIndex = -1;
   d.innerHTML = '<div class="missHead">Missing Glyphs <b>' + miss.length + '</b></div><div class="missList">' + miss.map((g) => '<label><input type="checkbox" checked value="' + escH(g.name) + '"><span class="ch">' + (g.unicode != null ? escH(String.fromCodePoint(g.unicode)) : '') + '</span>' + escH(g.name) + '</label>').join('') + '</div><div class="missActs"><button class="btn" data-ms="none">None</button><button class="btn" data-ms="cancel">Cancel</button><button class="btn primary" data-ms="gen">Generate</button></div>';
   document.body.appendChild(d); const r = anchorEl.getBoundingClientRect(); d.style.left = Math.round(r.right + 8) + 'px'; d.style.top = Math.max(8, Math.min(window.innerHeight - d.offsetHeight - 8, r.top - 20)) + 'px';

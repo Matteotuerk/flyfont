@@ -2,7 +2,7 @@
 import { uniText, parseUniText, setUnicodes, groupNameError } from './unicodes.js';
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
-import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat } from './fontview.js';
+import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat, customItems, setItems, showMissing, renderInfo } from './fontview.js';
 import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
 import * as GW from '../engine/fontbuilder.js';
 import { isAutoAligned } from './compview.js';
@@ -121,7 +121,7 @@ function onDown(e) {
   if (e.shiftKey && anchorRow != null) { const a = Math.min(anchorRow, idx), b = Math.max(anchorRow, idx); app.fontSel = new Set(rows.slice(a, b + 1).map((g) => g.name)); }
   else if (e.ctrlKey || e.metaKey) { if (app.fontSel.has(n)) app.fontSel.delete(n); else app.fontSel.add(n); anchorRow = idx; }
   else { if (!(app.fontSel.has(n) && app.fontSel.size > 1)) app.fontSel = new Set([n]); anchorRow = idx; }
-  paint(true); window.__ff && window.__ff.changed && window.__ff.changed('fontsel');
+  paint(true); window.__ff && window.__ff.changed && window.__ff.changed('fontsel'); renderInfo(true); /* Glyph-Info folgt sofort der Auswahl */
 }
 function onEdit(e) {
   const t = e.target; const k = t.dataset.fe; const r = t.closest('[data-row]'); if (!k || !r) return; const g = app.font.glyph(r.dataset.row); if (!g) return; const v = t.value != null ? t.value.trim() : '';
@@ -237,7 +237,7 @@ export function installFilters() {
   for (let i = CATS.length - 1; i >= 0; i--) if (CATS[i].custom) CATS.splice(i, 1);
   for (const k of [...customMatchers.keys()]) if (k.startsWith('cf:')) customMatchers.delete(k);
   const list = app.settings.customFilters || []; let at = CATS.map((c) => c.group).lastIndexOf('Filters') + 1;
-  const item = (flt, i) => { const id = 'cf:' + i; customMatchers.set(id, (g) => filterMatch(flt, g)); return { id, label: (flt.type === 'list' ? '☰ ' : '⚲ ') + flt.name, group: 'Filters', custom: true }; };
+  const item = (flt, i) => { const id = 'cf:' + i; customMatchers.set(id, (g) => filterMatch(flt, g)); if (flt.type === 'list') customItems.set(id, () => (flt.names || []).map((n) => app.font.glyph(n) || { name: n, unicode: null, layers: {}, missing: true })); else customItems.delete(id); return { id, label: (flt.type === 'list' ? '☰ ' : '⚲ ') + flt.name, group: 'Filters', custom: true }; };
   const folders = app.settings.filterFolders || [];
   list.forEach((flt, i) => { if (!flt.folder || !folders.includes(flt.folder)) CATS.splice(at++, 0, item(flt, i)); });
   // folders (Add Folder): a sidebar entry that shows all glyphs of its filters, the filters below it
@@ -270,14 +270,22 @@ function initFilterUI() {
   const side = $('#fontSide'); if (!side || $('#cfAddBtn')) return; const b = document.createElement('button'); b.id = 'cfAddBtn'; b.className = 'cfAddBtn'; b.textContent = '+ Filter'; b.title = 'Add your own filter or glyph list to the sidebar. Double-click a filter of yours to edit it.'; side.insertBefore(b, $('#fontInfo'));
   b.onclick = (e) => { e.stopPropagation(); filterMenu(b); };
   $('#fontCats').addEventListener('dblclick', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (c) { e.stopPropagation(); filterDlg(+c.dataset.cat.slice(3)); } });
-  $('#fontCats').addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (c) { e.preventDefault(); e.stopPropagation(); filterDlg(+c.dataset.cat.slice(3)); } }, true);
+  /* Rechtsklick wie Glyphs: Liste der fehlenden Glyphen (Generate); ohne fehlende Glyphen der Filter-Editor */
+  $('#fontCats').addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (!c) return; e.preventDefault(); e.stopPropagation(); const it = customItems.has(c.dataset.cat) ? customItems.get(c.dataset.cat)() : null; if (it && it.some((g) => g.missing)) showMissing(c.dataset.cat, c); else filterDlg(+c.dataset.cat.slice(3)); }, true);
 }
 
 export function initFontList() {
+  window.__ffInstallFilters = () => { installFilters(); refreshFont(); };
   installFilters(); initFilterUI(); ensureDom();
   afterRefresh.push(() => { if (isList()) { if ($('#fontList').hidden) show(); else build(); } });
   window.addEventListener('ff-fontloaded', () => { if (isList()) setTimeout(show, 0); });
   show();
+  /* Listenansicht: Pfeil hoch/runter = nächste/vorige Zeile (Umschalt erweitert), Enter öffnet */
+  document.addEventListener('keydown', (e) => { const el = $('#fontList'); if (!el || el.hidden || e.ctrlKey || e.altKey || e.metaKey) return; if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return; if (document.getElementById('sheet') && !document.getElementById('sheet').hidden) return; const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d || !rows.length) return;
+    let cur = anchorRow != null ? anchorRow : rows.findIndex((g) => app.fontSel.has(g.name)); const i = Math.max(0, Math.min(rows.length - 1, cur < 0 ? 0 : cur + d)); e.preventDefault(); e.stopImmediatePropagation();
+    if (e.shiftKey) app.fontSel.add(rows[i].name); else app.fontSel = new Set([rows[i].name]); anchorRow = i;
+    const body = el.querySelector('.flBody'); if (i * RH < body.scrollTop) body.scrollTop = i * RH; else if ((i + 1) * RH > body.scrollTop + body.clientHeight) body.scrollTop = (i + 1) * RH - body.clientHeight;
+    paint(true); window.__ff && window.__ff.changed && window.__ff.changed('fontsel'); renderInfo(true); }, true);
 }
 export { show as showFontList };
 

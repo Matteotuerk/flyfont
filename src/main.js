@@ -784,8 +784,14 @@ async function deleteGlyphs() {
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
   let dec = false; const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
   if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing. “Decompose” turns them into outlines first.</p>', [{ label: 'Cancel' }, { label: 'Decompose', value: 'dec' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok' && r !== 'dec') return; dec = r === 'dec'; }
+  else { /* Rückfrage wie Glyphs (Remove/Cancel), mit Hinweis auf Metrikschlüssel, die auf diese Glyphen zeigen */
+    const re = new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.])'); const keyed = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.keys || {}).some((k) => re.test(String(k)))).map((g) => g.name);
+    const r = await dialog(names.length === 1 ? 'Remove “' + esc(names[0]) + '”?' : 'Remove ' + names.length + ' glyphs?', '<p>' + (names.length === 1 ? 'The glyph' : 'The glyphs') + ' will be removed from the font.' + (keyed.length ? ' <b>' + esc(keyed.slice(0, 8).join(', ')) + (keyed.length > 8 ? ' …' : '') + '</b> use ' + (names.length === 1 ? 'it' : 'them') + ' in a metrics key.' : '') + '</p>', [{ label: 'Cancel' }, { label: 'Remove', primary: true, value: 'rm' }]); if (r !== 'rm') return; deleteGlyphs.keyed = keyed; deleteGlyphs.re = re; }
   editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); for (const n of names) f.removeGlyph(n); });
   app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
+  const keyed = deleteGlyphs.keyed || [], kre = deleteGlyphs.re; deleteGlyphs.keyed = null;
+  if (keyed.length && kre) { const r2 = await dialog('Metrics keys', '<p><b>' + esc(keyed.slice(0, 8).join(', ')) + '</b> linked to the removed glyph(s). “Remove” dissolves these links; “Cancel” keeps the keys (they show as unlinked).</p>', [{ label: 'Cancel' }, { label: 'Remove', primary: true, value: 'rm' }]);
+    if (r2 === 'rm') editFont('Remove Metrics Keys', (f) => { for (const n of keyed) { const g = f.glyph(n); if (!g || !g.keys) continue; for (const k of Object.keys(g.keys)) if (kre.test(String(g.keys[k]))) delete g.keys[k]; } }); }
 }
 function stepGlyph(d, filtered) {
   const t = curTab(); if (t.type !== 'edit') return; const name = activeGlyphName();
