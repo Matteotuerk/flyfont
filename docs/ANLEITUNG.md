@@ -147,7 +147,7 @@ E55. **Kerning-Tabelle**: Window › Kerning › Zahnrad › Table View…: Zeil
 E56. **Benannte Präfixe**: Eine .glyphs-Datei mit mehreren Präfixen öffnen → im Feature-Code steht vor jedem „# Prefix: Name“; Speichern legt sie wieder getrennt ab. Bei einer Instanz „Remove Prefixes“ = Name lässt ihn weg, „Replace Prefix“ = Name; Code ersetzt ihn.
 E57. **Optical Size / Italic Style Linking**: Bei einer Instanz „Optical Size“ = 120; 1; 90; 140; Text → das OTF hat ein size-Feature (Designgröße 12 pt, Bereich 9–14 pt, Menüname „Text“). Bei einer Variable-Font-Einstellung „Italic Style Linking“ an → im STAT verweist Regular (ital 0) auf die Kursive (ital 1).
 E58. **Keep Kerning in one Lookup**: Bei einer Instanz einschalten und exportieren → alle Kerning-Paare (auch mit Akzenten) stehen in einem einzigen Lookup.
-E59. **Automatische Features wie Glyphs**: c_t und T_h kommen in dlig, f_i/f_f_l/f_t in liga, s_t.liga in liga. Ohne .numr/.dnom baut frac aus onehalf, threequarters usw. (1/2 → ½). Gibt es nur a.subs, nutzt sinf ihn mit (und umgekehrt).
+E59. **Automatische Features wie Glyphs**: Zweier-Ligaturen wie c_t und T_h kommen in dlig, f_i/f_f_l/f_t und längere Wörter in liga, s_t.liga in liga. Ohne .numr/.dnom baut frac aus onehalf, threequarters usw. (1/2 → ½). Gibt es nur a.subs, nutzt sinf ihn mit (und umgekehrt).
 E60. **Skript-Beschreibung und Rückverweise**: Steht im Skript `__doc__ = """Text"""`, zeigt das Script-Menü den Text als Tooltip. Find and Replace mit Regular Expression: `^(\w+)\.smcp$` → `\1.sc` benennt a.smcp in a.sc um.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.

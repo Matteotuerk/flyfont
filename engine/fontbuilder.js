@@ -819,8 +819,8 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      /* wie Glyphs: lateinische Ligaturen ohne .liga-Endung kommen in dlig, außer den üblichen f-Ligaturen (f_i, f_f_l, f_t …) */
-      const latinDlig = !sm && !suf && parts.every((p) => /^[a-zA-Z]+$/.test(p) && p.length === 1) && parts[0] !== 'f';
+      /* wie Glyphs: Zierligaturen aus zwei lateinischen Buchstaben (c_t, s_t, T_h) ohne .liga-Endung kommen in dlig; f-Ligaturen und längere Wörter (Icon-Ligaturen wie h_e_a_r_t) bleiben in liga */
+      const latinDlig = !sm && !suf && parts.length === 2 && parts.every((p) => /^[a-zA-Z]$/.test(p)) && parts[0] !== 'f';
       if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' || latinDlig ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
