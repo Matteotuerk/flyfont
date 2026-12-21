@@ -49,7 +49,7 @@ export async function reloadScripts(quiet) {
   for (const f of scripts.filter((x) => /\.py$/i.test(x.name))) { const id = reg('us:' + f.name, 'Script', titleOf(f), () => runScriptFile(f.name), '', docOf(f)); const parts = f.name.split('/'); if (parts.length > 1) (subs[parts[0]] = subs[parts[0]] || []).push(id); else top.push(id); }
   const list = MENU_SPEC.Script; if (top.length || Object.keys(subs).length) { list.push('-'); for (const k of Object.keys(subs).sort()) list.push({ sub: k, items: subs[k], usSub: true }); list.push(...top); }
   // Erweiterungen: Filter ins Filter-Menü, allgemeine ins Script-Menü (jeweils am Ende)
-  const dis = app.settings.disabledPlugins || [];
+  const dis = app.noPlugins ? plugins.map((f) => f.name) : app.settings.disabledPlugins || []; /* Start ohne Plug-ins (Umschalt beim Start, --no-plugins) */
   const fl = [], gl = [];
   for (const f of plugins) { if (dis.includes(f.name)) continue; for (const c of pluginClasses(f.code)) { const id = reg('plug:' + f.name + ':' + c.cls, c.base === 'GeneralPlugin' ? 'Script' : 'Filter', c.menuName + (c.base === 'FilterWithDialog' ? '…' : ''), () => runPlugin(f.name, c)); (c.base === 'GeneralPlugin' ? gl : fl).push(id); } }
   if (fl.length) { MENU_SPEC.Filter.push('-'); MENU_SPEC.Filter.push(...fl); }
@@ -61,7 +61,7 @@ async function runScriptFile(name) {
   app.settings.lastScript = name; saveSettings();
   await runAndReport(f.code, titleOf(f), name);
 }
-async function runAndReport(code, label, filename) {
+export async function runAndReport(code, label, filename) {
   if (pyStatus() !== 'ready') toast('Starting Python… (the first time takes a few seconds)', 'info', 4000);
   const r = await runPython(code, { label, filename });
   if (r.output || r.error) { openMacroPanel(); appendOut((r.output ? r.output + '\n' : '') + (r.error ? r.error : ''), !!r.error); }
@@ -197,6 +197,6 @@ export function initUserScripts() {
   replaceCmd('scriptsFolder', 'Script', 'Open Scripts Folder', 'Ctrl+Alt+Shift+Y', async () => { if (!(await store.openFolder('Scripts'))) openPluginManager('scripts'); }, { syn: 'scripts folder' });
   cmd('reloadScripts', 'Script', 'Reload Scripts', '', () => reloadScripts(), { syn: 'refresh scripts plugins' });
   addToMenu('Script', ['reloadScripts']);
-  setTimeout(() => { reloadScripts(true).catch(() => {}); }, 0);
+  setTimeout(() => { import('./winapp.js').then((m) => m.launchInfo()).catch(() => null).then(() => reloadScripts(true)).catch(() => {}); }, 0);
 }
 if (typeof window !== 'undefined') window.__ffus = { pmUpdates, store, reloadScripts, openMacroPanel, openPluginManager, pluginClasses, fieldsOf, runPython, titleOf, rawURL, runScriptFile: (n) => runScriptFile(n) };

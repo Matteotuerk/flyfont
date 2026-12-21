@@ -132,19 +132,144 @@ fn user_folder_open(kind: String) -> Result<(), String> {
     Command::new(prog).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-// „Import Font“/„Import Master“: eine .glyphs-Datei über ihren vollen Pfad lesen (nur diese Endung)
+// „Import Font“/„Import Master“ und Kommandozeile: .glyphs- oder .py-Datei über ihren vollen Pfad lesen
 #[tauri::command]
 fn read_text_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
-    if !p.extension().map(|x| x.eq_ignore_ascii_case("glyphs")).unwrap_or(false) {
-        return Err("only .glyphs files".into());
+    if !p.extension().map(|x| x.eq_ignore_ascii_case("glyphs") || x.eq_ignore_ascii_case("py")).unwrap_or(false) {
+        return Err("only .glyphs or .py files".into());
     }
     std::fs::read_to_string(p).map_err(|e| e.to_string())
 }
 
+// ---- Test Install (wie „Test“ beim Export in Glyphs): Schriften nur für diese Windows-Sitzung anmelden ----
+// Jede Testfassung bekommt einen neuen Dateinamen, die vorige wird abgemeldet und gelöscht: so zeigen Programme
+// nach dem Neuladen der Schriftliste die neuen Umrisse und nicht eine zwischengespeicherte alte Fassung.
+fn test_dir() -> Result<PathBuf, String> {
+    let dir = std::env::temp_dir().join("Ductus-Test-Install");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn plain_name(name: &str) -> Result<String, String> {
+    let base = name.rsplit(|c| c == '/' || c == '\\').next().unwrap_or("");
+    let lower = base.to_ascii_lowercase();
+    if base.is_empty() || base.contains("..") || !(lower.ends_with(".otf") || lower.ends_with(".ttf")) {
+        return Err("only .otf or .ttf files".into());
+    }
+    Ok(base.to_string())
+}
+
+#[cfg(windows)]
+mod gdi {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Graphics::Gdi::{AddFontResourceW, RemoveFontResourceW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_FONTCHANGE};
+    fn wide(p: &std::path::Path) -> Vec<u16> { p.as_os_str().encode_wide().chain(std::iter::once(0)).collect() }
+    pub fn add(p: &std::path::Path) -> bool { unsafe { AddFontResourceW(wide(p).as_ptr()) > 0 } }
+    pub fn remove(p: &std::path::Path) { unsafe { RemoveFontResourceW(wide(p).as_ptr()); } }
+    pub fn notify() { unsafe { let mut r = 0usize; SendMessageTimeoutW(HWND_BROADCAST, WM_FONTCHANGE, 0, 0, SMTO_ABORTIFHUNG, 1000, &mut r); } }
+}
+#[cfg(not(windows))]
+mod gdi {
+    pub fn add(_p: &std::path::Path) -> bool { false }
+    pub fn remove(_p: &std::path::Path) {}
+    pub fn notify() {}
+}
+
+fn uninstall_tests(dir: &PathBuf, stem: Option<&str>) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let path = e.path();
+            let n = path.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            // Dateien heißen „<Zeitstempel>-<Name>“
+            let orig = n.splitn(2, '-').nth(1).unwrap_or("").to_string();
+            if stem.map(|s| s == orig).unwrap_or(true) {
+                gdi::remove(&path);
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn font_test_install(name: String, data: Vec<u8>) -> Result<String, String> {
+    let base = plain_name(&name)?;
+    let dir = test_dir()?;
+    uninstall_tests(&dir, Some(&base));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let path = dir.join(format!("{}-{}", stamp, base));
+    std::fs::write(&path, data).map_err(|e| e.to_string())?;
+    if !gdi::add(&path) {
+        let _ = std::fs::remove_file(&path);
+        return Err("Windows did not accept the font".into());
+    }
+    gdi::notify();
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn font_test_uninstall_all() -> Result<(), String> {
+    uninstall_tests(&test_dir()?, None);
+    gdi::notify();
+    Ok(())
+}
+
+// Export in den Adobe-Schriftordner (Adobe-Programme laden Schriften dort ohne Installation)
+fn adobe_dir() -> PathBuf {
+    let base = std::env::var("CommonProgramFiles").unwrap_or_else(|_| "C:\\Program Files\\Common Files".into());
+    PathBuf::from(base).join("Adobe").join("Fonts")
+}
+
+#[tauri::command]
+fn adobe_fonts_write(name: String, data: Vec<u8>) -> Result<String, String> {
+    let base = plain_name(&name)?;
+    let dir = adobe_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{} ({})", e, dir.display()))?;
+    let path = dir.join(base);
+    std::fs::write(&path, data).map_err(|e| format!("{} ({})", e, path.display()))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+// „Show in Explorer“: Datei im Explorer markieren bzw. Ordner öffnen
+#[tauri::command]
+fn reveal_path(path: String) -> Result<(), String> {
+    let p = PathBuf::from(&path);
+    if !p.exists() {
+        return Err("file not found".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let arg = if p.is_dir() { format!("\"{}\"", path) } else { format!("/select,\"{}\"", path) };
+        return Command::new("explorer").raw_arg(arg).spawn().map(|_| ()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = if p.is_dir() { p } else { p.parent().map(|x| x.to_path_buf()).unwrap_or(p) };
+        Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+// Start von außen (Kommandozeile, „Öffnen mit“): Dateien, --script, --no-plugins; Umschalt beim Start = ohne Plug-ins
+static SHIFT_AT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(windows)]
+fn shift_down() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+    unsafe { (GetAsyncKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0 }
+}
+#[cfg(not(windows))]
+fn shift_down() -> bool { false }
+
+#[tauri::command]
+fn launch_args() -> (Vec<String>, bool) {
+    (std::env::args().skip(1).collect(), SHIFT_AT_START.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 fn main() {
+    SHIFT_AT_START.store(shift_down(), std::sync::atomic::Ordering::Relaxed);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }

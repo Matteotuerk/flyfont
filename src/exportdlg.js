@@ -10,6 +10,7 @@ import * as GW from '../engine/fontbuilder.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const WIN = () => !!(typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core);
 const FS_DIR = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
 
 // ---- Export-Ziel: Ordner-Handle in IndexedDB (eigene Datenbank, damit io.js unverändert bleibt) ----
@@ -86,6 +87,8 @@ export async function exportDlg() {
     '<label class="chk" title="PostScript hints for stems and alignment zones (CFF). TrueType autohinting needs the external ttfautohint program and is not built in."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label>' +
     '<label class="chk" title="Looks for missing components, incompatible masters, duplicate Unicodes, feature errors … before writing files"><input type="checkbox" id="exC"' + (o.check ? ' checked' : '') + '> Check font before export</label>' +
     '</div><div class="exDest"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '> Export Destination</label><span class="exDir" id="exDirName">' + (dirName ? esc(dirName) : FS_DIR ? 'not chosen' : 'Downloads folder (browser)') + '</span><button class="pbtn" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + '>Choose…</button></div>' +
+    '<div class="exWin"><label class="chk" title="' + (WIN() ? 'Installs the exported OTF/TTF for this Windows session only. The previous test version is removed first, so apps show the new outlines after reloading their font list.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exTest"' + (o.testInstall && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Test Install</label>' +
+    '<label class="chk" title="' + (WIN() ? 'Also writes the fonts into the Adobe Fonts folder (Common Files\\Adobe\\Fonts), where Adobe apps load them without installing.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exAdobe"' + (o.adobe && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Adobe Fonts folder</label></div>' +
     '<div class="hint">Without a destination the files go to your Downloads folder.</div>';
   let pickedDir = dir;
   const pr = dialog('Export', body, [{ label: 'Cancel' }, { label: 'Next', primary: true, value: 'ok' }]);
@@ -96,7 +99,7 @@ export async function exportDlg() {
   const r = await pr; if (r !== 'ok') return;
   o.metFmt = (document.querySelector('[name="exMetFmt"]:checked') || { value: 'metrics' }).value;
   o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.woff = $('#exWoff').checked; o.woff2 = $('#exWoff2').checked; o.otfWoff = $('#exTtfToo').checked;
-  o.removeOverlap = $('#exR').checked; o.autohint = $('#exH').checked; o.check = $('#exC').checked; o.useDir = $('#exD').checked && !!pickedDir;
+  o.testInstall = !!($('#exTest') && $('#exTest').checked); o.adobe = !!($('#exAdobe') && $('#exAdobe').checked); o.removeOverlap = $('#exR').checked; o.autohint = $('#exH').checked; o.check = $('#exC').checked; o.useDir = $('#exD').checked && !!pickedDir;
   { const um = [...document.querySelectorAll('[data-ufo-m]')]; o.ufoMasters = um.length ? um.filter((x) => x.checked).map((x) => x.dataset.ufoM) : null; const pe = document.getElementById('exUfoProd'); o.ufoProd = !!(pe && pe.checked); }
   const chosen = inst.filter((_, i) => { const c = document.querySelector('[data-inst="' + i + '"]'); return c ? c.checked : true; });
   app.settings.exportOpts = o; saveSettings();
@@ -137,5 +140,8 @@ export async function runExport(o, chosen, dir) {
   else for (const f of res.files) download(f.name.split('/').pop(), f.data);
   const w = res.warnings || []; toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
   app.lastExport = res.files.map((f) => f.name);
+  if (o.testInstall || o.adobe) { const W = await import('./winapp.js'); /* Test Install / Adobe-Ordner (Windows-App) */
+    if (o.testInstall) { const r = await W.testInstall(res.files); toast(r.ok ? r.ok + ' font(s) test-installed for this session.' + (r.err ? ' ' + r.err : '') : 'Test Install: ' + (r.err || 'no OTF/TTF file'), r.ok && !r.err ? 'ok' : 'warn', 7000); }
+    if (o.adobe) { const r = await W.adobeWrite(res.files); toast(r.ok ? r.ok + ' font(s) written to the Adobe Fonts folder.' + (r.err ? ' ' + r.err : '') : 'Adobe Fonts folder: ' + (r.err || 'no OTF/TTF file'), r.ok && !r.err ? 'ok' : 'warn', 9000); } }
   return res;
 }
