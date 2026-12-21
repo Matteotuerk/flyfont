@@ -8,13 +8,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
   await p.evaluate(() => { window.__ff.app.font.project.copyright = 'Copyright Test'; window.__ff.runCmd('fontInfo'); }); await sleep(300);
   ok(await p.evaluate(() => /Other Names and Translations/.test(document.body.textContent)), 'Abschnitt „Other Names and Translations“');
-  const addKey = async (k) => { await p.click('[data-pp="menu"]'); await sleep(80); await p.click('[data-pp="add:' + k + '"]'); await sleep(120); };
+  const addKey = async (k) => { await p.click('[data-fpp="menu"]'); await sleep(80); await p.click('[data-fpp="add:' + k + '"]'); await sleep(120); };
   await addKey('copyrights');
   let P = await p.evaluate(() => window.__ff.app.font.project.props);
   const c = P.find((x) => x.key === 'copyrights');
   ok(c && c.values.length === 2 && c.values[0].language === 'dflt' && c.values[0].value === 'Copyright Test' && c.values[1].language === 'ENG', 'Copyright + Sprache: Standard aus dem Feld, neue Zeile');
-  await p.select('[data-pp-lang$=":1"]', 'DEU'); await sleep(50);
-  await p.type('[data-pp-val$=":1"]', 'Urheberrecht Test'); await sleep(50);
+  await p.select('[data-fpp-lang$=":1"]', 'DEU'); await sleep(50);
+  await p.type('[data-fpp-val$=":1"]', 'Urheberrecht Test'); await sleep(50);
   await addKey('trademarks');
   await p.type('.fiTable.props .fiTr:last-child input', 'Ductus ist ein Warenzeichen'); await sleep(50);
   await addKey('licenseURL'); await p.type('.fiTable.props .fiTr:last-child input', 'https://example.org/lizenz'); await sleep(50);

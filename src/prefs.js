@@ -77,6 +77,7 @@ function appearancePage() {
     '<div class="fiSec"><h3>Accent color</h3></div><div class="pfAcc">' + ACCENTS.map((a) => '<button data-acc="' + a[0] + '" class="' + ((s.accent || ACCENTS[0][0]) === a[0] ? 'on' : '') + '" title="' + a[3] + '"><i style="background:' + a[0] + '"></i>' + a[3] + '</button>').join('') + '</div>' +
     '<div class="fiSec"><h3>Font view</h3></div><div class="pfLine"><span>Cell size</span><input type="range" id="pfCell" min="48" max="200" step="4" value="' + (s.fontCellSize || 84) + '"><b id="pfCellV">' + (s.fontCellSize || 84) + '</b></div>' +
     '<label class="chk"><input type="checkbox" id="pfList"' + (s.fontListView ? ' checked' : '') + '> Open the font view as a list</label>' +
+    '<label class="chk"><input type="checkbox" id="pfUni"' + (s.cellUnicode ? ' checked' : '') + '> Display Unicode value in the cells</label>' +
     '<div class="fiSec"><h3>Edit view</h3></div><div class="pfLine"><span>Node size</span><input type="range" id="pfNode" min="70" max="170" step="10" value="' + (+s.nodeSize || 100) + '"><b id="pfNodeV">' + (+s.nodeSize || 100) + ' %</b></div>' + [['showGrid', 'Show grid'], ['showMetricNames', 'Show metric names'], ['showHandles', 'Show handles'], ['showAnchors', 'Show anchors'], ['fillPreview', 'Filled preview while holding Space'], ['welcomeOnStart', 'Show the start window on startup']].map(([k, l]) => '<label class="chk"><input type="checkbox" data-set="' + k + '"' + (s[k] !== false ? ' checked' : '') + '> ' + l + '</label>').join('') +
     '<div class="hint">The interface stays light. Sizes and colors are stored on this computer.</div>';
 }
@@ -125,6 +126,7 @@ function render() {
     if (t.id === 'pfNode') { app.settings.nodeSize = +t.value; root.querySelector('#pfNodeV').textContent = t.value + ' %'; saveSettings(); changed('view'); }
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
     if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
+    if (t.id === 'pfUni') { app.settings.cellUnicode = t.checked; saveSettings(); if (window.__ff) window.__ff.changed('font'); }
     if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); }
   };
   root.onchange = (e) => { if (e.target.id === 'pfScale') applyAppearance(); };

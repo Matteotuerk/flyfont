@@ -28,18 +28,18 @@ function rows(p) {
 }
 let menu = null; // offenes „+“-Menü
 function sect(p) {
-  const R = rows(p); const langSel = (pi, vi, cur) => '<select data-pp-lang="' + pi + ':' + vi + '">' + [['dflt', 'Default']].concat(LANGS).map(([t, n]) => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
-  const head = '<div class="fiMenuWrap"><button class="pbtn add" data-pp="menu" title="Add a property or a translation">+</button>' + (menu ? '<div class="fiMenu ppMenu">' +
-    PROP_KEYS.map(([k, n, loc]) => { const has = (p.props || []).some((x) => x.key === k); const fixedSet = FIXED[k] && p[FIXED[k]]; const dis = !loc && has; return '<button data-pp="add:' + k + '"' + (dis ? ' disabled' : '') + '>' + esc(n) + (loc && (has || fixedSet) ? ' <em>+ language</em>' : '') + '</button>'; }).join('') + '</div>' : '') + '</div>';
+  const R = rows(p); const langSel = (pi, vi, cur) => '<select data-fpp-lang="' + pi + ':' + vi + '">' + [['dflt', 'Default']].concat(LANGS).map(([t, n]) => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  const head = '<div class="fiMenuWrap"><button class="pbtn add" data-fpp="menu" title="Add a property or a translation">+</button>' + (menu ? '<div class="fiMenu ppMenu">' +
+    PROP_KEYS.map(([k, n, loc]) => { const has = (p.props || []).some((x) => x.key === k); const fixedSet = FIXED[k] && p[FIXED[k]]; const dis = !loc && has; return '<button data-fpp="add:' + k + '"' + (dis ? ' disabled' : '') + '>' + esc(n) + (loc && (has || fixedSet) ? ' <em>+ language</em>' : '') + '</button>'; }).join('') + '</div>' : '') + '</div>';
   return '<div class="fiSec"><h3>Other Names and Translations</h3>' + head + '</div>' +
     (R.length ? '<div class="fiTable props"><div class="fiTh"><span>Property</span><span>Language</span><span>Value</span><span></span></div>' +
       R.map(([pi, vi, k, lang, v]) => '<div class="fiTr"><span class="pill" title="' + esc(k) + '">' + esc(label(k)) + '</span>' + (vi < 0 ? '<span class="ppNo">–</span>' : langSel(pi, vi, lang)) +
-        '<input data-pp-val="' + pi + ':' + vi + '" value="' + esc(v) + '" spellcheck="false"><button class="pbtn" data-pp="del:' + pi + ':' + vi + '" title="Remove">−</button></div>').join('') + '</div>'
+        '<input data-fpp-val="' + pi + ':' + vi + '" value="' + esc(v) + '" spellcheck="false"><button class="pbtn" data-fpp="del:' + pi + ':' + vi + '" title="Remove">−</button></div>').join('') + '</div>'
       : '<div class="hint">Translated family names, copyrights and more name-table entries (trademark, description, sample text …). The fields above are the default language.</div>');
 }
 let rerender = () => {};
 function onClick(e) {
-  const b = e.target.closest('[data-pp]'); if (!b || !app.font) return; e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.pp.split(':');
+  const b = e.target.closest('[data-fpp]'); if (!b || !app.font) return; e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.fpp.split(':');
   if (a === 'menu') { menu = !menu; rerender(); return; }
   menu = false; p.props = p.props || [];
   if (a === 'add') {
@@ -58,8 +58,8 @@ function onClick(e) {
 }
 function onInput(e) {
   const t = e.target; if (!app.font || !t.dataset) return; const p = app.font.project;
-  const id = t.dataset.ppVal || t.dataset.ppLang; if (id == null) return; const [i, j] = id.split(':').map(Number); const x = (p.props || [])[i]; if (!x) return;
-  if (t.dataset.ppVal != null) { if (j < 0) x.value = t.value; else if (x.values[j]) x.values[j].value = t.value; }
+  const id = t.dataset.fppVal || t.dataset.fppLang; if (id == null) return; const [i, j] = id.split(':').map(Number); const x = (p.props || [])[i]; if (!x) return;
+  if (t.dataset.fppVal != null) { if (j < 0) x.value = t.value; else if (x.values[j]) x.values[j].value = t.value; }
   else if (x.values[j]) x.values[j].language = t.value;
   changed('font');
 }
