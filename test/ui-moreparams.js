@@ -40,6 +40,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await setCP([{ name: 'DisableAllAutomaticBehaviour', value: 1 }]); r = await exp({ otf: true }); const fb = feas(r.f);
   chk(fa.length > 0 && fb.split(' ').filter(Boolean).length < fa.split(' ').length && !/\bmark\b|\bkern\b/.test(fb), 'DisableAllAutomaticBehaviour: automatische Features weg (vorher „' + fa + '“, nachher „' + fb + '“)');
   await setCP([{ name: 'DisableAllAutomaticBehaviour', value: null }]);
+  // Kerning in einem Lookup / als Extension
+  const kl = (f) => JSON.parse(py("from fontTools.ttLib import TTFont\nimport json\nf=TTFont('" + f + "'); g=f['GPOS'].table\nidx=[i for fr in g.FeatureList.FeatureRecord if fr.FeatureTag=='kern' for i in fr.Feature.LookupListIndex]\nprint(json.dumps({'n':len(set(idx)),'t':sorted({g.LookupList.Lookup[i].LookupType for i in idx})}))"));
+  await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.kerning = (pj.kerning || []).concat([{ left: 'a', right: 'n', value: -40 }, { left: 'n', right: 'a', value: -20 }]); });
+  r = await exp({ otf: true }); const k0 = kl(r.f);
+  await setCP([{ name: 'Keep Kerning in one Lookup', value: 1 }]); r = await exp({ otf: true }); const k1 = kl(r.f);
+  await setCP([{ name: 'Use Extension Kerning', value: 1 }]); r = await exp({ otf: true }); const k2 = kl(r.f);
+  chk(k1.n === 1 && k1.n <= k0.n && JSON.stringify(k1.t) === '[2]' && JSON.stringify(k2.t) === '[9]' && r.load === true, 'Keep Kerning in one Lookup / Use Extension Kerning ' + JSON.stringify([k0, k1, k2]));
+  await setCP([{ name: 'Keep Kerning in one Lookup', value: null }, { name: 'Use Extension Kerning', value: null }]);
+  // Arabische Präsentationsformen
+  await p.evaluate(() => { const f = window.__ff.app.font; for (const n of ['beh-ar', 'beh-ar.init', 'beh-ar.medi', 'beh-ar.fina']) { const g = f.addGlyph(n); for (const m of f.masters) { const L = g.layers[m]; const v = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y], smooth: false }); L.paths = [{ closed: true, pts: [v(50, 0), v(300, 0), v(300, 100), v(50, 100)] }]; L.width = 350; } } window.__ff.changed('font'); });
+  const ap = async () => { const r = await exp({ ttf: true }); return JSON.parse(py("from fontTools.ttLib import TTFont\nimport json\nc=TTFont('" + r.f + "').getBestCmap()\nprint(json.dumps([c.get(0xFE91), c.get(0xFE92), c.get(0xFE90), c.get(0x628)]))")); };
+  const a0 = await ap(); await setCP([{ name: 'Use Arabic Presentation Form Unicodes', value: 1 }]); const a1 = await ap();
+  chk(a0[0] == null && a1[0] && a1[1] && a1[2] && a1[3] && a1[0] !== a1[3], 'Use Arabic Presentation Form Unicodes: FE91/FE92/FE90 → ' + JSON.stringify(a1));
+  await setCP([{ name: 'Use Arabic Presentation Form Unicodes', value: null }]);
+  // DisplayStrings: Reiter-Texte in die Datei, „Write DisplayStrings“ = 0 lässt sie weg
+  await p.evaluate(() => window.__ff.openEdit(['a', 'n', 'a'], false)); await sleep(200);
+  const ds1 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: 0 }]); const ds2 = await p.evaluate(() => window.__ff.glyphsText()); await setCP([{ name: 'Write DisplayStrings', value: null }]);
+  chk(/DisplayStrings = \(\s*"?\/a\/n\/a"?\s*\);/.test(ds1) && ds1.indexOf('DisplayStrings') < ds1.indexOf('fontMaster') && !/DisplayStrings =/.test(ds2), 'DisplayStrings geschrieben, mit Write DisplayStrings = 0 nicht');
   // CJK Grid Horizontal/Vertical
   const g = await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams.push({ name: 'CJK Grid', value: 3 }, { name: 'CJK Grid Horizontal', value: 4 }); return window.__ffCJK.cjkGridOf(); });
   chk(g && g.nx === 4 && g.ny === 3, 'CJK Grid Horizontal 4 / Zeilen aus CJK Grid 3 ' + JSON.stringify(g));

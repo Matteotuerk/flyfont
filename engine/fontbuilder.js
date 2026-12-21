@@ -1527,12 +1527,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const isGdefMark = (i) => { const n = nameOfGid[i]; if (!n) return false; const g = map[n]; const gi = glyphInfo(n); const cat = (g && g.settings.category) || gi.category; const sub = (g && g.settings.subCategory) || gi.subCategory;
     if (cat === 'Mark' && (sub === 'Nonspacing' || sub === 'Spacing Combining')) return true; if (compiled.markClassGlyphs && compiled.markClassGlyphs.has(n)) return true; return !cat && !!(g && (g.anchors || []).some((a) => a.name.startsWith('_'))); };
   const kpBase = kernPairs.filter((p) => !isGdefMark(p[0]) && !isGdefMark(p[1])), kpMark = kernPairs.filter((p) => isGdefMark(p[0]) || isGdefMark(p[1]));
-  /* „Keep Kerning in one Lookup“: alles in einem Lookup (für Programme, die nur das erste Kerning-Lookup lesen) */
-  const oneKern = (project.customParams || []).some((c) => c && c.name === 'Keep Kerning in one Lookup' && !c.disabled && c.value !== false && +c.value !== 0 && c.value !== '0');
-  if (oneKern) { if (kernPairs.length) lookups.push({ feature: 'kern', type: 2, flag: 0, subtables: kernSubtables(kernPairs, kernDev) }); }
+  /* „Keep Kerning in one Lookup“: alle Paare in ein Lookup (ohne IgnoreMarks); „Use Extension Kerning“: Kerning als Extension-Lookups */
+  const cpOn = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return !!x && x.value !== false && x.value !== 0 && x.value !== '0'; };
+  const kExt = cpOn('Use Extension Kerning');
+  if (cpOn('Keep Kerning in one Lookup')) { if (kernPairs.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kernPairs, kernDev), ext: kExt }); }
   else {
-  if (kpBase.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kpBase, kernDev) });
-  if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev) }); }
+  if (kpBase.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kpBase, kernDev), ext: kExt });
+  if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev), ext: kExt }); }
   const anchorNames = new Set();
   for (const g of exported) for (const a of g.anchors) if (a.name.startsWith('_')) anchorNames.add(a.name.slice(1));
   const markGids = new Set();
@@ -1557,6 +1558,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   }
   if (cursMap.size) lookups.push({ feature: 'curs', type: 3, flag: 8, subtables: [gposCursive(cursMap)] });
   let layout = {};
+  /* variable Werte aus dem Feature-Code („pos a 10 (wght:700) 20;“): Werte derselben Regel in den anderen Mastern → Variationen */
+  if (GV && compiled.varVals && compiled.varVals.length) { let nv = 0; for (const v of compiled.varVals) { const dev = {}; for (const k of ['xPla', 'yPla', 'xAdv', 'yAdv']) { const others = GV.masters.map((m) => { const o = m.fea && m.fea[v.vk]; return o ? o[k] || 0 : v[k] || 0; }); const ix = VS.idx(gvD(v[k] || 0, others)); if (ix != null) { dev[k] = ix; nv++; } } if (Object.keys(dev).length) v.dev = dev; } if (nv) warnings.push('Feature code: ' + nv + ' variable positioning value(s) vary along the axes.'); }
   try { layout = buildLayout(compiled, gid, lookups, warnings, { featureVariations: opts.featureVariations }); } catch (e) { warnings.push('Features konnten nicht geschrieben werden: ' + e.message); }
   const featLog = [...(layout.GSUBfeatures || []), ...(layout.GPOSfeatures || [])];
 
@@ -1649,7 +1652,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   patchVerticalMetrics(otf, vmet);
 
   const anchorPos = {}; for (const g of exported) for (const a of g.anchors) anchorPos[gid(g.name) + '|' + a.name] = [a.x + metrics[g.name].dx, a.y];
-  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length, kernByGid: font.kerningPairs, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
+  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length, kernByGid: font.kerningPairs, feaVarVals: compiled.varVals, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
     features: [...new Set(featLog)].sort(), styleName, familyName: project.familyName,
     compatibility: checkCompatibility(rawGlyphs, masters) };
   if (opts.ttf || opts.woff) {

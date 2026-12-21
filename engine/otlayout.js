@@ -83,20 +83,32 @@ const VF = { xPla: 1, yPla: 2, xAdv: 4, yAdv: 8 };
 function vfOf(vals) { let f = 0; for (const v of vals) for (const k in VF) if (v[k]) f |= VF[k]; return f || VF.xAdv; }
 function writeValue(w, fmt, v) { for (const k of ['xPla', 'yPla', 'xAdv', 'yAdv']) if (fmt & VF[k]) w.i16(v[k] || 0); }
 function vrSize(fmt) { let n = 0; for (const k in VF) if (fmt & VF[k]) n += 2; return n; }
+const DEVF = { xPla: 0x10, yPla: 0x20, xAdv: 0x40, yAdv: 0x80 };
+function devFmt(vals) { let f = 0; for (const v of vals) if (v.dev) for (const k in DEVF) if (v.dev[k] != null) f |= DEVF[k]; return f; }
+function devSize(fmt) { let n = 0; for (const k in DEVF) if (fmt & DEVF[k]) n += 2; return n; }
+/* VariationIndex-Tabelle (Device mit deltaFormat 0x8000) */
+function varIndexTable(ix) { const w = new W(); w.u16(0); w.u16(ix); w.u16(0x8000); return w.bytes(); }
+// ValueRecord mit Geräte-Offsets; devOff(ix) liefert den Offset relativ zur Basis
+function writeValueDev(w, fmt, df, v, devOff) { writeValue(w, fmt, v); for (const k of ['xPla', 'yPla', 'xAdv', 'yAdv']) if (df & DEVF[k]) w.u16(v.dev && v.dev[k] != null ? devOff(v.dev[k]) : 0); }
 function gposSingle(map /* Map gid->value */) {
-  const keys = sortedKeys(map); const fmt = vfOf(keys.map((k) => map.get(k))); const cov = coverage(keys);
-  return withChildren(8 + vrSize(fmt) * keys.length, [cov], (w, [c]) => { w.u16(2); w.u16(c); w.u16(fmt); w.u16(keys.length); keys.forEach((k) => writeValue(w, fmt, map.get(k))); });
+  const keys = sortedKeys(map); const vals = keys.map((k) => map.get(k)); const fmt = vfOf(vals); const df = devFmt(vals); const cov = coverage(keys);
+  if (!df) return withChildren(8 + vrSize(fmt) * keys.length, [cov], (w, [c]) => { w.u16(2); w.u16(c); w.u16(fmt); w.u16(keys.length); keys.forEach((k) => writeValue(w, fmt, map.get(k))); });
+  const ixs = [...new Set(vals.flatMap((v) => (v.dev ? Object.values(v.dev).filter((x) => x != null) : [])))];
+  return withChildren(8 + (vrSize(fmt) + devSize(df)) * keys.length, [cov, ...ixs.map(varIndexTable)], (w, offs) => { const at = (ix) => offs[1 + ixs.indexOf(ix)]; w.u16(2); w.u16(offs[0]); w.u16(fmt | df); w.u16(keys.length); vals.forEach((v) => writeValueDev(w, fmt, df, v, at)); });
 }
 function gposPairs(pairs /* Map l -> Map r -> value */) {
   const lefts = sortedKeys(pairs); const all = []; for (const l of lefts) for (const v of pairs.get(l).values()) all.push(v);
-  const fmt = vfOf(all), sz = vrSize(fmt);
+  const fmt = vfOf(all), df = devFmt(all), sz = vrSize(fmt) + devSize(df);
   // in Stücke teilen, damit Offsets < 64 KB bleiben
   const chunks = []; let cur = [], size = 0;
-  for (const l of lefts) { const s = 2 + pairs.get(l).size * (2 + sz); if (size + s > 50000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; }
+  for (const l of lefts) { const s = 2 + pairs.get(l).size * (2 + sz + (df ? 18 : 0)); if (size + s > 50000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += s; }
   if (cur.length) chunks.push(cur);
   return chunks.map((ls) => {
-    const setsB = ls.map((l) => { const m = pairs.get(l); const rs = sortedKeys(m); const w = new W(); w.u16(rs.length); rs.forEach((r) => { w.u16(r); writeValue(w, fmt, m.get(r)); }); return w.bytes(); });
-    return withChildren(10 + 2 * ls.length, [coverage(ls), ...setsB], (w, offs) => { w.u16(1); w.u16(offs[0]); w.u16(fmt); w.u16(0); w.u16(ls.length); offs.slice(1).forEach((o) => w.u16(o)); });
+    /* Geräte-Offsets zählen ab Beginn des PairSets (wie HarfBuzz/fontTools): die VariationIndex-Tabellen hängen am PairSet */
+    const setsB = ls.map((l) => { const m = pairs.get(l); const rs = sortedKeys(m); const w = new W(); w.u16(rs.length);
+      const ixs = df ? [...new Set(rs.flatMap((r) => { const v = m.get(r); return v.dev ? Object.values(v.dev).filter((x) => x != null) : []; }))] : []; const head = 2 + rs.length * (2 + sz);
+      rs.forEach((r) => { w.u16(r); writeValueDev(w, fmt, df, m.get(r), (ix) => head + 6 * ixs.indexOf(ix)); }); for (const ix of ixs) w.raw(varIndexTable(ix)); return w.bytes(); });
+    return withChildren(10 + 2 * ls.length, [coverage(ls), ...setsB], (w, offs) => { w.u16(1); w.u16(offs[0]); w.u16(fmt | df); w.u16(0); w.u16(ls.length); offs.slice(1).forEach((o) => w.u16(o)); });
   });
 }
 const anchorTab = (x, y) => { const w = new W(); w.u16(1); w.i16(x); w.i16(y); return w.bytes(); };
@@ -138,7 +150,7 @@ export function writeLayoutTable(lookups, features, langSys, fvars, isGPOS) {
   // Wird die Lookup-Liste zu groß für 16-bit-Offsets, werden alle Lookups wie bei feaLib/fontmake zu
   // Extension-Lookups (GPOS 9 / GSUB 7): die Untertabellen liegen dann am Tabellenende (32-bit-Offsets).
   const plain = lookups.map((lk) => 6 + 2 * lk.subtables.length + (lk.markFilterSet !== undefined ? 2 : 0) + lk.subtables.reduce((s, b) => s + b.length, 0));
-  const useExt = plain.some((x) => x > 65535) || plain.reduce((a, b) => a + b, 0) + 2 + 2 * lookups.length > 65535;
+  const useExt = lookups.some((lk) => lk.ext) /* „Use Extension Kerning“ */ || plain.some((x) => x > 65535) || plain.reduce((a, b) => a + b, 0) + 2 + 2 * lookups.length > 65535;
   if (lookups.some((lk) => lk.subtables.some((b) => b.length > 65535))) throw new Error('A single subtable is too large (over 64 KB).');
   const extType = isGPOS ? 9 : 7;
   const lookupBytes = lookups.map((lk) => {
@@ -314,7 +326,7 @@ export function compileFeatures(code, opts) {
   const useLookup = (ctx, table, kind) => {
     if (ctx.cur && ctx.cur.table === table && ctx.cur.kind === kind && ctx.cur.flag === ctx.flag && ctx.cur.markFilterSet === ctx.mfs) return ctx.cur;
     if (ctx.lookupName && ctx.cur && ctx.cur.rules.length) { warnings.push('Features: lookup “' + ctx.lookupName + '” mixes rule types; it is split.'); }
-    const lk = newLookup(table, kind, ctx.flag, ctx.mfs);
+    const lk = newLookup(table, kind, ctx.flag, ctx.mfs); if (ctx.ext) lk.ext = true; /* useExtension */
     ctx.cur = lk;
     if (ctx.lookupName) { ctx.created.push({ table, idx: L[table].length - 1 }); if (!named[ctx.lookupName]) named[ctx.lookupName] = []; named[ctx.lookupName].push({ table, idx: L[table].length - 1 }); }
     if (ctx.feature) attach(ctx, { table, idx: L[table].length - 1 });
@@ -330,7 +342,7 @@ export function compileFeatures(code, opts) {
   // Variable Werte wie Glyphs: „10 (wdth:80) 20“ bzw. „<10 50 20 0 (wdth:80) 30 40 60 0>“ – für die Instanz an opts.location gewählt
   const varLoc = () => { expect('('); let txt = ''; while (peek() !== ')' && peek() !== undefined) txt += next() + ' '; expect(')'); const loc = {}; for (const m of txt.replace(/\s*:\s*/g, ':').matchAll(/(\w{1,4}):(-?[\d.]+)/g)) loc[m[1]] = +m[2]; return loc; };
   const pickVar = (groups) => { // groups: [{loc|null, nums}]
-    if (groups.length === 1) return groups[0].nums; const L = opts.location || null; if (!L || opts.variableFont) { varNote(); return groups[0].nums; }
+    if (groups.length === 1) return groups[0].nums; const L = opts.variableFont ? opts.defaultLocation || null : opts.location || null; if (!L) { return groups[0].nums; }
     const exact = groups.find((g) => g.loc && Object.keys(g.loc).every((k) => L[k] === g.loc[k])); if (exact) return exact.nums;
     const tags = [...new Set(groups.flatMap((g) => (g.loc ? Object.keys(g.loc) : [])))];
     if (tags.length === 1 && L[tags[0]] != null && opts.defaultLocation && opts.defaultLocation[tags[0]] != null) { const T = tags[0], x = L[T];
@@ -347,13 +359,15 @@ export function compileFeatures(code, opts) {
       while (peek() !== '>' && peek() !== undefined) { if (peek() === '(') { groups.push({ loc: varLoc(), nums: [] }); continue; } const t = next(); const nums = groups[groups.length - 1].nums; if (t === 'NULL') { nums.push(0); continue; } if (isNaN(+t)) throw new Error('Value record “<' + t + '” not understood'); nums.push(+t); }
       expect('>');
       const nums = pickVar(groups);
-      if (nums.length === 1) return { xAdv: nums[0] };
-      return { xPla: nums[0] || 0, yPla: nums[1] || 0, xAdv: nums[2] || 0, yAdv: nums[3] || 0 };
+      if (nums.length === 1) return markVar({ xAdv: nums[0] }, groups);
+      return markVar({ xPla: nums[0] || 0, yPla: nums[1] || 0, xAdv: nums[2] || 0, yAdv: nums[3] || 0 }, groups);
     }
     const t = next(); if (isNaN(+t)) throw new Error('Expected a number, found “' + t + '”');
     const groups = [{ loc: null, nums: [+t] }]; while (peek() === '(') { const loc = varLoc(); const u = next(); if (isNaN(+u)) throw new Error('Expected a number after (…), found “' + u + '”'); groups.push({ loc, nums: [+u] }); }
-    return { xAdv: pickVar(groups)[0] };
+    return markVar({ xAdv: pickVar(groups)[0] }, groups);
   };
+  /* variable Werte nummerieren: jeder Master-Bau hat dieselbe Reihenfolge, der variable Font holt sich so die Werte der anderen Master (GDEF-Variationen) */
+  const varVals = []; const markVar = (v, groups) => { if (groups.length > 1) { v.vk = varVals.length; varVals.push(v); } return v; };
   const valueDefs = {}, anchorDefs = {};
   const anchorRec = () => { expect('<'); expect('anchor'); const x = next(); if (x === 'NULL') { expect('>'); return null; } if (isNaN(+x)) { if (!anchorDefs[x]) throw new Error('Unknown anchor “' + x + '”'); expect('>'); return anchorDefs[x].slice(); } const y = next(); while (peek() !== '>') next(); expect('>'); return [+x, +y]; };
 
@@ -510,9 +524,9 @@ export function compileFeatures(code, opts) {
     if (t === 'lookup') {
       next(); const name = next();
       if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
-      while (peek() !== '{') next();
+      let ext = !!ctx.ext; while (peek() !== '{') { if (next() === 'useExtension') ext = true; }
       next();
-      const sub = { feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
+      const sub = { ext, feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
       // script/language im Lookup-Block (wie Glyphs' automatisches locl): das Lookup gilt dann nur für diese Sprache (wie feaLib)
       { const parentTargets = ctx.targets; sub.targets = () => (sub.ownLang ? [sub.lang].concat(sub.moreLangs || []).map((l) => [sub.script, l]) : parentTargets ? parentTargets() : []); }
       if (named[name]) warnings.push('Features: lookup “' + name + '” defined twice.');
@@ -578,9 +592,9 @@ export function compileFeatures(code, opts) {
       if (t === 'markClass') { guard(markClassDef); continue; }
       if (t === 'valueRecordDef' || t === 'anchorDef') { guard(namedDef); continue; }
       if (t === 'feature') {
-        next(); const tag = next(); if (peek() === 'useExtension') next(); expect('{');
+        next(); const tag = next(); let fExt = false; if (peek() === 'useExtension') { next(); fExt = true; } expect('{');
         featureTagsSeen.add(tag);
-        const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [] };
+        const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [], ext: fExt };
         ctx.targets = () => (ctx.script ? [ctx.lang].concat(ctx.moreLangs || []).map((l) => [ctx.script, l]) : allLangSys());
         block(ctx, tag);
         if (ctx.aaltFeatures) aaltFrom.push(ctx.aaltFeatures);
@@ -598,7 +612,7 @@ export function compileFeatures(code, opts) {
   } catch (e) { const ln = e.line || lineAt(Math.max(0, p - 1)); const msg = String(e.message).replace(/^(Zeile|Line) \d+: /, ''); warnings.push('Features' + (ln ? ', line ' + ln : '') + ': ' + msg + ' (rest skipped).'); if (opts.errors) opts.errors.push({ line: ln, msg }); }
   if (missing.size && opts.errors) for (const m of missing) { const k = toks.findIndex((t) => t.s === m); opts.errors.push({ line: lineAt(k), msg: 'Glyph “' + m + '” does not exist' }); }
   if (missing.size) warnings.push('Feature-Code: Glyph(en) fehlen: ' + [...missing].slice(0, 20).join(', ') + (missing.size > 20 ? ' …' : ''));
-  return { L, feats, named, kernPairs, ssNames, mfsList, markAttachList, markClasses, markClassGlyphs, langsystems: allLangSys(), featureTags: [...featureTagsSeen], aaltFrom };
+  return { L, feats, named, kernPairs, varVals, ssNames, mfsList, markAttachList, markClasses, markClassGlyphs, langsystems: allLangSys(), featureTags: [...featureTagsSeen], aaltFrom };
 }
 
 // Lookups (Regeln mit Glyphennamen) -> Binärtabellen
@@ -633,7 +647,7 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
           if (marks.size && bases.size) st.push(gposMarkAttach(k, marks, bases, order.length));
         }
       }
-      return { type: k, flag: lk.flag, markFilterSet: lk.markFilterSet, subtables: st };
+      return { type: k, flag: lk.flag, markFilterSet: lk.markFilterSet, subtables: st, ext: !!lk.ext };
     });
     const features = []; const langSys = new Map();
     const lsKey = (s, l) => s + '/' + l;
@@ -652,7 +666,7 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
     // automatisch erzeugte GPOS-Lookups (Kerning, Anker) an alle Sprachsysteme hängen
     if (table === 'GPOS' && extraGPOS) {
       const base = binLookups.length;
-      extraGPOS.forEach((x, i) => binLookups.push({ type: x.type, flag: x.flag || 0, subtables: x.subtables }));
+      extraGPOS.forEach((x, i) => binLookups.push({ type: x.type, flag: x.flag || 0, subtables: x.subtables, ext: !!x.ext }));
       const byTag = {};
       extraGPOS.forEach((x, i) => { (byTag[x.feature] = byTag[x.feature] || []).push(base + i); });
       for (const tag in byTag) for (const [s, l] of compiled.langsystems) {
