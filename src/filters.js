@@ -276,6 +276,9 @@ function strokePalette(pal) {
     penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points). Alt-click: on all masters">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
   return pal('stroke', 'Stroke', maskRow + body);
 }
+/* Expand Outline (Stroke-Palette und Kontextmenü); all = Alt gedrückt = alle Master */
+let altHeld = false; for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key === 'Alt') altHeld = t === 'keydown'; }, true); window.addEventListener('blur', () => { altHeld = false; });
+function expandOutline(all) { const { idx } = strokeTargets(); const am0 = app.settings.allMasters; if (all) app.settings.allMasters = true; /* wie Glyphs: Alt = auf allen Mastern */ try { editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); } finally { app.settings.allMasters = am0; } app.sel.clear(); }
 function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
 function strokeEvent(e) {
   const el = e.target.closest('[data-stk]'); if (!el || !el.closest('[data-pal="stroke"]')) return; const k = el.dataset.stk;
@@ -285,7 +288,7 @@ function strokeEvent(e) {
     else if (k === 'pos') setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = +el.dataset.v; });
     else if (k === 'penAdd') addPen();
     else if (k === 'penDel') delPen();
-    else if (k === 'expand') { const { idx } = strokeTargets(); const am0 = app.settings.allMasters; if (e.altKey) app.settings.allMasters = true; /* wie Glyphs: Alt = auf allen Mastern */ try { editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); } finally { app.settings.allMasters = am0; } app.sel.clear(); }
+    else if (k === 'expand') expandOutline(e.altKey);
     return;
   }
   if (e.type !== 'change') return;
@@ -304,6 +307,7 @@ let strokeInit = false;
 export function registerStrokes() {
   hooks.palettes.push(strokePalette);
   const hasSel = () => penNodesSel(activeLayer()).length > 0;
+  cmd('expandOutline', 'Path', 'Expand Outline', '', () => expandOutline(altHeld), { enabled: () => strokeTargets().idx.some((i) => hasStroke(activeLayer().paths[i])), hideDisabled: true, syn: 'stroke outline expand monoline' });
   cmd('addPenPoint', 'Path', 'Add Pen Point', '', addPen, { enabled: () => hasSel() && penNodesSel(activeLayer()).some(([ci, i]) => !penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point width monoline' });
   cmd('removePenPoint', 'Path', 'Remove Pen Point', '', delPen, { enabled: () => penNodesSel(activeLayer()).some(([ci, i]) => !!penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point' });
   hooks.ctx.push((d, ids) => (d.where === 'edit' && !d.items && ids && penNodesSel(activeLayer()).length ? [...ids, '-', 'addPenPoint', 'removePenPoint'] : ids));

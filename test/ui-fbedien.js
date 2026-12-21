@@ -126,6 +126,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const it = [...document.querySelectorAll('#ctxMenu .mi.sub')].find((x) => x.querySelector('.lb').textContent === 'Tags'); const ck = it ? [...it.querySelectorAll('.subPop .mi')].map((b) => b.querySelector('.ck').textContent + b.querySelector('.lb').textContent) : [];
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return { none, has, ck }; });
   chk(!tg.none && tg.has && tg.ck.includes('–round'), 'Tags-Menü: fehlt ohne Tags, Strich bei teilweiser Zuordnung ' + JSON.stringify(tg));
+  // E241/E259: Rechtsklick auf Strich-Pfad → Add Pen Point an der Stelle, Expand Outline
+  await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(); window.__ff.openEdit(['A'], false); }); await sleep(200);
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: false, attr: { strokeWidth: 40 }, pts: [q(0, 0), q(600, 0)] }]; L.hints = []; a.sel.clear(); window.__ff.setTool('select'); window.__ff.changed('layer'); }); await sleep(200);
+  let s4 = await p.evaluate(() => window.__ff.screenOf([200, 0])); await p.mouse.click(s4[0], s4[1], { button: 'right' }); await sleep(200);
+  let it4 = await p.$$eval('#ctxMenu .mi', (els) => els.map((e) => e.textContent.trim()));
+  chk(it4.includes('Add Pen Point') && it4.includes('Expand Outline'), 'Strich-Pfad: Add Pen Point + Expand Outline im Kontextmenü');
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.trim() === 'Add Pen Point').click()); await sleep(200);
+  const pp4 = await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('A', a.master).paths[0]; return { n: P.pts.length, x: Math.round(P.pts[1].a[0]), pen: !!(P.pts[1].nd && P.pts[1].nd.userData) }; });
+  chk(pp4.n === 3 && Math.abs(pp4.x - 200) < 15 && pp4.pen, 'Pen Point an der Klickstelle eingefügt ' + JSON.stringify(pp4));
+  // E234: ein Punkt + Add Horizontal Hint = Ghost Hint
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: true, pts: [q(100, 0), q(200, 0), q(200, 700), q(100, 700)] }]; L.hints = []; a.sel = new Set(['n:0:2']); window.__ff.changed('layer'); window.__ff.runCmd('addHHint'); }); await sleep(150);
+  const gh = await p.evaluate(() => JSON.stringify(window.__ff.app.font.layer('A', window.__ff.app.master).hints));
+  chk(/"ghost":"top"/.test(gh), 'ein Punkt + Add Horizontal Hint = Ghost Hint ' + gh);
+  // E239: Rechtsklick auf Punkt eines gesperrten Pfads → Unlock Path
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.paths[0].locked = true; a.sel.clear(); window.__ff.changed('layer'); }); await sleep(150);
+  s4 = await p.evaluate(() => window.__ff.screenOf([200, 700])); await p.mouse.click(s4[0], s4[1], { button: 'right' }); await sleep(200);
+  it4 = await p.$$eval('#ctxMenu .mi', (els) => els.map((e) => e.textContent.trim()));
+  chk(it4.includes('Unlock Path'), 'gesperrter Pfad: Unlock Path ' + it4.slice(0, 4).join('|'));
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.trim() === 'Unlock Path').click()); await sleep(150);
+  chk(await p.evaluate(() => !window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].locked), 'Pfad entsperrt');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

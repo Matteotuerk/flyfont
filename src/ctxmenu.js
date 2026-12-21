@@ -7,6 +7,9 @@ import { selNodes } from './main.js';
 import { reverseContour } from '../engine/pathops.js';
 import { findStems } from '../engine/pshint.js';
 import { fitMenu } from './nodeview.js';
+import { ctxPoint } from './editview.js';
+import { hasStroke, setPen } from './monoline.js';
+import { insertNode } from './geom.js';
 
 const selPaths = () => [...new Set(selNodes().map(([ci]) => ci))];
 
@@ -56,11 +59,24 @@ function glyphsOrder(d, ids) {
   if (d.items || d.where !== 'edit' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids;
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
-  const nodes = app.sel.size > 0; const any = activeLayer() && activeLayer().paths.some((P) => P.locked);
-  const out = [...(nodes ? G1 : []), '-', ...(nodes ? G2 : [{ label: 'Reverse All Contours', run: () => runCmd('reverse') }]), ...g2x, /* Handbuch: ohne Auswahl „Reverse All Contours“ */ ...(any && !g2x.includes('unlockPaths') ? ['unlockPaths'] : []), '-', ...G3, ...g3x];
-  d.tail = ['showInFontView', COPY];
+  const nodes = app.sel.size > 0; const L = activeLayer(); const any = L && L.paths.some((P) => P.locked);
+  const sn = selNodes(); const one = sn.length === 1 && L && L.paths[sn[0][0]] && L.paths[sn[0][0]].closed;
+  /* Handbuch: „Make Node First“ im Punkt-Menü (ein Punkt eines geschlossenen Pfads) */
+  const g2 = nodes ? G2.flatMap((x) => (x === 'setStart' ? (one ? [{ label: 'Make Node First', run: () => runCmd('setStart') }] : []) : [x])) : [{ label: 'Reverse All Contours', run: () => runCmd('reverse') }];
+  /* Handbuch: Rechtsklick auf einen Punkt eines gesperrten Pfads → „Unlock Path“ (nur dieser Pfad) */
+  const lockedAt = (() => { const p = ctxPoint(); if (!p || !L) return -1; const s0 = (curTab().view && curTab().view.s) || 1; let best = -1, bd = 8 / s0; L.paths.forEach((P, ci) => { if (!P.locked) return; for (const q of P.pts) { const dd = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (dd <= bd) { bd = dd; best = ci; } } }); return best; })();
+  const unl = lockedAt >= 0 ? [{ label: 'Unlock Path', run: () => editLayer('Unlock Path', (L2) => { if (L2.paths[lockedAt]) delete L2.paths[lockedAt].locked; }) }] : any && !g2x.includes('unlockPaths') ? ['unlockPaths'] : [];
+  /* Handbuch: Add Pen Point an beliebiger Stelle eines Strich-Pfads; Expand Outline (Alt: alle Master) */
+  const h = d.hit; const hp = h && L && (h.type === 'seg' || h.type === 'node') && L.paths[h.ci]; const stroked = hp && hasStroke(hp);
+  const pen = stroked && h.type === 'seg' ? [{ label: 'Add Pen Point', run: () => addPenAt(h.ci, h.i, h.t) }] : [];
+  const selStroked = L && (sn.length ? [...new Set(sn.map(([ci]) => ci))] : []).some((ci) => L.paths[ci] && hasStroke(L.paths[ci]));
+  const exp = selStroked || stroked ? [{ label: 'Expand Outline', run: () => runCmd('expandOutline') }] : [];
+  const extras = nodes ? g3x : []; const tailX = nodes ? [] : g3x; /* leere Fläche: eigene Einträge ans Ende (Handbuch-Liste zuerst) */
+  const out = [...(nodes ? G1 : []), ...unl, '-', ...g2, ...(pen.length ? g2x.filter((x) => x !== 'addPenPoint') : g2x), ...pen, ...exp, '-', ...G3, ...extras];
+  d.tail = [...(tailX.length ? [...tailX, '-'] : []), 'showInFontView', COPY];
   return out;
 }
+function addPenAt(ci, i, t) { editLayer('Add Pen Point', (L) => { const P = L.paths[ci]; if (!P) return; const k = insertNode(P, i, t); const q = P.pts[k]; const at = P.attr || {}; setPen(q, { width: +at.strokeWidth || 0 }); app.sel.clear(); app.sel.add('n:' + ci + ':' + k); }); }
 export function registerCtxMenu() {
   const E = () => !!activeGlyphName(); const N = () => E() && selNodes().length > 0;
   cmd('reverseSelected', 'Path', 'Reverse Selected Contours', '', reverseSelected, { enabled: N, hideDisabled: true, syn: 'reverse direction selected' });
