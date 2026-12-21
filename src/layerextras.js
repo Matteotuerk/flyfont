@@ -11,7 +11,7 @@ const typeOf = (t) => (typeof t === 'number' || /^\d+$/.test(String(t)) ? TYPES[
 export function guideIn(g) { const [x, y] = posOf(g); const o = { x, y, angle: +g.angle || 0 }; if (g.name) o.name = String(g.name); if (+g.locked) o.locked = true; return o; }
 function guideOut(g, v3) { const o = {}; if (g.angle) o.angle = r3(+g.angle); if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }
 // transform "{a, b, c, d, tx, ty}" (v2) or angle/pos/scale (v3) → x, y, sx, sy, angle
-function imageIn(bi) {
+export function imageIn(bi) {
   const im = { path: String(bi.imagePath || ''), x: 0, y: 0, sx: 1, sy: 1, angle: 0, locked: !!+bi.locked, alpha: bi.alpha != null ? +bi.alpha / 100 : 0.5 };
   if (bi.transform) { const t = String(bi.transform).replace(/[{}()"]/g, '').split(',').map(Number); if (t.length === 6) { im.sx = Math.hypot(t[0], t[1]); im.sy = Math.hypot(t[2], t[3]); im.angle = Math.atan2(t[1], t[0]) * 180 / Math.PI; im.x = t[4]; im.y = t[5]; } }
   if (bi.pos) { const [x, y] = posOf(bi); im.x = x; im.y = y; }
@@ -21,7 +21,7 @@ function imageIn(bi) {
   const ud = bi.userData || {}; if (ud['com.flyfont.data']) im.data = String(ud['com.flyfont.data']);
   return im;
 }
-function imageOut(im, v3) {
+export function imageOut(im, v3) {
   const o = { imagePath: im.path || 'image.png' }; if (im.crop) o.crop = im.crop; if (im.locked) o.locked = v3 ? 1 : '1';
   if (v3) { if (im.angle) o.angle = r3(im.angle); if (im.x || im.y) o.pos = T(r3(im.x), r3(im.y)); if (im.sx !== 1 || im.sy !== 1) o.scale = T(r3(im.sx), r3(im.sy)); }
   else { const a = (im.angle || 0) * Math.PI / 180; o.transform = '{' + [im.sx * Math.cos(a), im.sx * Math.sin(a), -im.sy * Math.sin(a), im.sy * Math.cos(a), im.x, im.y].map(r3).join(', ') + '}'; }

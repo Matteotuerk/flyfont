@@ -4,14 +4,15 @@ import { sbixSizes, setSbixSizes } from './sbix.js';
 import { app, curTab, activeGlyphName, editLayer, editFont, cmd, toast, changed, hooks } from './app.js';
 import { clone } from './model.js';
 import { dialog } from './main.js';
-import { getPalettes, setPalettes, colorIndexOf, isColorLayer, newColorLayer, colorLayers } from './colorfont.js';
+import { getPalettes, setPalettes, colorIndexOf, isColorLayer, newColorLayer, colorLayers, newExtraLayer, extraKind, glyphsRGBA } from './colorfont.js';
+import { pickImage, addImageFile } from './editextras.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isEdit = () => curTab().type === 'edit';
 const masterLayer = () => { const n = activeGlyphName(); return n && app.font.glyph(n) ? app.font.layer(n, app.master) : null; };
 const subIdx = () => { const s = app.subLayer, n = activeGlyphName(); return s && s.name === n && s.master === app.master ? s.i : null; };
-const kindOf = (e) => { const at = e.attr || {}; if (isColorLayer(e)) return 'color'; if (+at.svg === 1 || /^svg/i.test(e.name)) return 'SVG'; if (at.sbixSize || /^iColor/i.test(e.name)) return 'sbix'; if (+at.color === 1) return 'Full color'; return 'Backup'; };
+const kindOf = (e) => { const at = e.attr || {}; if (isColorLayer(e)) return 'color'; if (+at.svg === 1 || /^svg/i.test(e.name)) return 'SVG'; if (at.sbixSize !== undefined || /^iColor/i.test(e.name)) return 'iColor ' + (at.sbixSize ?? ''); if (+at.color === 1) return 'Full color'; return 'Backup'; };
 
 function swatch(idx, pals) {
   const c = idx === '*' ? null : (pals[0] || [])[idx];
@@ -29,15 +30,31 @@ function colorPalette(pal) {
       '<button data-cl="up" data-i="' + i + '" title="Move down in the stack">↓</button><button data-cl="del" data-i="' + i + '" title="Delete layer">×</button></div>';
   }).join('');
   const body = '<div class="layerRow clRow' + (si == null ? ' on' : '') + '" data-cl="master"><span class="clSw master"></span><span class="clN">' + esc(app.master) + ' <em>master</em></span></div>' + rows +
+    extraTools(si != null ? list[si] : null) +
     '<div class="prow"><button class="pbtn" data-cl="add" title="New color layer, copies the outlines of the master">+ Color Layer</button><button class="pbtn" data-cl="pal" title="Edit the color palettes">Palettes…</button></div>' +
+    '<div class="prow"><button class="pbtn" data-cl="addFull" title="Full color layer: every shape has its own fill color (like Glyphs “Color”)">+ Full</button><button class="pbtn" data-cl="addSvg" title="SVG layer: an SVG picture for the SVG table">+ SVG</button><button class="pbtn" data-cl="addSbix" title="iColor layer: a bitmap picture for one pixel size (sbix table)">+ iColor</button></div>' +
     (!pals.length ? '<div class="muted" style="font-size:11px;margin-top:4px">No palette yet. Palettes… adds one.</div>' : '');
   return pal('colors', 'Color Layers', body);
+}
+// Werkzeuge der aktiven Zusatz-Ebene: Füllfarbe (volle Farbe) bzw. Bild (SVG/iColor)
+function extraTools(S) {
+  const k = S && S.editable ? extraKind(S) : null; if (!k) return '';
+  if (k === 'full') { const sel = selPaths(S); const P = (S.paths || [])[sel[0]]; const c = (P && glyphsRGBA((P.attr || {}).fillColor)) || { hex: '#000000', a: 1 };
+    return '<div class="prow clFill"><span>Fill' + (sel.length ? ' (' + sel.length + ' selected)' : ' (all shapes)') + '</span><input type="color" data-cl="fill" value="' + c.hex + '" title="Fill color of the selected shapes"><input type="number" min="0" max="100" data-cl="fillA" value="' + Math.round(c.a * 100) + '" title="Opacity %"></div>'; }
+  const im = S.image; return '<div class="prow clFill"><span>' + (im ? esc(im.path || 'picture') : 'No picture yet') + '</span><button class="pbtn" data-cl="img" title="Place a picture in this layer (' + (k === 'svg' ? 'SVG' : 'PNG') + ')">Picture…</button></div>';
+}
+function selPaths(S) { const out = new Set(); for (const key of app.sel) { const x = key.split(':'); if (x[0] === 'n' && S.paths[+x[1]]) out.add(+x[1]); } return [...out]; }
+function setFill(hex, alpha) {
+  const n = activeGlyphName(); const FL = masterLayer(); const si = subIdx(); const S = FL && si != null && FL.assoc[si]; if (!S || extraKind(S) !== 'full') return;
+  const sel = selPaths(S); const idx = sel.length ? sel : S.paths.map((_, i) => i); const h = hex.replace('#', ''); const rgba = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * alpha)];
+  editLayer('Fill Color', (L) => { for (const i of idx) { const P = L.paths[i]; if (!P) continue; P.attr = { ...(P.attr || {}), fillColor: rgba }; delete P.attr.gradient; } });
 }
 function editMaster(label, fn) { // Änderung an der Master-Ebene (inkl. Zusatz-Ebenen) mit Rückgängig
   const keep = app.subLayer; app.subLayer = null; try { editLayer(label, fn); } finally { app.subLayer = keep; }
 }
 function onEvent(e) {
   const el = e.target.closest('[data-cl]'); if (!el || !el.closest('[data-pal="colors"]')) return; const k = el.dataset.cl, i = +el.dataset.i;
+  if (e.type === 'change' && (k === 'fill' || k === 'fillA')) { const box = el.closest('.clFill'); setFill(box.querySelector('[data-cl="fill"]').value, Math.max(0, Math.min(100, +box.querySelector('[data-cl="fillA"]').value)) / 100); return; }
   if (e.type === 'change') { if (k === 'idx') { const v = el.value === '*' ? '*' : +el.value; editMaster('Color Layer Color', (L) => { const S = L.assoc && L.assoc[i]; if (!S) return; S.attr = { ...(S.attr || {}), colorPalette: v }; S.name = 'Color ' + v; }); } return; }
   if (e.type !== 'click' || el.tagName === 'SELECT' || e.target.tagName === 'SELECT') return;
   const n = activeGlyphName(); const FL = masterLayer(); if (!FL) return;
@@ -49,6 +66,11 @@ function onEvent(e) {
     let at = 0; editMaster('Add Color Layer', (L) => { L.assoc = L.assoc || []; L.assoc.push(newColorLayer(L, idx, true)); at = L.assoc.length - 1; }); app.subLayer = { name: n, master: app.master, i: at }; app.sel.clear(); changed('layer');
     if (!n0) toast('Color layer added. Add a palette with Palettes… to give it a color.', 'info', 3500); return; }
   if (k === 'pal') { paletteDialog(); }
+  if (k === 'addFull' || k === 'addSvg' || k === 'addSbix') { const kind = k === 'addFull' ? 'full' : k === 'addSvg' ? 'svg' : 'sbix'; let size = 128;
+    if (kind === 'sbix') { const used = (FL.assoc || []).map((x) => +((x.attr || {}).sbixSize)).filter(Boolean); size = [160, 128, 64, 32].find((v) => !used.includes(v)) || 256; }
+    let at = 0; editMaster(kind === 'full' ? 'Add Full Color Layer' : kind === 'svg' ? 'Add SVG Layer' : 'Add iColor Layer', (L) => { L.assoc = L.assoc || []; L.assoc.push(newExtraLayer(L, kind, size)); at = L.assoc.length - 1; });
+    app.subLayer = { name: n, master: app.master, i: at }; app.sel.clear(); changed('layer'); return; }
+  if (k === 'img') { pickImage().then(async (f) => { if (!f) return; await addImageFile(f); editLayer('Picture Opacity', (L) => { if (L.image) L.image.alpha = 1; }); }); }
 }
 
 // ---- Fenster „Color Palettes“ (wie Custom Parameter „Color Palettes“ in Glyphs) ----

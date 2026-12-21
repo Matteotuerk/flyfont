@@ -113,7 +113,7 @@ export function readLayers(d, font) {
 // Zugeordnete Ebene der Datei (Brace/Bracket/Smart-Pol/Sicherung) → Ebene im Modell (gleicher Schlüssel wie die Engine)
 function associatedLayer(g, L, master, font) {
   if (!master) return null; const nm = String(L.name || ''); const at = L.attr || {};
-  if (L.attr && (at.colorPalette !== undefined || +at.color === 1)) return null; if (/^Color\s+(\d+|\*)$/.test(nm)) return null;
+  if (L.attr && (at.colorPalette !== undefined || +at.color === 1 || +at.svg === 1 || at.sbixSize !== undefined)) return null; // Farb-/SVG-/iColor-Ebenen: colorfont.js if (/^Color\s+(\d+|\*)$/.test(nm)) return null;
   const pole = L.partSelection || (L.userData && L.userData.PartSelection);
   const keys = Object.keys(g.layers).filter((k) => !font.masters.includes(k));
   let key = null;

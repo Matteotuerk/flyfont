@@ -27,10 +27,11 @@ async function strikeGlyph(im, ppem, upm) {
 export async function buildSbix(bytes, sizes, master) {
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const n = f.numGlyphs; const upm = f.unitsPerEm;
   const names = []; for (let i = 0; i < n; i++) names.push(f.glyphs.get(i).name);
-  const imgs = names.map((nm) => { const L = nm && app.font.glyph(nm) ? app.font.layer(nm, master) : null; return L && L.image && L.image.data ? L.image : null; });
-  if (!imgs.some(Boolean)) return null;
+  // je Pixelgröße: Bild der iColor-Ebene mit genau dieser Größe, sonst das Glyphenbild der Master-Ebene
+  const imgAt = (nm, ppem) => { const L = nm && app.font.glyph(nm) ? app.font.layer(nm, master) : null; if (!L) return null; const S = (L.assoc || []).find((e) => e.editable && +((e.attr || {}).sbixSize) === ppem && e.image && e.image.data); return S ? S.image : L.image && L.image.data ? L.image : null; };
+  if (!sizes.some((pp) => names.some((nm) => imgAt(nm, pp)))) return null;
   const strikes = [];
-  for (const ppem of sizes) { const datas = []; for (let i = 0; i < n; i++) { const r = imgs[i] ? await strikeGlyph(imgs[i], ppem, upm) : null; datas.push(r); } strikes.push({ ppem, datas }); }
+  for (const ppem of sizes) { const datas = []; for (let i = 0; i < n; i++) { const im = imgAt(names[i], ppem); const r = im ? await strikeGlyph(im, ppem, upm) : null; datas.push(r); } strikes.push({ ppem, datas }); }
   // Tabelle zusammensetzen
   const parts = []; let size = 8 + 4 * strikes.length; const offs = [];
   for (const s of strikes) {
@@ -44,8 +45,30 @@ export async function buildSbix(bytes, sizes, master) {
   return out;
 }
 // Nach dem Export: sbix in OTF/TTF schreiben (WOFF: Hinweis)
+// Größen aus dem Parameter und aus den iColor-Ebenen (attr sbixSize) aller Glyphen
+export function allSbixSizes(font) { const s = new Set(sbixSizes(font.project)); for (const g of font.glyphs) for (const L of Object.values(g.layers)) for (const e of (L && L.assoc) || []) { const v = +((e.attr || {}).sbixSize); if (v >= 8 && v <= 512 && e.image) s.add(v); } return [...s].sort((a, b) => a - b); }
+// SVG-Ebenen (attr svg = 1) mit eingebettetem SVG-Bild → SVG-Tabelle (ein Dokument je Glyphe, y nach unten, Grundlinie y = 0)
+export async function buildSvgLayers(bytes, master) {
+  const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const docs = [];
+  for (let i = 0; i < f.numGlyphs; i++) { const nm = f.glyphs.get(i).name; const L = nm && app.font.glyph(nm) ? app.font.layer(nm, master) : null; if (!L) continue;
+    const S = (L.assoc || []).find((e) => e.editable && +((e.attr || {}).svg) === 1 && e.image && /^data:image\/svg\+xml/.test(e.image.data || '')); if (!S) continue; const im = S.image;
+    const u = im.data; const txt = /;base64,/.test(u) ? decodeURIComponent(escape(atob(u.split(',')[1]))) : decodeURIComponent(u.split(',').slice(1).join(','));
+    const el = await loadImg(u); const h = el && el.naturalHeight ? el.naturalHeight : 100; const w = el && el.naturalWidth ? el.naturalWidth : 100;
+    const inner = txt.replace(/<\?xml[^>]*>/, '').replace(/<!DOCTYPE[^>]*>/i, '').replace(/<svg\b/, '<svg width="' + w + '" height="' + h + '"').replace(/(<svg[^>]*?)\swidth="[^"]*"([^>]*?)\swidth="[^"]*"/, '$1 width="' + w + '"$2').replace(/(<svg[^>]*?)\sheight="[^"]*"([^>]*?)\sheight="[^"]*"/, '$1 height="' + h + '"$2');
+    const tf = 'translate(' + (im.x || 0) + ' ' + -((im.y || 0) + h * (im.sy || 1)) + ') scale(' + (im.sx || 1) + ' ' + (im.sy || 1) + ')';
+    docs.push({ gid: i, text: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"><g id="glyph' + i + '" transform="' + tf + '">' + inner + '</g></svg>' }); }
+  if (!docs.length) return null; const enc = (t) => new TextEncoder().encode(t); const bodies = docs.map((d) => enc(d.text));
+  const n = docs.length; const listLen = 2 + 12 * n; const docOff = 10; let total = docOff + listLen; const offs = []; for (const b of bodies) { offs.push(total - docOff); total += b.length; }
+  const out = new Uint8Array(total); const dv = new DataView(out.buffer); dv.setUint16(0, 0); dv.setUint32(2, docOff); dv.setUint32(6, 0); dv.setUint16(docOff, n);
+  docs.forEach((d, k) => { const o = docOff + 2 + 12 * k; dv.setUint16(o, d.gid); dv.setUint16(o + 2, d.gid); dv.setUint32(o + 4, offs[k]); dv.setUint32(o + 8, bodies[k].length); });
+  let p = docOff + listLen; for (const b of bodies) { out.set(b, p); p += b.length; } return out;
+}
 export async function sbixPostExport(res, opts) {
-  const sizes = sbixSizes(app.font.project); if (!sizes.length || opts.variable) return res;
+  if (!opts.variable) { const master0 = (opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name)) ? opts.instances[0].name : app.font.masters[0];
+    for (const f of res.files) { if (!/\.(otf|ttf|woff)$/i.test(f.name) || /\.woff2$/i.test(f.name)) continue; if (/\.woff$/i.test(f.name)) continue;
+      try { const { readTables } = await import('../engine/fontbuilder.js'); if (readTables(f.data).tables['SVG ']) { (res.warnings = res.warnings || []).push('SVG layers: the font already has an SVG table from the color layers; SVG pictures were not added.'); continue; }
+        const t = await buildSvgLayers(f.data, master0); if (t) f.data = setTables(f.data, { 'SVG ': t }); } catch (e) { (res.warnings = res.warnings || []).push('SVG layers: ' + e.message); } } }
+  const sizes = allSbixSizes(app.font); if (!sizes.length || opts.variable) return res;
   const master = (opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name)) ? opts.instances[0].name : app.font.masters[0]; let n = 0;
   for (const f of res.files) {
     if (!/\.(otf|ttf)$/i.test(f.name)) { if (/\.woff2?$/i.test(f.name)) (res.warnings = res.warnings || []).push('sbix bitmaps are only added to OTF/TTF files, not to ' + f.name + '.'); continue; }

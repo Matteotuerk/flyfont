@@ -5,6 +5,8 @@
 import { clone, compMatrix, transformPath } from './model.js';
 import { shapeToPath, shapeToComp, shapesOf, anchorsOf, pathToShape } from './glyphsio.js';
 import { onlyStrokeAttr, withStrokes } from './monoline.js';
+import { imageIn, imageOut } from './layerextras.js';
+import { plistTuple as PT } from '../engine/glyphsfile.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 // ---- Farben ----
@@ -32,19 +34,24 @@ export function setPalettes(project, pals) {
 const engineLayer = (L) => { const at = L.attr || {}; return at.axisRules !== undefined || at.coordinates !== undefined || L.partSelection !== undefined || /[[\]{}]/.test(String(L.name || '')); };
 export const colorIndexOf = (S) => { if (!S) return null; const at = S.attr || {}; if (at.colorPalette !== undefined) return at.colorPalette === '*' ? '*' : +at.colorPalette; const m = /^Color\s+(\d+|\*)$/.exec(String(S.name || '')); return m ? (m[1] === '*' ? '*' : +m[1]) : null; };
 export const isColorLayer = (S) => colorIndexOf(S) != null;
+// volle Farbe (attr color = 1), SVG (attr svg = 1) und iColor/sbix (attr sbixSize = Pixelgröße)
+export const extraKind = (S) => { const at = (S && S.attr) || {}; return +at.color === 1 ? 'full' : +at.svg === 1 ? 'svg' : at.sbixSize !== undefined ? 'sbix' : null; };
+export const isExtraColor = (S) => !!extraKind(S);
 export function readAssocLayers(d, font) {
   const ids = (d.fontMaster || []).map((m) => m.id); const names = font.masters;
   for (const gd of d.glyphs || []) {
     const g = font.glyph(gd.glyphname); if (!g) continue;
     for (const m of names) if (g.layers[m]) delete g.layers[m].assoc;
     for (const L of gd.layers || []) {
-      if (!L.associatedMasterId || engineLayer(L) || !(isColorLayer(L) || +(L.attr || {}).color === 1)) continue; const m = names[ids.indexOf(L.associatedMasterId)]; const FL = m && g.layers[m]; if (!FL) continue; // übrige Zusatz-Ebenen: Layers-Palette (glyphsio)
+      if (!L.associatedMasterId || engineLayer(L) || !(isColorLayer(L) || isExtraColor(L))) continue; const m = names[ids.indexOf(L.associatedMasterId)]; const FL = m && g.layers[m]; if (!FL) continue; // übrige Zusatz-Ebenen: Layers-Palette (glyphsio)
       const shapes = L.shapes || [].concat(L.paths || [], L.components || []);
       const raw = clone(L); const e = { name: L.name || '', raw };
       // bearbeitbar: Farbebenen und schlichte Ebenen ohne Füllfarben/Bilder (Formen nur mit Strich-Attributen)
-      e.editable = isColorLayer(L) && shapes.every((sh) => !sh.attr || onlyStrokeAttr(sh.attr));
+      // bearbeitbar: Farbebenen, volle Farbe (Füllfarben je Form), SVG- und iColor-Ebenen (Bild + Formen)
+      e.editable = isExtraColor(L) || (isColorLayer(L) && shapes.every((sh) => !sh.attr || onlyStrokeAttr(sh.attr)));
       if (L.attr) e.attr = clone(L.attr);
-      if (e.editable) { e.width = L.width != null ? +L.width : FL.width; e.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath); e.components = shapes.filter((sh) => !sh.nodes && (sh.ref || sh.name)).map(shapeToComp);
+      if (e.editable && L.backgroundImage) { e.image = imageIn(L.backgroundImage); delete raw.backgroundImage; }
+      if (e.editable) { e.width = L.width != null ? +L.width : FL.width; e.paths = shapes.filter((sh) => sh.nodes).map((sh) => { const P = shapeToPath(sh); if (sh.attr && Object.keys(sh.attr).length) P.attr = clone(sh.attr); return P; }); e.components = shapes.filter((sh) => !sh.nodes && (sh.ref || sh.name)).map(shapeToComp);
         e.anchors = (L.anchors || []).map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); return { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; });
         for (const k of ['shapes', 'paths', 'components', 'anchors', 'width']) delete raw[k]; }
       (FL.assoc = FL.assoc || []).push(e);
@@ -62,13 +69,18 @@ export function writeAssocLayers(d, font, out) {
       for (const e of FL.assoc) {
         const o = clone(e.raw || {}); o.associatedMasterId = ids[mi]; if (!o.layerId) o.layerId = newId(); if (e.name) o.name = e.name; else delete o.name;
         if (e.attr && Object.keys(e.attr).length) o.attr = clone(e.attr); else delete o.attr;
-        if (e.editable) { const sh = shapesOf({ paths: e.paths || [], components: e.components || [] }); if (sh.length) o.shapes = sh; else delete o.shapes; if (e.anchors && e.anchors.length) o.anchors = anchorsOf(e); o.width = r3(e.width != null ? e.width : FL.width); }
+        if (e.editable) { delete o.backgroundImage; if (e.image) o.backgroundImage = imageOut(e.image, +d['.formatVersion'] >= 3); }
+        if (e.editable) { const sh = shapesOf({ paths: e.paths || [], components: e.components || [] }); for (const x of sh) if (x.attr) for (const [k2, v] of Object.entries(x.attr)) if (Array.isArray(v) && v.length && v.every((n) => typeof n === 'number')) x.attr[k2] = PT(...v); /* Farben wie Glyphs in einer Zeile */ if (sh.length) o.shapes = sh; else delete o.shapes; if (e.anchors && e.anchors.length) o.anchors = anchorsOf(e); o.width = r3(e.width != null ? e.width : FL.width); }
         gd.layers = gd.layers || []; if (!gd.layers.some((x) => x.layerId === o.layerId)) gd.layers.push(o);
       }
     });
   }
 }
 // Neue Farbebene (Index oder '*') für einen Master, Umrisse aus der Master-Ebene kopiert
+export function newExtraLayer(FL, kind, size) {
+  const attr = kind === 'full' ? { color: 1 } : kind === 'svg' ? { svg: 1 } : { sbixSize: +size || 128 };
+  return { name: kind === 'full' ? 'Color' : kind === 'svg' ? 'svg' : 'iColor ' + (+size || 128), raw: {}, attr, editable: true, width: FL.width, paths: kind === 'full' ? clone(FL.paths).map((P) => ({ ...P, attr: { ...(P.attr || {}), fillColor: [0, 0, 0, 255] } })) : [], components: kind === 'full' ? clone(FL.components) : [], anchors: [] };
+}
 export function newColorLayer(FL, idx, copy = true) {
   return { name: 'Color ' + idx, raw: {}, attr: { colorPalette: idx === '*' ? '*' : +idx }, editable: true, width: FL.width, paths: copy ? clone(FL.paths) : [], components: copy ? clone(FL.components) : [], anchors: [] };
 }
@@ -76,8 +88,24 @@ export const colorLayers = (FL) => (FL && FL.assoc ? FL.assoc.filter((e) => e.ed
 
 // ---- Export: Konturen in Palettenfarben (wie Glyphs: Reihenfolge der Ebenen = Stapel von unten nach oben) ----
 // font: Ductus-Font, liefert Konturen mit color/pal oder null, wenn die Glyphe keine Farbebenen hat
+// volle Farbe: Konturen mit eigener Füllfarbe / Verlauf (wie Glyphs „Color“-Ebene, attr color = 1)
+export const fullColorLayer = (FL) => (FL && FL.assoc ? FL.assoc.find((e) => e.editable && extraKind(e) === 'full') : null);
+export function glyphsRGBA(c) { if (c == null) return null; const v = (Array.isArray(c) ? c : String(c).replace(/[()]/g, '').split(',')).map(Number); const [r, g, b, a] = v.length <= 2 ? [v[0], v[0], v[0], v.length > 1 ? v[1] : 255] : [v[0], v[1], v[2], v.length > 3 ? v[3] : 255];
+  const h = (x) => Math.max(0, Math.min(255, Math.round(x || 0))).toString(16).padStart(2, '0'); return { hex: '#' + h(r) + h(g) + h(b), a: (a == null ? 255 : a) / 255 }; }
+export function fullContours(font, S, m) {
+  const out = []; const all = withStrokes(S.paths || []).filter((P) => P.closed !== false); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const P of all) for (const q of P.pts) { x0 = Math.min(x0, q.a[0]); y0 = Math.min(y0, q.a[1]); x1 = Math.max(x1, q.a[0]); y1 = Math.max(y1, q.a[1]); }
+  for (const P0 of S.paths || []) { const at = P0.attr || {}; const col = glyphsRGBA(at.fillColor || at.strokeColor) || { hex: '#000000', a: 1 };
+    let gradient; if (at.gradient && isFinite(x0)) { const G = at.gradient; const W = x1 - x0, H = y1 - y0; const st = (G.start || [0, 0]).map(Number), en = (G.end || [1, 1]).map(Number); const pt = (q) => [x0 + W * q[0], y0 + H * q[1]];
+      const stops = (G.colors || []).map((x) => { const c = glyphsRGBA(x[0]) || { hex: '#000000', a: 1 }; return { o: +x[1] || 0, color: c.hex, alpha: c.a }; });
+      gradient = G.type === 'circle' ? { type: 'radial', start: pt(st), r: Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map((q) => Math.hypot(q[0] - W * st[0], q[1] - H * st[1]))), stops } : { type: 'linear', start: pt(st), end: pt(en), stops }; }
+    for (const P of withStrokes([P0])) if (P.closed !== false) out.push({ pts: P.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice() })), color: gradient ? (gradient.stops[0] || {}).color || '#000000' : col.hex, alpha: gradient ? undefined : col.a < 1 ? col.a : undefined, gradient }); }
+  for (const c of S.components || []) { const cg = font.glyph(c.ref); if (!cg) continue; const t = compMatrix(c); const CF = fullColorLayer(cg.layers[m]);
+    const src = CF ? fullContours(font, CF, m) : font.flatPaths(c.ref, m).map((P) => ({ pts: P.pts, color: '#000000' })); for (const x of src) out.push({ ...x, pts: transformPath({ pts: x.pts }, t).pts }); }
+  return out;
+}
 export function colorContours(font, g, m, depth = 0) {
-  const FL = g.layers[m]; const cls = colorLayers(FL); if (!cls.length || depth > 6) return null;
+  const FL = g.layers[m]; const cls = colorLayers(FL); if (!cls.length) { const F = fullColorLayer(FL); return F && depth <= 6 ? fullContours(font, F, m) : null; } if (depth > 6) return null;
   const pals = getPalettes(font.project); const pal0 = pals[0] || [];
   const out = [];
   for (const S of cls) {
@@ -96,6 +124,7 @@ export function cpalPalettes(project) { const p = getPalettes(project); return p
 export { pathToShape };
 // Anzeige: ist L eine Farbebene, alle Farbebenen des Masters m (Stapel) mit Füllfarbe; sonst null
 export function colorStack(font, FL, L, m) {
+  if (FL && L && L !== FL && extraKind(L) === 'full') return fullContours(font, L, m).map((c) => ({ paths: [{ closed: true, pts: c.pts }], fill: rgba(c.color, c.alpha == null ? 1 : c.alpha) }));
   if (!FL || !L || L === FL || !isColorLayer(L)) return null; const pal0 = getPalettes(font.project)[0] || [];
   return colorLayers(FL).map((S) => { const idx = colorIndexOf(S); const c = idx === '*' ? { hex: '#1f2937', a: 1 } : pal0[idx] || { hex: '#9aa3b2', a: 1 };
     const paths = withStrokes(S.paths || []).filter((P) => P.closed !== false);
