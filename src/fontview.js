@@ -202,7 +202,15 @@ export function renderInfo(force) {
   if (!gs.length) { box.innerHTML = '<div class="giHead">' + (miss.length === 1 ? escH(miss[0]) : miss.length + ' glyphs') + '</div><div class="giNote">Not in the font yet.</div><button class="btn primary giAdd" data-gi-add>Add ' + (miss.length === 1 ? 'Glyph' : miss.length + ' Glyphs') + '</button>'; bindInfo(box, gs, miss); return; }
   if (gs.length > 1) {
     const ex = gs.every((g) => g.export !== false), exMixed = !ex && gs.some((g) => g.export !== false); const c0 = colorOf(gs[0]); const same = gs.every((g) => colorOf(g) === c0);
-    box.innerHTML = '<div class="giHead">' + gs.length + ' glyphs selected</div><label class="chk giEx"><input type="checkbox" data-gi-export' + (ex ? ' checked' : '') + '> Export</label>' + dots(same && c0 ? c0[0] : '') + (miss.length ? '<button class="btn giAdd" data-gi-add>Add ' + miss.length + ' missing</button>' : '');
+    // wie Glyphs: gemeinsame Werte zeigen, verschiedene als „Multiple Values“; eine Eingabe gilt für alle gewählten Glyphen
+    const m = app.master; const fmt = (v) => (v == null ? '' : Math.round(v * 10) / 10);
+    const valOf = (g, k) => { const L = g.layers[m]; const b = app.font.bounds(g.name, m); const v = k === 'width' ? (L ? L.width : null) : !b ? null : k === 'lsb' ? b.xMin : L.width - b.xMax; const key = shownKey(app.font, g.name, m, k); return key || fmt(v); };
+    const common = (fn) => { const v0 = fn(gs[0]); return gs.every((g) => fn(g) === v0) ? v0 : null; };
+    const f = (id, label, val) => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val == null ? '' : val) + '" placeholder="' + (val == null ? 'Multiple Values' : '–') + '" spellcheck="false"></label>';
+    box.innerHTML = '<div class="giHead">' + gs.length + ' glyphs selected</div>' +
+      '<div class="giRow three">' + f('lsb', 'LSB', common((g) => valOf(g, 'lsb'))) + f('width', 'Width', common((g) => valOf(g, 'width'))) + f('rsb', 'RSB', common((g) => valOf(g, 'rsb'))) + '</div>' +
+      '<div class="giRow">' + f('leftGroup', 'Left Group', common((g) => g.leftGroup || '')) + f('rightGroup', 'Right Group', common((g) => g.rightGroup || '')) + '</div>' +
+      '<label class="chk giEx"><input type="checkbox" data-gi-export' + (ex ? ' checked' : '') + '> Export</label>' + dots(same && c0 ? c0[0] : '') + (miss.length ? '<button class="btn giAdd" data-gi-add>Add ' + miss.length + ' missing</button>' : '');
     if (exMixed) box.querySelector('[data-gi-export]').indeterminate = true; bindInfo(box, gs, miss); return;
   }
   const g = gs[0]; const m = app.master; const L = g.layers[m]; const b = app.font.bounds(g.name, m); const fmt = (v) => (v == null ? '' : Math.round(v * 10) / 10);
@@ -221,7 +229,12 @@ function bindInfo(box, gs, miss) {
     if (t.dataset.giColor != null) { const v = t.dataset.giColor; editFont('Color Label', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), color: v }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }); draw(); renderInfo(true); }
   };
   box.onchange = (e) => { const t = e.target; if (t.dataset.giExport != null) { editFont('Export', () => { for (const g of gs) { if (t.checked) delete g.export; else g.export = false; } }); refresh(); return; }
-    const k = t.dataset.gi; if (!k || gs.length !== 1) return; const g = gs[0]; const v = t.value.trim();
+    const k = t.dataset.gi; if (!k) return; const v = t.value.trim();
+    if (gs.length > 1) { // Mehrfachauswahl: Gruppen und Metriken (auch Schlüssel wie =O) für alle
+      if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { for (const g of gs) { if (v) g[k] = v; else delete g[k]; } }); renderInfo(true); return; }
+      if ((k === 'lsb' || k === 'rsb' || k === 'width') && v !== '') { editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => { for (const g of gs) applyMetricInput(f, g.name, app.master, k, v); }); draw(); }
+      renderInfo(true); return; }
+    const g = gs[0];
     if (k === 'name') { if (v && v !== g.name) { window.__ff.renameGlyph(g.name, v); app.fontSel = new Set([v]); refresh(); } return; }
     if (k === 'unicode') { const u = v ? parseInt(v.replace(/^(U\+|uni|0x)/i, ''), 16) : null; if (v && (isNaN(u) || u < 0 || u > 0x10ffff)) { toast('Unicode must be a hex number, e.g. 00E4.', 'err'); renderInfo(true); return; } const other = u != null && app.font.glyphs.find((x) => x !== g && x.unicode === u); if (other) { toast('U+' + v.toUpperCase() + ' is already used by “' + other.name + '”.', 'err'); renderInfo(true); return; } editFont('Unicode', () => { g.unicode = u; }); refresh(); return; }
     if (k === 'leftGroup' || k === 'rightGroup') { editFont('Kerning Group', () => { g[k] = v; }); renderInfo(true); return; }
