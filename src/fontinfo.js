@@ -27,6 +27,7 @@ export function openFontInfo(p) {
   /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
   if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
       if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
+      if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
       if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
       if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); const R = window.__ff && window.__ff.runCmd; if (R) R('save'); return; }
