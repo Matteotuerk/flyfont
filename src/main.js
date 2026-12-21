@@ -308,6 +308,7 @@ function renderInfo() {
     sp += '</div>';
     }
   }
+  { const ex = hooks.infoSel ? hooks.infoSel() : ''; if (ex) sp += ex; } /* z. B. Pen-Point-Felder (filters.js) */
   html = '<div class="ib-glyph">' + html + '</div>' + (sp ? '<div class="ib-selp">' + sp + '</div>' : '');
   box.classList.toggle('withSel', !!sp);
   box.innerHTML = html;
@@ -330,6 +331,7 @@ function glyphInfoPop(anchor) {
 function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'Handle', a: 'Anchor ' + (activeLayer().anchors[+k.split(':')[1]] || {}).name, k: 'Component ' + (activeLayer().components[+k.split(':')[1]] || {}).ref }[k[0]] || ''; }
 function infoChange(e) {
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
+  if (hooks.infoSelChange && hooks.infoSelChange(id, v)) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
   if (compInfoChange(id, v)) return; // Schrägstellung, Bezugspunkt-Position/-Größe (compattr.js)
   if (/^ib_c(ref|x|y|sx|sy|ang)$/.test(id)) { // component part

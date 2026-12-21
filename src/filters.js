@@ -222,7 +222,7 @@ export function registerFilters() {
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
   registerColor();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg;
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange;
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
@@ -236,8 +236,20 @@ function penSect(L) {
   if (!P0) return '<div class="prow" style="margin-top:6px"><button class="pbtn" data-stk="penAdd" title="Give the selected point(s) their own pen: width, height, angle and position change gradually to the next pen point">Add Pen Point</button></div>';
   const f = (k, l, ph, tip) => '<label>' + l + '</label><input data-stk="pen:' + k + '" value="' + (P0[k] ?? '') + '" placeholder="' + ph + '" title="' + tip + '">';
   return '<div class="stkPen"><div class="muted" style="font-size:11px;margin:8px 0 4px">Pen Point (' + pp.filter(Boolean).length + ' of ' + sn.length + ' selected point(s))</div><div class="stkGrid">' +
-    f('width', 'Width', 'path', 'Stroke width at this point') + f('height', 'Height', 'path', 'Stroke height at this point') + f('angle', 'Angle', '0', 'Angle of the pen in degrees') + f('pos', 'Position', 'path', 'Position at this point: -1 right, 0 center, 1 left') +
+    f('width', 'Width', 'path', 'Stroke width at this point') + f('height', 'Height', 'path', 'Stroke height at this point') + f('angle', 'Angle', '0', 'Angle of the pen in degrees') + f('pos', 'Position', 'path', 'Position at this point: -1 right, 0 center, 1 left') + f('progIn', 'Progr. in', '0', 'Stroke progression into the pen point: −1 close to the point … 2 spread across the segment') + f('progOut', 'Progr. out', '0', 'Stroke progression out of the pen point') +
     '</div><div class="prow"><button class="pbtn" data-stk="penDel">Remove Pen Point</button></div></div>';
+}
+/* Info-Feld (Handbuch E313): Punkt eines gestrichenen Pfads → Pen-Point-Felder Breite, Höhe, Winkel, Lage, Verlauf ein/aus */
+const PEN_F = [['width', 'W', 'Stroke width at this point (empty = path value)'], ['height', 'H', 'Stroke height at this point'], ['angle', '∠', 'Pen angle in degrees'], ['pos', '⇹', 'Position: −1 right, 0 center, 1 left'], ['progIn', '↘', 'Stroke progression into the pen point (−1 … 2)'], ['progOut', '↗', 'Stroke progression out of the pen point (−1 … 2)']];
+function penInfo() {
+  if (!isEdit()) return ''; const L = activeLayer(); if (!L) return ''; const sn = penNodesSel(L); if (!sn.length) return '';
+  const pp = sn.map(([ci, i]) => penOf(L.paths[ci].pts[i]) || {}); const P0 = pp[0]; const same = (k) => pp.every((x) => String(x[k] ?? '') === String(P0[k] ?? ''));
+  const has = pp.some((x) => Object.keys(x).length);
+  return '<div class="ib-head"><span>Pen Point</span><span class="ib-sc">' + (has ? '' : 'path values') + '</span></div><div class="ib-row c3">' + PEN_F.map(([k, l, t]) => '<label class="ib-f" title="' + esc(t) + '"><span>' + l + '</span><input id="ibpen_' + k + '" value="' + (same(k) ? esc(P0[k] ?? '') : '') + '" placeholder="' + (same(k) ? '–' : 'mixed') + '"></label>').join('') + '</div>';
+}
+function penInfoChange(id, v) {
+  const m = /^ibpen_(\w+)$/.exec(id); if (!m) return false; const f = m[1];
+  editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = f === 'progIn' || f === 'progOut' ? Math.max(-1, Math.min(2, +v)) : +v; setPen(q, Object.keys(o).length ? o : null); }); return true;
 }
 function editPens(label, fn) { const L0 = activeLayer(); const sn = penNodesSel(L0); if (!sn.length) return false; editLayer(label, (L) => { for (const [ci, i] of sn) { const q = L.paths[ci] && L.paths[ci].pts[i]; if (q) fn(q, L.paths[ci]); } }); return true; }
 const addPen = () => editPens('Add Pen Point', (q, P) => { if (!penOf(q)) setPen(q, { width: +P.attr.strokeWidth }); });

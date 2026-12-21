@@ -17,7 +17,10 @@ function support(n, ax, ay) { const d = Math.sqrt(ax * ax * n[0] * n[0] + ay * a
 const leftN = (dir) => { const d = norm(dir); return [-d[1], d[0]]; };
 // Stift an einer Stelle: {ax, ay, g (Winkel in Grad), k (Anteil dieser Seite)}; Pen Points (wie Glyphs) ändern ihn von Punkt zu Punkt
 function penSupport(n, P) { if (!P.g) return mul(support(n, P.ax, P.ay), P.k); const c = Math.cos(P.g * Math.PI / 180), s = Math.sin(P.g * Math.PI / 180); const m = [c * n[0] + s * n[1], -s * n[0] + c * n[1]]; const v = support(m, P.ax, P.ay); return mul([c * v[0] - s * v[1], s * v[0] + c * v[1]], P.k); }
-const penLerp = (A, B, t) => ({ ax: A.ax + (B.ax - A.ax) * t, ay: A.ay + (B.ay - A.ay) * t, g: A.g + (B.g - A.g) * t, k: A.k + (B.k - A.k) * t });
+/* Verlauf (Handbuch „stroke progression“, −1 … 2, 0 = gleichmäßig): wie weit die Wirkung eines Pen Points in das Segment hineinreicht.
+   po = aus dem Pen Point A heraus, pi = in den Pen Point B hinein; höher = breiter verteilt, negativ = näher am Punkt */
+const ease = (A, B, t) => { const po = +A.po || 0, pi = +B.pi || 0; if (!po && !pi) return t; const fa = Math.pow(1 - t, Math.pow(2, -po)), fb = Math.pow(t, Math.pow(2, -pi)); return fa + fb > 0 ? fb / (fa + fb) : t; };
+const penLerp = (A, B, t0) => { const t = ease(A, B, t0); return { ax: A.ax + (B.ax - A.ax) * t, ay: A.ay + (B.ay - A.ay) * t, g: A.g + (B.g - A.g) * t, k: A.k + (B.k - A.k) * t }; };
 
 function bez(p, t) { const u = 1 - t; return [u * u * u * p[0][0] + 3 * u * u * t * p[1][0] + 3 * u * t * t * p[2][0] + t * t * t * p[3][0], u * u * u * p[0][1] + 3 * u * u * t * p[1][1] + 3 * u * t * t * p[2][1] + t * t * t * p[3][1]]; }
 function deriv(p, t) { const u = 1 - t; return [3 * u * u * (p[1][0] - p[0][0]) + 6 * u * t * (p[2][0] - p[1][0]) + 3 * t * t * (p[3][0] - p[2][0]), 3 * u * u * (p[1][1] - p[0][1]) + 6 * u * t * (p[2][1] - p[1][1]) + 3 * t * t * (p[3][1] - p[2][1])]; }
@@ -95,7 +98,8 @@ function offsetSide(segs, pens, closed, join = 0) {
   const pieces = [];
   segs.forEach((s, i) => {
     const part = []; const [A, B] = pens[i];
-    if (s.type === 'l') { const n = leftN(sub(s.p[1], s.p[0])); part.push({ type: 'l', p: [add(s.p[0], penSupport(n, A)), add(s.p[1], penSupport(n, B))] }); }
+    if (s.type === 'l' && ((+A.po || 0) || (+B.pi || 0)) && (A.ax !== B.ax || A.ay !== B.ay || A.k !== B.k || A.g !== B.g)) offsetCubic([s.p[0], lerp(s.p[0], s.p[1], 1 / 3), lerp(s.p[0], s.p[1], 2 / 3), s.p[1]], A, B, part); /* Verlauf auf Geraden: als Kurve versetzen */
+    else if (s.type === 'l') { const n = leftN(sub(s.p[1], s.p[0])); part.push({ type: 'l', p: [add(s.p[0], penSupport(n, A)), add(s.p[1], penSupport(n, B))] }); }
     else offsetCubic(s.p, A, B, part);
     if (pieces.length || (closed && i > 0)) {
       const prev = pieces[pieces.length - 1]; const pe = prev.p[prev.p.length - 1], ps = part[0].p[0];
@@ -144,7 +148,7 @@ export function strokeContour(pts, closed, opts = {}) {
   const h = +opts.height > 0 ? +opts.height : w;
   const pos = Math.max(-1, Math.min(1, +opts.pos || 0));
   const node = penNodes(pts.length, closed, { w, h, g: +opts.angle || 0, pos }, opts.pens);
-  const side = (i, left) => { const q = node[i]; return { ax: q.w / 2, ay: q.h / 2, g: q.g, k: left ? 1 + q.pos : 1 - q.pos }; };
+  const side = (i, left) => { const q = node[i]; return { ax: q.w / 2, ay: q.h / 2, g: q.g, k: left ? 1 + q.pos : 1 - q.pos, pi: left ? q.pi : q.po, po: left ? q.po : q.pi }; }; /* rechte Seite läuft rückwärts: ein/aus tauschen */
   const segs = segmentsOf(pts, closed); if (!segs.length) return [];
   const pensOf = (ss, left) => ss.map((s) => [side(s.i0, left), side(s.i1, left)]);
   const join = +opts.join || 0;
@@ -169,12 +173,12 @@ function penNodes(n, closed, base, pens) {
   const out = Array.from({ length: n }, () => ({ ...base })); const P = (pens || []).map((q, i) => [i, q]).filter(([, q]) => q && typeof q === 'object');
   if (!P.length) return out;
   const val = (q) => ({ w: q.width != null && +q.width > 0 ? +q.width : base.w, h: q.height != null && +q.height > 0 ? +q.height : q.width != null && +q.width > 0 && !(+base.h !== +base.w) ? +q.width : base.h, g: q.angle != null ? +q.angle : base.g, pos: q.pos != null ? Math.max(-1, Math.min(1, +q.pos)) : base.pos });
-  const V = P.map(([i, q]) => [i, val(q)]); /* offene Pfade: Enden ohne Pen Point haben den Grundstift */
+  const V = P.map(([i, q]) => [i, val(q)]); for (const [i, q] of P) if (i < n) { out[i].pi = +q.progIn || 0; out[i].po = +q.progOut || 0; } const prog = out.map((o) => [o.pi, o.po]); /* offene Pfade: Enden ohne Pen Point haben den Grundstift */
   if (!closed) { if (V[0][0] > 0) V.unshift([0, { ...base }]); if (V[V.length - 1][0] < n - 1) V.push([n - 1, { ...base }]); }
   for (let i = 0; i < n; i++) {
     let a = null, b = null; for (const x of V) { if (x[0] <= i) a = x; if (x[0] >= i && !b) b = x; }
     if (closed) { if (!a) a = [V[V.length - 1][0] - n, V[V.length - 1][1]]; if (!b) b = [V[0][0] + n, V[0][1]]; } else { if (!a) a = b; if (!b) b = a; }
-    const t = b[0] === a[0] ? 0 : (i - a[0]) / (b[0] - a[0]); out[i] = { w: a[1].w + (b[1].w - a[1].w) * t, h: a[1].h + (b[1].h - a[1].h) * t, g: a[1].g + (b[1].g - a[1].g) * t, pos: a[1].pos + (b[1].pos - a[1].pos) * t };
+    const t = b[0] === a[0] ? 0 : (i - a[0]) / (b[0] - a[0]); out[i] = { w: a[1].w + (b[1].w - a[1].w) * t, h: a[1].h + (b[1].h - a[1].h) * t, g: a[1].g + (b[1].g - a[1].g) * t, pos: a[1].pos + (b[1].pos - a[1].pos) * t, pi: prog[i][0] || 0, po: prog[i][1] || 0 };
   }
   return out;
 }

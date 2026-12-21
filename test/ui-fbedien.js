@@ -103,6 +103,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(fp.m === 1 && fp.n === 2, 'Maske schneidet ein Loch in die Form darunter ' + JSON.stringify(fp));
   const fo = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.paths.reverse(); window.__ff.changed('layer'); return a.font.flatPaths('A', a.master).length; });
   chk(fo === 1, 'Maske unten in der Reihenfolge wirkt nicht auf die Form darüber (' + fo + ')');
+  // E313: Pen-Point-Felder im Info-Feld, Verlauf verändert die Kontur
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.infoBox = true; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: false, attr: { strokeWidth: 40 }, pts: [q(0, 0), q(300, 0), q(600, 0)] }]; a.sel = new Set(['n:0:1']); window.__ff.changed('layer'); window.__ff.changed('sel'); }); await sleep(300);
+  const pf = await p.evaluate(() => ['width', 'height', 'angle', 'pos', 'progIn', 'progOut'].every((k) => document.getElementById('ibpen_' + k)));
+  chk(pf, 'Info-Feld zeigt Pen-Point-Felder W/H/∠/Lage/Verlauf ein/aus');
+  const area = () => p.evaluate(() => { const a = window.__ff.app; const P = a.font.flatPaths('A', a.master); let s = 0; for (const c of P) { const pts = c.pts; for (let i = 0; i < pts.length; i++) { const A = pts[i].a, B = pts[(i + 1) % pts.length].a; s += A[0] * B[1] - B[0] * A[1]; } } return Math.round(Math.abs(s / 2)); });
+  await p.evaluate(() => { const el = document.getElementById('ibpen_width'); el.value = '120'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
+  const a1 = await area(); const pw = await p.evaluate(() => { const a = window.__ff.app; const q = a.font.layer('A', a.master).paths[0].pts[1]; return JSON.stringify(q.nd && q.nd.userData); });
+  chk(/120/.test(pw), 'Breite 120 als Pen Point gespeichert ' + pw);
+  await p.evaluate(() => { window.__ff.app.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(200);
+  await p.evaluate(() => { const el = document.getElementById('ibpen_progOut'); el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
+  const a2 = await area(); chk(a2 > a1 * 1.03, 'Verlauf aus = 2 verteilt die Breite weiter ins Segment (Fläche ' + a1 + ' → ' + a2 + ')');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
