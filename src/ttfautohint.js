@@ -65,7 +65,7 @@ export async function ttfaRun(bytes, opts) {
 export async function postExport(res, opts) { return sbixPostExport(ttTables(manualTT(await ttfaPost(res, opts), opts), opts), opts); }
 // Glyphs-Parameter fpgm/prep Table Assembly, cvt Table in die TrueType-Dateien (nicht nach ttfautohint)
 function ttTables(res, opts) {
-  if (res.ttfAutohinted || opts.variable) return res;
+  if (res.ttfAutohinted) return res;
   for (const f of res.files) { const isT = /\.ttf$/i.test(f.name); if (!isT) continue; try { const nb = applyTTTables(f.data, !!res.ttInstructed); if (nb !== f.data) { f.data = nb; const w = res.files.find((x) => x.name === f.name.replace(/\.ttf$/i, '.woff')); if (w) w.data = makeWOFF(nb); } } catch (e) { (res.warnings = res.warnings || []).push('TrueType tables: ' + e.message); } }
   return res;
 }
@@ -73,7 +73,7 @@ function ttTables(res, opts) {
 /* „Export TrueType Hints“ = 0 in der Schrift oder der (ersten) Instanz: keine TrueType-Anweisungen */
 const ttOff = (opts) => [app.font.project.customParams, opts.instances && opts.instances[0] && opts.instances[0].customParams].some((l) => (l || []).some((c) => c && !c.disabled && c.name === 'Export TrueType Hints' && (c.value === false || !+c.value)));
 function manualTT(res, opts) {
-  if (ttOff(opts) || res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
+  if (ttOff(opts) || res.ttfAutohinted || opts.autohint === false || !(opts.ttf || opts.woff || opts.variable)) return res; /* auch Variable Fonts (wie Glyphs: Hints aus dem Hint-Master, Punkte über die Reihenfolge) */
   if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
   const master = app.font.hintMaster(); /* Glyphs: Hints aus dem ersten Master bzw. „Get Hints From Master“, per Punktreihenfolge auf jede Instanz übertragen */
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
@@ -113,3 +113,4 @@ async function setupDlg() {
 export function registerTTFA() {
   cmd('ttfAutohint', 'Window', 'TrueType Autohint…', '', setupDlg, { enabled: () => !!app.font, checked: () => !!(app.font && app.font.project.ttfAutohint), syn: 'ttfautohint truetype hinting instructions ttf' });
 }
+if (typeof window !== 'undefined') window.__ffTTA = { postExport };

@@ -33,6 +33,11 @@ bp=BoundsPen(f.getGlyphSet()); f.getGlyphSet()['a'].draw(bp); print('W', round(b
   const vst = +(/VSTEM (-?\d+)/.exec(out) || [])[1], W = +(/W (\d+)/.exec(out) || [])[1];
   chk(/TT [1-9]/.test(out), 'Bold-TTF hat Anweisungen für a');
   const wl = info.widths[info.widths.length - 1]; chk(Math.abs(vst - W) <= 1 && vst > info.widths[1] && vst < wl, 'PS-Stamm in der Bold-Instanz aus deren Koordinaten (' + vst + ', Bold-Master ' + wl + ', Master 1: ' + info.widths[0] + ')');
+  // TrueType-Anweisungen auch im Variable Font (gvar bleibt, Browser lädt)
+  const vfr = await p.evaluate(async () => { const opts = { variable: true }; const res = window.__ff.exportFonts(opts); await window.__ffTTA.postExport(res, opts); const d = res.files[0].data; let l = true; try { await new FontFace('VFH', d).load(); } catch (e) { l = String(e); } return { n: res.ttInstructed || 0, d: Array.from(d), l }; });
+  fs.writeFileSync('/tmp/ffshots/hmvf.ttf', Buffer.from(vfr.d));
+  const vo = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/hmvf.ttf'); g=f['glyf']['a']\nprint('gvar' in f, len(g.program.getAssembly()) if g.program else 0)"]).toString().trim();
+  chk(vfr.n >= 1 && vfr.l === true && /^True [1-9]/.test(vo), 'Variable Font mit TrueType-Anweisungen (' + vfr.n + ' Glyphen, ' + vo + ', lädt: ' + vfr.l + ')');
   // Get Hints From Master
   const hm = await p.evaluate(() => { const f = window.__ff.app.font; f.project.customParams = (f.project.customParams || []).concat([{ name: 'Get Hints From Master', value: f.masters[f.masters.length - 1] }]); return f.hintMaster(); });
   chk(hm === info.masters[info.masters.length - 1], 'Get Hints From Master wählt ' + hm);
