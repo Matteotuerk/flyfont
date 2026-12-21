@@ -204,3 +204,14 @@
 .fiSideList button .fiLIcon { float: left; width: 34px; height: 30px; display: grid; place-items: center; margin-right: 6px; color: #33415a; }
 .fiSideList button.on .fiLIcon { color: #1f4fae; }
 #sidebar .ancCtx { width: 100%; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; font: 12px ui-monospace, Consolas, monospace; resize: vertical; }
+/* Glyphs 4 Layers-Palette: Auge immer sichtbar, Sicherungen normal gesetzt, Griff mittig in der Knopfzeile */
+.layerRow .lyEye { opacity: 0.38; }
+.layerRow:hover .lyEye { opacity: 0.7; }
+.layerRow .lyEye.on { opacity: 1; }
+.layerRow.lySub.backup .lyN { color: inherit; font-style: normal; }
+.lyBtns .lyGrip { flex: 1; align-self: stretch; height: auto; margin: 0 6px; min-height: 22px; }
+.layerRow .lyNameEd { flex: 1; min-width: 0; height: 20px; border: 1px solid var(--acc); border-radius: 4px; padding: 0 4px; font: 12px var(--font); outline: 0; box-shadow: 0 0 0 2px var(--accSoft); }
+.aofList { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; margin-top: 6px; }
+.kfCols { display: grid; grid-template-columns: 1fr 1fr 56px 20px; gap: 4px; padding: 0 6px 2px 24px; border-bottom: 1px solid #e6edf8; }
+.kfCols button { border: 0; background: none; text-align: left; font: 600 10px var(--font); color: var(--mut2); text-transform: uppercase; letter-spacing: .03em; cursor: pointer; padding: 3px 2px; border-radius: 4px; }
+.kfCols button:hover { background: #eef3fc; } .kfCols button.on { color: #1f4fae; }

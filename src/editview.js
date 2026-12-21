@@ -1,6 +1,7 @@
 // Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
 import { guideShown } from './guidescope.js';
+import { openComponentInLine } from './compnav.js';
 import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
@@ -594,7 +595,7 @@ function onDbl(e) {
   if (h && (h.type === 'seg' || h.type === 'path')) { // ganzen Pfad wählen
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
   }
-  if (h && h.type === 'comp') { const c = activeLayer().components[h.k]; openGlyphInTab(c.ref, true); return; }
+  if (h && h.type === 'comp') { const c = activeLayer().components[h.k]; if (!openComponentInLine(c.ref)) openGlyphInTab(c.ref, true); return; } /* Glyphs: Grundglyphe in dieselbe Zeile (compnav.js) */
   if (h && h.type === 'anchor') { window.dispatchEvent(new CustomEvent('ff-anchor-rename', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick auf Anker = umbenennen */
   if (h && h.type === 'guide') { window.dispatchEvent(new CustomEvent(e.altKey ? 'ff-guide-edit' : 'ff-guide-rot', { detail: { k: h.k } })); return; } /* wie Glyphs: Doppelklick dreht um 90°, Alt+Doppelklick = Werte */
   if (it && it.i !== t.active) { t.active = it.i; app.sel.clear(); changed('active'); }

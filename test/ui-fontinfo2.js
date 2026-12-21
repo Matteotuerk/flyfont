@@ -48,7 +48,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('[data-add-m-menu]'); await sleep(60);
   const [fc] = await Promise.all([p.waitForFileChooser(), p.click('.fiMenu [data-add-m-font]')]);
   await fc.accept(['/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs']); await sleep(600);
-  ok(await F(() => window.__ff.app.font.project.masters.length) > nm0 + 1 && await F(() => { const m = window.__ff.app.font.project.masters; const n = m[m.length - 1].name; return window.__ff.app.font.glyphs.every((g) => g.layers[n]); }), 'Add Other Font übernimmt Master, jede Glyphe hat eine Ebene');
+  ok(await F(() => /Add Other Font/.test(document.querySelector('#dlgTitle').textContent) && document.querySelectorAll('[data-aof]').length === 3), 'Add Other Font: Liste der Master mit Häkchen');
+  await p.evaluate(() => { document.querySelector('[data-aof="1"]').checked = false; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(300);
+  ok(await F(() => window.__ff.app.font.project.masters.length) === nm0 + 3 && await F(() => { const m = window.__ff.app.font.project.masters; const n = m[m.length - 1].name; return window.__ff.app.font.glyphs.every((g) => g.layers[n]); }), 'Add Other Font übernimmt Master, jede Glyphe hat eine Ebene');
   await p.click('.shClose'); await sleep(100);
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), require('fs').readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
   await F(() => window.__ff.runCmd('fontInfo')); await sleep(150); await p.click('[data-page="instances"]'); await sleep(400);

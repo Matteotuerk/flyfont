@@ -278,7 +278,7 @@ export function initParts() {
     const extra = [];
     if (ns.length >= 1) extra.push('addCorner');
     if (ns.length === 2 && ns[0][0] === ns[1][0]) extra.push('addCap', 'addSegment');
-    if (ns.length && L.paths[ns[0][0]] && !L.paths[ns[0][0]].closed) extra.push('addBrush');
+    if (ns.length && L.paths[ns[0][0]]) extra.push('addBrush'); /* Glyphs: an jedem gewählten Segment */
     const has = L.parts && L.parts.some((p) => p.at && ns.some((n) => n[0] === p.at[0] && n[1] === p.at[1]));
     if (has) extra.push('removeParts', 'decomposeParts');
     else if (L.parts && L.parts.length) extra.push('decomposeParts');
