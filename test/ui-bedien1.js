@@ -25,8 +25,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   /* Metrikschlüssel zeigt auf gelöschte Glyphe → zweite Rückfrage löst den Schlüssel */
   await F(() => { const f = window.__ff.app.font; f.glyph('newGlyph.001').keys = { lsb: '=newGlyph' }; window.__ff.app.fontSel = new Set(['newGlyph']); window.__ff.changed('sel'); window.__ff.runCmd('deleteGlyphs'); }); await sleep(200);
   ok(/newGlyph\.001/.test(await F(() => document.getElementById('dlgBody').textContent)), 'Rückfrage nennt die Glyphe mit Metrikschlüssel');
-  await btn('Remove'); await sleep(250); ok(/Metrics keys/.test(await dlg() || ''), 'danach: Metrics keys lösen?');
-  await btn('Remove'); await sleep(200);
+  ok(/Linked metrics keys/.test(await dlg() || ''), 'Rückfrage: Linked metrics keys');
+  await btn('Resolve Keys'); await sleep(200);
   ok(await F(() => !window.__ff.app.font.glyph('newGlyph') && !window.__ff.app.font.glyph('newGlyph.001').keys.lsb), 'Glyphe weg, Schlüssel gelöst');
   /* Tags: nur Komma trennt */
   await F(() => { window.__ff.app.fontSel = new Set(['A']); window.__ff.changed('sel'); }); await sleep(150);
