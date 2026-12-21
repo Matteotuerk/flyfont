@@ -126,7 +126,7 @@ rows = [
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",1,""),
 ("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",0.5,"View › Show TrueType Pixels: Pixelraster über der Glyphe (Schwarzweiß/Graustufen/ClearType), Leiste px ▲▼, Wasserfall 8–40 px, mit ttfautohint gehintet; eigene TT-Anweisungen setzen fehlt"),
 ("Import","Symbol Template / SF Symbol Export","SF Symbol",0,""),
-("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
+("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",1,"View › Show Path Errors: rote Pfeile mit Erklärung (offen, Extrempunkt fehlt, Richtung, fast waagrecht/senkrecht, doppelte Punkte); Edit › Select Glyphs with Outline Errors"),
 ("Bauteile","Komponenten-Teil im Info-Feld: Name tauschen, X/Y, Skalierung, Drehung (wird gespeichert und exportiert)","Video Building Diacritics",1,""),
 ("Grundlagen","Sprachen-Filter (Latin + Untergruppen) mit Zählern, Missing Glyphs › Generate mit automatischen Akzenten (.case)","Video Building Diacritics",1,"nur Latin bisher"),
 ("Grundlagen","Find and Replace im Glyphennamen (Vorschau, Regex)","Video Building Diacritics",1,""),
