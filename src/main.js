@@ -24,7 +24,7 @@ import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
-import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
+import { initParts, partsPaletteHTML, registerPartCommands, partInfoHTML } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
 import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
@@ -241,8 +241,8 @@ function renderInfo() {
     '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
-  let sp = '';
-  if (si) {
+  let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
+  if (!sp && si) {
     const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
     const kk = nSel === 1 && [...app.sel][0].startsWith('k:') ? +[...app.sel][0].split(':')[1] : null; const cc = kk != null && activeLayer() ? activeLayer().components[kk] : null;
     if (cc) { // a single component: like the classic panel – name, position (offset), scale and rotation

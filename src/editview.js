@@ -13,7 +13,7 @@ import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertN
 import { evalMetric, shownKey } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
-import { drawPartsOverlay } from './parts.js';
+import { drawPartsOverlay, partAt } from './parts.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -448,6 +448,7 @@ function hit(p, opts = {}) {
   if (best) return best;
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
+  { const pk = partAt(L, p); if (pk >= 0) return { type: 'part', k: pk }; } // Bauteil (Corner/Cap/Segment/Brush) anklicken wie Glyphs (parts.js)
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
   for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
@@ -455,7 +456,7 @@ function hit(p, opts = {}) {
   return null;
 }
 function isIn(pp, pt) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const r = ctx.isPointInPath(pp, pt[0], pt[1]); ctx.restore(); return r; }
-export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : ''; }
+export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : h.type === 'part' ? 'p:' + h.k : ''; }
 function itemAt(e) { const w = world(e); const t = curTab(); const items = layout(t); const p = P(); return items.find((it) => !it.nl && w[0] >= it.x && w[0] <= it.x + it.w && w[1] <= it.y + p.ascender + 100 && w[1] >= it.y + p.descender - 100); }
 
 // ---------- Maus ----------

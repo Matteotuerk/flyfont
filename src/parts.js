@@ -1,7 +1,7 @@
 // Ductus – Bauteile: Corner Components (_corner.*), Cap Components (_cap.*), Segment Components (_segment.*) und Brushes (_brush.*)
 // Die Bauteile hängen an Punkten der Pfade (L.parts: { type, name, at:[Pfad, Punkt], to?, raw:{options, scale …} }).
 // Die Engine rechnet die Formen (wie beim .glyphs-Import); hier: Anwenden fürs Zeichnen/Exportieren, Bedienung, Palette.
-import { app, changed, onChange, activeGlyphName, activeLayer, activeKey, editLayer, editFont, recordLayers, toast, cmd, hooks, curTab } from './app.js';
+import { app, changed, onChange, activeGlyphName, activeLayer, activeKey, editLayer, editFont, recordLayers, toast, cmd, cmdById, hooks, curTab } from './app.js';
 import { partsHook, clone, newLayer, pathsBounds } from './model.js';
 import { applyParts } from './partsgeom.js';
 export { applyParts };
@@ -78,14 +78,30 @@ export async function addCapComponent() {
   const pr = pairSel(); if (!pr) { toast('Select the two points at the end of a stroke (for example both corners at the bottom of a stem).', 'info', 4500); return; }
   const name = await pickPart('cap'); if (!name) return; addPart('cap', name, pr[0], pr[1]);
 }
-export async function addSegmentComponent() {
-  const pr = pairSel(); if (!pr) { toast('Select the two points at the ends of the segment.', 'info'); return; }
-  const name = await pickPart('segment'); if (!name) return; addPart('segment', name, pr[0], pr[1]);
+// Gewählte Punkte je Pfad in Pfadfolge paaren: (1,2),(2,3) … – ein angeklicktes Segment wählt seine beiden Punkte (wie Glyphs)
+function selPairs(adjacentOnly) {
+  const L = activeLayer(); const by = new Map(); for (const [ci, i] of selNodes()) { if (!L.paths[ci]) continue; if (!by.has(ci)) by.set(ci, []); by.get(ci).push(i); }
+  const out = [];
+  for (const [ci, is] of by) { const P = L.paths[ci], n = P.pts.length; is.sort((a, b) => a - b);
+    if (P.closed && is.length === 2 && is[0] === 0 && is[1] === n - 1) { out.push([[ci, n - 1], [ci, 0]]); continue; } // über den Startpunkt
+    for (let k = 0; k + 1 < is.length; k++) if (!adjacentOnly || is[k + 1] === is[k] + 1) out.push([[ci, is[k]], [ci, is[k + 1]]]); }
+  return out;
 }
+function addPartsOn(type, name, pairs) {
+  const n = everyLayer('Add ' + LABEL[type], (L) => { L.parts = L.parts || []; for (const [a, b] of pairs) { if (L.parts.some((p) => p.type === type && JSON.stringify([p.at, p.to]) === JSON.stringify([a, b]))) continue; L.parts.push({ type, name, at: a.slice(), to: b.slice() }); } });
+  changed('layer'); toast(pairs.length + ' ' + LABEL[type].toLowerCase() + (pairs.length > 1 ? 's' : '') + ' “' + name + '” added' + (n > 1 ? ' in ' + n + ' layers (all compatible masters)' : '') + '.', 'ok', 3000);
+}
+export async function addSegmentComponent() {
+  const prs = selPairs(true); if (!prs.length) { toast('Click a segment (or select both of its points) first. Several segments get one each.', 'info', 3500); return; }
+  const name = await pickPart('segment'); if (!name) return; addPartsOn('segment', name, prs);
+}
+// Brush wie Glyphs: an Segmenten; gewählte Punkte werden die Enden (zwei entfernte Punkte = ein Brush über alle Segmente dazwischen)
 export async function addBrush() {
-  const L = activeLayer(); const ns = selNodes(); if (!ns.length) { toast('Select an open path (or a point on it) first.', 'info'); return; }
-  const ci = ns[0][0]; const P = L.paths[ci]; if (P.closed) toast('Brushes are meant for open paths; it is applied along the whole closed path.', 'warn');
-  const name = await pickPart('brush'); if (!name) return; addPart('brush', name, [ci, 0], null);
+  const L = activeLayer(); const ns = selNodes(); if (!ns.length) { toast('Click a segment (or select its two end points) first.', 'info'); return; }
+  const prs = selPairs(false); const name = await pickPart('brush'); if (!name) return;
+  if (prs.length) { addPartsOn('brush', name, prs); return; }
+  const ci = ns[0][0]; if (L.paths[ci].closed) toast('Brushes are meant for open paths; it is applied along the whole closed path.', 'warn');
+  addPart('brush', name, [ci, 0], null); // ein einzelner Punkt: ganzer Pfad
 }
 export function removeParts(idx) {
   const L0 = activeLayer(); const ref = idx != null && L0.parts && L0.parts[idx] ? JSON.stringify([L0.parts[idx].type, L0.parts[idx].name, L0.parts[idx].at]) : null;
@@ -100,17 +116,107 @@ export function decomposeParts(idx) {
 }
 function setPartOpt(i, fn) { editLayer('Change Part', (L) => { const P = L.parts && L.parts[i]; if (!P) return; P.raw = P.raw || {}; fn(P); if (!Object.keys(P.raw).length) delete P.raw; }); changed('layer'); }
 
-// ---- Zeichnen in der Bearbeitungsansicht: angewendete Form grau, Marke am Punkt ----
+// ---- Zeichnen in der Bearbeitungsansicht: wie Glyphs zartblauer Grund unter jedem Bauteil, gewählte kräftiger ----
+const selParts = () => [...app.sel].filter((k) => k[0] === 'p').map((k) => +k.split(':')[1]);
+const regCache = new WeakMap();
+// je Bauteil: Umriss mit nur diesem Bauteil (Bereich, den es ändert = Unterschied zum Umriss ohne Bauteile)
+function partRegions(L) {
+  const name = activeGlyphName(); const sig = app.font.rev + '|' + activeKey() + '|' + JSON.stringify(L.paths) + JSON.stringify(L.parts);
+  const c = regCache.get(L); if (c && c.sig === sig) return c.regs;
+  const regs = (L.parts || []).map((P) => { try { return applyParts(app.font, name, activeKey(), { ...L, parts: [P] }); } catch (e) { return null; } });
+  regCache.set(L, { sig, regs }); return regs;
+}
+let hitCv = null;
+const p2d = (paths, T) => { const pp = new Path2D(); for (const P of paths) tracePath(pp, P, T); return pp; };
+// Treffer: Punkt liegt im Bereich, den das Bauteil hinzufügt oder wegnimmt
+export function partAt(L, p) {
+  if (!L || !L.parts || !L.parts.length) return -1; const regs = partRegions(L);
+  const ctx = (hitCv || (hitCv = document.createElement('canvas'))).getContext('2d'); const id = (q) => q; const base = p2d(L.paths.filter((P) => P.closed), id);
+  const inB = ctx.isPointInPath(base, p[0], p[1], 'nonzero');
+  for (let k = L.parts.length - 1; k >= 0; k--) { const r = regs[k]; if (!r) continue; if (ctx.isPointInPath(p2d(r.filter((P) => P.closed !== false), id), p[0], p[1], 'nonzero') !== inB) return k; }
+  return -1;
+}
+function fillDiff(ctx, A, B, W) { // Fläche in A, aber nicht in B
+  ctx.save(); const clip = new Path2D(); clip.rect(-W, -W, 3 * W, 3 * W); clip.addPath(B); ctx.clip(clip, 'evenodd'); ctx.fill(A, 'nonzero'); ctx.restore();
+}
 export function drawPartsOverlay(ctx, name, L, T) {
   if (!L || !L.parts || !L.parts.length) return;
-  const out = applyParts(app.font, name, activeKey(), L);
-  ctx.save(); ctx.beginPath(); for (const P of out) tracePath(ctx, P, T); ctx.fillStyle = 'rgba(110,112,125,0.22)'; ctx.fill('nonzero');
-  ctx.strokeStyle = 'rgba(80,84,96,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
+  const out = applyParts(app.font, name, activeKey(), L); const regs = partRegions(L); const sel = new Set(selParts());
+  const W = Math.max(ctx.canvas.width, ctx.canvas.height) * 2;
+  ctx.save(); const base = p2d(L.paths.filter((P) => P.closed), T);
+  L.parts.forEach((P, k) => { const r = regs[k]; if (!r) return; const R = p2d(r.filter((Q) => Q.closed !== false), T);
+    ctx.fillStyle = sel.has(k) ? 'rgba(47,111,223,0.38)' : 'rgba(47,111,223,0.13)'; fillDiff(ctx, R, base, W); fillDiff(ctx, base, R, W); });
+  ctx.beginPath(); for (const P of out) tracePath(ctx, P, T); ctx.strokeStyle = 'rgba(80,84,96,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
   ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.textBaseline = 'bottom';
-  L.parts.forEach((P) => { const q = P.at && L.paths[P.at[0]] && L.paths[P.at[0]].pts[P.at[1]]; if (!q) return; const s = T(q.a);
-    ctx.fillStyle = '#7a4fd0'; ctx.beginPath(); ctx.moveTo(s[0], s[1] - 7); ctx.lineTo(s[0] + 7, s[1]); ctx.lineTo(s[0], s[1] + 7); ctx.lineTo(s[0] - 7, s[1]); ctx.closePath(); ctx.globalAlpha = 0.25; ctx.fill(); ctx.globalAlpha = 1;
-    ctx.fillText(P.name.replace(/^_(corner|cap|segment|brush)\./, ''), s[0] + 8, s[1] - 6); });
+  L.parts.forEach((P, k) => { const q = P.at && L.paths[P.at[0]] && L.paths[P.at[0]].pts[P.at[1]]; if (!q) return; const s = T(q.a);
+    ctx.fillStyle = sel.has(k) ? '#1f4fae' : '#2f6fdf'; ctx.globalAlpha = sel.has(k) ? 1 : 0.75; ctx.fillText(P.name.replace(/^_(corner|cap|segment|brush)\./, ''), s[0] + 8, s[1] - 6); ctx.globalAlpha = 1; });
   ctx.restore();
+}
+
+// ---- Info-Feld bei einem gewählten Bauteil (wie Glyphs: Name zum Tauschen, Pfeil öffnet, Skalierung – negativ spiegelt, Ausrichtung, Fit) ----
+const scaleOf = (P) => { const raw = P.raw || {}; return raw.scale ? String(Array.isArray(raw.scale) ? raw.scale.join(',') : raw.scale).replace(/[{}()\s]/g, '').split(',').map(Number) : [1, 1]; };
+// Werte wie in der .glyphs-Datei (Hint options): 0 = links (Standard), 1 = rechts, 2 = beide, 4 = keine
+export const ALIGN = [[0, '←', 'Align the start node to the diagonal, the end node stays (bottom-left and top-right serifs)'], [1, '→', 'Align the end node to the diagonal, the start node stays (bottom-right and top-left serifs)'], [2, '↔', 'Blend left and right alignment (ink traps)'], [4, '×', 'Align neither node']];
+export function partInfoHTML(f) {
+  const ks = selParts(); if (ks.length !== 1 || [...app.sel].some((k) => k[0] !== 'p')) return '';
+  const L = activeLayer(); const P = L && L.parts && L.parts[ks[0]]; if (!P) return '';
+  const sc = scaleOf(P); const al = +(P.raw || {}).options || 0;
+  let extra = '';
+  if (P.type === 'corner') extra = '<span class="ib-palign">' + ALIGN.map(([v, l, t]) => '<button data-ibpal="' + v + '" class="' + (al === v ? 'on' : '') + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</span>';
+  if (P.type === 'cap') extra = '<label class="ib-chk" title="Match the cap to the width of the stroke"><input type="checkbox" id="ib_pfit"' + ((al & 3) ? ' checked' : '') + '> Fit</label>';
+  return '<div class="ib-head"><span>' + LABEL[P.type] + '</span><button class="ib-go" id="ib_pgo" title="Open “' + esc(P.name) + '” for editing">→</button></div><div class="ib-row c2">' +
+    '<label class="ib-f wide" title="Click to swap for another ' + LABEL[P.type].toLowerCase() + '"><span>⊡</span><input id="ib_pname" value="' + esc(P.name) + '" readonly></label>' +
+    f('ib_psx', '↔', Math.round(sc[0] * 1000) / 10 + '%', { title: 'Horizontal scale in percent (negative flips, e.g. a left serif becomes a right one)' }) +
+    f('ib_psy', '↕', Math.round((sc[1] ?? 1) * 1000) / 10 + '%', { title: 'Vertical scale in percent (negative flips)' }) + extra + '</div>';
+}
+function partIndex() { const ks = selParts(); return ks.length === 1 ? ks[0] : -1; }
+async function swapPart(i) {
+  const L = activeLayer(); const P = L.parts[i]; const name = await pickPart(P.type); if (!name || name === P.name) return;
+  const ref = JSON.stringify([P.type, P.name, P.at]); everyLayer('Replace ' + LABEL[P.type], (LL) => { const Q = (LL.parts || []).find((q) => JSON.stringify([q.type, q.name, q.at]) === ref); if (Q) Q.name = name; }); changed('layer');
+}
+function initPartInfo() {
+  const box = document.getElementById('infoBox'); if (!box) return;
+  box.addEventListener('click', (e) => { const i = partIndex(); if (i < 0) return; const L = activeLayer();
+    if (e.target.id === 'ib_pgo') { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [L.parts[i].name], newTab: true } })); return; }
+    if (e.target.id === 'ib_pname') { swapPart(i); return; }
+    const b = e.target.closest('[data-ibpal]'); if (b) { b.blur(); const v = +b.dataset.ibpal; setPartOpt(i, (P) => { if (v) P.raw.options = v; else delete P.raw.options; }); return; }
+    if (e.target.id === 'ib_pfit') setPartOpt(i, (P) => { if (e.target.checked) P.raw.options = 3; else delete P.raw.options; });
+  });
+  box.addEventListener('change', (e) => { if (e.target.id !== 'ib_psx' && e.target.id !== 'ib_psy') return; const i = partIndex(); if (i < 0) return;
+    const v = parseFloat(String(e.target.value).replace('%', '')) / 100; if (!v || isNaN(v)) { e.stopPropagation(); changed('sel'); return; } const ax = e.target.id === 'ib_psx' ? 0 : 1;
+    e.stopPropagation(); setPartOpt(i, (P) => { const cur = scaleOf(P); cur[ax] = v; if (cur[0] === 1 && cur[1] === 1) delete P.raw.scale; else P.raw.scale = cur; }); }, true);
+}
+// Spiegeln (Transformations-Palette, Path › Flip) bei gewählten Bauteilen: Skalierung negativ
+function flipParts(ax) { const ks = selParts(); editLayer('Flip ' + (ks.length > 1 ? 'Parts' : 'Part'), (L) => { for (const k of ks) { const P = L.parts && L.parts[k]; if (!P) continue; P.raw = P.raw || {}; const cur = scaleOf(P); cur[ax] = -cur[ax]; if (cur[0] === 1 && cur[1] === 1) delete P.raw.scale; else P.raw.scale = cur; if (!Object.keys(P.raw).length) delete P.raw; } }); }
+// Kopieren/Einfügen wie Glyphs: gewähltes Bauteil kopieren, Punkte bzw. Segmente wählen, einfügen
+let partClip = null;
+function pasteParts() {
+  const L = activeLayer(); let n = 0; const corners = selNodes(), pairs = selPairs(true);
+  editLayer('Paste ' + (partClip.length > 1 ? 'Parts' : 'Part'), (LL) => { LL.parts = LL.parts || [];
+    for (const c of partClip) {
+      if (c.type === 'corner') for (const at of corners) { if (LL.parts.some((p) => p.type === 'corner' && JSON.stringify(p.at) === JSON.stringify(at))) continue; LL.parts.push({ type: 'corner', name: c.name, at: at.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); n++; }
+      else for (const [a, b] of pairs) { LL.parts.push({ type: c.type, name: c.name, at: a.slice(), to: b.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); n++; }
+    } if (!LL.parts.length) delete LL.parts; });
+  if (!n) toast(partClip.some((c) => c.type === 'corner') ? 'Select the points that should get the corner component, then paste.' : 'Select the segments (both points of each) that should get the part, then paste.', 'info', 3500);
+  return true;
+}
+export function wrapPartCommands() {
+  const wrap = (id, fn) => { const c = cmdById.get(id); if (!c || c.todo) return; const orig = c.run; c.run = (...a) => (fn(...a) ? undefined : orig(...a)); };
+  const onlyParts = () => { const ks = [...app.sel]; return ks.length > 0 && ks.every((k) => k[0] === 'p'); };
+  wrap('delete', () => { if (!selParts().length || curTab().type !== 'edit') return false; const L = activeLayer(); const refs = selParts().map((k) => L.parts[k]).filter(Boolean).map((P) => JSON.stringify([P.type, P.name, P.at, P.to]));
+    everyLayer('Delete ' + (refs.length > 1 ? 'Parts' : 'Part'), (LL) => { if (!LL.parts) return; LL.parts = LL.parts.filter((P) => !refs.includes(JSON.stringify([P.type, P.name, P.at, P.to]))); if (!LL.parts.length) delete LL.parts; });
+    app.sel = new Set([...app.sel].filter((k) => k[0] !== 'p')); if (app.sel.size) return false; changed('layer'); return true; });
+  wrap('copy', () => { if (!onlyParts()) { partClip = null; return false; } const L = activeLayer(); partClip = selParts().map((k) => L.parts[k]).filter(Boolean).map((P) => ({ type: P.type, name: P.name, raw: P.raw ? clone(P.raw) : null })); toast('Copied. Select points or segments and paste to add the same part there.', 'ok', 2500); return true; });
+  wrap('cut', () => { partClip = null; return false; });
+  wrap('paste', () => (partClip && curTab().type === 'edit' && selNodes().length ? pasteParts() : false));
+  wrap('flipH', () => { if (!onlyParts()) return false; flipParts(0); return true; });
+  wrap('flipV', () => { if (!onlyParts()) return false; flipParts(1); return true; });
+  const dl = (k) => { const L = activeLayer(); const P = L && L.parts && L.parts[k]; return P ? { corner: 'Decompose Corner', cap: 'Decompose Cap', segment: 'Decompose Segment Component', brush: 'Decompose Brush' }[P.type] : 'Decompose'; };
+  cmd('decomposeSelPart', '', () => dl(selParts()[0]), '', () => { const ks = selParts().sort((a, b) => b - a); for (const k of ks) decomposeParts(k); app.sel.clear(); changed('sel'); }, { enabled: () => selParts().length > 0, syn: 'decompose corner cap segment brush part' });
+  hooks.ctx.push((d, ids) => (d.where !== 'font' && curTab().type === 'edit' && selParts().length ? ['decomposeSelPart', 'delete', '-', 'copy'].concat(ids.filter((x) => !['cut', 'copy', 'paste', 'delete', 'decomposeParts', 'removeParts'].includes(x))) : ids));
+  initPartInfo();
+  window.__ffParts = { partAt, regionPoint: (k) => { const L = activeLayer(); const regs = partRegions(L); const r = regs[k]; if (!r) return null; const b = pathsBounds(r); if (!b) return null;
+    const ins = (x, y) => partAt(L, [x, y]) === k; for (let y = b.yMin; y <= b.yMax; y += 2) for (let x = b.xMin; x <= b.xMax; x += 2) if (ins(x, y) && ins(x - 3, y) && ins(x + 3, y) && ins(x, y - 3) && ins(x, y + 3)) return [x, y]; return null; } }; // für Tests: ein Punkt sicher innen
 }
 
 // ---- Palette „Parts“ in der Seitenleiste ----
@@ -122,7 +228,7 @@ export function partsPaletteHTML() {
     const al = +raw.options || 0;
     const where = P.at ? 'path ' + (P.at[0] + 1) + ', point ' + (P.at[1] + 1) + (P.to ? '–' + (P.to[1] + 1) : '') : 'whole path';
     let ctl = '';
-    if (P.type === 'corner') ctl = '<span class="partAlign" title="Which side of the corner the part follows">' + [[0, 'L', 'Follow the left side of the corner'], [1, 'R', 'Follow the right side'], [2, 'C', 'Centered between both sides'], [3, '—', 'Unaligned (keep the drawn angle)']].map(([v, l, t]) => '<button data-palign="' + i + ':' + v + '" class="' + (al === v ? 'on' : '') + '" title="' + t + '">' + l + '</button>').join('') + '</span>';
+    if (P.type === 'corner') ctl = '<span class="partAlign" title="Which side of the corner the part follows">' + ALIGN.map(([v, l, t]) => '<button data-palign="' + i + ':' + v + '" class="' + (al === v ? 'on' : '') + '" title="' + t + '">' + l + '</button>').join('') + '</span>';
     if (P.type === 'cap') ctl = '<span class="partAlign"><button data-pfit="' + i + '" class="' + ((al & 3) ? 'on' : '') + '" title="Stretch the cap to the width of the stroke">Fit</button></span>';
     const scale = '<span class="tNum sm" title="Scale width (this layer only, so each master can differ)"><input data-pscale="' + i + ':0" value="' + Math.round(sc[0] * 100) + '"><em>%</em></span><span class="tNum sm" title="Scale height"><input data-pscale="' + i + ':1" value="' + Math.round((sc[1] ?? 1) * 100) + '"><em>%</em></span>';
     return '<div class="partRow" data-prow="' + i + '"><div class="partTop"><span class="partType">' + P.type + '</span><button class="linkBtn" data-popen="' + esc(P.name) + '" title="Open the part glyph">' + esc(P.name) + '</button></div><div class="partWhere">' + where + '</div><div class="partCtl">' + ctl + scale + '<button class="pbtn sm" data-pdec="' + i + '" title="Make it part of the outline">Decompose</button><button class="pbtn sm" data-pdel="' + i + '" title="Remove">×</button></div></div>';
@@ -132,6 +238,7 @@ export function partsPaletteHTML() {
 }
 
 export function initParts() {
+  wrapPartCommands();
   partsHook.apply = (font, name, key, L) => applyParts(font, name, key, L);
   const sb = document.getElementById('sidebar');
   if (sb) {
@@ -144,7 +251,7 @@ export function initParts() {
       const o = e.target.closest('[data-popen]'); if (o) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [o.dataset.popen], newTab: true } })); return; }
       const r = e.target.closest('[data-prow]'); if (r) { const L = activeLayer(); const P = L && L.parts && L.parts[+r.dataset.prow]; if (P && P.at) { app.sel = new Set(['n:' + P.at[0] + ':' + P.at[1]].concat(P.to ? ['n:' + P.to[0] + ':' + P.to[1]] : [])); changed('sel'); } }
     });
-    sb.addEventListener('change', (e) => { const s = e.target.dataset && e.target.dataset.pscale; if (!s) return; const [i, ax] = s.split(':').map(Number); const v = parseFloat(e.target.value) / 100; if (!(v > 0)) return;
+    sb.addEventListener('change', (e) => { const s = e.target.dataset && e.target.dataset.pscale; if (!s) return; const [i, ax] = s.split(':').map(Number); const v = parseFloat(e.target.value) / 100; if (!v || isNaN(v)) return; // negativ = spiegeln (wie Glyphs)
       setPartOpt(i, (P) => { const cur = P.raw.scale ? String(Array.isArray(P.raw.scale) ? P.raw.scale.join(',') : P.raw.scale).replace(/[{}()\s]/g, '').split(',').map(Number) : [1, 1]; cur[ax] = v; if (cur[0] === 1 && cur[1] === 1) delete P.raw.scale; else P.raw.scale = cur; }); });
   }
   // Kontextmenü am Punkt: Bauteile hinzufügen/entfernen
