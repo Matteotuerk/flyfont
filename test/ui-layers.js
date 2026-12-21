@@ -81,7 +81,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   await p.evaluate((t) => window.__ff.openText(t, 'Bracket.glyphs'), fs.readFileSync(D + 'BracketTestFont_v3.glyphs', 'utf8')); await sleep(300);
   await p.evaluate(() => window.__ff.openEdit(['x'], true)); await sleep(200);
   const br = await p.evaluate(() => [...document.querySelectorAll('#sidebar .lySub')].map((r) => r.textContent)); console.log('Bracket-Palette:', br.join(' | '));
-  ok(br.some((x) => /\[300\]/.test(x)) && br.some((x) => /\[600\]/.test(x)), 'Wechsel-Ebenen [300] und [600] sichtbar');
+  ok(br.some((x) => /\[300‹wg\]/.test(x)) && br.some((x) => /\[600‹wg\]/.test(x)), 'Wechsel-Ebenen [300‹wg] und [600‹wg] sichtbar');
   await p.screenshot({ path: '/tmp/ffshots/layers-2.png' });
   console.log(errs.join('\n') || 'keine Seitenfehler'); console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close();
 })();

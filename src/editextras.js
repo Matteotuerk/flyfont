@@ -124,13 +124,18 @@ evHooks.over.push((ctx, S) => {
 });
 function membersOf(side, grp) { return app.font.glyphs.filter((g) => (side === 'L' ? g.leftGroup : g.rightGroup) === grp).map((g) => g.name); }
 function drawGroups(ctx, act, v) {
-  const g = app.font.glyph(act.name); if (!g) return; const p = app.font.project; const sc = 0.4; let y0 = act.y + p.descender - 180;
-  for (const [side, grp, lbl] of [['L', g.leftGroup, 'Left group'], ['R', g.rightGroup, 'Right group']]) {
-    if (!grp) continue; const ms = membersOf(side, grp); let x = act.x;
-    const S0 = [v.ox + x * v.s, v.oy - y0 * v.s]; ctx.fillStyle = 'rgba(31,79,174,0.9)'; ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(lbl + ' @' + grp + ' (' + ms.length + ')', S0[0], S0[1] - (p.ascender * sc) * v.s - 2);
-    for (const n of ms) { const fp = app.font.flatPaths(n, app.master); const w = (app.font.layer(n, app.master) || { width: 500 }).width;
-      const T = (q) => [v.ox + (x + q[0] * sc) * v.s, v.oy - (y0 + q[1] * sc) * v.s]; ctx.beginPath(); for (const P of fp) tracePath(ctx, P, T); ctx.fillStyle = n === act.name ? 'rgba(47,111,223,0.8)' : 'rgba(90,100,120,0.55)'; ctx.fill('nonzero'); x += w * sc + 20; }
-    y0 -= (p.ascender - p.descender) * sc + 90; }
+  /* wie Glyphs: Mitglieder der Kerning-Gruppen im Hintergrund der aktiven Glyphe – linke Gruppe am linken Rand,
+     rechte Gruppe am rechten Rand ausgerichtet */
+  const g = app.font.glyph(act.name); if (!g) return; const p = app.font.project; const LA = app.font.layer(act.name, app.master); if (!LA) return;
+  ctx.save(); ctx.lineWidth = 1; let ly = 0;
+  for (const [side, grp, lbl, col] of [['L', g.leftGroup, 'Left group', 'rgba(47,111,223,0.45)'], ['R', g.rightGroup, 'Right group', 'rgba(26,158,117,0.5)']]) {
+    if (!grp) continue; const ms = membersOf(side, grp).filter((n) => n !== act.name);
+    for (const n of ms) { const fp = app.font.flatPaths(n, app.master); const w = (app.font.layer(n, app.master) || { width: 0 }).width;
+      const x = side === 'L' ? act.x : act.x + LA.width - w; const T = (q) => [v.ox + (x + q[0]) * v.s, v.oy - (act.y + q[1]) * v.s];
+      ctx.beginPath(); for (const P of fp) tracePath(ctx, P, T); ctx.strokeStyle = col; ctx.stroke(); }
+    const S0 = [v.ox + (side === 'L' ? act.x : act.x + LA.width) * v.s, v.oy - (act.y + p.ascender) * v.s - 14 - ly]; ctx.fillStyle = col.replace(/[\d.]+\)$/, '0.95)'); ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = side === 'L' ? 'left' : 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(lbl + ' @' + grp + ' (' + (ms.length + 1) + ')', S0[0], S0[1]); ly += 13; }
+  ctx.restore();
 }
 // horizontal line × outline: x positions where the line at height y crosses the paths
 function crossings(paths, y) {
