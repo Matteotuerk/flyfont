@@ -53,6 +53,34 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Export: Zwischen-Ebenen + VF
   const ex = await p.evaluate(async () => { try { const r = await window.__ff.exportFonts({ variable: true }); return r.warnings.filter((w) => /Higher-order/.test(w)).join('') + '|' + r.files.length; } catch (e) { return 'err ' + e.message; } });
   ok(/extra intermediate layer/.test(ex), 'Export legt Zwischen-Ebenen an: ' + ex);
+  // Komponenten: Adieresis (A + dieresis) folgt der HOI-Bahn von A; Glyphe mit Pfaden UND Komponente bekommt eigene Zwischen-Ebenen
+  const n2 = await p.evaluate((m0) => { const f = window.__ff.app.font; for (const L of Object.values(f.glyph('a').layers)) { if (L.meta && L.meta.kind === 'backup') continue; L.components.push({ ref: 'dieresis', pos: [40, 0] }); } f.rev = (f.rev || 0) + 1; window.__ff.changed('glyph');
+    const pt = f.layer('a', m0).paths[0].pts[0]; window.__ffHOI.setKind ? 0 : 0; return f.layer('a', m0).paths.length; }, M[0][0]);
+  await p.evaluate((m0, m1) => { const f = window.__ff.app.font; const A = f.layer('a', m0).paths[0].pts[0].a, B = f.layer('a', m1).paths[0].pts[0].a; f.layer('a', m0).paths[0].pts[0].nd = { hoi: { wght: { ip: [(A[0] + B[0]) / 2 + 50, (A[1] + B[1]) / 2] } } }; f.rev++; window.__ff.changed('glyph'); }, M[0][0], M[1][0]);
+  const vf = await p.evaluate(async () => { const r = await window.__ff.exportFonts({ variable: true }); const f = r.files.find((x) => /\.ttf$/.test(x.name) && /VF|Variable/i.test(x.name)) || r.files.find((x) => /\.ttf$/.test(x.name)); return { name: f.name, w: r.warnings.filter((w) => /intermediate/.test(w)).join(''), b64: btoa(Array.from(new Uint8Array(f.data), (c) => String.fromCharCode(c)).join('')) }; });
+  ok(/extra intermediate/.test(vf.w), 'Export mit Komponenten-Glyphe: ' + vf.w);
+  fs.writeFileSync('/tmp/hoi-vf.ttf', Buffer.from(vf.b64, 'base64'));
+  const { execFileSync } = require('child_process'); const mw = (M[0][1] + M[1][1]) / 2;
+  const py = execFileSync('python3', ['-c', `
+import sys,json
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+f=TTFont(sys.argv[1]); ax=f['fvar'].axes[0]; d=[float(x) for x in sys.argv[3].split(',')]
+nd=(float(sys.argv[2])-d[0])/(d[1]-d[0])
+seg=sorted((f['avar'].segments['wght'] if 'avar' in f else {0:0,1:1}).items())
+nu=next(a0+(nd-b0)*(a1-a0)/(b1-b0) for (a0,b0),(a1,b1) in zip(seg,seg[1:]) if b0<=nd<=b1)
+i=instantiateVariableFont(f,{'wght':ax.defaultValue+nu*(ax.maxValue-ax.defaultValue)}); gs=i.getGlyphSet()
+def pts(n):
+  p=DecomposingRecordingPen(gs); gs[n].draw(p); return [a for op,args in p.value for a in args]
+A=pts('A'); Ad=pts('Adieresis'); a=pts('a')
+print(json.dumps({'A':A,'inAd':all(x in Ad for x in A),'a':a,'n':len(a)}))
+`, '/tmp/hoi-vf.ttf', String(mw), M[0][1] + ',' + M[M.length - 1][1]]).toString();
+  const R = JSON.parse(py); const has = (L, q) => L.some((v) => Math.abs(v[0] - q[0]) < 1.5 && Math.abs(v[1] - q[1]) < 1.5);
+  const ipA = await p.evaluate((loc) => window.__ffHOI.interp('A', [loc]).layer.paths[0].pts[0].a, mw);
+  ok(R.inAd && has(R.A, ipA), 'VF in der Mitte: A folgt der Bahn (Vorschau ' + ipA.map(Math.round) + '), Adieresis enthält denselben Punkt');
+  const ipa = await p.evaluate((loc) => window.__ffHOI.interp('a', [loc]).layer.paths[0].pts[0].a, mw);
+  ok(R.n > 0 && has(R.a, ipa), 'Glyphe mit Pfad + Komponente folgt im VF der Bahn ' + ipa.map(Math.round));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

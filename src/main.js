@@ -3,7 +3,7 @@ import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
 import { drawColorGlyph } from './colorfont.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
-import { Font, clone, pathsBounds, kernValue } from './model.js';
+import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
@@ -34,7 +34,7 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
-import { fontPaletteHTML, transformFonts, initFontPal } from './fontpal.js';
+import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
 import { compAnchors, placeOn, isAutoAligned } from './compview.js';
@@ -191,12 +191,13 @@ window.addEventListener('ff-context', (e) => {
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
-  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
+  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
-  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : null;
+  const fontLC = d.where === 'font' && d.alt && gn.length; /* Handbuch B103: Alt+Rechtsklick in der Übersicht = Ebenenfarbe (aktueller Master) der gewählten Glyphen */
+  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : fontLC ? app.font.layer(gn[0], app.master) : null;
   if (LC) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
-    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(fontLC ? () => editFont('Layer Color', (f) => { for (const n of gn) { const L = f.glyph(n) && f.glyph(n).layers[app.master]; if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : () => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
       h += '<button data-fn="' + i + '" data-ctx-lcolor="' + (idx ?? '') + '" class="' + (cur === idx ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; });
     pop.insertAdjacentHTML('beforeend', h + '</div>'); }
   if (gn.length && !LC) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
@@ -790,7 +791,13 @@ async function deleteGlyphs() {
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()].filter(Boolean); if (!names.length) return;
   let dec = false; const used = app.font.glyphs.filter((g) => !names.includes(g.name) && Object.values(g.layers).some((L) => L.components.some((c) => names.includes(c.ref)))).map((g) => g.name);
   if (used.length) { const r = await dialog('Remove glyphs?', '<p>' + used.length + ' other glyph(s) use them as a component: <b>' + esc(used.slice(0, 8).join(', ')) + '</b>. Those components would be missing. “Decompose” turns them into outlines first.</p>', [{ label: 'Cancel' }, { label: 'Decompose', value: 'dec' }, { label: 'Remove anyway', primary: true, value: 'ok' }]); if (r !== 'ok' && r !== 'dec') return; dec = r === 'dec'; }
-  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); for (const n of names) f.removeGlyph(n); });
+  /* Handbuch B92: Metrik-Schlüssel anderer Glyphen, die auf die gelöschten verweisen, auflösen (Wert bleibt, Schlüssel fällt weg) */
+  const refRe = new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.])');
+  const keyHit = (K) => K && Object.values(K).some((v) => typeof v === 'string' && refRe.test(v.replace(/^=+\|?/, ' ')));
+  const keyUsers = app.font.glyphs.filter((g) => !names.includes(g.name) && (keyHit(g.keys) || Object.values(g.layers).some((L) => keyHit(L.keys)))).map((g) => g.name);
+  let resolve = false; if (keyUsers.length) { const r = await dialog('Linked metrics keys', '<p>' + keyUsers.length + ' glyph(s) use the removed glyph(s) in a metrics key: <b>' + esc(keyUsers.slice(0, 8).join(', ')) + '</b>. “Resolve Keys” keeps their current values and removes those keys.</p>', [{ label: 'Cancel' }, { label: 'Keep Keys', value: 'keep' }, { label: 'Resolve Keys', primary: true, value: 'res' }]); if (r !== 'keep' && r !== 'res') return; resolve = r === 'res'; }
+  const dropKeys = (K) => { if (!K) return; for (const k of Object.keys(K)) if (typeof K[k] === 'string' && refRe.test(K[k].replace(/^=+\|?/, ' '))) delete K[k]; };
+  editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); if (resolve) for (const n of keyUsers) { const g = f.glyph(n); if (!g) continue; dropKeys(g.keys); for (const L of Object.values(g.layers)) dropKeys(L.keys); } for (const n of names) f.removeGlyph(n); });
   app.fontSel.clear(); toast(names.length + ' glyph(s) removed. Ctrl+Z brings them back.', 'ok');
 }
 function stepGlyph(d, filtered) {
@@ -955,7 +962,7 @@ function registerCommands() {
   cmd('autoAnchors', 'Glyph', 'Set Anchors', 'Ctrl+U', autoAnchors, { enabled: E });
   cmd('resetAnchors', 'Glyph', 'Reset Anchors', 'Ctrl+Shift+U', resetAnchors, { enabled: E });
   cmd('renameGlyph', 'Glyph', 'Rename Glyph…', 'F2', renameDlg, { enabled: () => (isFont() ? app.fontSel.size === 1 : hasGlyph()) });
-  cmd('toggleExport', 'Glyph', 'Export On/Off', '', () => { const ns = isFont() ? [...app.fontSel] : [activeGlyphName()]; editFont('Export On/Off', (f) => { for (const n of ns) { const g = f.glyph(n); if (g) g.export = g.export === false ? undefined : false; } }); }, { enabled: G });
+  cmd('toggleExport', 'Glyph', 'Export On/Off', '', () => { const ns = isFont() ? [...app.fontSel] : [activeGlyphName()]; editFont('Export On/Off', (f) => { for (const n of ns) { const g = f.glyph(n); if (g) setExported(g, !isExported(g)); } }); }, { enabled: G });
   cmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => { const s = [...app.fontSel].map((n) => '/' + n).join(''); navigator.clipboard && navigator.clipboard.writeText(s); toast('Copied: ' + s.slice(0, 60), 'ok'); }, { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('addAnchor', 'Glyph', 'Add Anchor…', '', addAnchorDlg, { enabled: E });
   cmd('realignComps', 'Glyph', 'Realign Components to Anchors', 'Ctrl+Alt+Shift+A', () => realignComponents(null), { syn: 'anchors accents follow' });
@@ -1251,9 +1258,11 @@ function updateGlyphInfo() {
   editFont('Update Glyph Info', (f) => { for (const nm of names) { const g = f.glyph(nm); const info = GW.glyphInfo(nm) || {}; const u = info.unicode != null ? info.unicode : null; if (u !== g.unicode) { g.unicode = u; n++; } } });
   toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
 }
+/* Handbuch D55: aktueller Master; Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master (neue Glyphen immer alle Master) */
 function createComposite() {
+  const allM = takeMenuAlt() || !!app.settings.allMasters;
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set(); let none = 0;
-  editFont('Create Composite', (f) => { for (const nm of names) { const r = buildComposite(f, nm); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
+  editFont('Create Composite', (f) => { for (const nm of names) { const g0 = f.glyph(nm); const fresh = !g0 || f.masters.every((m) => !g0.layers[m] || (!g0.layers[m].paths.length && !g0.layers[m].components.length)); const r = buildComposite(f, nm, allM || fresh ? null : [app.master]); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
   toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
 }
 // Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
@@ -1511,7 +1520,7 @@ function bind() {
     const d = e.target.dataset && e.target.dataset.dim;
     if (d) { const v = e.target.value.trim(); editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v); }); changed('font'); renderSidebar(); return; }
     if (e.target.id === 'tOriginY') { app.settings.tOriginY = e.target.value || ''; if (!app.settings.tOriginY) delete app.settings.tOriginY; saveSettings(); renderSidebar(); return; }
-    if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(0, Math.min(150, v)); if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
+    if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
   $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });

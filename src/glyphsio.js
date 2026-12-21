@@ -232,7 +232,7 @@ export function buildGlyphsText(font) {
     if (!gd) { // Glyphe fehlt im Engine-Dokument: selbst anlegen
       gd = { glyphname: g.name, layers: ids.map((id) => ({ layerId: id, width: 600 })) };
       if (g.unicode != null) gd.unicode = g.unicode;
-      if (g.export === false) gd.export = 0;
+      if (g.export === false) gd.export = 0; else if (g.export === true) gd.export = 1;
       if (g.leftGroup) gd.kernLeft = g.leftGroup; if (g.rightGroup) gd.kernRight = g.rightGroup;
     }
     out.push(gd);

@@ -44,6 +44,7 @@ const BATCH = {
 // ---- Handbuch B130/D11: Update Metrics wirkt auf die gewählten Glyphen (Übersicht) bzw. die aktive Glyphe, im aktuellen Master;
 // Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master ----
 let menuAlt = false;
+export function takeMenuAlt() { const a = menuAlt; menuAlt = false; return a; }
 export function updateMetricsFor(names, allM) {
   let n = 0; const ms = allM ? app.font.masters : [app.master];
   editFont('Update Metrics', (f) => { for (const m of ms) for (const nm of names) { if (!f.glyph(nm)) continue; for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
@@ -54,7 +55,7 @@ function wrapUpdateMetrics() {
   const names = () => { if (isFont()) return sel(); const t = curTab(); const nm = t && t.text ? t.text[t.active] : null; return nm && app.font.glyph(nm) ? [nm] : []; };
   c.enabled = () => (isFont() ? sel().length > 0 : !en0 || en0());
   c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
-  for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; }, true); }
+  for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; setTimeout(() => { menuAlt = false; }, 50); }, true); }
 }
 export function initFontPal() {
   wrapUpdateMetrics();

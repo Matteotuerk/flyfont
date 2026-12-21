@@ -28,11 +28,13 @@ export function recipeOf(f, name) {
   });
 }
 // Baut die Glyphe in allen Mastern aus Komponenten. Gibt fehlende Teile zurück ([] = gebaut), null = kein Rezept
-export function buildComposite(f, name) {
-  const rec = recipeOf(f, name); if (!rec) return null;
+export function buildComposite(f, name, masters) {
+  const rec0 = recipeOf(f, name); if (!rec0) return null;
+  /* wie Glyphs: fehlt das Kombinationszeichen (dieresiscomb), das alte Akzentzeichen (dieresis) nehmen */
+  const rec = rec0.map((r) => (f.glyph(r) ? r : /comb(\.|$)/.test(r) && f.glyph(r.replace(/comb(?=\.|$)/, '')) ? r.replace(/comb(?=\.|$)/, '') : r));
   const miss = rec.filter((r) => !f.glyph(r)); if (miss.length) return miss;
   const info = GW.glyphInfo(name) || {}; const liga = info.subCategory === 'Ligature';
-  for (const m of f.masters) {
+  for (const m of masters || f.masters) {
     const L = f.layer(name, m); L.paths = []; L.components = []; let x0 = 0;
     rec.forEach((ref, k) => {
       let x = 0, y = 0, placed = k === 0; const C = f.layer(ref, m);
