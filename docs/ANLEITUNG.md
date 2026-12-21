@@ -125,6 +125,11 @@ E33. **UFO:** File › Export › Reiter UFO › Next: eine .ufoz (bei mehreren 
 E34. **File › Import › Features…:** eine .fea-Datei wählen. Der Dialog zeigt Features/Klassen; „Add to the existing code“ ersetzt gleichnamige Features, „Replace all“ nimmt nur die Datei. Strg+Z macht es rückgängig.
 E35. **.glyphspackage:** File › Save As… › Glyphs Package wählen, Ordner aussuchen: Es entsteht Name.glyphspackage mit einer Datei pro Glyphe. Ändern, Strg+S schreibt zurück ins Paket. Öffnen über File › Import › UFO or Glyphs Package Folder… oder Ordner ins Fenster ziehen.
 E36. **Production Names:** Glyphe `Ge-cy` (U+0413) anlegen und exportieren: In der Datei heißt sie uni0413. In der Glyph-Info unten links › More › Production einen eigenen Namen eintragen – der gilt dann. Parameter „Don't use Production Names“ behält die lesbaren Namen.
+E37. **Schriftinfo › Font › Other Names and Translations:** „+“ › Copyrights: eine Zeile für eine weitere Sprache erscheint (z. B. German wählen, Text eintragen). Ebenso Trademarks, Descriptions, License URL. Beim Export stehen sie in der Schriftdatei (auch die deutsche Fassung). Exports › Instanz: Weight Class als Zahl, z. B. 350.
+E38. **Weitere Metriken:** Schriftinfo › Masters › Other Metrics › „+“: Name „Accent Top“, Position 720 → in der Edit-Ansicht erscheint eine zusätzliche Linie (Punkte rasten daran ein). Typ x-Height mit Filter `case == 3` und eigenem Wert: Bei Kapitälchen (a.sc) zeigt die x-Höhe diesen Wert.
+E39. **Metriken austauschen:** File › Export › Reiter Metrics: Metrics-Datei oder AFM des aktuellen Masters. File › Import › Metrics…: AFM/Metrics-Datei/.glyphs/UFO wählen, Kerning, Gruppen, Metriken (vier AFM-Arten) ankreuzen.
+E40. **Schriftsammlung:** Eine .ttc-Datei öffnen: Ductus fragt, welche Schrift daraus geöffnet werden soll.
+E41. **Features › Prefix „Languagesystems auto“:** Glyphe i.loclTRK anlegen, Schriftinfo › Features: links unter Prefix steht Languagesystems (auto) mit den Zeilen für Türkisch usw.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 

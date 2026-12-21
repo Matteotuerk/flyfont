@@ -149,7 +149,7 @@ export function initOverviewExtras() {
     if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }
     customMatchers.set('metricsync', (g) => { const s = metricState(g); return s === 'stale' || s === 'orphan'; }); }
   // Master-Parameter und Number Values einer Ein-Master-Datei an den Master hängen (Schriftinfo zeigt sie dort)
-  const migrate = () => { const p = app.font && app.font.project; if (!p || !p.masters) return; for (const m of p.masters) { const cp = (p.masterParams || {})[m.name]; if (cp && !m.customParams) m.customParams = cp; const nv = (p.masterNumberValues || {})[m.name]; if (nv && !m.numberValues) m.numberValues = nv; } delete p.masterParams; delete p.masterNumberValues; };
+  const migrate = () => { const p = app.font && app.font.project; if (!p || !p.masters) return; for (const m of p.masters) { const cp = (p.masterParams || {})[m.name]; if (cp && !m.customParams) m.customParams = cp; const nv = (p.masterNumberValues || {})[m.name]; if (nv && !m.numberValues) m.numberValues = nv; const ev = (p.masterExtraMetricValues || {})[m.name]; if (ev && !m.extraMetricValues) m.extraMetricValues = ev; } delete p.masterParams; delete p.masterNumberValues; delete p.masterExtraMetricValues; };
   migrate(); window.addEventListener('ff-fontloaded', migrate);
   window.__ffov = { copyGlyphs, pasteGlyphs, copyNamesAs, setTags, tagsOf, filterMatch, metricState };
 }

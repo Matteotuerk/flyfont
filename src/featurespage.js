@@ -21,6 +21,13 @@ export function autoInfo(p) {
   const names = app.font.glyphs.filter((g) => g.export !== false).map((g) => g.name);
   try { return GW.autoFeaCode(names, '') || { tags: [], rules: {} }; } catch (e) { return { tags: [], rules: {}, err: e.message }; }
 }
+// Sprachsysteme wie beim Export (engine/fontbuilder.js): DFLT + latn, dazu die Schriften der automatischen Regeln
+export function autoLangsys(a) {
+  const L = ['languagesystem DFLT dflt;']; const ls = (a && a.langsys) || []; if (!ls.length) return L;
+  L.push('languagesystem latn dflt;');
+  for (const [sc, lang] of ls) { const d = 'languagesystem ' + sc + ' dflt;'; if (!L.includes(d)) L.push(d); if (lang && lang !== 'dflt') { const x = 'languagesystem ' + sc + ' ' + lang + ';'; if (!L.includes(x)) L.push(x); } }
+  return L;
+}
 const autoBody = (a, t) => (a.rules && a.rules[t] ? a.rules[t].join('\n') : '');
 const indent = (s) => s.split('\n').map((l) => (l ? '    ' + l : l)).join('\n');
 
@@ -36,11 +43,17 @@ export function featuresPage(p, chk) {
     return '<button data-fea-line="' + f.line + '" title="' + esc(feaName(f.tag)) + '"><b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
       (can ? '<label class="feaTog" title="Generate automatically: Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
   const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em></button>').join('');
-  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+  /* automatischer Präfix „Languagesystems“ wie in Glyphs: solange der eigene Code keine languagesystem-Zeilen hat */
+  const lsAuto = p.autoFeatures !== false && !/^\s*languagesystem\b/m.test(code) ? autoLangsys(a) : null;
+  const lsItem = lsAuto ? '<button data-fea-sel="__ls" class="feaGen' + (fea.sel === '__ls' ? ' on' : '') + '" title="Generated automatically from the scripts of your glyphs"><b>Languagesystems <i class="feaA">auto</i></b><em>' + lsAuto.length + ' line(s)</em></button>' : '';
+  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
     grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
     grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
     '<div class="fiSideBar"><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
   let main = '<div class="fiMain">' + chk('autoFeatures', p.autoFeatures !== false, 'Generate features automatically', 'liga, smcp, frac, locl, ss01 … are written from the glyph names on export') ;
+  if (fea.sel === '__ls' && lsAuto) {
+    main += '<div class="feaGenBox"><div class="feaGenHead"><b>Languagesystems</b> <span class="muted">automatic prefix</span></div><pre class="feaGenCode">' + esc(lsAuto.join('\n')) + '</pre><div class="hint">Written on export from the scripts of your glyphs (e.g. locl for Turkish). Put your own languagesystem lines into the code to replace them.</div></div>';
+  }
   if (fea.sel && autoOnly.includes(fea.sel)) {
     main += '<div class="feaGenBox"><div class="feaGenHead"><b>' + esc(fea.sel) + '</b> <span class="muted">' + esc(feaName(fea.sel)) + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="feaGenOn" checked> Generate automatically</label><button class="pbtn" data-fea-back>Back to code</button></div>' +
       '<pre class="feaGenCode">' + esc(autoBody(a, fea.sel)) + '</pre><div class="hint">This code is written from the glyph names every time you export. Turn off “Generate automatically” to copy it into your own code and change it.</div></div>';
@@ -49,7 +62,7 @@ export function featuresPage(p, chk) {
   if (fea.pick === 'addCls') main += addClsBox();
   if (fea.pick === 'tokens') main += tokensBox();
   if (fea.pick === 'ckern') main += ckernBox();
-  main += '<div class="feaWrap"' + (fea.sel && autoOnly.includes(fea.sel) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(code) + '</textarea></div>';
+  main += '<div class="feaWrap"' + ((fea.sel && autoOnly.includes(fea.sel)) || (fea.sel === '__ls' && lsAuto) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(code) + '</textarea></div>';
   // Benannte Stylistic Sets
   const ss = [...new Set([...(a.tags || []), ...uf.map((f) => f.tag)].filter((t) => /^ss\d\d$/.test(t)))].sort();
   if (ss.length) main += '<div class="feaSS"><div class="fiGrpT">Stylistic Set Names</div>' + ss.map((t) => '<label class="fi"><span>' + t + '</span><input data-ssname="' + t + '" value="' + esc((p.ssNames || {})[t] || '') + '" placeholder="e.g. Single-storey a" spellcheck="false"></label>').join('') + '<div class="hint">Apps show these names in their OpenType menus (name table, featureNames).</div></div>';

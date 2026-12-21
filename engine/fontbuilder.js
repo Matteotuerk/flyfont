@@ -794,6 +794,7 @@ const SUFFIX_FEATURES = {
   sc: 'smcp', smcp: 'smcp', c2sc: 'c2sc', case: 'case', osf: 'onum', onum: 'onum', lf: 'lnum', lnum: 'lnum',
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
   zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi', isol: 'isol',
+  med2: 'med2', fin2: 'fin2', fin3: 'fin3', unic: 'unic', /* Syrisch (Alaph-Formen), Unicase */
 };
 export function autoFeatures(names) {
   const has = new Set(names);
@@ -844,7 +845,7 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
 export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
@@ -884,6 +885,7 @@ export function autoFeaCode(names, userCode, skipTags) {
   const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
   if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
+  if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
   const altsOf = {};
   for (const f in af.singles) for (const [a, b] of af.singles[f]) { const k = a.includes('.') && has.has(a.split('.')[0]) ? a.split('.')[0] : a; (altsOf[k] = altsOf[k] || new Set()).add(b); }
