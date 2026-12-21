@@ -21,6 +21,7 @@ export function recipeOf(f, name) {
     if (k > 0) {
       if (CARON_ALT.has(name) && /^caroncomb$/.test(ref) && f.glyph('caroncomb.alt')) ref = 'caroncomb.alt';
       else if (isUpper && f.glyph(ref + '.case')) ref = ref + '.case';
+      else if (/^(i|j|idotless|jdotless|dotlessi|dotlessj)$/.test(rec[0]) && (f.glyph(ref + '.i') || f.glyph(ref + '.narrow'))) ref = f.glyph(ref + '.i') ? ref + '.i' : ref + '.narrow'; // wie Glyphs: schmale Akzente über i/j
     }
     if (k === 0 && suffix && f.glyph(ref + suffix)) ref = ref + suffix; // a.sc -> aacute.sc nimmt a.sc
     return ref;

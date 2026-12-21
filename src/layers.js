@@ -119,6 +119,18 @@ export async function addIntermediateLayer(locs) {
 // Wechsel-Ebene (Bracket): ab welchem Achsenwert die andere Form gilt
 export async function addAlternateLayer(range) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); const ax = axesOf()[0];
+  if (!range && axesOf().length > 1) { // mehrere Achsen: Bereich je Achse (leer = ohne Grenze), Schlüssel „Master [wght 600‹; wdth ‹80]“
+    const ml = masterLocs(masterObj(app.master)); const AX = axesOf();
+    const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside a region of the design space. Fill in only the axes that matter; empty = no limit.</p>' +
+      AX.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' from</span><input data-brmin="' + i + '" value="' + (i === 0 ? fmtN(ml[0]) : '') + '" style="width:70px"> up to <input data-brmax="' + i + '" value="" style="width:70px"></label>').join('');
+    const r = await dialog('Add Alternate Layer', body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+    const rules = AX.map((a, i) => [a, document.querySelector('[data-brmin="' + i + '"]').value.trim(), document.querySelector('[data-brmax="' + i + '"]').value.trim()]).filter((x) => x[1] !== '' || x[2] !== '');
+    if (!rules.length || rules.some((x) => (x[1] !== '' && isNaN(+x[1])) || (x[2] !== '' && isNaN(+x[2])))) { toast('Enter numbers for at least one axis.', 'warn'); return; }
+    const key = app.master + ' [' + rules.map(([a, lo, hi]) => (a.tag || 'wght').trim() + ' ' + (lo !== '' ? fmtN(+lo) : '') + (hi !== '' ? '‹' + fmtN(+hi) : '')).join('; ') + ']';
+    if (g.layers[key]) { selectLayer(key); return; }
+    change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
+    selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added.', 'ok', 4000); return;
+  }
   if (!range) {
     const ml = masterLocs(masterObj(app.master))[0];
     const body = '<p class="dlgHint">An alternate layer replaces the “' + esc(app.master) + '” drawing inside an axis range – for example a “$” without the bar through it in heavy weights. Leave a field empty for “no limit”.</p>' +
@@ -261,7 +273,10 @@ export function showAllMasters() {
   const src = t.text.length ? t.text : [];
   // nur die Glyphen der aktuellen Zeile bzw. alle, wenn sie kurz ist
   let a = t.active; const actName = src[a];
-  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
+  // wie Glyphs: nach den Mastern auch die Zwischen- und Wechsel-Ebenen der Glyphe
+  const extraKeys = (n) => { const g = app.font.glyph(n); if (!g) return []; const ks = Object.keys(g.layers).filter((k) => !isMasterKey(k) && g.layers[k].meta && (g.layers[k].meta.kind === 'brace' || g.layers[k].meta.kind === 'bracket'));
+    const br = ks.filter((k) => g.layers[k].meta.kind === 'brace').sort((x, y) => (layerLoc(g, x)[0] || 0) - (layerLoc(g, y)[0] || 0)); return br.concat(ks.filter((k) => g.layers[k].meta.kind === 'bracket').sort()); };
+  src.forEach((n, i) => { if (n === '\n') { text.push(n); keys.push(null); return; } for (const m of ms.concat(extraKeys(n))) { if (i === a && m === app.master) a = text.length; text.push(n); keys.push(m); } });
   t.text = text; t.keys = keys; t.allMasters = true; t.active = a; t.cursor = Math.min(text.length, a + 1);
   changed('text'); toast('Showing “' + (actName || '') + '” and the rest of the line in all ' + ms.length + ' masters. Choose the command again to go back.', 'info', 3500);
 }

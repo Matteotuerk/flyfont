@@ -61,6 +61,7 @@ const CP = [
   { n: 'Export kern Table', d: 'Also write an old-style kern table (for very old apps).', t: 'bool' },
   { n: 'Variable Font Family Name', d: 'Family name used only for the variable font export.', t: 'str' },
   { n: 'Variable Font File Name', d: 'File name used only for the variable font export.', t: 'str' },
+  { n: 'Disable Masters', d: 'Leaves these masters out of this variable font (smaller design space). Master names, comma separated.', t: 'str' },
   { n: 'Feature for Feature Variations', d: 'Feature tag that carries alternate glyphs of bracket layers (default rvrn).', t: 'str' },
   { n: 'Filter', d: 'Runs a filter on every glyph during export.', t: 'str' },
   { n: 'PreFilter', d: 'Runs a filter before overlaps are removed during export.', t: 'str' },
