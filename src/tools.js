@@ -171,7 +171,7 @@ export function toolMove(e, p) {
     if (e.shiftKey) { const m = len(sub(p, D.c)) / (len(sub(D.start, D.c)) || 1); sx = sy = m; } D.sx = sx; D.sy = sy;
     transformFrom(L, D.orig, (q) => [D.c[0] + (q[0] - D.c[0]) * sx, D.c[1] + (q[1] - D.c[1]) * sy]); changed('layer'); return true;
   }
-  if (D.kind === 'knife' || D.kind === 'measure') { D.b = e.shiftKey ? constrain(D.a, p) : p; changed('view'); return true; }
+  if (D.kind === 'knife' || D.kind === 'measure') { D.b = e.shiftKey ? (D.kind === 'measure' ? (Math.abs(p[0] - D.a[0]) >= Math.abs(p[1] - D.a[1]) ? [p[0], D.a[1]] : [D.a[0], p[1]]) : constrain(D.a, p)) : p; /* Messen wie Glyphs: Umschalt = waagrecht/senkrecht */ changed('view'); return true; }
   return false;
 }
 function constrain(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [a[0] + Math.cos(ang) * l, a[1] + Math.sin(ang) * l]; }

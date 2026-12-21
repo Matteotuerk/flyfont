@@ -1093,6 +1093,7 @@ function registerCommands() {
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('openGlyphNewTab', 'Glyph', 'Open in New Tab', 'Ctrl+Enter', () => openSelected(true), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('tool_lasso', 'Tool', 'Lasso Select (Shift+V switches between rectangle and lasso)', 'Shift+V', () => { app.settings.lasso = app.tool === 'select' ? !app.settings.lasso : true; setTool('select'); toast(app.settings.lasso ? 'Lasso selection' : 'Rectangle selection'); }, { enabled: () => isEdit(), tool: true });
+  cmd('shapeToggle', 'Tool', 'Primitives: Rectangle ↔ Oval', 'Shift+F', () => { app.settings.shapeKind = app.settings.shapeKind === 'oval' ? 'rect' : 'oval'; saveSettings(); setTool('shape'); renderTools && renderTools(); toast(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', 'info', 900); }, { enabled: isEdit, tool: true }); /* wie Glyphs: Umschalt+F wechselt die Grundform */
   for (const t of TOOLS) cmd('tool_' + t.id, 'Tool', typeof t.label === 'function' ? t.label() : t.label, t.key, () => setTool(t.id), { enabled: () => isEdit() || t.id === 'text', tool: true });
   // Help
   cmd('shortcuts', 'Help', 'Keyboard Shortcuts', 'F1', showShortcuts);
