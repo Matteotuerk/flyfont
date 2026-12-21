@@ -69,8 +69,34 @@ export async function openCompare(otherFont, label) {
   const db = document.getElementById('dlgBody'); db.addEventListener('change', onChange); db.addEventListener('click', onClick); document.getElementById('dialog').classList.add('cfWide');
   await pr; db.removeEventListener('change', onChange); db.removeEventListener('click', onClick); document.getElementById('dialog').classList.remove('cfWide');
 }
+// Edit › Compare Family… (Handbuch E77): eine Spalte je Master jeder Schrift der Familie (diese + weitere Dateien),
+// Zeile je Glyphe, Suche nach Namen, „nur mit Unterschied“ (fehlt irgendwo / andere Komponenten-Struktur), Anheften nach oben.
+export async function openCompareFamily(extra = [], labels = []) {
+  if (!app.font) return; const fonts = [{ F: app.font, label: 'This font' }].concat(extra.map((F, i) => ({ F, label: labels[i] || 'Font ' + (i + 2) })));
+  let q = '', onlyDiff = false; const pinned = [];
+  const cols = () => fonts.flatMap((x, fi) => x.F.masters.map((m) => ({ fi, F: x.F, m, label: x.label })));
+  const names = () => { const seen = new Set(), out = []; for (const x of fonts) for (const g of x.F.glyphs) if (!seen.has(g.name)) { seen.add(g.name); out.push(g.name); } return out; };
+  const differs = (n) => { const st = fonts.map((x) => { const g = x.F.glyph(n); if (!g) return 'missing'; const L = g.layers[x.F.masters[0]] || {}; return (L.paths || []).length + '/' + (L.components || []).map((c) => c.ref).join(','); }); return new Set(st).size > 1; };
+  const body = () => {
+    const C = cols(); let list = names().filter((n) => !q || n.toLowerCase().includes(q.toLowerCase())); if (onlyDiff) list = list.filter(differs);
+    list = pinned.filter((n) => list.includes(n)).concat(list.filter((n) => !pinned.includes(n)));
+    const head = '<div class="cfmRow cfmHead"><span></span>' + C.map((c) => '<span class="cfmCol" title="' + esc(c.label + ' · ' + c.m) + '"><b>' + esc(c.label) + '</b><em>' + esc(c.m) + '</em></span>').join('') + '</div>';
+    const row = (n) => '<div class="cfmRow' + (pinned.includes(n) ? ' pin' : '') + '" data-cfmrow="' + esc(n) + '"><span class="cfmName"><button class="pbtn cfmPin" type="button" data-cfmpin="' + esc(n) + '" title="' + (pinned.includes(n) ? 'Unpin' : 'Pin to the top') + '">' + (pinned.includes(n) ? '★' : '☆') + '</button>' + esc(n) + '</span>' +
+      C.map((c) => { const g = c.F.glyph(n); return '<span class="cfmCell' + (g ? '' : ' miss') + '">' + (g ? svgOf(c.F, n, c.m, 48) + '<i>' + Math.round(+(g.layers[c.m] || {}).width || 0) + '</i>' : 'missing') + '</span>'; }).join('') + '</div>';
+    return '<div class="cfHead"><input id="cfmQ" placeholder="Search glyph names…" value="' + esc(q) + '" spellcheck="false"><label class="chk"><input type="checkbox" id="cfmD"' + (onlyDiff ? ' checked' : '') + '> Only glyphs that differ</label><button class="pbtn" type="button" data-cfmadd>Add Font…</button></div>' +
+      '<p class="dlgHint">' + list.length + ' glyph(s) · ' + C.length + ' column(s). Pinned glyphs stay on top.</p><div class="cfmList">' + head + list.slice(0, 200).map(row).join('') + (list.length > 200 ? '<p class="dlgHint">… and ' + (list.length - 200) + ' more – narrow the search.</p>' : '') + '</div>';
+  };
+  const rerender = (keepFocus) => { const el = document.getElementById('dlgBody'); if (!el) return; el.innerHTML = body(); if (keepFocus) { const i = el.querySelector('#cfmQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
+  const onInput = (e) => { if (e.target.id === 'cfmQ') { q = e.target.value; rerender(true); } else if (e.target.id === 'cfmD') { onlyDiff = e.target.checked; rerender(); } };
+  const onClick = async (e) => { const pb = e.target.closest('[data-cfmpin]'); if (pb) { const n = pb.dataset.cfmpin; const i = pinned.indexOf(n); if (i >= 0) pinned.splice(i, 1); else pinned.push(n); rerender(); return; }
+    if (e.target.closest('[data-cfmadd]')) { const f = await pickFile(); if (!f) return; try { fonts.push({ F: await loadOther(f), label: f.name.replace(/\.[^.]+$/, '') }); rerender(); } catch (err) { toast('Could not read “' + f.name + '”: ' + err.message, 'err'); } } };
+  const pr = dialog('Compare Family', body(), [{ label: 'Close', primary: true, value: null }]);
+  const db = document.getElementById('dlgBody'); db.addEventListener('input', onInput); db.addEventListener('click', onClick); document.getElementById('dialog').classList.add('cfWide');
+  await pr; db.removeEventListener('input', onInput); db.removeEventListener('click', onClick); document.getElementById('dialog').classList.remove('cfWide');
+}
 export function initCompareFonts() {
-  window.__ffCF = { compareFonts, useRight, openCompare, loadText: (t, n) => loadFontFromText(t, n) };
+  window.__ffCF = { compareFonts, useRight, openCompare, openCompareFamily, loadText: (t, n) => loadFontFromText(t, n) };
+  { const c = cmdById.get('compareFamily'); const run = () => openCompareFamily(); if (c) { c.run = run; c.enabled = () => !!app.font; delete c.todo; delete c.disabledMsg; c.syn = 'compare family fonts columns roman italic consistency'; } }
   const c = cmdById.get('compareFonts'); const run = () => openCompare();
   if (c) { c.run = run; c.enabled = () => !!app.font; delete c.todo; delete c.disabledMsg; } else cmd('compareFonts', 'Edit', 'Compare Fonts…', '', run);
   const c2 = cmdById.get('compareFonts'); if (c2) c2.syn = 'compare fonts diff other file master use right left';

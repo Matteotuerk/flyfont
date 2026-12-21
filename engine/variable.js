@@ -2,7 +2,7 @@
 import { preprocessFea, applyConditions } from './feapre.js';
 import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuilder.js';
 import { normalizeName } from './names.js';
-import { VariationModel, locsOf } from './varmodel.js';
+import { VariationModel, locsOf, virtualMasters } from './varmodel.js';
 import { buildCFF2 } from './cff2.js';
 
 class W {
@@ -116,6 +116,25 @@ function packDeltas(ds) {
 }
 
 // ---- name-Tabelle erweitern ----
+// STAT-Achsenwerte wie Glyphs: je Achse und Wert ein Name aus den Instanznamen (das Wort, das alle Instanzen mit diesem
+// Wert gemeinsam haben); Instanz-Parameter „Style Name as STAT entry“ (Achsen-Tag) nimmt den ganzen Stilnamen,
+// „Elidable STAT Axis Value Name“ (Achsen-Tag) macht den Eintrag weglassbar. Standard-Wert namens Regular/Normal ist weglassbar.
+export function statAxisValues(insts, iLocs, tags, defL, multi) {
+  const out = []; const T = tags.map((t) => t.trim());
+  const words = (n) => String(n || '').split(/\s+/).filter(Boolean);
+  for (let a = 0; a < T.length; a++) {
+    const byVal = new Map(); insts.forEach((it, k) => { const v = iLocs[k][a]; if (!byVal.has(v)) byVal.set(v, []); byVal.get(v).push(it); });
+    if (!multi) { insts.forEach((it, k) => out.push({ axis: 0, value: iLocs[k][0], name: it.name, elidable: (iLocs[k][0] === defL[0] && /regular|normal/i.test(it.name)) || (it.statElidable && it.statElidable.trim() === T[0]) })); continue; }
+    for (const [v, its] of byVal) {
+      const forced = its.find((it) => it.statEntry && it.statEntry.trim() === T[a]); let name = forced ? forced.name : null;
+      if (!name) { const common = words(its[0].name).filter((w) => its.every((it) => words(it.name).includes(w))); const others = insts.filter((it) => !its.includes(it)); const own = common.filter((w) => !others.every((it) => words(it.name).includes(w))); name = own.join(' ') || (v === defL[a] ? 'Regular' : null); }
+      if (!name) continue;
+      const el = (v === defL[a] && /^(regular|normal)$/i.test(name)) || its.some((it) => it.statElidable && it.statElidable.trim() === T[a]);
+      out.push({ axis: a, value: v, name, elidable: el });
+    }
+  }
+  return out;
+}
 function addNames(nameTable, strings) {
   const dv = new DataView(nameTable.buffer, nameTable.byteOffset, nameTable.byteLength);
   const count = dv.getUint16(2), strOff = dv.getUint16(4);
@@ -207,7 +226,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   let defL = null; defL = pad(multi ? locsOf(def) : [+def.loc]);
   const mLocs = masters.map((m) => pad(multi ? locsOf(m) : [+m.loc]));
   // Achsenbereich: Master und Brace-Ebenen (wie in Glyphs dürfen Brace-Ebenen außerhalb der Master liegen)
-  const allLocs = mLocs.concat(rawGlyphs.flatMap((r) => specialLayersOf(r).braces.map((b) => pad(b.locs || [b.loc]))));
+  const allLocs = mLocs.concat(rawGlyphs.flatMap((r) => specialLayersOf(r).braces.map((b) => pad(b.locs || [b.loc]))), virtualMasters(project).map((v) => pad(multi ? v.locs : [v.locs[0]])));
   const mins = defL.map((_, a) => Math.min(...allLocs.map((l) => l[a]))), maxs = defL.map((_, a) => Math.max(...allLocs.map((l) => l[a])));
   const nrmA = (a, v) => (v === Infinity ? 1 : v === -Infinity ? -1 : (() => { v = Math.max(mins[a], Math.min(maxs[a], v)); const d = defL[a]; return v === d ? 0 : v < d ? (v - d) / ((d - mins[a]) || 1) : (v - d) / ((maxs[a] - d) || 1); })());
   const nrmL = (l) => { const o = {}; l.forEach((v, a) => { const n = nrmA(a, v); if (n) o[a] = Math.round(n * 16384) / 16384; }); return o; };
@@ -254,9 +273,10 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const rawAll = altRaws.length ? rawGlyphs.concat(altRaws) : rawGlyphs;
   const p2 = { ...project, glyphSettings: gsOut, colorFont: false, addExtremes: false };
   const tagIdx = (t) => axesP.findIndex((a) => (a.tag || 'wght').trim() === String(t).trim());
+  const fvTag = (() => { const c = (project.customParams || []).find((x) => x && x.name === 'Feature for Feature Variations' && !x.disabled); const t = c && String(c.value || '').trim(); return t && /^[A-Za-z0-9 ]{1,4}$/.test(t) ? t.padEnd(4, ' ').slice(0, 4).trim() : 'rvrn'; })();
   const featureVariations = [...fvByRange.values()].map((r) => ({
     conds: r.b.rules && multi ? r.b.rules.map((x) => ({ axis: tagIdx(x.tag), min: nrmA(Math.max(0, tagIdx(x.tag)), x.min), max: nrmA(Math.max(0, tagIdx(x.tag)), x.max) })).filter((c) => c.axis >= 0) : [{ axis: 0, min: nrmA(0, r.b.min), max: nrmA(0, r.b.max) }],
-    subs: r.subs,
+    subs: r.subs, tag: fvTag,
   }));
   // „condition …;“ im Feature-Code (in #ifdef VARIABLE) → weitere FeatureVariations
   for (const bl of applyConditions(preprocessFea(project.features || '', { variable: true }), { variable: true }).blocks) {
@@ -285,7 +305,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const braceOf = {}; for (const r of rawGlyphs) for (const b of specialLayersOf(r).braces) (braceOf[normalizeName(r.name)] = braceOf[normalizeName(r.name)] || new Set()).add(lkey(braceFull(b)));
   // Komponenten-Glyphen erben die Brace-Stützstellen ihrer Bestandteile
   for (let pass = 0; pass < 4; pass++) for (const g of first.glyphs || []) for (const c of g.components || []) { const ref = typeof c === 'string' ? c : c && c.ref; if (ref && braceOf[ref]) { const set = (braceOf[g.name] = braceOf[g.name] || new Set()); braceOf[ref].forEach((l) => set.add(l)); } }
-  if (featureVariations.length) warnings.push('Bracket-Ebenen: ' + altRaws.length + ' Alternativglyphe(n) mit Umschaltung über „rvrn“ (FeatureVariations).');
+  if (featureVariations.length) warnings.push('Bracket-Ebenen: ' + altRaws.length + ' Alternativglyphe(n) mit Umschaltung über „' + fvTag + '“ (FeatureVariations).');
   const braceBuilds = [...braceMap.values()].map((l) => ({ key: lkey(l), locs: l, b: buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: { name: '{' + l.join(', ') + '}', loc: l[0], locs: multi ? l : undefined }, dirFlags: first.dirFlags }) }));
   const names = first.names;
   builds.forEach((b, i) => { if (b.names.join() !== names.join()) throw new Error('Master ' + masters[i].name + ' hat andere Glyphen als ' + def.name + '. Alle Master brauchen dieselben Glyphen.'); });
@@ -445,11 +465,12 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   }
   // STAT: Achsen; bei einer Achse zusätzlich Achsenwerte mit den Instanznamen
   const st = new W();
-  const axisValues = multi ? [] : insts.map((it, k) => ({ nameID: ids[it.name], value: iLocs[k][0], elidable: iLocs[k][0] === defL[0] && /regular|normal/i.test(it.name) }));
+  const axisValues = statAxisValues(insts, iLocs, tags, defL, multi);
+  { const extra = axisValues.map((v) => v.name).filter((n) => ids[n] === undefined); if (extra.length) { const r = addNames(tables.name, extra); tables.name = r.table; Object.assign(ids, r.ids); } }
   st.u16(1); st.u16(1); st.u16(8); st.u16(nA); st.u32(20); st.u16(axisValues.length); st.u32(axisValues.length ? 20 + 8 * nA : 0); st.u16(2);
   tags.forEach((t, a) => { st.tag(t); st.u16(ids[axNames[a]]); st.u16(a); });
   const avOff = 2 * axisValues.length; axisValues.forEach((_, k) => st.u16(avOff + k * 12));
-  for (const v of axisValues) { st.u16(1); st.u16(0); st.u16(v.elidable ? 2 : 0); st.u16(v.nameID); st.fixed(toUser(0, v.value)); }
+  for (const v of axisValues) { st.u16(1); st.u16(v.axis); st.u16(v.elidable ? 2 : 0); st.u16(ids[v.name]); st.fixed(toUser(v.axis, v.value)); }
   tables.STAT = st.bytes();
   const ttf = writeTables(flavor, tables);
   return { ttf, cff2: !!opts.cff2, warnings, axis: { tag: tags[0], min: uLo(0), def: toUser(0, defL[0]), max: uHi(0) }, axes: tags.map((t, a) => ({ tag: t, min: uLo(a), def: toUser(a, defL[a]), max: uHi(a) })), toUser, instances: insts };
