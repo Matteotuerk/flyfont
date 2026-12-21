@@ -11,6 +11,7 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 | pako | Komprimierung (WOFF) | MIT + Zlib |
 | GlyphData (Georg Seifert) | Glyphennamen, Kategorien, Unicode | MIT |
 | Tauri (nur Windows-App) | Programmfenster für Windows | MIT oder Apache-2.0 (frei wählbar) |
+| Pyodide (Python im Makro-Panel, wird erst beim ersten Skript aus dem Internet geladen, nicht mitgeliefert) | Python-Skripte und Erweiterungen | MPL-2.0 (unverändert benutzt); enthält CPython (PSF-Lizenz) |
 | Microsoft Edge WebView2 (nur Windows-App) | Darstellung, von Windows mitgeliefert | Microsoft-Lizenz, Weitergabe erlaubt |
 
 Nur zum Bauen und Testen (nicht im fertigen Programm): esbuild (MIT), puppeteer-core (Apache-2.0).

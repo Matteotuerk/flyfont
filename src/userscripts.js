@@ -1,0 +1,176 @@
+// Ductus – eigene Skripte und Erweiterungen: Script-Menü (Skripte mit #MenuTitle, Unterordner als Untermenüs),
+// Makro-Panel (Window › Macro Panel), Plugin Manager (Erweiterungen, Skripte, Python-Module) und Filter-Erweiterungen.
+// Ablage: im Browser in IndexedDB, in der Windows-App als Dateien in Dokumente\Ductus\Scripts bzw. \Plugins.
+import { app, cmd, cmdById, commands, toast, saveSettings, curTab } from './app.js';
+import { MENU_SPEC, dialog } from './main.js';
+import { replaceCmd, addToMenu } from './extras.js';
+import { loadPython, runPython, pyStatus, onPyStatus, pythonVersion, PYODIDE_CDN } from './macro.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- Ablage ----------
+const tauri = () => (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) || null;
+let useTauri = null;
+async function viaTauri(cmdName, args) { const inv = tauri(); if (!inv || useTauri === false) throw new Error('no tauri'); try { const r = await inv(cmdName, args); useTauri = true; return r; } catch (e) { if (useTauri === null && /not found|unknown command/i.test(String(e))) useTauri = false; throw e; } }
+const DB = 'ductus-user', ST = 'files';
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open(DB, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction(ST, mode); const st = tx.objectStore(ST); const r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); }
+export const store = {
+  async list(kind) {
+    try { const r = await viaTauri('user_files_list', { kind }); return r.map(([name, code]) => ({ name, code })); } catch (e) { /* Browser */ }
+    const db = await idb(); return new Promise((res, rej) => { const out = []; const tx = db.transaction(ST, 'readonly'); const c = tx.objectStore(ST).openCursor(); c.onsuccess = () => { const cur = c.result; if (!cur) return; if (String(cur.key).startsWith(kind + '/')) out.push({ name: String(cur.key).slice(kind.length + 1), code: cur.value }); cur.continue(); }; tx.oncomplete = () => res(out.sort((a, b) => a.name.localeCompare(b.name))); tx.onerror = () => rej(tx.error); });
+  },
+  async write(kind, name, code) { try { await viaTauri('user_file_write', { kind, name, content: code }); return; } catch (e) { /* Browser */ } await idbDo('readwrite', (st) => st.put(code, kind + '/' + name)); },
+  async remove(kind, name) { try { await viaTauri('user_file_delete', { kind, name }); return; } catch (e) { /* Browser */ } await idbDo('readwrite', (st) => st.delete(kind + '/' + name)); },
+  async openFolder(kind) { try { await viaTauri('user_folder_open', { kind }); return true; } catch (e) { return false; } },
+};
+
+// ---------- Script-Menü ----------
+let scripts = [], plugins = []; const myIds = new Set();
+export const titleOf = (f) => { const m = /^#\s*MenuTitle\s*:\s*(.+)$/m.exec(f.code); return (m ? m[1].trim() : f.name.split('/').pop().replace(/\.py$/i, '')); };
+// Erweiterungen statisch lesen (ohne Python zu laden): Klassen und Menünamen
+export function pluginClasses(code) {
+  const out = []; const re = /^class\s+(\w+)\s*\(\s*(FilterWithoutDialog|FilterWithDialog|GeneralPlugin)\s*\)/gm; let m;
+  while ((m = re.exec(code))) { const rest = code.slice(m.index); const mn = /menuName\s*=\s*(?:Glyphs\.localize\(\s*\{[^}]*?['"]en['"]\s*:\s*)?['"]([^'"]+)['"]/.exec(rest); out.push({ cls: m[1], base: m[2], menuName: mn ? mn[1] : m[1] }); }
+  return out;
+}
+function unregisterMine() {
+  for (const k of Object.keys(MENU_SPEC)) MENU_SPEC[k] = MENU_SPEC[k].filter((x) => !(typeof x === 'string' && myIds.has(x)) && !(x && x.usSub));
+  for (const id of myIds) { const c = cmdById.get(id); const i = commands.indexOf(c); if (i >= 0) commands.splice(i, 1); cmdById.delete(id); } myIds.clear();
+}
+function reg(id, menu, label, run, keys = '') { cmd(id, menu, label, keys, run, { syn: 'script plugin python ' + label }); myIds.add(id); return id; }
+export async function reloadScripts(quiet) {
+  [scripts, plugins] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
+  unregisterMine();
+  // Skripte: oberste Ebene direkt, Unterordner als Untermenü, alles am Ende des Script-Menüs
+  const top = [], subs = {};
+  for (const f of scripts.filter((x) => /\.py$/i.test(x.name))) { const id = reg('us:' + f.name, 'Script', titleOf(f), () => runScriptFile(f.name)); const parts = f.name.split('/'); if (parts.length > 1) (subs[parts[0]] = subs[parts[0]] || []).push(id); else top.push(id); }
+  const list = MENU_SPEC.Script; if (top.length || Object.keys(subs).length) { list.push('-'); for (const k of Object.keys(subs).sort()) list.push({ sub: k, items: subs[k], usSub: true }); list.push(...top); }
+  // Erweiterungen: Filter ins Filter-Menü, allgemeine ins Script-Menü (jeweils am Ende)
+  const dis = app.settings.disabledPlugins || [];
+  const fl = [], gl = [];
+  for (const f of plugins) { if (dis.includes(f.name)) continue; for (const c of pluginClasses(f.code)) { const id = reg('plug:' + f.name + ':' + c.cls, c.base === 'GeneralPlugin' ? 'Script' : 'Filter', c.menuName + (c.base === 'FilterWithDialog' ? '…' : ''), () => runPlugin(f.name, c)); (c.base === 'GeneralPlugin' ? gl : fl).push(id); } }
+  if (fl.length) { MENU_SPEC.Filter.push('-'); MENU_SPEC.Filter.push(...fl); }
+  if (gl.length) { list.push('-'); list.push(...gl); }
+  if (!quiet) toast(scripts.length + ' script' + (scripts.length === 1 ? '' : 's') + ', ' + plugins.length + ' plugin' + (plugins.length === 1 ? '' : 's') + ' loaded.', 'ok');
+}
+async function runScriptFile(name) {
+  const f = scripts.find((x) => x.name === name); if (!f) { toast('Script not found: ' + name); return; }
+  app.settings.lastScript = name; saveSettings();
+  await runAndReport(f.code, titleOf(f), name);
+}
+async function runAndReport(code, label, filename) {
+  if (pyStatus() !== 'ready') toast('Starting Python… (the first time takes a few seconds)', 'info', 4000);
+  const r = await runPython(code, { label, filename });
+  if (r.output || r.error) { openMacroPanel(); appendOut((r.output ? r.output + '\n' : '') + (r.error ? r.error : ''), !!r.error); }
+  else toast(label + ': done' + (r.changes && r.changes.glyphs ? ' (' + r.changes.glyphs + ' glyph' + (r.changes.glyphs === 1 ? '' : 's') + ' changed)' : '') + '.', 'ok');
+  return r;
+}
+// ---------- Erweiterungen ausführen ----------
+async function runPlugin(file, c) {
+  const f = plugins.find((x) => x.name === file); if (!f) return;
+  let params = {};
+  if (c.base === 'FilterWithDialog') {
+    const fields = fieldsOf(f.code);
+    const r = await dialog(esc(c.menuName), fields.map(([k, l, v]) => '<label class="fl">' + esc(l) + '<input data-pf="' + esc(k) + '" value="' + esc(v) + '" spellcheck="false"></label>').join('') || '<p>No options.</p>', [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+    if (r !== 'ok') return;
+    for (const [k, , v] of fields) { const el = document.querySelector('[data-pf="' + k + '"]'); const s = el ? el.value : String(v); params[k] = s !== '' && !isNaN(+s) ? +s : s; }
+  }
+  const inEdit = !!(curTab() && curTab().type === 'edit');
+  const body = c.base === 'GeneralPlugin' ? '_p.run()' : 'for _L in Glyphs.font.selectedLayers:\n    _p.filter(_L, ' + (inEdit ? 'True' : 'False') + ', _params)';
+  const code = 'import GlyphsApp.plugins as _PL\n_PL._REGISTRY.clear()\n' + f.code + '\n_p = _PL._instance(' + JSON.stringify(c.cls) + ')\n_p.settings()\n_p.start()\nimport json as _json\n_params = _json.loads(' + JSON.stringify(JSON.stringify(params)) + ')\n' + body + '\n';
+  await runAndReport(code, c.menuName, file);
+}
+// Felder von FilterWithDialog statisch lesen: dialogFields = [('offset', 'Offset', 10), …]
+export function fieldsOf(code) {
+  const m = /dialogFields\s*=\s*\[([\s\S]*?)\]/.exec(code); if (!m) return [];
+  const out = []; const re = /\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*)['"]\s*,\s*([^)]*?)\s*\)/g; let x;
+  while ((x = re.exec(m[1]))) out.push([x[1], x[2], x[3].replace(/^['"]|['"]$/g, '')]);
+  return out;
+}
+
+// ---------- Makro-Panel ----------
+let panel = null;
+function appendOut(t, err) { if (!panel) return; const o = panel.querySelector('#mpOut'); const s = document.createElement('span'); if (err) s.className = 'err'; s.textContent = t.endsWith('\n') ? t : t + '\n'; o.appendChild(s); o.scrollTop = o.scrollHeight; }
+function statusText(s) { return s === 'loading' ? 'Starting Python…' : s === 'ready' ? 'Python ready' : s === 'error' ? 'Python could not be loaded' : 'Python starts on first run'; }
+export function openMacroPanel() {
+  if (panel) { panel.hidden = false; panel.querySelector('#mpCode').focus(); return panel; }
+  panel = document.createElement('div'); panel.id = 'macroPanel'; panel.className = 'macroPanel';
+  panel.innerHTML = '<div class="mpHead"><b>Macro Panel</b><span id="mpStatus" class="muted">' + statusText(pyStatus()) + '</span><span class="mpSp"></span>' +
+    '<button class="btn" id="mpSave" title="Save the code as a script in the Script menu">Save as Script…</button><button class="btn" id="mpClear" title="Clear the output">Clear</button><button class="btn primary" id="mpRun" title="Run (Ctrl+Enter)">Run</button><button class="mpX" id="mpClose" title="Close">×</button></div>' +
+    '<textarea id="mpCode" spellcheck="false" wrap="off" placeholder="# Python, e.g.\nfor layer in Glyphs.font.selectedLayers:\n    print(layer.parent.name, layer.width)"></textarea><pre id="mpOut"></pre>';
+  document.body.appendChild(panel);
+  const ta = panel.querySelector('#mpCode'); ta.value = app.settings.macroCode || '';
+  ta.addEventListener('input', () => { app.settings.macroCode = ta.value; saveSettings(); });
+  ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runMacro(); }
+    if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); } });
+  panel.querySelector('#mpRun').onclick = runMacro;
+  panel.querySelector('#mpClear').onclick = () => { panel.querySelector('#mpOut').textContent = ''; };
+  panel.querySelector('#mpClose').onclick = () => { panel.hidden = true; };
+  panel.querySelector('#mpSave').onclick = saveMacroAsScript;
+  onPyStatus((s) => { const el = panel && panel.querySelector('#mpStatus'); if (el) el.textContent = statusText(s) + (s === 'ready' ? '' : ''); if (s === 'ready') pythonVersion().then((v) => { if (el) el.textContent = 'Python ' + v; }); });
+  loadPython().catch((e) => appendOut('Python could not be loaded: ' + e.message + '\nCheck the internet connection or set a local Python folder in Window › Plugin Manager › Modules.', true));
+  ta.focus(); return panel;
+}
+async function runMacro() {
+  const code = panel.querySelector('#mpCode').value; if (!code.trim()) return;
+  const b = panel.querySelector('#mpRun'); b.disabled = true;
+  try { const r = await runPython(code, { label: 'Macro' }); if (r.output) appendOut(r.output); if (r.error) appendOut(r.error, true); if (!r.output && !r.error) appendOut('✓ done' + (r.changes && r.changes.glyphs ? ' – ' + r.changes.glyphs + ' glyph(s) changed' : '')); }
+  catch (e) { appendOut(String(e.message || e), true); }
+  finally { b.disabled = false; }
+}
+async function saveMacroAsScript() {
+  const code = panel.querySelector('#mpCode').value;
+  const r = await dialog('Save as Script', '<label class="fl">Menu title<input id="usTitle" value="My Script" spellcheck="false"></label><label class="fl">Folder (optional)<input id="usFolder" value="" spellcheck="false" placeholder="e.g. Spacing"></label>', [{ label: 'Cancel' }, { label: 'Save', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const t = (document.getElementById('usTitle').value || 'Script').trim(); const fd = document.getElementById('usFolder').value.trim().replace(/[\\/]+/g, '');
+  const file = (fd ? fd + '/' : '') + t.replace(/[\\/:*?"<>|]+/g, '-') + '.py'; const body = /^#\s*MenuTitle\s*:/m.test(code) ? code : '#MenuTitle: ' + t + '\n' + code;
+  await store.write('Scripts', file, body); await reloadScripts(true); toast('Saved “' + t + '” in the Script menu.', 'ok');
+}
+
+// ---------- Plugin Manager ----------
+const EXAMPLE_FILTER = '#MenuTitle: Offset Outlines Example\n# Example filter: moves the outlines of the selected glyphs.\nfrom GlyphsApp import *\nfrom GlyphsApp.plugins import *\n\nclass MoveOutlines(FilterWithDialog):\n    dialogFields = [(\'dx\', \'Move X\', 10), (\'dy\', \'Move Y\', 0)]\n\n    def settings(self):\n        self.menuName = Glyphs.localize({\'en\': \'Move Outlines\'})\n\n    def filter(self, layer, inEditView, customParameters):\n        layer.applyTransform((1, 0, 0, 1, customParameters.get(\'dx\', 10), customParameters.get(\'dy\', 0)))\n';
+let pmTab = 'plugins';
+export async function openPluginManager(tab) {
+  if (tab) pmTab = tab;
+  [scripts, plugins] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
+  const dis = app.settings.disabledPlugins || [];
+  const row = (kind, f, extra) => '<div class="pmRow"><div class="pmName"><b>' + esc(kind === 'Plugins' ? (pluginClasses(f.code).map((c) => c.menuName).join(', ') || f.name) : titleOf(f)) + '</b><em>' + esc(f.name) + '</em></div>' + (extra || '') + '<button class="btn" data-pm-del="' + esc(kind + '|' + f.name) + '">Remove</button></div>';
+  const tabs = [['plugins', 'Plugins'], ['scripts', 'Scripts'], ['modules', 'Modules']];
+  let body = '<div class="seg pmTabs">' + tabs.map(([k, l]) => '<button class="segB' + (pmTab === k ? ' on' : '') + '" data-pm-tab="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (pmTab === 'plugins') body += '<div class="pmList">' + (plugins.map((f) => row('Plugins', f, '<label class="chk"><input type="checkbox" data-pm-on="' + esc(f.name) + '"' + (dis.includes(f.name) ? '' : ' checked') + '> Active</label>')).join('') || '<div class="pmEmpty">No plugins installed yet.</div>') + '</div><div class="pmActs"><button class="btn" data-pm-install="Plugins">Install from File…</button><button class="btn" data-pm-example>Add Example Filter</button>' + (tauri() ? '<button class="btn" data-pm-folder="Plugins">Open Plugins Folder</button>' : '') + '</div><div class="hint">A plugin is a Python file with a class based on FilterWithoutDialog, FilterWithDialog or GeneralPlugin (module GlyphsApp.plugins). Filters appear at the end of the Filter menu.</div>';
+  if (pmTab === 'scripts') body += '<div class="pmList">' + (scripts.map((f) => row('Scripts', f)).join('') || '<div class="pmEmpty">No scripts yet. Write one in Window › Macro Panel and choose “Save as Script…”, or import .py files.</div>') + '</div><div class="pmActs"><button class="btn" data-pm-install="Scripts">Import Scripts…</button><button class="btn" data-pm-folder="Scripts">Open Scripts Folder</button></div><div class="hint">Scripts appear at the end of the Script menu; a first line “#MenuTitle: Name” sets the menu name, folders become submenus.</div>';
+  if (pmTab === 'modules') body += '<div class="pmList">' + ((app.settings.pyModules || []).map((m) => '<div class="pmRow"><div class="pmName"><b>' + esc(m) + '</b><em>installed when Python starts</em></div><button class="btn" data-pm-mod-del="' + esc(m) + '">Remove</button></div>').join('') || '<div class="pmEmpty">No extra Python modules.</div>') + '</div><div class="pmActs"><input id="pmMod" placeholder="Module name from PyPI, e.g. fontTools" spellcheck="false"><button class="btn" data-pm-mod-add>Add Module</button></div>' +
+    '<label class="fl">Python runtime folder (optional)<input id="pmBase" value="' + esc(app.settings.pyodideBase || '') + '" placeholder="' + esc(PYODIDE_CDN) + '" spellcheck="false"></label><div class="hint">Only pure-Python modules work. Python is loaded the first time a script runs (from the internet unless a folder is set).</div>';
+  const pr = dialog('Plugin Manager', '<div class="pm">' + body + '</div>', [{ label: 'Done', primary: true }], { onInput: (e) => { if (e.target.id === 'pmBase') { app.settings.pyodideBase = e.target.value.trim(); saveSettings(); } } });
+  const box = document.querySelector('.pm'); if (!box) return pr;
+  box.addEventListener('click', async (e) => {
+    const t = e.target; const D = t.dataset || {};
+    if (D.pmTab) { document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(D.pmTab), 30); return; }
+    if (D.pmDel) { const [kind, name] = D.pmDel.split('|'); await store.remove(kind, name); await reloadScripts(true); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
+    if (D.pmInstall) { const kind = D.pmInstall; const files = await pickPy(); for (const f of files) await store.write(kind, f.name, await f.text()); if (files.length) { await reloadScripts(true); toast(files.length + ' file(s) installed.', 'ok'); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); } return; }
+    if (D.pmExample != null) { await store.write('Plugins', 'MoveOutlines.py', EXAMPLE_FILTER); await reloadScripts(true); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); return; }
+    if (D.pmFolder) { if (!(await store.openFolder(D.pmFolder))) toast('In the browser version, scripts are stored inside the browser. Use “Import…” and “Remove” here to manage them.', 'info', 5000); return; }
+    if (D.pmModAdd != null) { const v = (document.getElementById('pmMod').value || '').trim(); if (!v) return; app.settings.pyModules = [...new Set([...(app.settings.pyModules || []), v])]; saveSettings(); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); installModules([v]); return; }
+    if (D.pmModDel) { app.settings.pyModules = (app.settings.pyModules || []).filter((m) => m !== D.pmModDel); saveSettings(); document.querySelector('#dlgBtns .primary').click(); setTimeout(() => openPluginManager(), 30); }
+  });
+  box.addEventListener('change', async (e) => { const n = e.target.dataset && e.target.dataset.pmOn; if (n == null) return; const s = new Set(app.settings.disabledPlugins || []); if (e.target.checked) s.delete(n); else s.add(n); app.settings.disabledPlugins = [...s]; saveSettings(); await reloadScripts(true); });
+  return pr;
+}
+function pickPy() { return new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.py'; i.multiple = true; i.onchange = () => res([...i.files]); i.click(); }); }
+async function installModules(list) {
+  try { const py = await loadPython(); await py.loadPackage('micropip'); const mp = py.pyimport('micropip'); for (const m of list) { await mp.install(m); toast('Python module “' + m + '” installed.', 'ok'); } }
+  catch (e) { toast('Module could not be installed: ' + String(e.message || e).split('\n').pop(), 'err', 6000); }
+}
+
+// ---------- Befehle ----------
+export function initUserScripts() {
+  replaceCmd('macroPanel', 'Window', 'Macro Panel', 'Ctrl+Alt+M', () => openMacroPanel(), { syn: 'python script console code run' });
+  replaceCmd('pluginManager', 'Window', 'Plugin Manager…', '', () => openPluginManager(), { syn: 'plugins scripts modules extensions install python' });
+  replaceCmd('installPython', 'Script', 'Install Python Runtime', '', async () => { toast('Loading Python…', 'info', 3000); try { const v = await pythonVersion(); toast('Python ' + v + ' is ready.', 'ok'); } catch (e) { toast('Python could not be loaded: ' + e.message, 'err', 6000); } }, { syn: 'python pyodide' });
+  replaceCmd('runLastScript', 'Script', 'Run Last Script', 'Ctrl+Alt+R', () => { const n = app.settings.lastScript; if (!n) { toast('No script has been run yet.'); return; } runScriptFile(n); }, { enabled: () => !!app.settings.lastScript, syn: 'repeat again' });
+  replaceCmd('scriptsFolder', 'Script', 'Open Scripts Folder', 'Ctrl+Alt+Shift+Y', async () => { if (!(await store.openFolder('Scripts'))) openPluginManager('scripts'); }, { syn: 'scripts folder' });
+  cmd('reloadScripts', 'Script', 'Reload Scripts', '', () => reloadScripts(), { syn: 'refresh scripts plugins' });
+  addToMenu('Script', ['reloadScripts']);
+  setTimeout(() => { reloadScripts(true).catch(() => {}); }, 0);
+}
+if (typeof window !== 'undefined') window.__ffus = { store, reloadScripts, openMacroPanel, openPluginManager, pluginClasses, fieldsOf, runPython, titleOf, runScriptFile: (n) => runScriptFile(n) };
