@@ -9,15 +9,25 @@ import * as opentype from 'opentype.js';
 import { niceNameResolver } from '../engine/prodnames.js';
 import { ttContext, zoneFor, zoneThr } from './ttzones.js';
 
+// Mehrere Punktpaare auf einmal (wie Glyphs): gewählte Punkte paarweise zu Stämmen, jeweils die schmalste Paarung zuerst.
+// horiz = Stamm misst in y (waagrechter Stamm). Ursprung = unterer bzw. linker Punkt.
+export function pairStems(L, sn, horiz) {
+  const P = (k) => L.paths[k[0]].pts[k[1]].a; const c = horiz ? 1 : 0; const left = sn.slice(); const out = [];
+  while (left.length >= 2) { let best = null, bd = Infinity;
+    for (let i = 0; i < left.length; i++) for (let j = i + 1; j < left.length; j++) { const a = P(left[i]), b = P(left[j]); const d = Math.abs(b[c] - a[c]); if (d < 1) continue; const cost = d + 0.5 * Math.abs(b[1 - c] - a[1 - c]); if (cost < bd) { bd = cost; best = [i, j]; } }
+    if (!best) break; const [i, j] = best; const a = left[i], b = left[j]; out.push(P(a)[c] <= P(b)[c] ? [a, b] : [b, a]); left.splice(j, 1); left.splice(i, 1); }
+  return out.sort((x, y) => P(x[0])[c] - P(y[0])[c]);
+}
 // ---- Bearbeiten ----
 function addTT(kind, dir) {
   const sn = selNodes(); const L = activeLayer(); if (!L) return;
-  if (kind === 'stem' && sn.length !== 2) return toast('Select exactly two points for a TrueType stem.', 'warn', 3000);
+  if (kind === 'stem' && sn.length < 2) return toast('Select two points for a TrueType stem (or several pairs).', 'warn', 3000);
   if (kind === 'anchor' && !sn.length) return toast('Select one or more points to align to the pixel grid.', 'warn', 3000);
   const P = (k) => L.paths[k[0]].pts[k[1]].a;
   editLayer(kind === 'stem' ? 'Add TrueType Stem' : 'Add TrueType Align', (L2) => {
     L2.hints = L2.hints || [];
-    if (kind === 'stem') { const a = P(sn[0]), b = P(sn[1]); L2.hints.push({ tt: 'stem', h: dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
+    if (kind === 'stem' && sn.length === 2) { const a = P(sn[0]), b = P(sn[1]); L2.hints.push({ tt: 'stem', h: dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
+    else if (kind === 'stem') { const h = dir != null ? dir : true; for (const [o, t] of pairStems(L, sn, h)) L2.hints.push({ tt: 'stem', h, o: o.slice(0, 2), t: t.slice(0, 2) }); }
     else for (const k of sn) if (!L2.hints.some((h) => h.tt === 'anchor' && !!h.h === (dir != null ? dir : true) && h.o[0] === k[0] && h.o[1] === k[1])) L2.hints.push({ tt: 'anchor', h: dir != null ? dir : true, o: k.slice(0, 2) });
   });
 }
