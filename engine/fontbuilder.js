@@ -1429,7 +1429,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   }
   // Sprachsysteme für automatische locl-Regeln ergänzen (sonst gelten kern/liga … dort nicht)
   if (auto.langsys && auto.langsys.length) { if (!lsLines.length) lsLines.push('languagesystem DFLT dflt;', 'languagesystem latn dflt;'); for (const [sc, L] of auto.langsys) { if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+dflt\\b').test(x))) lsLines.push('languagesystem ' + sc + ' dflt;'); if (!lsLines.some((x) => new RegExp('^languagesystem\\s+' + sc + '\\s+' + L + '\\s*;').test(x))) lsLines.push('languagesystem ' + sc + ' ' + L + ';'); } }
-  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings });
+  /* Ort der Instanz je Achsen-Tag für variable Werte im Feature-Code (pos A 10 (wght:700) 20;) */
+  const axTags = (project.axes && project.axes.length ? project.axes : [{ tag: project.axisTag || 'wght' }]).map((a) => a.tag);
+  const locObj = (arr) => { const o = {}; axTags.forEach((t, i) => { if (arr && arr[i] != null) o[t] = +arr[i]; }); return o; };
+  const originM = masters.find((m) => m.name === project.variableOrigin) || masters[0];
+  const featLocation = instLocs ? locObj(instLocs) : instLoc != null ? locObj([instLoc]) : null; const featDefault = originM ? locObj(locsOf(originM)) : null;
+  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};
   const ssAll = Object.assign({}, project.ssNames || {}, compiled.ssNames);
