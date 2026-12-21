@@ -1,6 +1,6 @@
 // Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
-import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
+import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -98,7 +98,7 @@ export function layout(t) {
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
-  return t.rtl ? mirrorRTL(items) : items;
+  return t.vertical ? vertLayout(items, (it) => tabKey(t, it.i) || app.master) : t.rtl ? mirrorRTL(items) : items; /* senkrecht: scripts.js */
 }
 
 // Ansicht: s = Pixel pro Einheit, ox/oy = Bildschirmposition des Ursprungs
@@ -182,9 +182,10 @@ export function draw() {
   // Schreibmarke
   if (app.tool === 'text' && ui.caretOn) {
     const c = caretPos(t, items); ctx.strokeStyle = C.caret; ctx.lineWidth = 1.5;
+    if (items.vertical) { const vc = vertCaret(items, t.cursor ?? t.text.length); const y = v.oy - vc.top * v.s; ctx.beginPath(); ctx.moveTo(v.ox + vc.x0 * v.s, y); ctx.lineTo(v.ox + vc.x1 * v.s, y); ctx.stroke(); } else {
     const x = v.ox + c.x * v.s; ctx.beginPath(); ctx.moveTo(x, v.oy - (c.y + p.ascender) * v.s); ctx.lineTo(x, v.oy - (c.y + p.descender) * v.s); ctx.stroke();
     const nx = items.find((x2) => x2.i === t.cursor && !x2.nl); const pv = items.find((x2) => x2.i === t.cursor - 1 && !x2.nl);
-    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); }
+    if (nx && pv && !nx.missing && !pv.missing) { const kv = nx.kern || 0; const lbl = 'Kerning ' + (kv > 0 ? '+' : '') + fmt(kv); ctx.font = '11px ' + UI_FONT; const w = ctx.measureText(lbl).width + 10; const yy = v.oy - (c.y + p.descender) * v.s + 6; ctx.fillStyle = kv ? '#fbefd9' : '#e7edf9'; ctx.fillRect(x - w / 2, yy, w, 18); ctx.fillStyle = kv ? '#8a5a12' : C.metricText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, x, yy + 9); } }
   }
   // Auswahlrahmen
   if (ui.drag && ui.drag.kind === 'zoomrect') { const a = ui.drag.start, b = ui.drag.cur; if (Math.abs(b[0] - a[0]) > 5 || Math.abs(b[1] - a[1]) > 5) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(Math.min(a[0], b[0])) + 0.5, Math.round(Math.min(a[1], b[1])) + 0.5, Math.round(Math.abs(b[0] - a[0])), Math.round(Math.abs(b[1] - a[1]))); ctx.setLineDash([]); } }
@@ -859,6 +860,7 @@ function placeCaret(e) {
   const t = curTab(); const w = world(e); const items = layout(t); const p = P();
   // nächste Zeile, dann nächste Lücke
   let bestI = t.text.length, bd = Infinity;
+  if (items.vertical) { t.cursor = vertCaretIndex(items, w, t.text.length); syncActiveFromCaret(t); ui.caretOn = true; changed('active'); return; }
   const lines = new Map(); for (const it of items) { if (!lines.has(it.y)) lines.set(it.y, []); lines.get(it.y).push(it); }
   let ly = 0, lbd = Infinity; for (const y of lines.keys()) { const d = Math.abs(w[1] - (y + (p.ascender + p.descender) / 2)); if (d < lbd) { lbd = d; ly = y; } }
   const row = lines.get(ly) || [];
@@ -875,6 +877,7 @@ function caretPos(t, items) {
 export function textKey(e) {
   const t = curTab(); if (t.cursor == null) t.cursor = t.text.length;
   if (ui.slash != null) return false;
+  if (t.vertical && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowUp' ? -1 : 1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }

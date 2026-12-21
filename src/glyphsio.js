@@ -91,6 +91,7 @@ export function readLayers(d, font) {
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       if (+L.visible) FL.visible = true; else delete FL.visible; /* Ebenen-Auge */
       if (L.color != null && L.color !== '') FL.color = Array.isArray(L.color) ? L.color.map(Number) : +L.color; else delete FL.color; /* Ebenenfarbe (Set Layer Color) */
+      for (const k of ['vertWidth', 'vertOrigin']) if (L[k] != null && L[k] !== '') FL[k] = +L[k]; else delete FL[k]; /* senkrechte Metrik (View › Vertical) */
       { const lk = {}; for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) if (L[a] != null && L[a] !== '') lk[k] = String(L[a]).startsWith('=') ? String(L[a]) : '=' + L[a]; if (Object.keys(lk).length) FL.keys = lk; else delete FL.keys; } // Ebenen-Schlüssel (==n)
       const shapes = L.shapes || (L.paths || []);
       if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length && !onlyStrokeAttr(sh.attr))) continue;
@@ -239,6 +240,7 @@ export function buildGlyphsText(font) {
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
       L.width = r3(FL.width); if (FL.visible) L.visible = 1; else delete L.visible;
       if (FL.color != null) L.color = Array.isArray(FL.color) ? T(...FL.color) : FL.color; else delete L.color;
+      for (const k of ['vertWidth', 'vertOrigin']) if (FL[k] != null) L[k] = FL[k]; else delete L[k];
       const sh = shapesOf(FL); if (sh.length) L.shapes = sh; else delete L.shapes;
       if (FL.anchors.length) L.anchors = anchorsOf(FL); else delete L.anchors;
       delete L.guides; delete L.guideLines;

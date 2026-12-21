@@ -54,6 +54,7 @@ export function registerScripts() {
   onChange((what) => { if (what === 'text' || what === 'all' || what === 'tab') onText(); });
   const E = () => curTab() && curTab().type === 'edit';
   cmd('textRTL', 'View', 'Right to Left', '', () => { const t = curTab(); t.rtl = !t.rtl; t.rtlManual = true; changed('text'); }, { enabled: E, checked: () => !!(curTab() && curTab().rtl), syn: 'rtl writing direction arabic hebrew right left schreibrichtung' });
+  registerVertical();
   cmd('arabicForms', 'View', 'Contextual Forms while Typing', '', () => { app.settings.arabicForms = app.settings.arabicForms === false; const t = curTab(); if (t && t.type === 'edit' && app.settings.arabicForms === false) for (let i = 0; i < t.text.length; i++) t.text[i] = baseOf(t.text[i]) || t.text[i]; changed('text'); }, { checked: () => app.settings.arabicForms !== false, syn: 'arabic init medi fina positional forms shaping' });
 }
 
@@ -116,3 +117,46 @@ export function drawShoulder(ctx, width, T) {
   ctx.setLineDash([]); ctx.fillStyle = 'rgba(160,100,10,0.9)'; ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('Shoulder ' + v, B[0] + 4, A[1] - 2); ctx.restore();
 }
 if (typeof window !== 'undefined') window.__ffCJK = { cjkGridOf };
+
+// ---- Vertical writing (View › Vertical, handbook A255): glyphs top to bottom, columns from right to left ----
+// Vertical advance = layer vertWidth (default ascender − descender), vertOrigin moves the glyph down from the ascender.
+export function vertMetrics(name, master) {
+  const p = app.font.project; const L = name && app.font.layer(name, master); const dflt = p.ascender - p.descender;
+  return { adv: L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : dflt, vo: L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0 };
+}
+export function vertLayout(items, masterOf) {
+  const p = app.font.project; const upm = +p.unitsPerEm || 1000; const colW = upm * 1.25; let col = 0, T = p.ascender;
+  for (const it of items) {
+    if (it.nl) { it.x = col; it.y = T - p.ascender; it.top = T; it.col = col; col -= colW; T = p.ascender; continue; }
+    const m = vertMetrics(it.missing ? null : it.name, masterOf ? masterOf(it) : app.master);
+    it.kern = 0; it.col = col; it.top = T; it.x = col + (upm - it.w) / 2; it.y = T - p.ascender + m.vo; T -= m.adv;
+  }
+  items.end = { x: col, y: T - p.ascender, top: T, col }; items.vertical = true; return items;
+}
+// Caret in vertical text: a horizontal bar at the top of the glyph box (end: below the last glyph)
+export function vertCaret(items, i) { const it = items.find((x) => x.i === i); const upm = +app.font.project.unitsPerEm || 1000; const c = it || items.end; return { col: c.col, top: c.top, x0: c.col, x1: c.col + upm }; }
+// Text tool click in vertical text: nearest column, then nearest gap between glyph boxes
+export function vertCaretIndex(items, w, textLen) {
+  const upm = +app.font.project.unitsPerEm || 1000; const cols = new Map();
+  for (const it of items) { if (!cols.has(it.col)) cols.set(it.col, []); cols.get(it.col).push(it); }
+  let bc = null, bd = Infinity; for (const c of cols.keys()) { const d = Math.abs(w[0] - (c + upm / 2)); if (d < bd) { bd = d; bc = c; } }
+  const row = cols.get(bc) || []; if (!row.length) return textLen;
+  let best = textLen, b2 = Infinity;
+  for (const it of row) { const cands = it.nl ? [[it.top, it.i]] : [[it.top, it.i], [it.top - vertMetrics(it.missing ? null : it.name, app.master).adv, it.i + 1]]; for (const [y, idx] of cands) { const d = Math.abs(w[1] - y); if (d < b2) { b2 = d; best = idx; } } }
+  return best;
+}
+export function registerVertical() {
+  const E = () => curTab() && curTab().type === 'edit';
+  cmd('textVertical', 'View', 'Vertical (Top to Bottom)', '', () => setDir(curTab().vertical ? 'ltr' : 'ttb'), { enabled: E, checked: () => !!(curTab() && curTab().vertical), syn: 'vertical writing top bottom cjk tategaki direction schreibrichtung senkrecht' });
+  // three direction buttons at the bottom right of the Edit view (like Glyphs): left to right, right to left, top to bottom
+  const bar = document.querySelector('#editView .bottombar'); const fit = bar && bar.querySelector('[data-cmd="zoomFit"]'); if (!bar || !fit) return;
+  const ic = (d) => '<svg width="14" height="12" viewBox="0 0 14 12">' + d + '</svg>';
+  const seg = document.createElement('div'); seg.className = 'seg dirSeg'; seg.id = 'dirSeg';
+  seg.innerHTML = [['ltr', 'Left to Right', ic('<path d="M1 3h9M1 6h12M1 9h7" stroke="currentColor" stroke-width="1.4"/>')], ['rtl', 'Right to Left', ic('<path d="M4 3h9M1 6h12M6 9h7" stroke="currentColor" stroke-width="1.4"/>')], ['ttb', 'Top to Bottom (vertical)', ic('<path d="M4 1v10M7 1v10M10 1v7" stroke="currentColor" stroke-width="1.4"/>')]]
+    .map(([d, t, i]) => '<button data-dir="' + d + '" title="' + t + '">' + i + '</button>').join('');
+  bar.insertBefore(seg, fit);
+  seg.addEventListener('click', (e) => { const b = e.target.closest('[data-dir]'); if (b && E()) setDir(b.dataset.dir); });
+  const sync = () => { const t = curTab(); const d = t && t.type === 'edit' ? (t.vertical ? 'ttb' : t.rtl ? 'rtl' : 'ltr') : ''; seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.dir === d)); };
+  onChange(sync); sync();
+}
+function setDir(d) { const t = curTab(); if (!t || t.type !== 'edit') return; const wasV = !!t.vertical; t.vertical = d === 'ttb'; if (d !== 'ttb') { t.rtl = d === 'rtl'; t.rtlManual = true; } if (wasV !== t.vertical) t.view = null; changed('text'); }

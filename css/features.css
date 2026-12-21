@@ -232,3 +232,16 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .feaNoteBar[hidden] { display: none; }
 .feaNoteBar input { flex: 1; min-width: 120px; }
 .feaNoteBar a.pbtn { text-decoration: none; }
+/* Text Preview: style/size in the title bar, pin, find bar (textpreview.js) */
+.tpWin .kfHead select { max-width: 150px; font-size: 12px; } .tpWin .kfHead #tpSizeN { width: 52px; font-size: 12px; }
+.tpWin .tpIcon { border: 0; background: transparent; color: #6c7a92; padding: 3px 5px; border-radius: 5px; cursor: pointer; display: flex; }
+.tpWin .tpIcon:hover { background: #eef3fc; } .tpWin .tpIcon.on { color: #2f6fdf; background: #e3ecfb; }
+.tpFind { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 8px; border-bottom: 1px solid #e6edf8; background: #f7faff; }
+.tpFind[hidden] { display: none; } .tpFind input[type=text], .tpFind #tpQ, .tpFind #tpR { flex: 1; min-width: 70px; } .tpFind label { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.tpWin.tpBehind { z-index: 5; opacity: 0.0; pointer-events: none; }
+.tpWin.tpPinned { z-index: 70; }
+/* pinned Sample Strings window (samplepin.js) */
+.smpWin { width: 300px; left: auto; right: 24px; top: 110px; }
+.smpWin .smpList { overflow: auto; padding: 4px 0; } .smpWin .smpRow { padding: 4px 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smpWin .smpRow:hover { background: #eef3fc; } .smpWin .smpRow.on { background: #e3ecfb; color: #2f6fdf; } .smpWin .smpGroup { font-weight: 600; margin: 8px 12px 2px; color: #2f4d8a; }
+.smpWin .tpIcon { border: 0; background: #e3ecfb; color: #2f6fdf; padding: 3px 5px; border-radius: 5px; cursor: pointer; display: flex; }

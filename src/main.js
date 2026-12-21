@@ -16,7 +16,7 @@ import { openFontInfo } from './fontinfo.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { toolReset } from './tools.js';
 import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
-import { toggleTextPreview } from './textpreview.js';
+import { toggleTextPreview, registerTextPreviewCmds } from './textpreview.js';
 import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.js';
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
@@ -1096,7 +1096,7 @@ function registerCommands() {
   todo('glyphPanel', 'Window', 'Glyph Panel');
   todo('pluginManager', 'Window', 'Plugin Manager');
   toggle('togglePreview', 'Window', 'Preview Panel', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
-  cmd('textPreview', 'Window', 'Text Preview', '', () => toggleTextPreview(), { enabled: () => !!app.font, syn: 'preview window sample text proof waterfall' });
+  cmd('textPreview', 'Window', 'Text Preview', '', () => toggleTextPreview(), { enabled: () => !!app.font, syn: 'preview window sample text proof waterfall' }); registerTextPreviewCmds();
   // Kerning at the text cursor (no menu, but shortcuts + command search)
   const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
   const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair() && curTab().kern !== false;

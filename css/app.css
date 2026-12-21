@@ -584,3 +584,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #editWrap .evScroll.full .evThumb { opacity: 0.5; }
 /* Master Icon Glyph Name (mastericon.js) */
 #masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
+.dirSeg button { padding: 3px 6px; display: flex; align-items: center; }
