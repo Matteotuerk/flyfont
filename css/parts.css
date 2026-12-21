@@ -102,3 +102,11 @@
 .amTh, .amTr { display: grid; grid-template-columns: 70px 70px 26px; gap: 6px; align-items: center; } .amTh { font-size: 11px; color: #6b7f9f; }
 .amTr input { width: 100%; box-sizing: border-box; }
 .fiGrid.ext { margin-top: 4px; } .fiGrid.ext span { color: #6b7f9f; }
+/* Compare Family (comparefonts.js) */
+.cfmList { max-height: 62vh; overflow: auto; border: 1px solid #dde8fa; border-radius: 6px; }
+.cfmRow { display: flex; align-items: stretch; border-bottom: 1px solid #eef3fb; } .cfmRow.pin { background: #f3f7ff; }
+.cfmHead { position: sticky; top: 0; background: #fff; z-index: 1; font-size: 11px; }
+.cfmRow > span { flex: 0 0 auto; padding: 4px 6px; } .cfmName { width: 150px; display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfmCol, .cfmCell { width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.cfmCol em { color: #6b7f9f; font-style: normal; } .cfmCell i { font-style: normal; font-size: 10px; color: #6b7f9f; }
+.cfmCell.miss { color: #c0392b; font-size: 11px; } .cfmPin { padding: 0 4px; min-width: 0; }
