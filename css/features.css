@@ -316,3 +316,4 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .feaFind { display: flex; align-items: center; gap: 4px; margin: 4px 0; }
 .feaFind .feaFindQ { flex: 0 1 220px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 5px; }
 .feaGlyphCv { display: block; margin-top: 4px; }
+.pill.metEdit { cursor: pointer; } .pill.metEdit:hover { color: var(--accInk); text-decoration: underline dotted; }
