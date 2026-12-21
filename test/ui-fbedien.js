@@ -119,6 +119,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const tl = []; for (let i = 0; i < 3; i++) { await p.keyboard.press('i'); await sleep(80); tl.push(await p.evaluate(() => window.__ff.app.tool)); }
   chk(tl.join() === 'ttinstr,hoi,ttinstr', 'Taste I: TrueType Instructor, nochmal I: HOI ' + tl.join());
   await p.evaluate(() => window.__ff.setTool('select'));
+  // K7/K8: Tags-Untermenü nur mit Tags, Strich bei teilweiser Zuordnung
+  const tg = await p.evaluate(async () => { const ff = window.__ff; const a = ff.app; for (const g of a.font.glyphs) if (g.extra) delete g.extra.tags; a.fontSel = new Set(['n', 'A']);
+    const subs = () => { window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: 200, y: 200, where: 'font', glyph: 'n' } })); return [...document.querySelectorAll('#ctxMenu .mi.sub .lb')].map((x) => x.textContent); };
+    const none = subs().includes('Tags'); window.__ffov.setTags(['n'], ['round'], 'add'); const has = subs().includes('Tags');
+    const it = [...document.querySelectorAll('#ctxMenu .mi.sub')].find((x) => x.querySelector('.lb').textContent === 'Tags'); const ck = it ? [...it.querySelectorAll('.subPop .mi')].map((b) => b.querySelector('.ck').textContent + b.querySelector('.lb').textContent) : [];
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return { none, has, ck }; });
+  chk(!tg.none && tg.has && tg.ck.includes('–round'), 'Tags-Menü: fehlt ohne Tags, Strich bei teilweiser Zuordnung ' + JSON.stringify(tg));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

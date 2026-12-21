@@ -165,7 +165,7 @@ function menuHTML(items) {
     let h = '';
     if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
     else if (it.sub) { const list = typeof it.items === 'function' ? it.items() : it.items; h = '<div class="mi sub"><span class="ck"></span><span class="lb">' + esc(it.sub) + '</span><span class="k">›</span><div class="subPop">' + menuHTML(list) + '</div></div>'; }
-    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked ? '✓' : '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
+    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked === true ? '✓' : it.checked || '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
     if (pendingSep) { html += '<div class="msep"></div>'; pendingSep = false; } html += h;
   }
   return html;
