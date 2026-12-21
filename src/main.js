@@ -38,6 +38,7 @@ import { initScaler } from './scaler.js';
 import { initAngled } from './angledhandles.js';
 import { initAutoSpacer } from './autospacer.js';
 import { initWordOMat } from './wordomat.js';
+import { initSmartHandles } from './smarthandles.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
@@ -1395,7 +1396,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

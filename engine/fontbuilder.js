@@ -202,7 +202,7 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   for (const ax of axes) {
     const vm = mp[ax.name] === 'bottom' ? +ax.bottom : +ax.top, vp = mp[ax.name] === 'bottom' ? +ax.top : +ax.bottom;
     const v = piece && piece[ax.name] !== undefined && piece[ax.name] !== '' ? +piece[ax.name] : vm;
-    x[ax.name] = vp === vm ? 0 : Math.max(0, Math.min(1, (v - vm) / (vp - vm)));
+    x[ax.name] = vp === vm ? 0 : (v - vm) / (vp - vm); // wie Glyphs: Werte außerhalb von min/max extrapolieren
   }
   const flat = (g) => (g.contours || []).flatMap((c) => c.pts.flatMap((q) => [q.a[0], q.a[1], q.l[0], q.l[1], q.r[0], q.r[1]])).concat((g.anchors || []).flatMap((a) => [a.x, a.y]), [g.width != null ? g.width : base.width != null ? base.width : 0]);
   const names = axes.map((a) => a.name); const nz = (l) => names.filter((n) => l[n]);
