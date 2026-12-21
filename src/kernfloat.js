@@ -3,7 +3,7 @@
 // und läuft beim Weiterkernen mit. Unten „n Pairs“ und ein Zahnrad-Menü (Tabelle, Clean Up, Compress …).
 import { app, onChange, curTab, editFont, toast, saveSettings, changed } from './app.js';
 import { nameAt } from './textline.js';
-import { findEntry } from './kerning.js';
+import { findEntry, kernRTL } from './kerning.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
 import { dialog, openEdit } from './main.js';
 
@@ -80,7 +80,7 @@ function render(scroll) {
   if (!el || el.hidden) return; if (document.activeElement && el.contains(document.activeElement) && document.activeElement.dataset.kv != null) return; // nicht unter dem Tippen neu zeichnen
   const ae = document.activeElement; const hadF = !!(ae && el.contains(ae) && ae.classList.contains('kfList')); const sc0 = (el.querySelector('.kfList') || {}).scrollTop || 0;
   const all = K(); const pr = cursorPair(); const cur = pr ? findEntry(pr[0], pr[1]) : null;
-  const byL = new Map(); all.forEach((k, i) => { if (!pairMatches(k)) return; if (!val(k) && k !== cur) return; /* Paar hat in diesem Master keinen Wert */ if (!byL.has(k.left)) byL.set(k.left, []); byL.get(k.left).push({ k, i }); });
+  const byL = new Map(); const rtlNow = kernRTL(); /* wie Glyphs: das Fenster zeigt die Paare der Schreibrichtung des aktuellen Tabs */ all.forEach((k, i) => { if (!!k.rtl !== rtlNow) return; if (!pairMatches(k)) return; if (!val(k) && k !== cur) return; /* Paar hat in diesem Master keinen Wert */ if (!byL.has(k.left)) byL.set(k.left, []); byL.get(k.left).push({ k, i }); });
   const so = app.settings.kfSort || { c: 'left', d: 1 }; /* Glyphs: Spaltenköpfe Left/Right/Value sortieren, zweiter Klick kehrt um */
   const itemCmp = so.c === 'value' ? (a, b) => so.d * ((+val(a.k) || 0) - (+val(b.k) || 0)) || cmpSide(a.k.right, b.k.right) : so.c === 'right' ? (a, b) => so.d * cmpSide(a.k.right, b.k.right) : (a, b) => cmpSide(a.k.right, b.k.right);
   const lefts = [...byL.keys()].sort(so.c === 'left' ? (a, b) => so.d * cmpSide(a, b) : so.c === 'value' ? (a, b) => { const mn = (x) => Math.min(...byL.get(x).map((y) => +val(y.k) || 0)); return so.d * (mn(a) - mn(b)) || cmpSide(a, b); } : cmpSide); let n = 0;
@@ -88,7 +88,7 @@ function render(scroll) {
   const body = lefts.map((l) => { const items = byL.get(l).sort(itemCmp); n += items.length; const open = !closedL.has(l) || (cur && cur.left === l);
     return '<div class="kfL' + (cur && cur.left === l ? ' cur' : '') + '"><button class="kfTw" data-tw="' + esc(l) + '">' + (open ? '▼' : '▶') + '</button>' + side(l, 'L') + '<span class="muted">' + items.length + '</span></div>' +
       (open ? items.map(({ k, i }) => '<div class="kfR' + (k === cur ? ' on' : '') + (selRows.has(i) ? ' sel' : '') + '" data-row="' + i + '">' + side(k.right, 'R', i) + '<input data-kv="' + i + '" value="' + val(k) + '" inputmode="numeric"><button class="kfDel" data-kdel="' + i + '" title="Delete pair in this master (Alt: in all masters)">×</button></div>').join('') : ''); }).join('');
-  el.innerHTML = '<div class="kfHead"><b>Kerning</b><span class="muted">' + esc(app.master) + '</span><span class="spacer"></span><button class="kfX" title="Close">×</button></div>' +
+  el.innerHTML = '<div class="kfHead"><b>Kerning</b><span class="muted">' + esc(app.master) + '</span>' + (rtlNow ? '<span class="kfDir" title="Right-to-left kerning (writing direction of the current tab)">RTL</span>' : '') + '<span class="spacer"></span><button class="kfX" title="Close">×</button></div>' +
     '<div class="kfSearch"><input id="kfQ" placeholder="Search glyph or @group" value="' + esc(q) + '" spellcheck="false"><button class="kfOpt' + (JSON.stringify(kfo()) !== JSON.stringify({ mode: 'contains', side: 'both', kind: 'any', fsel: false }) ? ' on' : '') + '" title="Search options">⋯</button></div>' +
     '<div class="kfCols">' + [['left', 'Left'], ['right', 'Right'], ['value', 'Value']].map(([c, l]) => '<button data-ksort="' + c + '" class="' + (so.c === c ? 'on' : '') + '">' + l + (so.c === c ? (so.d > 0 ? ' ▲' : ' ▼') : '') + '</button>').join('') + '</div>' +
     '<div class="kfList" tabindex="0">' + (body || '<div class="hint" style="padding:10px">No kerning pairs' + (q ? ' match.' : ' yet. Text tool: put the cursor between two glyphs and press Ctrl+Alt+← / →.') + '</div>') + '</div>' +
@@ -99,20 +99,20 @@ function render(scroll) {
 
 // ---- Handbuch D40/D41: Klick zeigt das Paar im Edit-View (eigener, wiederverwendeter Tab), Pfeile hoch/runter laufen durch,
 // Gruppen zeigen ein Beispiel, „Show All Glyphs“ alle Glyphen der Gruppe(n) ----
-const members = (sd, isLeft) => sd[0] === '@' ? app.font.glyphs.filter((g) => (isLeft ? g.rightGroup : g.leftGroup) === sd.slice(1)).map((g) => g.name) : (app.font.glyph(sd) ? [sd] : []);
-function showText(names, cursorAt) {
+const members = (sd, isLeft, rtl) => sd[0] === '@' ? app.font.glyphs.filter((g) => ((isLeft !== !!rtl) ? g.rightGroup : g.leftGroup) === sd.slice(1)).map((g) => g.name) : (app.font.glyph(sd) ? [sd] : []);
+function showText(names, cursorAt, rtl) {
   const t0 = curTab(); const inTab = t0 && t0.type === 'edit' && !t0.kfTab;
   if (inTab && cursorAt != null && names.length === 2) { for (let i = 0; i + 1 < t0.text.length; i++) if (t0.text[i] === names[0] && t0.text[i + 1] === names[1]) { t0.active = i; t0.cursor = i + 1; changed('tab'); return; } }
   let t = app.tabs.find((x) => x.kfTab); const keep = app.tool;
   if (t) app.tab = app.tabs.indexOf(t);
-  openEdit(names, !t); t = curTab(); t.kfTab = true; if (cursorAt != null) { t.active = cursorAt - 1; t.cursor = cursorAt; } if (keep === 'text') app.tool = 'text';
+  openEdit(names, !t); t = curTab(); t.kfTab = true; if (rtl != null) { t.rtl = !!rtl; t.rtlManual = true; t.vertical = false; } if (cursorAt != null) { t.active = cursorAt - 1; t.cursor = cursorAt; } if (keep === 'text') app.tool = 'text';
   changed('tab');
 }
-function showPair(k) { if (!k) return; const a = members(k.left, true)[0], b = members(k.right, false)[0]; if (a && b) showText([a, b], 1); }
+function showPair(k) { if (!k) return; const a = members(k.left, true, k.rtl)[0], b = members(k.right, false, k.rtl)[0]; if (a && b) showText([a, b], 1, !!k.rtl); }
 function showAllGlyphs(k) {
-  const A = members(k.left, true), B = members(k.right, false); if (!A.length || !B.length) return; const sp = app.font.glyph('space') ? 'space' : '\n'; const out = []; let n = 0;
+  const A = members(k.left, true, k.rtl), B = members(k.right, false, k.rtl); if (!A.length || !B.length) return; const sp = app.font.glyph('space') ? 'space' : '\n'; const out = []; let n = 0;
   for (const a of A) { for (const b of B) { if (n++ >= 400) break; out.push(a, b, sp); } out.push('\n'); }
-  while (out.length && (out[out.length - 1] === '\n' || out[out.length - 1] === sp)) out.pop(); showText(out, 1);
+  while (out.length && (out[out.length - 1] === '\n' || out[out.length - 1] === sp)) out.pop(); showText(out, 1, !!k.rtl);
   if (n > 400) toast('Showing the first 400 combinations.', 'info');
 }
 function stepPair(d, extend) {

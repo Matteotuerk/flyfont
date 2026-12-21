@@ -90,7 +90,7 @@ export function layout(t) {
     if (n === '\n') { items.push({ i, nl: true, x, y, w: 0 }); x = 0; y -= lineHeight(); prev = null; ls = items.length; continue; }
     const g = app.font.glyph(n);
     const w = g ? (app.font.layer(n, tabKey(t, i) || app.master) || app.font.layer(n, app.master)).width : 500;
-    const k = prev && g && t.kern !== false ? kernValue(app.font, prev, n, app.master) : 0;
+    const k = prev && g && t.kern !== false ? kernValue(app.font, prev, n, app.master, !!t.rtl && !t.vertical) : 0;
     x += k;
     /* Textbreite wie Glyphs (Einstellung in 1/1000 em, 0 = kein Umbruch): Umbruch nach dem letzten Leerzeichen der Zeile */
     if (TW > 0 && x + w > TW && x > 0) { let j = items.length - 1; while (j >= ls && items[j].name !== 'space') j--;
