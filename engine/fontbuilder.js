@@ -1167,7 +1167,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (project.addExtremes) contours = contours.map((c) => ({ ...c, pts: addExtremes(c.pts) }));
     contours = fixDir(name + '#src', contours);
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
-    const settings = settingsAt(S(raw.name), raw, geom);
+    let settings = settingsAt(S(raw.name), raw, geom);
+    /* eigene Hints der aktiven Alternate-Ebene bzw. der Intermediate-Ebene genau an dieser Stelle (Handbuch F31) */
+    if (settings && settings.hintsAlt) { const sp = specialLayersOf(raw); const v = instLocs || instLoc; let hk = null;
+      if (v != null && !project.ignoreBrackets) { const act = sp.brackets.filter((b) => bracketActive(b, v)).find((b) => settings.hintsAlt[b.name]); if (act) hk = act.name; }
+      if (!hk && v != null) { const at = sp.braces.find((b) => settings.hintsAlt[b.name] && (Array.isArray(v) ? b.locs.every((x, i) => Math.abs(x - v[i]) < 1e-6) : Math.abs(b.loc - v) < 1e-6)); if (at) hk = at.name; }
+      if (hk) settings = { ...settings, hints: settings.hintsAlt[hk] }; }
     glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
