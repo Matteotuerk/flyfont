@@ -8,7 +8,7 @@ import { peMove } from '../engine/pointedit.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
-import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
+import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont, openRecent } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
 import { evalMetric, shownKey, keyFor } from './metrics.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -1115,7 +1115,7 @@ export const MENU_SPEC = {
   Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
 };
-function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => toast('Open “' + n + '” again with File › Open… (the browser version cannot reopen files by itself).', 'info', 4000) })) : [{ label: 'No recent files', disabled: true }]; }
+function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => openRecent(n) })).concat(['-', { label: 'Clear Menu', run: () => { app.settings.recent = []; saveSettings(); } }]) : [{ label: 'No recent files', disabled: true }]; }
 // ---- File ----
 async function closeFont() {
   if (isDirty()) { const r = await dialog('Close', '<p>The font has unsaved changes.</p>', [{ label: 'Cancel' }, { label: 'Save', value: 'save' }, { label: 'Don’t Save', value: 'ok', primary: true }]); if (r === 'save') { if (!(await save())) return; } else if (r !== 'ok') return; }
@@ -1401,11 +1401,12 @@ async function showWelcome() {
     (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' · autosaved</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
-    '</div><div class="wcKeys"><div><span>Find command</span><kbd>Ctrl K</kbd></div><div><span>Select / Draw / Text</span><span><kbd>V</kbd> <kbd>P</kbd> <kbd>T</kbd></span></div><div><span>Preview (hold)</span><kbd>Space</kbd></div><div><span>Info panel</span><kbd>Ctrl Shift I</kbd></div><div><span>Open glyph</span><span>Double-click / <kbd>Enter</kbd></span></div><div><span>All shortcuts</span><kbd>F1</kbd></div></div>' +
+    '</div>' + ((app.settings.recent || []).length ? '<div class="wcRecent"><h4>Recent</h4>' + app.settings.recent.slice(0, 6).map((n) => '<button data-w="recent" data-n="' + esc(n) + '" title="Double-click to open">' + esc(n) + '</button>').join('') + '</div>' : '') + '<div class="wcKeys"><div><span>Find command</span><kbd>Ctrl K</kbd></div><div><span>Select / Draw / Text</span><span><kbd>V</kbd> <kbd>P</kbd> <kbd>T</kbd></span></div><div><span>Preview (hold)</span><kbd>Space</kbd></div><div><span>Info panel</span><kbd>Ctrl Shift I</kbd></div><div><span>Open glyph</span><span>Double-click / <kbd>Enter</kbd></span></div><div><span>All shortcuts</span><kbd>F1</kbd></div></div>' +
     '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p><label class="chk" style="justify-content:center;margin-top:6px;font-size:12px;color:var(--mut)"><input type="checkbox" id="wcStartup"' + (app.settings.welcomeOnStart !== false ? ' checked' : '') + '> Show this window on startup</label></div>';
   { const c = w.querySelector('#wcStartup'); if (c) c.onchange = () => { app.settings.welcomeOnStart = c.checked; saveSettings(); }; }
   w.hidden = false;
-  w.onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return; e.preventDefault(); const a = b.dataset.w; hideWelcome(); if (a === 'restore') restoreAutosave(auto); if (a === 'new') newFontDlg(); if (a === 'open') openDialog(); };
+  w.ondblclick = (e) => { const b = e.target.closest('[data-w="recent"]'); if (!b) return; hideWelcome(); openRecent(b.dataset.n); };
+  w.onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return; e.preventDefault(); const a = b.dataset.w; if (a === 'recent') { w.querySelectorAll('.wcRecent button').forEach((x) => x.classList.toggle('on', x === b)); return; } hideWelcome(); if (a === 'restore') restoreAutosave(auto); if (a === 'new') newFontDlg(); if (a === 'open') openDialog(); };
 }
 function hideWelcome() { $('#welcome').hidden = true; }
 

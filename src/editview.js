@@ -38,8 +38,14 @@ const C = {
   bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(40,80,150,0.07)',
   metric: '#cdd3dd', metricText: '#7c828d', zone: 'rgba(47,111,223,0.07)', glyphBox: 'rgba(47,111,223,0.035)',
   node: '#2f6fdf', nodeSmooth: '#1a9e75', handle: '#8f96a3', handleLine: '#b8bec8', sel: '#2f6fdf', anchor: '#e0573b',
-  comp: 'rgba(110,112,125,0.38)', compSel: 'rgba(47,111,223,0.30)', band: 'rgba(47,111,223,0.10)', bandLine: 'rgba(47,111,223,0.6)', caret: '#2f6fdf',
+  comp: 'rgba(110,112,125,0.38)', compSel: 'rgba(47,111,223,0.30)', band: 'rgba(47,111,223,0.10)', bandLine: 'rgba(47,111,223,0.6)', caret: '#2f6fdf', bgLayer: '#e0573b', zoneHex: '#2f6fdf',
 };
+const C0 = Object.assign({}, C);
+/* Zeichenfarben aus den Einstellungen (Settings › Appearance › Colors, wie Glyphs) */
+function applyDrawColors() { const dc = app.settings.drawColors || {}; Object.assign(C, C0); for (const k of ['bg', 'node', 'nodeSmooth', 'anchor', 'bgLayer', 'ink']) if (dc[k]) C[k] = dc[k];
+  if (dc.ink) { C.inactive = dc.ink; C.outline = dc.ink; }
+  if (dc.zone) { const h = dc.zone.replace('#', ''); const n = parseInt(h, 16); C.zone = 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',0.09)'; } }
+export const DRAW_COLOR_DEFAULTS = { bg: C0.bg, ink: C0.ink, node: C0.node, nodeSmooth: C0.nodeSmooth, anchor: C0.anchor, zone: C0.zoneHex, bgLayer: C0.bgLayer };
 
 function itemKey(it) { return tabKey(curTab(), it.i) || app.master; }
 export function initEditView() {
@@ -117,7 +123,7 @@ export function draw() {
   const t = curTab(); if (!t.view) fitView(t); if (!t.view) return;
   const v = t.view, p = P();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  applyDrawColors(); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
   const items = layout(t); const act = items.find((it) => it.i === t.active && !it.nl);
   const preview = ui.space || app.tool === 'text' && false;
   // Grid: visible when zoomed in far enough (spacing from Font Info › Other › Grid Spacing)
@@ -212,6 +218,12 @@ function drawStem(act) {
   ctx.fillStyle = hitDim ? '#d9f2e8' : '#dde8fa'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = hitDim ? '#1a6a45' : '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
 }
 
+export function anchorShape(an, ml) {
+  const y = Math.round(an.y * 100) / 100;
+  if (ml.some((m) => Math.abs(m.y - y) < 0.005)) return 'diamond';
+  if (ml.some((m) => m.over && ((m.over > 0 && y > m.y && y <= m.y + m.over) || (m.over < 0 && y < m.y && y >= m.y + m.over)))) return 'square';
+  return 'circle';
+}
 function metricLines() {
   const p = P(); const m = (p.masters || []).find((x) => x.name === app.master) || {};
   const ov = +p.overshoot || 0;
@@ -253,7 +265,7 @@ function drawActive(it, T) {
   if (!L.paths.length && !L.components.length) drawGhost(it, T);
   // Hintergrund bzw. Vordergrund als Hilfe dahinter
   if (app.bgEdit) { ctx.beginPath(); for (const Pp of app.font.flatPaths(it.name, activeKey())) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(40,80,150,0.13)'; ctx.fill('nonzero'); }
-  else if (LF.background && LF.background.paths.length && app.settings.showBackground !== false) { ctx.beginPath(); for (const Pp of LF.background.paths) tracePath(ctx, Pp, T); ctx.fillStyle = 'rgba(224,87,59,0.06)'; ctx.fill('nonzero'); ctx.strokeStyle = 'rgba(224,87,59,0.45)'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+  else if (LF.background && LF.background.paths.length && app.settings.showBackground !== false) { ctx.beginPath(); for (const Pp of LF.background.paths) tracePath(ctx, Pp, T); ctx.globalAlpha = 0.06; ctx.fillStyle = C.bgLayer; ctx.fill('nonzero'); ctx.globalAlpha = 0.45; ctx.strokeStyle = C.bgLayer; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
   // andere Master als farbige Umrisse (Ansicht › Master übereinander)
   if (app.settings.showMasters && !app.bgEdit) {
     const g = app.font.glyph(it.name);
@@ -373,8 +385,11 @@ function drawActive(it, T) {
         ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   // Anker
+  const aML = L.anchors.length ? metricLines() : [];
   if (app.settings.showAnchors !== false) L.anchors.forEach((an, k) => {
-    const A = T([an.x, an.y]); const on = app.sel.has('a:' + k); ctx.beginPath(); ctx.moveTo(A[0], A[1] - 5); ctx.lineTo(A[0] + 5, A[1]); ctx.lineTo(A[0], A[1] + 5); ctx.lineTo(A[0] - 5, A[1]); ctx.closePath();
+    const A = T([an.x, an.y]); const on = app.sel.has('a:' + k); ctx.beginPath(); const sh = anchorShape(an, aML);
+    if (sh === 'diamond') { ctx.moveTo(A[0], A[1] - 5.5); ctx.lineTo(A[0] + 5.5, A[1]); ctx.lineTo(A[0], A[1] + 5.5); ctx.lineTo(A[0] - 5.5, A[1]); ctx.closePath(); }
+    else if (sh === 'square') ctx.rect(A[0] - 4, A[1] - 4, 8, 8); else ctx.arc(A[0], A[1], 4.2, 0, Math.PI * 2); /* wie Glyphs: Raute auf Metriklinie, Quadrat in Zone, sonst Kreis */
     ctx.fillStyle = on ? C.anchor : '#fff'; ctx.fill(); ctx.strokeStyle = C.anchor; ctx.lineWidth = 1.4; ctx.stroke();
     ctx.fillStyle = C.anchor; ctx.font = '11px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(an.name, A[0] + 7, A[1] - 3);
   });
