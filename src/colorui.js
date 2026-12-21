@@ -82,7 +82,7 @@ async function paletteDialog() {
     $('#cpBox').innerHTML = pals.map((P, pi) => '<div class="cpRow"><span class="cpN">Palette ' + pi + '</span>' + Array.from({ length: n }, (_, k) => { const c = P[k] || P[0] || { hex: '#000000', a: 1 };
       return '<label class="cpCell" title="Color ' + k + '"><input type="color" data-cp="c" data-p="' + pi + '" data-k="' + k + '" value="' + c.hex + '"><input type="number" min="0" max="100" data-cp="a" data-p="' + pi + '" data-k="' + k + '" value="' + Math.round(c.a * 100) + '" title="Opacity %"><span>' + k + '</span></label>'; }).join('') +
       (pi ? '<button class="btn" data-cp="delp" data-p="' + pi + '" title="Remove palette">×</button>' : '') + '</div>').join('') +
-      (n > 1 ? '<div class="cpRow cpDelRow"><span class="cpN"></span>' + Array.from({ length: n }, (_, k) => '<span class="cpCell"><button class="btn" data-cp="delc" data-k="' + k + '" title="Remove color ' + k + ' from all palettes (color layers after it move up one number)">×</button></span>').join('') + '</div>' : '');
+      (n > 1 ? '<div class="cpRow cpDelRow"><span class="cpN"></span>' + Array.from({ length: n }, (_, k) => '<span class="cpCell cpDel"><button class="btn" data-cp="delc" data-k="' + k + '" title="Remove color ' + k + ' from all palettes (color layers after it move up one number)">×</button></span>').join('') + '</div>' : '');
   };
   let map = Array.from({ length: Math.max(...pals.map((P) => P.length), 0) }, (_, k) => k); // aktuelle Spalte → ursprüngliche Farbnummer
   const body = '<p class="ocHint" style="margin-top:0">Every palette has the same number of colors. Color layers use the color number; other palettes are alternatives (for example dark mode).</p><div id="cpBox" class="cpBox"></div>' +
