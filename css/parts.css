@@ -94,3 +94,11 @@
 .cfKinds { color: #b04a3a; }
 .cfNone { color: #9aa3b2; }
 .cfList + .pbtn { margin-top: 8px; }
+/* Axis Mappings (axismap.js) */
+.amWrap { display: flex; flex-direction: column; gap: 12px; min-width: 470px; }
+.amHead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .amHead em { color: #6b7f9f; font-style: normal; margin-right: auto; }
+.amRow { display: flex; gap: 12px; align-items: flex-start; } .amCv { border: 1px solid #dde8fa; border-radius: 6px; background: #fff; }
+.amList { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow: auto; }
+.amTh, .amTr { display: grid; grid-template-columns: 70px 70px 26px; gap: 6px; align-items: center; } .amTh { font-size: 11px; color: #6b7f9f; }
+.amTr input { width: 100%; box-sizing: border-box; }
+.fiGrid.ext { margin-top: 4px; } .fiGrid.ext span { color: #6b7f9f; }

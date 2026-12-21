@@ -5,6 +5,7 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { setExt, recomputeAxisMappings } from './axismap.js';
 import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -59,6 +60,8 @@ const CP = [
   { n: 'Export kern Table', d: 'Also write an old-style kern table (for very old apps).', t: 'bool' },
   { n: 'Variable Font Family Name', d: 'Family name used only for the variable font export.', t: 'str' },
   { n: 'Variable Font File Name', d: 'File name used only for the variable font export.', t: 'str' },
+  { n: 'Axis Mappings', d: 'Maps user values (what apps show on the slider) to design values of the masters (avar table). Edit with Axes › Mappings….', t: 'str', fx: 1 },
+  { n: 'Axis Location', d: 'External axis value of a master or export (what the user sees). Set it in the External fields.', t: 'str', fx: 1 },
   { n: 'Disable Masters', d: 'Leaves these masters out of this variable font (smaller design space). Master names, comma separated.', t: 'str' },
   { n: 'Feature for Feature Variations', d: 'Feature tag that carries alternate glyphs of bracket layers (default rvrn).', t: 'str' },
   { n: 'Filter', d: 'Runs a filter on every glyph during export.', t: 'str' },
@@ -103,7 +106,7 @@ function fontPage(p) {
     field('Version', 'version', p.version, { hint: 'e.g. 1.000' }) +
     '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
-  h += sect('Axes', '<div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
+  h += sect('Axes', '<button class="pbtn" id="fiAxMap" title="Axis Mappings: which user value (slider) gives which design value">Mappings…</button><div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
     '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
   const rows = cpRows(p);
   h += sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
@@ -143,13 +146,14 @@ function stemsSect(p, m, i) {
   return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiTable stems">' +
     SD.map((st, k) => '<div class="fiTr"><span class="pill" title="' + (st.horizontal ? 'Horizontal stem' : 'Vertical stem') + (st.filter ? ' · ' + esc(st.filter) : '') + '">' + (st.horizontal ? '⇕ ' : '⇔ ') + '<input class="stemName" data-stem-name="' + k + '" value="' + esc(st.name) + '" spellcheck="false"></span><input data-m="' + i + '" data-f="stem:' + k + '" value="' + esc(val(k)) + '"><button class="pbtn" data-stem-del="' + k + '" title="Remove this stem (all masters)">−</button></div>').join('') + '</div>';
 }
+const multi = (p) => (p.masters || []).length > 1 && (p.axes || []).length > 0;
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
   const side = sideList(p.masters.map((x) => ({ name: x.name, sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
     '<div class="fiMenuWrap up"><button class="pbtn" data-add-m-menu title="Add">+</button>' + (cpPick === 'mast' ? '<div class="fiMenu"><button data-add-m>Add Master</button><button data-add-m-font>Add Other Font…</button><button data-dup-m="' + i + '">Duplicate Selected</button></div>' : '') + '</div><button class="pbtn" data-del-m="' + i + '" ' + (p.masters.length < 2 ? 'disabled' : '') + ' title="Remove selected master">−</button><span class="fiCount">' + (i + 1) + ' of ' + p.masters.length + '</span>');
   const metric = (k, label) => '<div class="fiTr"><span class="pill">' + label + '</span><input data-m="' + i + '" data-f="' + k + '" value="' + esc(k === 'baseline' ? 0 : m[k] ?? p[k]) + '"' + (k === 'baseline' ? ' disabled' : '') + ' title="Position"><input data-m="' + i + '" data-f="z_' + k + '" value="' + esc(z[k]) + '" title="Overshoot (alignment zone)"></div>';
   const main = '<div class="fiMain">' + sect('Master') + '<div class="fiGrid">' + mf(i, 'Master Name', 'name', m.name, true) + '</div>' +
-    sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => mf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (m.locs || [m.loc])[k] ?? m.loc)).join('') + '</div>' +
+    sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => mf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (m.locs || [m.loc])[k] ?? m.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-m="' + i + '" data-f="ext' + k + '" value="' + esc((m.ext || {})[a.name] ?? '') + '" placeholder="' + esc((m.locs || [m.loc])[k] ?? m.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
     sect('Metrics') + '<div class="fiTable met"><div class="fiTh"><span></span><span>Position</span><span>Overshoot</span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
     '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
     stemsSect(p, m, i) +
@@ -166,7 +170,7 @@ function instancesPage(p) {
   const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
   const main = '<div class="fiMain">' + sect('Instance') + '<label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="exports"' + (x.exports !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid">' + inf(i, 'Style Name', 'name', x.name, true) +
     '<label class="fi"><span>Weight Class</span>' + sel('weightClass', WEIGHTS, x.weightClass ?? 400) + '</label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
-    sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' +
+    sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-inst="' + i + '" data-f="ext' + k + '" value="' + esc((x.ext || {})[a.name] ?? '') + '" placeholder="' + esc((x.locs || [x.loc])[k] ?? x.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + inf(i, 'Style Name as STAT entry (axis tag)', 'statEntry', x.statEntry || '') + inf(i, 'Elidable STAT Axis Value Name (axis tag)', 'statElidable', x.statElidable || '') + '</div></div>';
@@ -340,6 +344,7 @@ function bind() {
     if (t.dataset.ax != null) { const a = p.axes[+t.dataset.ax]; if (t.dataset.f === 'hidden') { if (t.checked) a.hidden = true; else delete a.hidden; } else { a[t.dataset.f] = t.value; if (t.dataset.f === 'name' && +t.dataset.ax === 0) p.axisName = t.value; } }
     if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
       if (f === 'name') { const old = m.name, nn = t.value.trim(); if (!nn || p.masters.some((x) => x !== m && x.name === nn)) return; for (const g of app.font.glyphs) if (g.layers[old]) { g.layers[nn] = g.layers[old]; delete g.layers[old]; } for (const k of p.kerning || []) if (k.mv && k.mv[old] != null) { k.mv[nn] = k.mv[old]; delete k.mv[old]; } if (app.master === old) app.master = nn; m.name = nn; const b = root.querySelector('[data-sel-m="' + t.dataset.m + '"] b'); if (b) b.textContent = nn; }
+      else if (/^ext\d$/.test(f)) { setExt(m, p.axes[+f.slice(3)].name, t.value); recomputeAxisMappings(p); }
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = m.locs || [m.loc]; l[k] = +t.value; m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; }
       else if (f.startsWith('stem:')) { const k = +f.slice(5); const SD = p.stemDefs || []; const v = (m.stemValues || p.stemValues || []).slice(); while (v.length < SD.length) v.push(0); v[k] = +t.value || 0; m.stemValues = v;
         if (SD[k] && SD.findIndex((x) => x.horizontal === SD[k].horizontal) === k) { if (t.value === '') delete m[SD[k].horizontal ? 'stemH' : 'stemV']; else m[SD[k].horizontal ? 'stemH' : 'stemV'] = +t.value; } }
@@ -350,6 +355,7 @@ function bind() {
       if (f === 'exports') { if (t.checked) delete x.exports; else x.exports = false; }
       else if (f === 'isBold' || f === 'isItalic') { if (t.checked) x[f] = true; else delete x[f]; }
       else if (['name', 'linkStyle', 'familyName', 'postscriptFontName', 'removeGlyphs', 'renameGlyphs', 'statEntry', 'statElidable'].includes(f)) { if (t.value === '' && f !== 'name') delete x[f]; else x[f] = t.value; if (f === 'name') { const b = root.querySelector('[data-sel-i="' + t.dataset.inst + '"] b'); if (b) b.textContent = t.value; } }
+      else if (/^ext\d$/.test(f)) { setExt(x, p.axes[+f.slice(3)].name, t.value); recomputeAxisMappings(p); }
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = x.locs || [x.loc]; l[k] = +t.value; x.locs = l.length > 1 ? l : undefined; x.loc = l[0]; }
       else x[f] = +t.value;
       if (e.type === 'change' && (t.type === 'checkbox' || t.tagName === 'SELECT')) render(); }
