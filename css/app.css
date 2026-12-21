@@ -589,9 +589,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Master Icon Glyph Name (mastericon.js) */
 #masterSwitch .mIcon { vertical-align: -3px; margin-right: 4px; }
 .dirSeg button { padding: 3px 6px; display: flex; align-items: center; }
-.pmFilter { display: flex; gap: 6px; margin: 8px 0; }
-.pmFilter input { flex: 1; }
-.pmRow[hidden], .pmNone[hidden] { display: none; }
 #infoBox input.key.stale { color: #d23c3c; }
 .ib-upd { border: 0; background: #fdeaea; color: #d23c3c; border-radius: 4px; font-size: 11px; line-height: 1; padding: 2px 4px; margin-left: 2px; cursor: pointer; }
 .ib-upd:hover { background: #f9d4d4; }
@@ -607,3 +604,10 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #findIns li em { font-style: normal; color: var(--mut); font-size: 11px; }
 #findIns li.on { background: var(--accSoft); color: var(--accInk); }
 #findIns .fiFt { padding: 4px 10px 8px; font-size: 11px; }
+.pmFilter { display: flex; gap: 6px; margin: 8px 0; }
+.pmFilter input { flex: 1; }
+.pmRow[hidden], .pmNone[hidden] { display: none; }
+.ocGrid .ocV { display: flex; gap: 6px; align-items: center; } .ocGrid .ocV input { flex: 1; min-width: 0; }
+.ocLock { border: 1px solid var(--line2); background: #fff; color: var(--mut); border-radius: 6px; height: 26px; width: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.ocLock.on { color: #2f6fdf; background: #e3ecfb; border-color: #b9cdf2; }
+.psHint label { display: flex; align-items: center; gap: 3px; color: #5b6b86; } .psHint input { width: 52px; } .psHint input.phN { width: 40px; }

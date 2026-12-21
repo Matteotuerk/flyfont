@@ -92,7 +92,7 @@ export class Font {
         if (all.length && info.unicode != null && !name.includes('.') && !all.includes(info.unicode)) all.unshift(info.unicode); if (all.length) { uni = all[0]; if (all.length > 1) moreUni = all.slice(1); } }
       const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '' };
       if (moreUni) g.moreUnicodes = moreUni;
-      if (s.export === false) g.export = false;
+      if (s.export === false) g.export = false; else if (s.export === true) g.export = true;
       for (const k of ['lsb', 'rsb', 'width']) if (typeof s[k] === 'string' && /^=/.test(s[k])) g.keys[k] = s[k];
       for (const k of Object.keys(raw ? raw.layers : {}).concat(Object.keys(s.components || {}))) if (!masters.includes(k) && !g.extraLayers) g.extraLayers = {};
       for (const m of masters) {
@@ -136,12 +136,13 @@ export class Font {
       if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
       const info = GW.glyphInfo(g.name) || {};
       if (g.unicode != null && (g.unicode !== info.unicode || (g.moreUnicodes && g.moreUnicodes.length))) s.unicode = [g.unicode, ...(g.moreUnicodes || [])].map((u) => u.toString(16).toUpperCase().padStart(4, '0')).join(' ');
-      if (g.export === false) s.export = false;
+      if (g.export === false) s.export = false; else if (g.export === true) s.export = true;
       s.masterMetrics = {}; const comps = {}; let anyComp = false;
       const raw = { name: g.name, layers: {} };
+      const mixed = this.masters.some((m) => g.layers[m] && g.layers[m].paths.length && g.layers[m].components.length);
       for (const m of this.masters) {
         const L = g.layers[m] || newLayer(this.defaultWidth(g));
-        const flat = !opts.save && L.components.some((c) => c.attr && (+c.attr.mask || +c.attr.reverse)); // Mask/Reverse-Komponenten: aufgelöst exportieren
+        const flat = !opts.save && (mixed || L.components.some((c) => c.attr && (+c.attr.mask || +c.attr.reverse))); // Mask/Reverse-Komponenten und Glyphen mit Pfaden UND Komponenten: aufgelöst exportieren (sonst gingen die Komponenten verloren)
         const PP = flat ? this.flatPaths(g.name, m) : L.parts && L.parts.length && partsHook.apply ? withStrokes(partsHook.apply(this, g.name, m, L)) : withStrokes(L.paths); // Bauteile angewendet (Export)
         const cc = opts.save ? null : colorContours(this, g, m); if (cc) anyColor = true;
         raw.layers[m] = { contours: cc || PP.map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })) };
@@ -160,10 +161,14 @@ export class Font {
         s.masterMetrics[k] = b ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
       }
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
-      { const L0 = g.layers[this.hintMaster()]; const hv = { h: [], v: [], ref: { h: [], v: [] } }; // Stamm-Hints für den Export (CFF), mit Punkt-Bezug für Instanzen
+      { const hvOf = (L0) => { const hv = { h: [], v: [], ref: { h: [], v: [] } }; // Stamm-Hints für den Export (CFF), mit Punkt-Bezug für Instanzen
         for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
         for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost && !x.tt)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); hv.ref[h.h ? 'h' : 'v'].push([h.o[0], h.o[1], h.t[0], h.t[1]]); }
-        if (hv.h.length || hv.v.length || hv.g) s.hints = hv; else delete s.hints; }
+        return hv.h.length || hv.v.length || hv.g ? hv : null; };
+        const hm = this.hintMaster(); const hv = hvOf(g.layers[hm]); if (hv) s.hints = hv; else delete s.hints;
+        /* Alternate- und Intermediate-Ebenen des Hint-Masters mit eigenen Hints (Handbuch F31) */
+        const alt = {}; for (const k in g.layers) { const L = g.layers[k]; if (this.masters.includes(k) || !L.meta || L.meta.kind === 'backup' || (L.meta.master && L.meta.master !== hm && !/\{/.test(k)) || !(L.hints || []).length) continue; const h2 = hvOf(L); if (h2) alt[k] = h2; }
+        if (Object.keys(alt).length) s.hintsAlt = alt; else delete s.hintsAlt; }
       if (anyComp) { s.components = comps; if (!g.layers[this.masters[0]].paths.length) s.mode = 'components'; }
       const m0 = s.masterMetrics[this.masters[0]] || {};
       if (m0.lsb !== undefined) { s.lsb = m0.lsb; s.rsb = m0.rsb; } else s.width = m0.width;
@@ -220,6 +225,9 @@ export function compMatrix(c) {
   return [sx * co + kx * sx * si, ky * sx * co + sx * si, -sy * si + kx * sy * co, -ky * sy * si + sy * co, +c.x || 0, +c.y || 0];
 }
 // Richtung umkehren (Komponente mit „Reverse“)
+/* Handbuch B101: Glyphen mit „_“ am Anfang exportieren standardmäßig nicht (Häkchen aus); ausdrücklich angehakt = export: true */
+export const isExported = (g) => !!g && (g.export === true || (g.export !== false && !String(g.name).startsWith('_')));
+export const setExported = (g, on) => { if (String(g.name).startsWith('_')) { if (on) g.export = true; else delete g.export; } else if (on) delete g.export; else g.export = false; };
 export function reversePath(P) { return { ...P, pts: P.pts.slice().reverse().map((p) => ({ ...p, l: p.r, r: p.l })) }; }
 export function applyM(m, p) { return [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]; }
 export function transformPath(P, m) { return { closed: P.closed, pts: P.pts.map((p) => ({ a: applyM(m, p.a), l: applyM(m, p.l), r: applyM(m, p.r), smooth: p.smooth })) }; }

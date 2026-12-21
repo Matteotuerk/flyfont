@@ -4,6 +4,7 @@ import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuild
 import { normalizeName } from './names.js';
 import { VariationModel, locsOf, virtualMasters } from './varmodel.js';
 import { buildCFF2 } from './cff2.js';
+import { compositePlan, compositeEntry } from './ttcomposite.js';
 
 class W {
   constructor() { this.a = []; }
@@ -104,6 +105,59 @@ function glyfEntry(contours) {
   let py = 0; for (const p of all) { w.i16(p.y - py); py = p.y; }
   while (w.length % 4) w.u8(0);
   return { bytes: w.bytes(), bbox, nPts: all.length };
+}
+
+// Komposit-Glyphen im Variable Font: nur verschobene Komponenten; in jeder Quelle (Master, Brace-Ebenen) muss der
+// aufgelöste Umriss Punkt für Punkt der Komponenten-Summe entsprechen. Versatz je Quelle → gvar-Deltas der Komponenten.
+function planVFComposites(p2, names, builds, braceBuilds, pre, skip) {
+  const out = new Map(); const plan = compositePlan(p2, builds[0].glyphs, { skip }); if (!plan.size) return out;
+  const gidOf = new Map(names.map((n, i) => [n, i])); const byName = builds.map((b) => new Map((b.glyphs || []).map((g) => [g.name, g])));
+  const ident = (m) => Math.abs(m[0] - 1) < 1e-9 && Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9 && Math.abs(m[3] - 1) < 1e-9;
+  for (const [name, p] of plan) {
+    const gi = gidOf.get(name); if (gi == null) continue; const P = pre[gi]; if (!P.compatible || p.comps.some((c) => !ident(c.m))) continue;
+    const nS = P.tt.length; const srcGlyph = (k) => (k < builds.length ? byName[k].get(name) : ((braceBuilds.find((bb) => bb.locs === P.bs[k - builds.length].locs) || {}).b || { glyphs: [] }).glyphs.find((g) => g.name === name));
+    const comps = []; let ok = true;
+    for (let j = 0; j < p.comps.length && ok; j++) { const cg = gidOf.get(p.comps[j].ref); if (cg == null || cg === gi || !pre[cg].compatible || pre[cg].keys.join('|') !== P.keys.join('|')) { ok = false; break; } comps.push({ gid: cg, off: [] }); }
+    for (let k = 0; k < nS && ok; k++) {
+      const g = srcGlyph(k); if (!g || !g.compPos || g.compPos.length !== comps.length) { ok = false; break; }
+      const exp = [];
+      g.compPos.forEach((c, j) => { const dx = Math.round(+c.dx || 0), dy = Math.round(+c.dy || 0); if (c.ref !== p.comps[j].ref) ok = false; comps[j].off[k] = [dx, dy]; for (const ct of pre[comps[j].gid].tt[k]) for (const q of ct) exp.push(q.x + dx, q.y + dy, q.on ? 1 : 0); });
+      const have = []; for (const ct of P.tt[k]) for (const q of ct) have.push(q.x, q.y, q.on ? 1 : 0);
+      const ends = (tt) => tt.map((c) => c.length).join(','); const ce = comps.map((c) => ends(pre[c.gid].tt[k])).filter(Boolean).join(',');
+      if (!ok || exp.length !== have.length || exp.some((v, i) => v !== have[i]) || ce !== ends(P.tt[k])) ok = false;
+    }
+    if (ok) out.set(gi, { comps });
+  }
+  return out;
+}
+
+// gvar-Eintrag einer Glyphe aus den Punkt-Vektoren aller Quellen (x…, Phantom x, y…, Phantom y); setzt HVAR-Zeile
+function gvarGlyph(model, vecs, advIdx, defL, nA, vadd, hvarRows, gi) {
+  const ds = model.deltas(vecs, vadd);
+    const tuples = [];
+    const hv = [];
+    for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
+    hvarRows[gi] = hv;
+    for (let i = 1; i < ds.length; i++) {
+      const d = ds[i].map((x) => Math.round(x)); if (d.every((x) => x === 0)) continue;
+      const half = d.length / 2; const dx = d.slice(0, half), dy = d.slice(half);
+      const sup = model.supports[i];
+      const peak = defL.map((_, a) => (sup[a] ? sup[a][1] : 0));
+      const start = defL.map((_, a) => (sup[a] ? sup[a][0] : 0)), end = defL.map((_, a) => (sup[a] ? sup[a][2] : 0));
+      const intermediate = peak.some((p, a) => start[a] !== Math.min(0, p) || end[a] !== Math.max(0, p));
+      const data = new W(); data.raw(packDeltas(dx)); data.raw(packDeltas(dy));
+      tuples.push({ peak, start, end, intermediate, data: data.bytes() });
+    }
+    if (!tuples.length) return new Uint8Array(0);
+    const w = new W();
+    w.u16(0x8000 | tuples.length); // gemeinsame Punktnummern
+    const headerLen = 4 + tuples.reduce((s, t) => s + 4 + 2 * nA + (t.intermediate ? 4 * nA : 0), 0);
+    w.u16(headerLen);
+    for (const t of tuples) { w.u16(t.data.length); w.u16(0x8000 | (t.intermediate ? 0x4000 : 0)); t.peak.forEach((v) => w.f2dot14(v)); if (t.intermediate) { t.start.forEach((v) => w.f2dot14(v)); t.end.forEach((v) => w.f2dot14(v)); } }
+    w.u8(0); // alle Punkte
+    for (const t of tuples) w.raw(t.data);
+    while (w.length % 2) w.u8(0);
+    return w.bytes();
 }
 
 function packDeltas(ds) {
@@ -324,7 +378,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const modelCache = new Map();
   const modelFor = (locs) => { const k = JSON.stringify(locs); if (!modelCache.has(k)) modelCache.set(k, new VariationModel(locs)); return modelCache.get(k); };
   const vadd = (a, b, f) => a.map((x, i) => x + b[i] * f);
-  let flavor, tables;
+  let flavor, tables; let compInfo = null;
   if (opts.cff2) {
     // CFF2: kubische Umrisse aller Quellen, Deltas über das Variationsmodell
     const firstC = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), featureVariations, dirFlags: first0.dirFlags, gposVar });
@@ -364,7 +418,8 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     { const mv = buildMVAR(builds.map((b) => b.vmetrics), mModel, nA, (sup) => defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0]))); if (mv) tables.MVAR = mv; }
     warnings.push('CFF2: ' + cff.regions + ' Variationsregion(en), ' + cff.vsData + ' Region-Gruppe(n). PostScript-Hints sind im CFF2 nicht enthalten.');
   } else {
-  names.forEach((name, gi) => {
+  // Phase 1: TrueType-Punkte aller Quellen je Glyphe
+  const pre = names.map((name, gi) => {
     const segsPerMaster = builds.map((b) => pathToSegs(b.otGlyphs[gi].path));
     const advPerMaster = builds.map((b) => b.otGlyphs[gi].advanceWidth);
     let compatible = segsPerMaster.every((s) => signature(s) === signature(segsPerMaster[0]));
@@ -377,6 +432,25 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
       if (!bs.every((x) => signature(x.segs) === signature(segsPerMaster[0]))) { warnings.push('„' + name + '“: Brace-Ebene nicht kompatibel, im variablen Font ignoriert.'); bs = []; }
     }
     const tt = toTTPoints(use.concat(bs.map((x) => x.segs)));
+    return { advPerMaster, compatible, use, bs, tt, keys: mN.map((x) => JSON.stringify(x)).concat(bs.map((x) => JSON.stringify(nrmL(x.locs)))) };
+  });
+  // Phase 2: Komposit-Glyphen (nur verschobene Komponenten, Umriss in allen Quellen identisch)
+  const vfComp = opts.noComposites ? new Map() : planVFComposites(p2, names, builds, braceBuilds, pre, opts.skip);
+  let maxEl = 0;
+  names.forEach((name, gi) => {
+    const { advPerMaster, use, bs, tt } = pre[gi];
+    if (vfComp.has(gi)) {
+      const C = vfComp.get(gi); maxEl = Math.max(maxEl, C.comps.length);
+      const all0 = tt[0].flat(); const bb = [Math.min(...all0.map((q) => q.x)), Math.min(...all0.map((q) => q.y)), Math.max(...all0.map((q) => q.x)), Math.max(...all0.map((q) => q.y))];
+      glyfParts.push(compositeEntry(C.comps.map((c) => ({ gid: c.gid, dx: c.off[0][0], dy: c.off[0][1], m: null })), bb));
+      bbAll[0] = Math.min(bbAll[0], bb[0]); bbAll[1] = Math.min(bbAll[1], bb[1]); bbAll[2] = Math.max(bbAll[2], bb[2]); bbAll[3] = Math.max(bbAll[3], bb[3]);
+      advs.push(advPerMaster[0]); lsbs.push(bb[0]);
+      const srcs = mLocs.map((l, mi) => ({ n: mN[mi], k: mi, adv: advPerMaster[mi] })).concat(bs.map((x, k) => ({ n: nrmL(x.locs), k: use.length + k, adv: x.adv })));
+      const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
+      const vec = (src) => C.comps.map((c) => c.off[src.k][0]).concat([0, src.adv, 0, 0], C.comps.map((c) => c.off[src.k][1]), [0, 0, 0, 0]);
+      gvarParts.push(gvarGlyph(modelFor(uniq.map((x) => x.n)), uniq.map(vec), C.comps.length + 1, defL, nA, vadd, hvarRows, gi));
+      return;
+    }
     const g = glyfEntry(tt[0]);
     glyfParts.push(g.bytes);
     maxPts = Math.max(maxPts, g.nPts); maxCont = Math.max(maxCont, tt[0].length);
@@ -386,34 +460,12 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     const srcs = mLocs.map((l, mi) => ({ n: mN[mi], tt: tt[mi], adv: advPerMaster[mi] })).concat(bs.map((x, k) => ({ n: nrmL(x.locs), tt: tt[use.length + k], adv: x.adv })));
     const uniq = []; const seenK = new Set(); for (const s0 of srcs) { const k = JSON.stringify(s0.n); if (!seenK.has(k)) { seenK.add(k); uniq.push(s0); } }
     const vec = (src) => { const ps = src.tt.flat(); return ps.map((p) => p.x).concat([0, src.adv, 0, 0], ps.map((p) => p.y), [0, 0, 0, 0]); };
-    const model = modelFor(uniq.map((x) => x.n));
-    const ds = model.deltas(uniq.map(vec), vadd);
-    const tuples = [];
-    const advIdx = tt[0].flat().length + 1; const hv = [];
-    for (let i = 1; i < ds.length; i++) { const ad = Math.round(ds[i][advIdx]); if (ad) { const sup = model.supports[i]; hv.push({ reg: defL.map((_, a) => (sup[a] ? sup[a] : [0, 0, 0])), d: ad }); } }
-    hvarRows[gi] = hv;
-    for (let i = 1; i < ds.length; i++) {
-      const d = ds[i].map((x) => Math.round(x)); if (d.every((x) => x === 0)) continue;
-      const half = d.length / 2; const dx = d.slice(0, half), dy = d.slice(half);
-      const sup = model.supports[i];
-      const peak = defL.map((_, a) => (sup[a] ? sup[a][1] : 0));
-      const start = defL.map((_, a) => (sup[a] ? sup[a][0] : 0)), end = defL.map((_, a) => (sup[a] ? sup[a][2] : 0));
-      const intermediate = peak.some((p, a) => start[a] !== Math.min(0, p) || end[a] !== Math.max(0, p));
-      const data = new W(); data.raw(packDeltas(dx)); data.raw(packDeltas(dy));
-      tuples.push({ peak, start, end, intermediate, data: data.bytes() });
-    }
-    if (!tuples.length) { gvarParts.push(new Uint8Array(0)); return; }
-    const w = new W();
-    w.u16(0x8000 | tuples.length); // gemeinsame Punktnummern
-    const headerLen = 4 + tuples.reduce((s, t) => s + 4 + 2 * nA + (t.intermediate ? 4 * nA : 0), 0);
-    w.u16(headerLen);
-    for (const t of tuples) { w.u16(t.data.length); w.u16(0x8000 | (t.intermediate ? 0x4000 : 0)); t.peak.forEach((v) => w.f2dot14(v)); if (t.intermediate) { t.start.forEach((v) => w.f2dot14(v)); t.end.forEach((v) => w.f2dot14(v)); } }
-    w.u8(0); // alle Punkte
-    for (const t of tuples) w.raw(t.data);
-    while (w.length % 2) w.u8(0);
-    gvarParts.push(w.bytes());
+    gvarParts.push(gvarGlyph(modelFor(uniq.map((x) => x.n)), uniq.map(vec), tt[0].flat().length + 1, defL, nA, vadd, hvarRows, gi));
   });
 
+  if (vfComp.size) { const dep = (gi, d = 0) => (vfComp.has(gi) && d < 16 ? 1 + Math.max(...vfComp.get(gi).comps.map((c) => dep(c.gid, d + 1))) : 0);
+    compInfo = { n: vfComp.size, el: maxEl, depth: Math.max(...[...vfComp.keys()].map((gi) => dep(gi))), pts: Math.max(...[...vfComp.keys()].map((gi) => pre[gi].tt[0].flat().length)), cont: Math.max(...[...vfComp.keys()].map((gi) => pre[gi].tt[0].length)) };
+    warnings.push(vfComp.size + ' Glyphe(n) als TrueType-Komposit geschrieben.'); }
   const glyf = new W(), loca = new W(); let off = 0;
   for (const g of glyfParts) { loca.u32(off); glyf.raw(g); off += g.length; }
   loca.u32(off);
@@ -438,7 +490,8 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   tables.head = head;
   // maxp
   const mp = tables.maxp.slice(); const md = new DataView(mp.buffer);
-  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); md.setUint16(10, 0); md.setUint16(12, 0); }
+  if (md.getUint32(0) === 0x00010000) { md.setUint16(4, nG); md.setUint16(6, maxPts); md.setUint16(8, maxCont); md.setUint16(10, 0); md.setUint16(12, 0);
+    if (compInfo && compInfo.n && mp.length >= 32) { md.setUint16(10, compInfo.pts); md.setUint16(12, compInfo.cont); md.setUint16(28, Math.max(md.getUint16(28), compInfo.el)); md.setUint16(30, Math.max(md.getUint16(30), compInfo.depth)); } }
   tables.maxp = mp;
   // hmtx neu
   const hm = new W(); advs.forEach((a, i) => { hm.u16(a); hm.i16(lsbs[i]); }); tables.hmtx = hm.bytes();

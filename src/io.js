@@ -3,6 +3,8 @@ import { app, changed, toast, clearUndo, saveSettings } from './app.js';
 import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
+import { compositePlan, compositeTTF } from '../engine/ttcomposite.js';
+import { addHOIBraces } from './hoi.js';
 import { prepParams, postParams, localInterpolationRaws } from '../engine/moreparams.js';
 import { incompatible } from './compat.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
@@ -92,17 +94,19 @@ export function download(name, data, type = 'application/octet-stream') {
 }
 
 // ---- Export ----
+const ttHinted = () => new Set(app.font.glyphs.filter((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt))).map((g) => g.name));
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
   const warnings0 = []; mergeImports(project, raws, warnings0); /* Import Font / Import Master */
   project.__morx = extractMorx(project); /* Präfix „morx“ (AAT, MIF) */
+  const hoiN = addHOIBraces(project, raws);
   // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
   if (opts.noHints) { project.psHinting = false; project.psStemHints = false; }
   else if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }
   const insts = opts.instances && opts.instances.length ? opts.instances : [null];
   const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
-  const files = []; const warnings = [...warnings0];
+  const files = []; const warnings = [...warnings0]; if (hoiN) warnings.push('Higher-order interpolation: ' + hoiN + ' extra intermediate layer(s) so that nodes follow their curves.');
   /* Enforce Compatibility Check (wie Glyphs): alle Glyphen, auch nicht exportierte, müssen zwischen den Mastern kompatibel sein, sonst kein Export von Instanzen/Variable Font */
   { const ec = cpValue(project, 'Enforce Compatibility Check'); if (ec != null && ec !== false && +ec !== 0 && app.font.masters.length > 1 && (opts.variable || (opts.instances || []).length)) {
     const bad = app.font.glyphs.filter((g) => incompatible(g.name)).map((g) => g.name); if (bad.length) throw new Error('Enforce Compatibility Check: ' + bad.length + ' glyph(s) are not compatible between the masters: ' + bad.slice(0, 12).join(', ') + (bad.length > 12 ? ' …' : '') + '. Fix them (Glyph › Master Compatibility) or turn the parameter off.'); } }
@@ -127,6 +131,8 @@ export function exportFonts(opts) {
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
     if (opts.otf && !asTT) files.push({ name: base + '.otf', data: pst(r.otf) });
     { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.retessellateTTF(r.ttf, r.otGlyphs, +ce); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
+    /* TrueType-Komposits wie Glyphs (Handbuch P87/P88): Glyphen nur aus Komponenten als Verweise; Glyphen mit eigenen TT-Hints bleiben Umriss */
+    if (r.ttf) { try { const c = compositeTTF(r.ttf, r.names, compositePlan(pj, r.glyphs, { skip: ttHinted() })); r.ttf = c.ttf; } catch (e) { warnings.push('TrueType components: ' + e.message); } }
     const ttf = r.ttf ? pst(r.ttf) : null;
     if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
     const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
@@ -142,7 +148,7 @@ export function exportFonts(opts) {
       { const ob = cpValue(pj, 'Ignore out of bounds instances'); if (ob !== undefined && ob !== false && +ob !== 0) { /* benannte Instanzen außerhalb der Master weglassen */
         const L = (x) => (x.locs && x.locs.length ? x.locs.map(Number) : [+x.loc]); const ml = pj.masters.map(L); const n = ml[0].length; const lo = [], hi = []; for (let a = 0; a < n; a++) { lo.push(Math.min(...ml.map((l) => l[a]))); hi.push(Math.max(...ml.map((l) => l[a]))); }
         pj = { ...pj, instances: (pj.instances || []).filter((it) => L(it).every((v, a) => a >= n || (v >= lo[a] && v <= hi[a]))) }; } }
-      pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, {}); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
+      pj = prepParams(pj, names); { const ce = cpValue(pj, 'TrueType Curve Error'); GW.setCurveError(ce != null ? +ce : 0.5); } const vf = GW.buildVariableFont(pj, raws, { skip: ttHinted() }); GW.setCurveError(0.5); const fn = cpValue(pj, 'Variable Font File Name'); const nm = fn ? String(fn).replace(/\.ttf$/i, '') : fam + (v && v.name && !/^(regular|variable)$/i.test(v.name) ? '-' + v.name.replace(/\s+/g, '') : '') + '-VF';
       let data = vf.ttf; try { data = postParams(applyExportParams(vf.ttf, pj, { variable: true }), pj, { variable: true }); } catch (e) { warnings.push('Custom Parameters: ' + e.message); }
       files.push({ name: nm + '.ttf', data }); warnings.push(...(vf.warnings || [])); } }
   return { files, warnings };

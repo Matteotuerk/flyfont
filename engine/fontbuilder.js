@@ -1171,7 +1171,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (project.addExtremes) contours = contours.map((c) => ({ ...c, pts: addExtremes(c.pts) }));
     contours = fixDir(name + '#src', contours);
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
-    const settings = settingsAt(S(raw.name), raw, geom);
+    let settings = settingsAt(S(raw.name), raw, geom);
+    /* eigene Hints der aktiven Alternate-Ebene bzw. der Intermediate-Ebene genau an dieser Stelle (Handbuch F31) */
+    if (settings && settings.hintsAlt) { const sp = specialLayersOf(raw); const v = instLocs || instLoc; let hk = null;
+      if (v != null && !project.ignoreBrackets) { const act = sp.brackets.filter((b) => bracketActive(b, v)).find((b) => settings.hintsAlt[b.name]); if (act) hk = act.name; }
+      if (!hk && v != null) { const at = sp.braces.find((b) => settings.hintsAlt[b.name] && (Array.isArray(v) ? b.locs.every((x, i) => Math.abs(x - v[i]) < 1e-6) : Math.abs(b.loc - v) < 1e-6)); if (at) hk = at.name; }
+      if (hk) settings = { ...settings, hints: settings.hintsAlt[hk] }; }
     glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
@@ -1211,6 +1216,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
   };
   // Komponenten mit festen Positionen (aus .glyphs-Dateien): je Master gespeichert, für Instanzen interpoliert
+  /* Skalierung/Drehung/Schräge der Komponenten mitinterpolieren (gingen hier vorher verloren) */
+  const tfMix = (cs, w) => { const o = {}; for (const k of ['sx', 'sy', 'angle']) if (cs.some((c) => c[k] != null)) o[k] = cs.reduce((s, c, j) => s + (c[k] != null ? +c[k] : k === 'angle' ? 0 : 1) * w[j], 0); if (cs.some((c) => c.slant)) o.slant = [0, 1].map((a) => cs.reduce((s, c, j) => s + ((c.slant && +c.slant[a]) || 0) * w[j], 0)); return o; };
   const compAt = (comps) => {
     const ms = masters.filter((m) => comps[m.name]);
     if (!ms.length) return comps[Object.keys(comps)[0]];
@@ -1218,7 +1225,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (instLocs) {
       const A = comps[ms[0].name]; if (!ms.every((m) => comps[m.name].length === A.length)) return A;
       const w = sourceWeights(ms.map(locsOf), instLocs, 0);
-      return A.map((c, i) => ({ ref: c.ref, piece: c.piece, x: ms.reduce((s, m, k) => s + comps[m.name][i].x * w[k], 0), y: ms.reduce((s, m, k) => s + comps[m.name][i].y * w[k], 0) }));
+      return A.map((c, i) => ({ ...c, ...tfMix(ms.map((m) => comps[m.name][i]), w), ref: c.ref, piece: c.piece, x: ms.reduce((s, m, k) => s + comps[m.name][i].x * w[k], 0), y: ms.reduce((s, m, k) => s + comps[m.name][i].y * w[k], 0) }));
     }
     const sorted = ms.slice().sort((a, b) => a.loc - b.loc);
     let a = sorted[0], b = sorted[sorted.length - 1];
@@ -1226,7 +1233,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const t = b.loc === a.loc ? 0 : Math.max(0, Math.min(1, (instLoc - a.loc) / (b.loc - a.loc)));
     const A = comps[a.name], B = comps[b.name];
     if (!B || B.length !== A.length) return A;
-    return A.map((c, i) => ({ ref: c.ref, piece: c.piece, x: c.x + (B[i].x - c.x) * t, y: c.y + (B[i].y - c.y) * t }));
+    return A.map((c, i) => ({ ...c, ...tfMix([c, B[i]], [1 - t, t]), ref: c.ref, piece: c.piece, x: c.x + (B[i].x - c.x) * t, y: c.y + (B[i].y - c.y) * t }));
   };
   let passMetrics = null; const dirty = new Set();
   for (let pass = 0; pass < 4; pass++) {
@@ -1336,7 +1343,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     p.moveTo(50, 0); p.lineTo(w - 50, 0); p.lineTo(w - 50, h); p.lineTo(50, h); p.close();
     p.moveTo(100, 50); p.lineTo(100, h - 50); p.lineTo(w - 100, h - 50); p.lineTo(w - 100, 50); p.close(); return p; })();
   // Export-Filter (Parameter „PreFilter“ / „Filter“ in Schrift oder Instanz)
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings, metrics);
+  const fCtx = (() => { const ms = project.masters || []; const m = instLoc == null || !ms.length ? ms[0] || {} : ms.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; const vs = (project.stemDefs || []).map((d, i) => (!d.horizontal ? +(m.stemValues || [])[i] : 0)).filter((x) => x > 0); return { stemV: +m.stemV || vs[0] || 0, xHeight: +(m.xHeight ?? project.xHeight ?? 500) }; })(); /* für Filter wie Cursivy */
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings, metrics, fCtx);
   // offene Ecken entfernen wie Glyphs beim Export (Metriken bleiben unverändert)
   if (project.eraseOpenCorners !== false) {
     for (const g of exported) { if (!g.keepOpenCorners && g.contours.length) g.contours = g.contours.map((c) => eraseOpenCorners(c).contour); }
@@ -1345,7 +1353,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (opts.removeOverlap && project.removeOverlap !== false && !project.colorFont) {
     for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Überlappung in „' + g.name + '“ konnte nicht entfernt werden.'); } } }
   }
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings, metrics);
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings, metrics, fCtx);
   UNI_OF = {}; for (const n in project.glyphSettings || {}) { const u = project.glyphSettings[n].unicode; if (u) { const v = parseInt(String(u).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) UNI_OF[normalizeName(n)] = v; } }
   let warned0 = false; const usedU = new Map(), dupU = [], explicitU = new Map();
   for (const g of exported) if (g.settings.unicode) for (const u of String(g.settings.unicode).split(/[ ,]+/)) { const v = parseInt(u.replace(/^U\+/i, ''), 16); if (!isNaN(v) && !explicitU.has(v)) explicitU.set(v, g.name); }
@@ -1612,7 +1620,19 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     try {
       const ov = Math.abs(+vm('overshoot') || (project.overshoot !== undefined && project.overshoot !== '' ? +project.overshoot : 12)) || 0;
       const zone = (h) => (h > 0 ? [h, h + ov] : [h - ov, h]);
-      const blues = [[-ov, 0], zone(vm('xHeight')), zone(vm('capHeight')), zone(vm('ascender'))].filter((z, i, a) => z[1] > z[0] && a.findIndex((y) => y[0] === z[0]) === i);
+      /* Zonen wie Glyphs: Overshoot je Metrik (m.zones), zusätzliche Zonen aus eigenen Metriken (m.extraZones), Master-Parameter „Alignment Zones“ ersetzt alles */
+      const zvAt = (get) => { const tmp = '__zv'; const all = [project].concat(masters); for (const m of all) { const v = get(m); if (v != null && !isNaN(v)) m[tmp] = +v; } const r = vm(tmp); for (const m of all) delete m[tmp]; if (!isNaN(r)) return r; const f = masters.length ? get(masters[0]) : undefined; return f != null && !isNaN(f) ? +f : undefined; };
+      const zOv = (k, sign) => { const r = zvAt((m) => (m.zones && m.zones[k] != null ? +m.zones[k] : (m === project ? undefined : sign * ov))); return r == null ? sign * ov : r; };
+      const zoneK = (k) => { const h = vm(k); const o = Math.abs(zOv(k, 1)); return o ? [h, h + o] : null; };
+      const bo = Math.abs(zOv('baseline', -1));
+      let blues = [bo ? [-bo, 0] : null, zoneK('xHeight'), zoneK('capHeight'), zoneK('ascender')].filter(Boolean);
+      const exN = masters.length ? Math.min(...masters.map((m) => (m.extraZones || []).length)) : 0;
+      const exOther = [];
+      for (let i = 0; i < exN; i++) { const pos = zvAt((m) => (m.extraZones ? m.extraZones[i].pos : undefined)), sz = zvAt((m) => (m.extraZones ? m.extraZones[i].size : undefined)); if (pos == null || !sz) continue; const r = sz > 0 ? [pos, pos + sz] : [pos + sz, pos]; if (pos < 0) exOther.push(r); else blues.push(r); }
+      const mpAZ = (() => { const own = (m) => m.customParams || (project.masterParams || {})[m.name] || []; const has = masters.filter((m) => own(m).some((c) => c && c.name === 'Alignment Zones' && !c.disabled)); if (!has.length) return null; const m = instLoc == null ? has[0] : has.slice().sort((a, b) => Math.abs(+a.loc - instLoc) - Math.abs(+b.loc - instLoc))[0]; return own(m).find((c) => c && c.name === 'Alignment Zones' && !c.disabled).value; })();
+      let azOther = null;
+      if (Array.isArray(mpAZ) && mpAZ.length) { blues = []; azOther = []; for (const z of mpAZ) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; if (!sz) continue; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (r[1] <= 0 && !(p0 === 0)) azOther.push(r); else blues.push(r); } }
+      blues = blues.sort((a, b) => a[0] - b[0]).filter((z, i, a) => z[1] > z[0] && a.findIndex((y) => y[0] === z[0]) === i);
       const measure = () => {
         const out = {};
         for (const n of ['l', 'I']) { const g = map[n]; if (g && g.contours.length === 1) { const b = bounds(g.contours); if (b) { out.v = Math.round(b.xMax - b.xMin); break; } } }
@@ -1632,7 +1652,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
           if (v !== undefined && v !== '' && !isNaN(+v)) o[k] = +v; } return o; };
       // Parameter wie Glyphs: blueScale, blueShift, blueFuzz, Family Alignment Zones ([{position, size}], wie Master-Zonen)
       const pv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; }; const bpv = blueParams();
-      const otherBlues = vm('descender') < 0 && ov > 0 ? [[vm('descender') - ov, vm('descender')]] : [];
+      const dOv = Math.abs(zOv('descender', -1));
+      const otherBlues = azOther ? azOther : (vm('descender') < 0 && dOv > 0 ? [[vm('descender') - dOv, vm('descender')]] : []).concat(exOther).sort((a, b) => a[0] - b[0]);
       const fz = pv('Family Alignment Zones'); const famB = [], famO = [];
       if (Array.isArray(fz)) for (const z of fz) { const nz = typeof z === 'object' && z ? [z.position ?? z.pos, z.size] : String(z).match(/-?\d+(?:\.\d+)?/g) || []; const p0 = +nz[0] || 0, sz = +nz[1] || 0; const r = sz >= 0 ? [p0, p0 + sz] : [p0 + sz, p0]; if (p0 < 0) famO.push(r); else famB.push(r); }
       const fuzz = bpv.blueFuzz; for (const w of checkZones(blues, otherBlues, fuzz != null ? +fuzz : 1)) warnings.push(w);

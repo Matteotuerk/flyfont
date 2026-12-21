@@ -53,7 +53,7 @@ let init = false;
 export function registerPixel() {
   pixelHooks.on = () => app.settings.pencilKind === 'pixel'; pixelHooks.down = down; pixelHooks.move = move; pixelHooks.up = up;
   cmd('fPixelate', 'Filter', 'Pixelate…', '', pixelateDlg, { enabled: () => (curTab().type === 'font' ? app.fontSel.size > 0 : !!activeGlyphName()), syn: 'pixel font bitmap grid raster' });
-  cmd('tool_pixel', 'Tool', 'Pixel tool (variant of Pencil)', '', () => { app.settings.pencilKind = 'pixel'; saveSettings(); setTool('pencil'); }, { tool: true, enabled: () => curTab().type === 'edit' });
+  cmd('tool_pixel', 'Tool', 'Pixel tool (variant of Pencil)', 'X', () => { app.settings.pencilKind = 'pixel'; saveSettings(); setTool('pencil'); }, { tool: true, enabled: () => curTab().type === 'edit' });
   if (init) return; init = true;
   const tools = document.getElementById('tools'); if (!tools) return;
   // Rechtsklick (oder Halten) auf das Pencil-Werkzeug: Pencil / Pixel (wie Rectangle / Oval beim Formen-Werkzeug)

@@ -197,6 +197,8 @@ export function readZones(d, font) {
       for (const az of fm.alignmentZones) { const [a, b] = String(az).replace(/[{}"]/g, '').split(',').map(Number); for (const k in pos) if (pos[k] === a && z[k] == null) z[k] = b; }
       for (const k in pos) if (z[k] == null) z[k] = 0; }
     if (Object.keys(z).length) { m.zones = z; if (z.xHeight) m.overshoot = Math.abs(z.xHeight); }
+    /* eigene Metriken mit Overshoot (z. B. small cap height) = zusätzliche PS-Zonen */
+    if (d.metrics && fm.metricValues) { const ex = []; d.metrics.forEach((mt, k) => { if (mt.filter || ZONE_KEYS.some((x) => x[1] === (mt.type || '') && !mt.name)) return; const mv = fm.metricValues[k] || {}; if (+mv.over) ex.push({ name: mt.name || mt.type || '', pos: +mv.pos || 0, size: +mv.over }); }); if (ex.length) m.extraZones = ex; else delete m.extraZones; }
   });
 }
 // Dimensions palette (stem widths per master), stored like Glyphs: userData › GSDimensionPlugin.Dimensions › masterId › {HV, HH, …}
@@ -230,7 +232,7 @@ export function buildGlyphsText(font) {
     if (!gd) { // Glyphe fehlt im Engine-Dokument: selbst anlegen
       gd = { glyphname: g.name, layers: ids.map((id) => ({ layerId: id, width: 600 })) };
       if (g.unicode != null) gd.unicode = g.unicode;
-      if (g.export === false) gd.export = 0;
+      if (g.export === false) gd.export = 0; else if (g.export === true) gd.export = 1;
       if (g.leftGroup) gd.kernLeft = g.leftGroup; if (g.rightGroup) gd.kernRight = g.rightGroup;
     }
     out.push(gd);
