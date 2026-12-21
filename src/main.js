@@ -14,7 +14,7 @@ import { openFontInfo } from './fontinfo.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { toolReset } from './tools.js';
 import { proofNames, proofLayout, PREVIEW_MODES } from './proofs.js';
-import { openKerning, adjustKern, setKern } from './kerning.js';
+import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.js';
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
@@ -179,12 +179,13 @@ window.addEventListener('ff-context', (e) => {
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
-  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); }
+  if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: !(g0 && g0.export === false), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
-  if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="ctxColors" title="Color label">';
+  if (gn.length) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
       h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
     pop.insertAdjacentHTML('beforeend', h + '</div>'); }
+  if (!d.items && d.tail && d.tail.length) { const t = menuHTML(d.tail); if (t) pop.insertAdjacentHTML('beforeend', '<div class="msep"></div>' + t); } // z. B. Show Glyph in Font View, Copy Glyph Names (wie Glyphs am Ende)
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
 
@@ -236,17 +237,18 @@ function renderInfo() {
   const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
   const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
+  const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || val;
   const sub2 = (k, val) => (shownKey(app.font, name, app.master, k) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
   let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
-  html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
+  html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null || !kLe ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + (shownKey(app.font, name, app.master, 'lsb') ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
     '<span class="ib-mx"><input id="ib_rsb" class="' + (shownKey(app.font, name, app.master, 'rsb') ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
-    '<input id="ib_kr" class="ib-k" value="' + (kR == null ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
+    '<input id="ib_kr" class="ib-k" value="' + (kR == null || !kRe ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
     '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
@@ -315,7 +317,7 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
-  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; editFont('Kerning', () => { if (id === 'ib_kl') setKern(o, name, num); else setKern(name, o, num); }); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
@@ -1045,7 +1047,7 @@ function registerCommands() {
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
-  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
+  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteSpecial', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
   Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
@@ -1180,12 +1182,13 @@ export function offsetLayerPaths(L, o, only) {
     if (o.stroke || !P.closed) {
       if (!(h > 0)) { out.push(P); skipped++; return; }
       const pos = Math.max(-1, Math.min(1, (50 - (+o.pos || 50)) / 50));
-      let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0 });
+      let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0, capStart: +o.cap || 0, capEnd: +o.cap || 0 });
       if (o.auto && res.length) { // Auto Stroke: senkrechte Ausdehnung des Pfads beibehalten
         const ys = P.pts.map((q) => q.a[1]), y0 = Math.min(...ys), y1 = Math.max(...ys); const ry = res.flatMap((c) => c.pts.map((q) => q.a[1])); const r0 = Math.min(...ry), r1 = Math.max(...ry);
         if (r1 - r0 > 1 && y1 - y0 > 1) { const k = (y1 - y0) / (r1 - r0); const m = (y) => y0 + (y - r0) * k; res.forEach((c) => c.pts.forEach((q) => { q.a[1] = m(q.a[1]); q.l[1] = m(q.l[1]); q.r[1] = m(q.r[1]); })); } }
       if (res.length) res = engRemoveOverlap(res);
       res.forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
+    } else if (o.keep) { out.push(smoothFlags(compatOffset(P, h, v))); // Keep Compatible: gleiche Punkte, keine Überlappungen entfernt
     } else {
       const c0 = offsetContour(pts, h, v); engRemoveOverlap([c0]).forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
     }
@@ -1193,16 +1196,28 @@ export function offsetLayerPaths(L, o, only) {
   L.paths = out; return skipped;
 }
 const rnd = (x) => Math.round(x * 10) / 10;
+// Versatz ohne neue Punkte (wie „Keep Compatible“ in Glyphs): jeder Punkt wandert entlang der Winkelhalbierenden seiner Tangenten, Griffe mit
+function compatOffset(P, h, v) {
+  const n = P.pts.length; let area = 0; for (let i = 0; i < n; i++) { const a = P.pts[i].a, b = P.pts[(i + 1) % n].a; area += a[0] * b[1] - b[0] * a[1]; } const sg = area >= 0 ? 1 : -1;
+  const unit = (d) => { const l = Math.hypot(d[0], d[1]); return l > 1e-6 ? [d[0] / l, d[1] / l] : null; };
+  const pts = P.pts.map((q, i) => { const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
+    const tin = unit(sub(q.a, len(sub(q.l, q.a)) > 0.01 ? q.l : len(sub(pv.r, q.a)) > 0.01 ? pv.r : pv.a)), tout = unit(sub(len(sub(q.r, q.a)) > 0.01 ? q.r : len(sub(nx.l, q.a)) > 0.01 ? nx.l : nx.a, q.a));
+    const nr = (t) => (t ? [sg * t[1], -sg * t[0]] : null); const n1 = nr(tin) || nr(tout), n2 = nr(tout) || n1; if (!n1) return { a: q.a.slice(), l: q.l.slice(), r: q.r.slice() };
+    const m = unit([n1[0] + n2[0], n1[1] + n2[1]]) || n1; const f = 1 / Math.max(0.25, m[0] * n1[0] + m[1] * n1[1]); const d = [m[0] * f * h, m[1] * f * v];
+    return { a: [rnd(q.a[0] + d[0]), rnd(q.a[1] + d[1])], l: [rnd(q.l[0] + d[0]), rnd(q.l[1] + d[1])], r: [rnd(q.r[0] + d[0]), rnd(q.r[1] + d[1])] }; });
+  return { closed: true, pts };
+}
 async function offsetCurveDlg() {
   const L0 = activeLayer(); if (!L0 || !L0.paths.length) return toast('This layer has no paths to offset.', 'warn');
-  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: true }, app.settings.offsetCurve || {});
+  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: false, cap: 0 }, app.settings.offsetCurve || {});
   const only = (() => { const s = new Set(selNodes().map(([ci]) => ci)); return s.size ? s : null; })();
   const before = clone(L0.paths);
-  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked });
-  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocV').value.trim(), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
+  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke; $('#ocC').disabled = !o.stroke; $('#ocK').disabled = o.stroke; L0.paths = clone(before); offsetLayerPaths(L0, o, only); drawEdit(); };
   const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><input type="number" id="ocV" value="' + st.v + '" placeholder="same">' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
+    '<label>Cap Style</label><select id="ocC">' + [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']].map(([k, l]) => '<option value="' + k + '"' + (+st.cap === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
     '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
     '<span></span><label class="ocChk"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label></div>' +
     '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';

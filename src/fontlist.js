@@ -1,7 +1,7 @@
 // Ductus – Schriftübersicht: Listenansicht (Tabelle, sortierbar, bearbeitbar, Reihenfolge ziehen), eigene Seitenleisten-Filter, Glyphen sortieren
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
-import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames } from './fontview.js';
+import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat } from './fontview.js';
 import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
 import * as GW from '../engine/fontbuilder.js';
 // Glyph names sort like a plain ASCII list (A–Z before a–z), numbers by value (ss2 before ss10)
@@ -152,28 +152,55 @@ export async function sortGlyphsDlg() {
 }
 
 // ================= Eigene Seitenleisten-Filter =================
-const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['export', 'Exports'], ['color', 'Color label'], ['components', 'Has components'], ['empty', 'Is empty'], ['group', 'Kerning group'], ['note', 'Note']];
-const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], export: ['yes', 'no'], color: ['is', 'none'], components: ['yes', 'no'], empty: ['yes', 'no'], group: ['contains', 'is empty'], note: ['contains', 'is empty'] };
+const FIELDS = [['name', 'Name'], ['category', 'Category'], ['case', 'Case'], ['script', 'Script'], ['unicode', 'Unicode'], ['unicodeVal', 'Unicode value'], ['production', 'Production name'], ['export', 'Exports'], ['color', 'Color label'], ['tags', 'Tags'], ['note', 'Note'],
+  ['components', 'Has components'], ['containsComp', 'Contains component'], ['compCount', 'Count of components'], ['pathCount', 'Count of paths'], ['nodeCount', 'Count of nodes'], ['anchors', 'Has anchors'], ['anchorName', 'Has anchor named'], ['corners', 'Has corner components'],
+  ['hints', 'Has hints'], ['keys', 'Has metrics keys'], ['group', 'Kerning group'], ['hasGroups', 'Has kerning groups'], ['width', 'Width'], ['specialLayers', 'Has special layers'], ['annotations', 'Has annotations'], ['compatible', 'Master compatible'], ['empty', 'Is empty'], ['rules', 'Group of rules']];
+const CNT = ['is', 'is not', 'is greater than', 'is less than'];
+const OPS = { name: ['contains', 'begins with', 'ends with', 'is', 'matches regex'], category: ['is', 'is not'], case: ['is', 'is not'], script: ['is', 'is not'], unicode: ['has one', 'has none'], unicodeVal: ['is', 'begins with', 'in range'], production: ['contains', 'is'], export: ['yes', 'no'], color: ['is', 'none'], tags: ['contains', 'is empty'], note: ['contains', 'is empty'],
+  components: ['yes', 'no'], containsComp: ['is'], compCount: CNT, pathCount: CNT, nodeCount: CNT, anchors: ['yes', 'no'], anchorName: ['is'], corners: ['yes', 'no'], hints: ['yes', 'no'], keys: ['yes', 'no'], group: ['contains', 'is empty'], hasGroups: ['yes', 'no'], width: CNT, specialLayers: ['yes', 'no'], annotations: ['yes', 'no'], compatible: ['yes', 'no'], empty: ['yes', 'no'], rules: ['all', 'any', 'none'] };
+export const tagsOf = (g) => { const t = g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
+const cmp = (n, op, v) => { const x = +v; return op === 'is' ? n === x : op === 'is not' ? n !== x : op === 'is greater than' ? n > x : n < x; };
 function test(g, r) {
   const info = GW.glyphInfo(g.name) || {}; const v = String(r.v || ''); const lc = (s) => String(s || '').toLowerCase();
+  const L = g.layers[app.master] || Object.values(g.layers)[0] || { paths: [], components: [], anchors: [] }; const yes = r.op === 'yes';
   switch (r.f) {
     case 'name': return r.op === 'contains' ? g.name.includes(v) : r.op === 'begins with' ? g.name.startsWith(v) : r.op === 'ends with' ? g.name.endsWith(v) : r.op === 'is' ? g.name === v : (() => { try { return new RegExp(v).test(g.name); } catch (e) { return false; } })();
     case 'category': { const c = catOf(g).split('/')[0]; return (lc(c) === lc(v) || lc(info.subCategory) === lc(v)) === (r.op === 'is'); }
     case 'case': return (lc(info.case || 'none') === lc(v)) === (r.op === 'is');
     case 'script': return (lc(info.script || 'none') === lc(v)) === (r.op === 'is');
     case 'unicode': return (g.unicode != null) === (r.op === 'has one');
-    case 'export': return (g.export !== false) === (r.op === 'yes');
+    case 'unicodeVal': { if (g.unicode == null) return false; const h = g.unicode.toString(16).toUpperCase().padStart(4, '0'); const q = v.toUpperCase().replace(/^(U\+|UNI|0X)/, ''); if (r.op === 'is') return h === q.padStart(4, '0'); if (r.op === 'begins with') return h.startsWith(q); const m = /^([0-9A-F]+)\s*[-:–]\s*([0-9A-F]+)$/.exec(q); return !!m && g.unicode >= parseInt(m[1], 16) && g.unicode <= parseInt(m[2], 16); }
+    case 'production': { const pn = (g.extra && g.extra.productionName) || info.production || g.name; return r.op === 'is' ? pn === v : pn.includes(v); }
+    case 'export': return (g.export !== false) === yes;
     case 'color': { const c = g.extra && g.extra.color; if (r.op === 'none') return !c; const col = COLORS.find((x) => lc(x[1]) === lc(v) || x[0] === v); return !!c && !!col && col[0] === c; }
-    case 'components': return Object.values(g.layers).some((L) => L.components.length) === (r.op === 'yes');
-    case 'empty': return Object.values(g.layers).every((L) => !L.paths.length && !L.components.length) === (r.op === 'yes');
-    case 'group': return r.op === 'is empty' ? !g.leftGroup && !g.rightGroup : (g.leftGroup || '').includes(v) || (g.rightGroup || '').includes(v);
+    case 'tags': { const t = tagsOf(g); return r.op === 'is empty' ? !t.length : t.some((x) => lc(x).includes(lc(v))); }
     case 'note': { const n = (g.extra && g.extra.note) || ''; return r.op === 'is empty' ? !n : n.includes(v); }
+    case 'components': return Object.values(g.layers).some((Q) => Q.components && Q.components.length) === yes;
+    case 'containsComp': return Object.values(g.layers).some((Q) => (Q.components || []).some((c) => c.ref === v));
+    case 'compCount': return cmp((L.components || []).length, r.op, v);
+    case 'pathCount': return cmp((L.paths || []).length, r.op, v);
+    case 'nodeCount': return cmp((L.paths || []).reduce((a, P) => a + P.pts.length, 0), r.op, v);
+    case 'anchors': return ((L.anchors || []).length > 0) === yes;
+    case 'anchorName': return (L.anchors || []).some((a) => a.name === v);
+    case 'corners': return Object.values(g.layers).some((Q) => (Q.parts || []).length > 0) === yes;
+    case 'hints': return Object.values(g.layers).some((Q) => (Q.hints || []).length > 0) === yes;
+    case 'keys': return (Object.keys(g.keys || {}).length > 0 || Object.values(g.layers).some((Q) => Q.keys && Object.keys(Q.keys).length)) === yes;
+    case 'group': return r.op === 'is empty' ? !g.leftGroup && !g.rightGroup : (g.leftGroup || '').includes(v) || (g.rightGroup || '').includes(v);
+    case 'hasGroups': return !!(g.leftGroup || g.rightGroup) === yes;
+    case 'width': return cmp(Math.round(L.width || 0), r.op, v);
+    case 'specialLayers': return Object.keys(g.layers).some((k) => g.layers[k].meta && g.layers[k].meta.kind !== 'backup') === yes;
+    case 'annotations': return Object.values(g.layers).some((Q) => (Q.annotations || []).length > 0) === yes;
+    case 'compatible': { const inc = isIncompat(g); return !inc === yes; }
+    case 'empty': return Object.values(g.layers).every((Q) => !(Q.paths || []).length && !(Q.components || []).length) === yes;
+    case 'rules': return matchRules(g, r.rules || [], r.op);
   }
   return false;
 }
+// mode: all | any | none (wie Glyphs: Gruppen lassen sich verschachteln)
+function matchRules(g, rules, mode) { const res = rules.map((r) => test(g, r)); if (!res.length) return true; return mode === 'any' ? res.some(Boolean) : mode === 'none' ? !res.some(Boolean) : res.every(Boolean); }
 export function filterMatch(flt, g) {
   if (flt.type === 'list') return (flt.names || []).includes(g.name);
-  const res = (flt.rules || []).map((r) => test(g, r)); return !res.length ? true : flt.any ? res.some(Boolean) : res.every(Boolean);
+  return matchRules(g, flt.rules || [], flt.mode || (flt.any ? 'any' : 'all'));
 }
 export function installFilters() {
   // alte eigene Einträge entfernen, dann nach dem letzten „Filters“-Eintrag einfügen
@@ -190,16 +217,20 @@ export function installFilters() {
 }
 function saveFilters(list) { app.settings.customFilters = list; saveSettings(); installFilters(); refreshFont(); }
 export async function filterDlg(index, preset) {
-  const list = app.settings.customFilters || []; const flt = index != null ? JSON.parse(JSON.stringify(list[index])) : preset || { name: 'New Filter', type: 'smart', any: false, rules: [{ f: 'name', op: 'ends with', v: '.sc' }] };
-  const ruleRow = (r, i) => '<div class="cfRule" data-i="' + i + '"><select data-r="f">' + FIELDS.map(([v, l]) => '<option value="' + v + '"' + (r.f === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><select data-r="op">' + OPS[r.f].map((o) => '<option' + (r.op === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select><input data-r="v" value="' + esc(r.v || '') + '" spellcheck="false"' + (/^(has|yes|no|none|is empty)/.test(r.op) ? ' hidden' : '') + '><button class="pbtn" data-del-rule="' + i + '">−</button></div>';
-  const render = () => { $('#cfBody').innerHTML = flt.type === 'list' ? '<textarea id="cfNames" rows="5" spellcheck="false" placeholder="a b c a.sc …">' + esc((flt.names || []).join(' ')) + '</textarea><div class="hint">Glyph names separated by spaces. “Use Selection” takes the glyphs selected in the font view.</div><button class="pbtn" id="cfSel">Use Selection (' + app.fontSel.size + ')</button>' : '<div class="cfAny">Show glyphs that match <select id="cfAny"><option value="0"' + (flt.any ? '' : ' selected') + '>all</option><option value="1"' + (flt.any ? ' selected' : '') + '>any</option></select> of these rules:</div>' + (flt.rules || []).map(ruleRow).join('') + '<button class="pbtn" id="cfAdd">+ Rule</button><div class="hint" id="cfCount"></div>'; count(); };
+  const list = app.settings.customFilters || []; const flt = index != null ? JSON.parse(JSON.stringify(list[index])) : preset || { name: 'New Filter', type: 'smart', mode: 'all', rules: [{ f: 'name', op: 'ends with', v: '.sc' }] };
+  const at = (path) => { const ks = String(path).split('.').map(Number); let arr = flt.rules, r = null; for (let q = 0; q < ks.length; q++) { r = arr[ks[q]]; if (q < ks.length - 1) arr = r.rules = r.rules || []; } return { r, arr, k: ks[ks.length - 1] }; };
+  const modeSel = (id, m) => '<select ' + id + '>' + ['all', 'any', 'none'].map((x) => '<option' + (m === x ? ' selected' : '') + '>' + x + '</option>').join('') + '</select>';
+  const ruleRow = (r, path) => '<div class="cfRule' + (r.f === 'rules' ? ' cfGroup' : '') + '" data-i="' + path + '"><select data-r="f">' + FIELDS.map(([v, l]) => '<option value="' + v + '"' + (r.f === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+    (r.f === 'rules' ? '<span class="cfGHead">match ' + modeSel('data-r="op"', r.op) + ' of:</span><button class="pbtn" data-del-rule="' + path + '" title="Remove">−</button><div class="cfSub">' + (r.rules || []).map((q, k) => ruleRow(q, path + '.' + k)).join('') + '<button class="pbtn" data-add-sub="' + path + '">+ Rule</button></div>'
+      : '<select data-r="op">' + OPS[r.f].map((o) => '<option' + (r.op === o ? ' selected' : '') + '>' + o + '</option>').join('') + '</select><input data-r="v" value="' + esc(r.v || '') + '" spellcheck="false"' + (/^(has|yes|no|none|is empty)/.test(r.op) ? ' hidden' : '') + (r.f === 'unicodeVal' && r.op === 'in range' ? ' placeholder="0400-04FF"' : '') + '><button class="pbtn" data-del-rule="' + path + '" title="Remove">−</button>') + '</div>';
+  const render = () => { $('#cfBody').innerHTML = flt.type === 'list' ? '<textarea id="cfNames" rows="5" spellcheck="false" placeholder="a b c a.sc …">' + esc((flt.names || []).join(' ')) + '</textarea><div class="hint">Glyph names separated by spaces. “Use Selection” takes the glyphs selected in the font view.</div><button class="pbtn" id="cfSel">Use Selection (' + app.fontSel.size + ')</button>' : '<div class="cfAny">Show glyphs that match ' + modeSel('id="cfAny"', flt.mode || (flt.any ? 'any' : 'all')) + ' of these rules:</div>' + (flt.rules || []).map((r, k) => ruleRow(r, String(k))).join('') + '<button class="pbtn" id="cfAdd">+ Rule</button><div class="hint">“Group of rules” nests rules with their own all/any/none.</div><div class="hint" id="cfCount"></div>'; count(); };
   const count = () => { const c = $('#cfCount'); if (c) c.textContent = app.font.glyphs.filter((g) => filterMatch(flt, g)).length + ' glyph(s) match right now.'; };
   const folders = app.settings.filterFolders || [];
   const body = '<label class="fl">Name<input id="cfName" value="' + esc(flt.name) + '" spellcheck="false"></label>' + (folders.length ? '<label class="fl">Folder<select id="cfFolder"><option value="">(none)</option>' + folders.map((f) => '<option' + (flt.folder === f ? ' selected' : '') + '>' + esc(f) + '</option>').join('') + '</select></label>' : '') + '<div class="seg cfSeg"><button class="segB' + (flt.type !== 'list' ? ' on' : '') + '" data-cft="smart">Smart Filter</button><button class="segB' + (flt.type === 'list' ? ' on' : '') + '" data-cft="list">List</button></div><div id="cfBody"></div>';
   const btns = [{ label: 'Cancel' }].concat(index != null ? [{ label: 'Delete', value: 'del' }] : []).concat([{ label: index != null ? 'Save' : 'Add Filter', primary: true, value: 'ok' }]);
-  const pr = dialog(index != null ? 'Edit Filter' : 'New Filter', body, btns, { onInput: (e) => { const t = e.target; if (t.id === 'cfName') flt.name = t.value; else if (t.id === 'cfFolder') { if (t.value) flt.folder = t.value; else delete flt.folder; } else if (t.id === 'cfAny') flt.any = t.value === '1'; else if (t.id === 'cfNames') flt.names = t.value.split(/[\s,]+/).filter(Boolean); else if (t.dataset && t.dataset.r) { const i = +t.closest('.cfRule').dataset.i; const r = flt.rules[i]; r[t.dataset.r] = t.value; if (t.dataset.r === 'f') { r.op = OPS[r.f][0]; r.v = ''; render(); return; } if (t.dataset.r === 'op') { render(); return; } } count(); } });
+  const pr = dialog(index != null ? 'Edit Filter' : 'New Filter', body, btns, { onInput: (e) => { const t = e.target; if (t.id === 'cfName') flt.name = t.value; else if (t.id === 'cfFolder') { if (t.value) flt.folder = t.value; else delete flt.folder; } else if (t.id === 'cfAny') { flt.mode = t.value; delete flt.any; } else if (t.id === 'cfNames') flt.names = t.value.split(/[\s,]+/).filter(Boolean); else if (t.dataset && t.dataset.r) { const { r } = at(t.closest('.cfRule').dataset.i); r[t.dataset.r] = t.value; if (t.dataset.r === 'f') { r.op = OPS[r.f][0]; r.v = ''; if (r.f === 'rules') r.rules = r.rules || [{ f: 'name', op: 'contains', v: '' }]; else delete r.rules; render(); return; } if (t.dataset.r === 'op') { render(); return; } } count(); } });
   render();
-  $('#dlgBody').onclick = (e) => { const t = e.target; if (t.dataset.cft) { flt.type = t.dataset.cft; if (flt.type === 'list' && !flt.names) flt.names = [...app.fontSel]; if (flt.type !== 'list' && !flt.rules) flt.rules = [{ f: 'name', op: 'contains', v: '' }]; document.querySelectorAll('[data-cft]').forEach((b) => b.classList.toggle('on', b === t)); render(); } if (t.id === 'cfAdd') { flt.rules.push({ f: 'name', op: 'contains', v: '' }); render(); } if (t.dataset.delRule != null) { flt.rules.splice(+t.dataset.delRule, 1); render(); } if (t.id === 'cfSel') { flt.names = [...app.fontSel]; render(); } };
+  $('#dlgBody').onclick = (e) => { const t = e.target; if (t.dataset.cft) { flt.type = t.dataset.cft; if (flt.type === 'list' && !flt.names) flt.names = [...app.fontSel]; if (flt.type !== 'list' && !flt.rules) flt.rules = [{ f: 'name', op: 'contains', v: '' }]; document.querySelectorAll('[data-cft]').forEach((b) => b.classList.toggle('on', b === t)); render(); } if (t.id === 'cfAdd') { flt.rules.push({ f: 'name', op: 'contains', v: '' }); render(); } if (t.dataset.delRule != null) { const { arr, k } = at(t.dataset.delRule); arr.splice(k, 1); render(); } if (t.dataset.addSub != null) { const { r } = at(t.dataset.addSub); (r.rules = r.rules || []).push({ f: 'name', op: 'contains', v: '' }); render(); } if (t.id === 'cfSel') { flt.names = [...app.fontSel]; render(); } };
   const r = await pr; const L = (app.settings.customFilters || []).slice();
   if (r === 'del') { L.splice(index, 1); saveFilters(L); if (String(app.settings.category).startsWith('cf:')) { app.settings.category = 'all'; saveSettings(); refreshFont(); } return; }
   if (r !== 'ok') return; flt.name = (flt.name || '').trim() || 'Filter'; if (index != null) L[index] = flt; else L.push(flt); saveFilters(L);

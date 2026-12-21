@@ -278,8 +278,11 @@ onChange(() => { // a single glyph selected in the font view → placeholders sh
 });
 
 // ---------- info box: lock = kerning exception for this glyph ----------
-function lockInfo(side) {
-  const t = curTab(); const name = activeGlyphName(); if (!t || !name) return null; const o = nameAt(t, t.active + (side === 'l' ? -1 : 1)); const g = app.font.glyph(name), og = o && app.font.glyph(o); if (!g || !og) return null;
+/* side 'l'/'r' = Ausnahme für die eigene Glyphe; 'lo' = Ausnahme für die linke Nachbar-Glyphe (Glyphs: Schloss links vom linken Kern-Wert) */
+function lockInfo(side0) {
+  const other0 = side0 === 'lo'; const side = other0 ? 'l' : side0;
+  const t = curTab(); const name = activeGlyphName(); if (!t || !name) return null; const o = nameAt(t, t.active + (side === 'l' ? -1 : 1)); const g = app.font.glyph(name), og = o && app.font.glyph(o); if (!g || !og || o === '\n') return null;
+  if (other0) { const L = o, R = g.leftGroup ? '@' + g.leftGroup : name; const e = (app.font.project.kerning || []).find((k) => k.left === L && k.right === R); return { possible: !!og.rightGroup, locked: !!(og.rightGroup && e), L, R, left: o, right: name }; }
   const mine = side === 'l' ? g.leftGroup : g.rightGroup; const other = side === 'l' ? (og.rightGroup ? '@' + og.rightGroup : o) : (og.leftGroup ? '@' + og.leftGroup : o);
   const [L, R] = side === 'l' ? [other, name] : [name, other];
   const e = (app.font.project.kerning || []).find((k) => k.left === L && k.right === R);
@@ -296,12 +299,12 @@ function toggleLock(side) {
 const LOCK = (on) => '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="2" y="5.2" width="8" height="5.6" rx="1" fill="' + (on ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="1.1"/><path d="M4 5.2V3.8a2 2 0 0 1 4 0' + (on ? 'V5.2' : 'V3.4') + '" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
 function decorateInfo() {
   const box = document.getElementById('infoBox'); if (!box || box.hidden) return;
-  for (const side of ['l', 'r']) { const inp = box.querySelector('#ib_k' + side); if (!inp) continue; let b = box.querySelector('[data-klock="' + side + '"]'); const li = lockInfo(side);
-    if (!b) { b = document.createElement('button'); b.className = 'ib-lock'; b.dataset.klock = side; inp.after(b); inp.classList.add('hasLock'); inp.parentElement.classList.add('ib-rel'); }
-    b.style.left = (inp.offsetLeft + inp.offsetWidth - 15) + 'px'; b.style.top = (inp.offsetTop + Math.max(0, (inp.offsetHeight - 14) / 2)) + 'px';
+  for (const side of ['lo', 'l', 'r']) { const inp = box.querySelector('#ib_k' + side[0]); if (!inp) continue; let b = box.querySelector('[data-klock="' + side + '"]'); const li = lockInfo(side);
+    if (!b) { b = document.createElement('button'); b.className = 'ib-lock'; b.dataset.klock = side; inp.after(b); inp.classList.add(side === 'l' ? 'hasLock' : 'hasLockL'); inp.parentElement.classList.add('ib-rel'); }
+    b.style.left = (side === 'lo' ? inp.offsetLeft + 1 : side === 'r' ? inp.offsetLeft + 1 : inp.offsetLeft + inp.offsetWidth - 15) + 'px'; b.style.top = (inp.offsetTop + Math.max(0, (inp.offsetHeight - 14) / 2)) + 'px';
     const st = (li && li.locked ? 1 : 0) + ':' + (li && li.possible ? 1 : 0); if (b.dataset.st === st) continue; b.dataset.st = st;
     b.innerHTML = LOCK(li && li.locked); b.classList.toggle('on', !!(li && li.locked)); b.disabled = !li; b.classList.toggle('na', !!(li && !li.possible));
-    b.title = !li ? 'No neighbour on this side' : !li.possible ? 'No kerning group on this side: the kerning is always just for this glyph' : li.locked ? 'Exception: this pair keeps its own kerning (click to use the group kerning again)' : 'Uses group kerning – click to make an exception for this glyph'; }
+    b.title = !li ? 'No neighbour on this side' : !li.possible ? 'No kerning group on this side: the kerning is always just for this glyph' : li.locked ? 'Exception: this pair keeps its own kerning (click to use the group kerning again)' : side === 'lo' ? 'Uses group kerning – click to make an exception for the glyph on the left' : 'Uses group kerning – click to make an exception for this glyph'; }
 }
 function initInfoLocks() {
   const box = document.getElementById('infoBox'); if (!box) return;

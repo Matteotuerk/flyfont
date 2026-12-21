@@ -108,17 +108,16 @@ function offsetSide(segs, ax, ay, k, closed, join = 0) {
   return pieces;
 }
 
-// Linienende: 0 stumpf, 1 rund, 2 rund (nach innen, hier wie rund), 3 eckig (um halbe Breite verlängert)
+// Linienende wie Glyphs (lineCap): 0 stumpf, 1 rund, 2 eckig (um halbe Breite verlängert), 3 rund nach innen (Halbkreis eingeschnitten)
 function capPieces(from, to, center, dir, ax, ay, type) {
-  if (type === 1 || type === 2) {
-    // Halbellipse über zwei Viertelbögen (Kappa-Näherung)
-    // Mittelpunkt in der Mitte der Kontur (bei einseitiger Kontur nicht auf dem Pfad)
+  if (type === 1 || type === 3) {
+    // Halbellipse über zwei Viertelbögen (Kappa-Näherung); Mittelpunkt in der Mitte der Kontur (bei einseitiger Kontur nicht auf dem Pfad)
     center = mul(add(from, to), 0.5);
-    const K = 0.5523; const d = norm(dir); const e = support(d, ax, ay); const tip = add(center, e);
+    const K = 0.5523; const d = norm(dir); const e = mul(support(d, ax, ay), type === 3 ? -1 : 1); const tip = add(center, e);
     const a = sub(from, center), b = sub(to, center);
     return [{ type: 'c', p: [from, add(from, mul(e, K)), add(tip, mul(a, K)), tip] }, { type: 'c', p: [tip, add(tip, mul(b, K)), add(to, mul(e, K)), to] }];
   }
-  if (type === 3) { const e = support(norm(dir), ax, ay); return [{ type: 'l', p: [from, add(from, e)] }, { type: 'l', p: [add(from, e), add(to, e)] }, { type: 'l', p: [add(to, e), to] }]; }
+  if (type === 2) { const e = support(norm(dir), ax, ay); return [{ type: 'l', p: [from, add(from, e)] }, { type: 'l', p: [add(from, e), add(to, e)] }, { type: 'l', p: [add(to, e), to] }]; }
   return [{ type: 'l', p: [from, to] }];
 }
 

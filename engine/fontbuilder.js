@@ -1,6 +1,7 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
 import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { Font as FEFont } from 'fonteditor-core';
 import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js';
@@ -844,9 +845,10 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode) {
+export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
+  for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
   const af = autoFeatures(names);
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
@@ -1251,7 +1253,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     p.moveTo(50, 0); p.lineTo(w - 50, 0); p.lineTo(w - 50, h); p.lineTo(50, h); p.close();
     p.moveTo(100, 50); p.lineTo(100, h - 50); p.lineTo(w - 100, h - 50); p.lineTo(w - 100, 50); p.close(); return p; })();
   // Export-Filter (Parameter „PreFilter“ / „Filter“ in Schrift oder Instanz)
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings);
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'PreFilter'), warnings, metrics);
   // offene Ecken entfernen wie Glyphs beim Export (Metriken bleiben unverändert)
   if (project.eraseOpenCorners !== false) {
     for (const g of exported) { if (!g.keepOpenCorners && g.contours.length) g.contours = g.contours.map((c) => eraseOpenCorners(c).contour); }
@@ -1260,7 +1262,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (opts.removeOverlap && project.removeOverlap !== false && !project.colorFont) {
     for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Überlappung in „' + g.name + '“ konnte nicht entfernt werden.'); } } }
   }
-  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings);
+  applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings, metrics);
   UNI_OF = {}; for (const n in project.glyphSettings || {}) { const u = project.glyphSettings[n].unicode; if (u) { const v = parseInt(String(u).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) UNI_OF[normalizeName(n)] = v; } }
   let warned0 = false; const usedU = new Map(), dupU = [], explicitU = new Map();
   for (const g of exported) if (g.settings.unicode) for (const u of String(g.settings.unicode).split(/[ ,]+/)) { const v = parseInt(u.replace(/^U\+/i, ''), 16); if (!isNaN(v) && !explicitU.has(v)) explicitU.set(v, g.name); }
@@ -1291,7 +1293,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (project.colorFont) {
     const palette = [], baseRecs = [], layerRecs = [], layerGlyphs = []; let needV1 = false; const v1Bases = [];
     // feste Paletten aus Ductus (Farbebenen mit Paletten-Index): Einträge 0…NP−1, frei gewählte Farben dahinter
-    const NP = project.cpalPalettes && project.cpalPalettes.length ? Math.max(...project.cpalPalettes.map((x) => x.length)) : 0;
+    // Parameter wie Glyphs: „Color Palette for CPAL“ (diese Palette zuerst), „Color Palette for SVG“, „Export COLR Table“ = 0 (nur SVG/Fallback)
+    const cpv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; };
+    const PALS = project.cpalPalettes ? project.cpalPalettes.slice() : null; const kC = +cpv('Color Palette for CPAL'); if (PALS && kC > 0 && PALS[kC]) PALS.unshift(...PALS.splice(kC, 1));
+    const kS = cpv('Color Palette for SVG'); const svgPal = project.cpalPalettes && kS !== undefined && project.cpalPalettes[+kS] ? project.cpalPalettes[+kS] : null;
+    const noCOLR = cpv('Export COLR Table') !== undefined && !+cpv('Export COLR Table');
+    const NP = PALS && PALS.length ? Math.max(...PALS.map((x) => x.length)) : 0;
     const colorIdx = (hex) => { let i = palette.indexOf(hex); if (i < 0) { palette.push(hex); i = palette.length - 1; } return i; };
     const svgDocs = [];
     exported.forEach((g, gi) => {
@@ -1310,12 +1317,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         layerRecs.push({ glyphID: grp.gid, paletteIndex: grp.pal != null ? (grp.pal === '*' || grp.pal === 0xFFFF ? 0xFFFF : +grp.pal) : NP + colorIdx(grp.col) });
       });
       baseRecs.push({ glyphID: gi + 1, firstLayerIndex: first, numLayers: groups.length });
-      if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + grp.col + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
+      if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + (svgPal && grp.pal != null && svgPal[+grp.pal] ? svgPal[+grp.pal] : grp.col) + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
     });
-    if (baseRecs.length) {
+    if (baseRecs.length && noCOLR) { if (svgDocs.length) colorTables_svg = svgDocs; }
+    else if (baseRecs.length) {
       otGlyphs.push(...layerGlyphs);
       if (svgDocs.length) colorTables_svg = svgDocs;
-      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: NP ? (() => { const n = NP + palette.length; const recs = []; const idx = []; for (const P of project.cpalPalettes) { idx.push(recs.length); for (let k = 0; k < NP; k++) recs.push(hexToRGBA(P[k] || P[0] || '#000000')); for (const h of palette) recs.push(hexToRGBA(h)); } return { version: 0, numPaletteEntries: n, colorRecords: recs, colorRecordIndices: idx }; })() : { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
+      colorTables = { colr: { version: 0, baseGlyphRecords: baseRecs, layerRecords: layerRecs }, cpal: NP ? (() => { const n = NP + palette.length; const recs = []; const idx = []; for (const P of PALS) { idx.push(recs.length); for (let k = 0; k < NP; k++) recs.push(hexToRGBA(P[k] || P[0] || '#000000')); for (const h of palette) recs.push(hexToRGBA(h)); } return { version: 0, numPaletteEntries: n, colorRecords: recs, colorRecordIndices: idx }; })() : { version: 0, numPaletteEntries: palette.length, colorRecords: palette.map(hexToRGBA), colorRecordIndices: [0] } };
       if (needV1) {
         // COLRv1: Palette mit Alpha, Verläufe in Schriftkoordinaten (um dx verschoben wie die Umrisse)
         const pal = []; const pidx = (hex, a) => { const h = (hex || '#000000').replace('#', ''); const c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * (a == null ? 1 : a))]; let i = pal.findIndex((x) => x.join() === c.join()); if (i < 0) { pal.push(c); i = pal.length - 1; } return i; };
@@ -1368,8 +1376,10 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const gid = (n) => names.indexOf(n);
 
   // 5. Features: automatischer Feature-Code (wie Glyphs) + eigener Feature-Code -> GSUB/GPOS (eigener Compiler)
-  const userCode = project.features || '';
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode) : { code: '', inserts: {} };
+  // #ifdef VARIABLE / condition (Glyphs 3): passenden Zweig wählen, Bedingungen gegen die Instanz prüfen
+  const userCode = (() => { const axT = (project.axes || []).map((a) => (a.tag || 'wght').trim()); const loc = {}; if (instLocs) axT.forEach((t, i) => { loc[t] = instLocs[i]; }); else if (instLoc != null) loc[axT[0] || 'wght'] = instLoc;
+    const pre = preprocessFea(project.features || '', { variable: !!opts.variable }); return /\bcondition\b/.test(pre) ? applyConditions(pre, { variable: !!opts.variable, loc }).code : pre; })();
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });

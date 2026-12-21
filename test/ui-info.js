@@ -32,7 +32,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => !window.__ff.app.font.project.features.includes('f_i')), 'Strg+Z macht Schriftinfo-Änderung rückgängig');
   // Kerning-Fenster
   await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('k'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(100);
-  ok(await p.evaluate(() => document.querySelectorAll('.kTab tbody tr').length > 5), 'Kerning-Fenster zeigt Paare');
+  ok(await p.evaluate(() => document.querySelectorAll('#kernFloat:not([hidden]) .kfL').length > 5), 'Kerning-Fenster zeigt Paare');
   await p.screenshot({ path: '/tmp/ffshots/16-kernwin.png' });
   console.log(errs.join('\n') || 'keine Seitenfehler'); console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close();
 })();

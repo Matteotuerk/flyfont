@@ -20,8 +20,15 @@ export function setKern(left, right, value, opts = {}) {
   if (!e) { const [a, b] = pairKeys(left, right, opts.exception); e = { left: a, right: b, mv: {}, value: 0 }; p.kerning.push(e); }
   e.mv = e.mv || {}; e.mv[master] = Math.round(value); if (master === app.font.masters[0]) e.value = Math.round(value);
   // Paar ohne Werte entfernen
-  if (Object.values(e.mv).every((v) => !v) && !e.value) p.kerning.splice(p.kerning.indexOf(e), 1);
+  if (!opts.keepZero && Object.values(e.mv).every((v) => !v) && !e.value) p.kerning.splice(p.kerning.indexOf(e), 1);
   return e;
+}
+/* Leeres Kern-Feld wie Glyphs: Paar für diesen Master entfernen (ganz, wenn kein anderer Master einen Wert hat) */
+export function delKern(left, right) {
+  const p = app.font.project; const e = findEntry(left, right); if (!e) return;
+  const ms = app.font.masters; const others = ms.filter((m) => m !== app.master).some((m) => e.mv && e.mv[m] != null && +e.mv[m]);
+  if (!others) { p.kerning.splice(p.kerning.indexOf(e), 1); return; }
+  e.mv[app.master] = 0; if (app.master === ms[0]) e.value = 0;
 }
 export function adjustKern(left, right, delta, exception) {
   if (!app.font.glyph(left) || !app.font.glyph(right)) return;

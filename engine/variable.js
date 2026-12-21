@@ -1,4 +1,5 @@
 // Variable Fonts (TrueType mit gvar/fvar/STAT) aus mehreren Mastern entlang einer Achse
+import { preprocessFea, applyConditions } from './feapre.js';
 import { buildFont, readTables, writeTables, specialLayersOf } from './fontbuilder.js';
 import { normalizeName } from './names.js';
 import { VariationModel, locsOf } from './varmodel.js';
@@ -276,6 +277,11 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
     conds: r.b.rules && multi ? r.b.rules.map((x) => ({ axis: tagIdx(x.tag), min: nrmA(Math.max(0, tagIdx(x.tag)), x.min), max: nrmA(Math.max(0, tagIdx(x.tag)), x.max) })).filter((c) => c.axis >= 0) : [{ axis: 0, min: nrmA(0, r.b.min), max: nrmA(0, r.b.max) }],
     subs: r.subs,
   }));
+  // „condition …;“ im Feature-Code (in #ifdef VARIABLE) → weitere FeatureVariations
+  for (const bl of applyConditions(preprocessFea(project.features || '', { variable: true }), { variable: true }).blocks) {
+    const conds = bl.conds.map((c) => { const ai = tagIdx(c.tag); return ai < 0 ? null : { axis: ai, min: nrmA(ai, c.min), max: nrmA(ai, c.max) }; }); if (conds.some((c) => !c)) continue;
+    featureVariations.push({ conds, subs: bl.subs.map(([a, b]) => [normalizeName(a), normalizeName(b)]) });
+  }
   // Standard-Master zuerst bauen (legt Pfadrichtungen fest), dann die anderen mit gleichen Richtungen
   const instOf = (m, i) => ({ name: m.name, loc: m.loc, locs: multi ? mLocs[i] : undefined });
   const first0 = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0) });
@@ -287,7 +293,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const supToRegion = (sup) => defL.map((_, a) => (sup[a] ? { start: sup[a][0], peak: sup[a][1], end: sup[a][2] } : { start: 0, peak: 0, end: 0 }));
   const gposVar = { regions: mModel.supports.slice(1).map(supToRegion), masters: others.map((b) => ({ kern: b.kernByGid || {}, anchors: b.anchorPos || {} })), deltasOf: (v, vs) => mModel.deltas([v, ...vs]).slice(1) };
   if (!multi) gposVar.regions = gposVar.regions.map((r) => r[0]);
-  const first = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), ttf: true, featureVariations, dirFlags: first0.dirFlags, gposVar });
+  const first = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), ttf: true, variable: true, featureVariations, dirFlags: first0.dirFlags, gposVar });
   const builds = [first, ...others];
   if (first.gposVarRows) warnings.push('Kerning und Akzent-Anker variieren mit der Achse (' + first.gposVarRows + ' Variationswerte).');
   // Brace-Ebenen: zusätzliche Stützstellen nur für die Glyphen, die sie haben

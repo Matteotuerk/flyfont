@@ -49,13 +49,17 @@ export function buildRecipe(f, rec) {
   return [];
 }
 // Text aus dem Add-Glyphs-Feld: Rezepte und Bereiche selbst, alles andere wie bisher
-export function addGlyphsText(txt) {
+export async function addGlyphsText(txt) {
   const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [];
   for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; } plain.push(t); }
   if (plain.length) addGlyphsFrom(plain.join(' '));
   if (!recs.length) return;
+  // wie Glyphs: gibt es die Glyphe schon, fragen: ersetzen oder behalten
+  const dup = recs.filter((r) => app.font.glyph(r.target)); let replace = false;
+  if (dup.length) { const a = await dialog('Glyphs Already Exist', '<p>' + dup.length + ' glyph(s) already exist: <b>' + dup.slice(0, 8).map((r) => r.target).join(', ') + (dup.length > 8 ? ' …' : '') + '</b>. Replace them with the new components, or keep them as they are?</p>', [{ label: 'Cancel' }, { label: 'Keep Existing', value: 'keep' }, { label: 'Replace', primary: true, value: 'replace' }]);
+    if (a !== 'keep' && a !== 'replace') return; replace = a === 'replace'; if (!replace) { for (const r of dup) recs.splice(recs.indexOf(r), 1); if (!recs.length) return; } }
   const bad = [], made = [];
-  editFont('Add Glyphs', (f) => { for (const r of recs) { const miss = buildRecipe(f, r); if (miss.length) bad.push(r.target + ' (missing: ' + miss.join(', ') + ')'); else made.push(r.target); } });
+  editFont('Add Glyphs', (f) => { for (const r of recs) { if (replace && f.glyph(r.target)) { const g = f.glyph(r.target); for (const m of f.masters) if (g.layers[m]) { g.layers[m].paths = []; g.layers[m].components = []; g.layers[m].anchors = []; } } const miss = buildRecipe(f, r); if (miss.length) bad.push(r.target + ' (missing: ' + miss.join(', ') + ')'); else made.push(r.target); } });
   if (made.length) { app.fontSel = new Set([...(plain.length ? app.fontSel : []), ...made]); changed('font'); }
   toast((made.length ? made.length + ' glyph(s) built from recipes: ' + made.slice(0, 5).join(', ') + (made.length > 5 ? ' …' : '') : '') + (bad.length ? (made.length ? ' · ' : '') + 'Not built: ' + bad.slice(0, 3).join('; ') : ''), bad.length ? 'warn' : 'ok', 5000);
 }
