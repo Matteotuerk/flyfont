@@ -70,6 +70,7 @@ F24. **Volle Farbe, SVG, iColor:** Seitenleiste Color Layers › + Full: Formen 
 F25. **Pixelvorschau:** View › Show Pixel Preview zeigt die übrigen Glyphen der Textzeile gerastert (Größe wie in der TrueType-Ansicht).
 F26. **Symbol-Vorlage einlesen:** File › Import › Symbol Template (SVG)… eine Vorlage wählen (z. B. eine mit File › Export Symbol Template… erzeugte), Glyphennamen und Master je Gewicht prüfen, Import.
 F27. **TrueType Instructor:** in der Edit-Ansicht Umschalt+I drücken (Werkzeug ganz rechts). Unten rechts erscheinen Pixelgröße und Wasserfall. Zwei Punkte oben und unten wählen und A drücken (lila Snap), zwei Punkte eines Stamms wählen und S drücken (blauer Stem mit Pfeil), X drücken: Richtung wechselt, die vorigen Hints werden blass. Ein Abzeichen anklicken und Entf löscht nur diesen Hint. Rechtsklick › TrueType Autohint (Snap + Stem) setzt beides automatisch. Mit . und , die Pixelgröße ändern und das Raster beobachten.
+F28. **TrueType-Zonen:** File › Font Info › Masters, unten „TrueType Zones“ › „Get PS zones“. Im Instructor einen Snap-Hint an der x-Höhe setzen, anklicken: das Info-Feld oben zeigt „Auto (xHeight)“, Rundung und bei Stems den Stamm. Unter Font › Custom Parameters „TTFOvershootSuppressionBelowPPM“ = 30 setzen: der rote gehintete Umriss liegt bei kleinen Größen flach auf der x-Höhe.
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
