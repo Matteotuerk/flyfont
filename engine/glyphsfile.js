@@ -112,6 +112,19 @@ function keyFromGlyphs(v) {
 }
 function localized(value) { return value ? [{ language: 'dflt', value: String(value) }] : undefined; }
 function prop(key, value) { return value ? { key, values: localized(value) } : null; }
+// Eigenschaften (Glyphs 3 „properties“): weitere Schlüssel und Sprachen bleiben erhalten; die festen Felder setzen den Standardwert
+export const SINGLE_PROPS = new Set(['designerURL', 'manufacturerURL', 'licenseURL', 'postscriptFontName', 'postscriptFullName', 'vendorID', 'versionString', 'uniqueID', 'WWSFamilyName', 'WWSSubfamilyName', 'variationsPostScriptNamePrefix']);
+function mergeProps(base, fixed) {
+  const out = (base || []).filter((x) => x && x.key).map((x) => JSON.parse(JSON.stringify(x)));
+  for (const [key, value] of fixed) {
+    let i = out.findIndex((x) => x.key === key); const single = SINGLE_PROPS.has(key);
+    if (!value) { if (i >= 0) { const x = out[i]; if (single || !x.values || x.values.every((v) => v.language === 'dflt')) out.splice(i, 1); else x.values = x.values.filter((v) => v.language !== 'dflt'); } continue; }
+    if (i < 0) { out.push(single ? { key, value: String(value) } : { key, values: [{ language: 'dflt', value: String(value) }] }); continue; }
+    const x = out[i]; if (single || x.value !== undefined) { x.value = String(value); delete x.values; continue; }
+    const v = (x.values = x.values || []).find((q) => q.language === 'dflt'); if (v) v.value = String(value); else x.values.unshift({ language: 'dflt', value: String(value) });
+  }
+  return out;
+}
 
 // Kontur {pts:[{a,l,r}]} -> Glyphs-Knoten. Glyphs beginnt die Liste mit dem Segment nach dem Startpunkt
 // und schreibt den Startpunkt zuletzt.
@@ -239,9 +252,8 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     metrics: metricTypes.map((m) => ({ type: m.type })),
     axes: masters.length > 1 || project.masters.length ? (project.axes || []).map((a, i) => Object.assign({ name: (i === 0 && project.axisName) || a.name || 'Weight', tag: a.tag || 'wght' }, a.hidden ? { hidden: 1 } : {})) : undefined,
   };
-  const props = [prop('designers', project.designer), prop('designerURL', project.designerURL), prop('manufacturers', project.manufacturer),
-    prop('copyrights', project.copyright), prop('licenses', project.license)].filter(Boolean)
-    .map((p) => (p.key.endsWith('URL') ? { key: p.key, value: p.values[0].value } : p));
+  const props = mergeProps(project.props, [['designers', project.designer], ['designerURL', project.designerURL], ['manufacturers', project.manufacturer],
+    ['copyrights', project.copyright], ['licenses', project.license]]);
   if (props.length) doc.properties = props;
   const cps = [];
   if (project.glyphOrder && project.glyphOrder.length) cps.push({ name: 'glyphOrder', value: project.glyphOrder.slice() });
@@ -249,7 +261,10 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   if (project.useTypoMetrics === false) cps.push({ name: 'Use Typo Metrics', value: 0 });
   if (project.variableOrigin) { const oi = masters.findIndex((m) => m.name === project.variableOrigin); if (oi > 0) cps.push({ name: 'Variable Font Origin', value: masterId(oi) }); }
   if (cps.length) doc.customParameters = cps;
-  if (project.vendorID) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
+  if (project.vendorID && !(doc.properties || []).some((x) => x.key === 'vendorID')) (doc.properties = doc.properties || []).push({ key: 'vendorID', value: String(project.vendorID) });
+  else if (doc.properties && project.vendorID) doc.properties.find((x) => x.key === 'vendorID').value = String(project.vendorID);
+  else if (doc.properties && !project.vendorID) doc.properties = doc.properties.filter((x) => x.key !== 'vendorID');
+  if (doc.properties && !doc.properties.length) delete doc.properties;
   if (project.customParams && project.customParams.length) { doc.customParameters = (doc.customParameters || []).concat(project.customParams.filter((x) => x && x.name).map((x) => { const o = { name: x.name, value: x.value }; if (x.disabled) o.disabled = 1; return o; })); }
   if (project.note) doc.note = String(project.note);
   if (project.date) doc.date = String(project.date);
@@ -493,6 +508,7 @@ export function parseGlyphsFile(text, opts = {}) {
     italicAngle: val('italic angle', 0),
     designer: prop1('designers') || d.designer || '', designerURL: prop1('designerURL') || d.designerURL || '',
     manufacturer: prop1('manufacturers') || d.manufacturer || '', copyright: prop1('copyrights') || d.copyright || '', license: prop1('licenses') || '',
+    props: JSON.parse(JSON.stringify(d.properties || [])),
     metricsMode: 'sidebearings', glyphSettings: {}, kerning: [], instances: [], masters: [],
     autoComposites: false, // Glyphs legt beim Export keine fehlenden Akzentbuchstaben an
   }, ud);

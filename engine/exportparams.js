@@ -1,4 +1,5 @@
 // Ductus – Custom Parameters, die beim Export wirken (Schriftinfo › Font › Custom Parameters)
+import { nameRecordsOf } from './propnames.js';
 // Vor dem Bauen: Glyphen weglassen/behalten/tauschen. Nach dem Bauen: name- und OS/2-Einträge setzen.
 import { readTables, writeTables } from './fontbuilder.js';
 
@@ -106,6 +107,8 @@ export function applyExportParams(bytes, project, opts = {}) {
     const desc = P('openTypeNameDescription'); if (desc != null && desc !== '') { setNameRec(recs, 10, desc); ch = true; }
     const smp = P('openTypeNameSampleText'); if (smp != null && smp !== '') { setNameRec(recs, 19, smp); ch = true; }
     for (const [pn, nid] of [['styleMapFamilyName', 1], ['styleMapStyleName', 2], ['uniqueID', 3], ['postscriptFullName', 4], ['versionString', 5], ['preferredFamilyName', 16], ['preferredSubfamilyName', 17], ['compatibleFullName', 18], ['WWSFamilyName', 21], ['WWSSubfamilyName', 22]]) { let v = P(pn); if (v == null || v === '') continue; if (pn === 'versionString') v = versionText(v, project.version); setNameRec(recs, nid, v); if (nid === 18) setNameRec(recs, 18, v, 1, 0, 0); ch = true; }
+    /* Eigenschaften aus der Schriftinfo (weitere Einträge, Übersetzungen) */
+    for (const r of nameRecordsOf(project.props)) { let nid = r.nid; if (nid === 1 && recs.some((q) => q.pid === 3 && q.nid === 16)) nid = 16; setNameRec(recs, nid, r.text, 3, 1, r.lid); ch = true; }
     for (const c of (project.customParams || []).filter((x) => x && x.name === 'Name Table Entry' && !x.disabled)) for (const v of [].concat(c.value)) { const e = parseNameEntry(v); if (e) { setNameRec(recs, e.nid, e.text, e.pid, e.eid, e.lid); ch = true; } }
     if (opts.variable) { const fam = P('Variable Font Family Name'); if (fam) { const old = (recs.find((r) => r.pid === 3 && r.nid === 1) || {}); const oldFam = old.bytes ? decodeName(old) : ''; for (const nid of [1, 16]) if (recs.some((r) => r.nid === nid)) setNameRec(recs, nid, fam); for (const nid of [4, 6]) { const r = recs.find((x) => x.pid === 3 && x.nid === nid); if (r && oldFam) { const s = decodeName(r); setNameRec(recs, nid, nid === 6 ? s.replace(oldFam.replace(/\s+/g, ''), fam.replace(/\s+/g, '')) : s.replace(oldFam, fam)); } } ch = true; } }
     if (ch) { tables.name = writeName(recs); touched = true; }

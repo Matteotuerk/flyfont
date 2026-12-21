@@ -31,7 +31,7 @@ function field(label, key, val, opts = {}) {
   return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
 }
 const chk = (key, on, label, hint) => '<label class="chk"' + (hint ? ' title="' + esc(hint) + '"' : '') + '><input type="checkbox" data-k="' + key + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
-export const fiHooks = { masterSects: [] }; // weitere Master-Abschnitte aus eigenen Modulen (z. B. ttzones.js)
+export const fiHooks = { masterSects: [], fontSects: [] }; // weitere Master-Abschnitte aus eigenen Modulen (z. B. ttzones.js)
 export function fiRender() { render(); }
 const sect = (t, extra) => '<div class="fiSec"><h3>' + t + '</h3>' + (extra || '') + '</div>';
 
@@ -173,6 +173,7 @@ function fontPage(p) {
     field('Version', 'version', p.version, { hint: 'e.g. 1.000' }) +
     '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     field('Designer', 'designer', p.designer) + field('Designer URL', 'designerURL', p.designerURL) + field('Manufacturer', 'manufacturer', p.manufacturer) + field('Copyright', 'copyright', p.copyright, { wide: true }) + field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) + '</div>';
+  h += fiHooks.fontSects.map((f) => f(p)).join('');
   h += sect('Axes', '<div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
     '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
   h += cpSect(p);
@@ -245,7 +246,7 @@ function instancesPage(p) {
   const i = selI, x = L[i];
   const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
   const main = '<div class="fiMain">' + sect('Instance') + '<label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="exports"' + (x.exports !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid">' + inf(i, 'Style Name', 'name', x.name, true) +
-    '<label class="fi"><span>Weight Class</span>' + sel('weightClass', WEIGHTS, x.weightClass ?? 400) + '</label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
+    '<label class="fi"><span>Weight Class</span><span class="fiPair">' + sel('weightClass', WEIGHTS.some((w) => w[0] === +(x.weightClass ?? 400)) ? WEIGHTS : WEIGHTS.concat([[+x.weightClass, 'Custom']]).sort((a, b) => a[0] - b[0]), x.weightClass ?? 400) + '<input type="number" min="1" max="1000" class="fiNum" title="Any value from 1 to 1000" data-inst="' + i + '" data-f="weightClass" value="' + esc(x.weightClass ?? 400) + '"></span></label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
@@ -438,9 +439,10 @@ function bind() {
       else if (['name', 'linkStyle', 'familyName', 'postscriptFontName', 'removeGlyphs', 'renameGlyphs'].includes(f)) { if (t.value === '' && f !== 'name') delete x[f]; else x[f] = t.value; if (f === 'name') { const b = root.querySelector('[data-sel-i="' + t.dataset.inst + '"] b'); if (b) b.textContent = t.value; } }
       else if (/^loc\d$/.test(f)) { const k = +f.slice(3); const l = x.locs || [x.loc]; l[k] = +t.value; x.locs = l.length > 1 ? l : undefined; x.loc = l[0]; }
       else x[f] = +t.value;
-      if (e.type === 'change' && (t.type === 'checkbox' || t.tagName === 'SELECT')) render(); }
+      if (f === 'weightClass' && t.tagName === 'INPUT') { x[f] = Math.max(1, Math.min(1000, Math.round(+t.value || 400))); }
+      if (e.type === 'change' && (t.type === 'checkbox' || t.tagName === 'SELECT' || (f === 'weightClass' && t.tagName === 'INPUT'))) render(); }
   };
-  root.onchange = (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') root.oninput(e); };
+  root.onchange = (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox' || (e.target.dataset && e.target.dataset.f === 'weightClass')) root.oninput(e); };
   const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); P().features = ta.value; } }); }
 }
 function gotoLine(ln) { const ta = root.querySelector('#feaCode'); if (!ta) return; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 4) * lh); }

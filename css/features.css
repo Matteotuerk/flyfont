@@ -199,3 +199,13 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .kfG { font-weight: 700; color: #1f3f8a; } .kfN { color: #6b6a1f; }
 .kfFoot { display: flex; align-items: center; padding: 6px 8px 6px 12px; border-top: 1px solid #e6edf8; color: #5a6270; } .kfFoot i { color: #8a93a3; }
 #kfMenu button { display: block; width: 100%; text-align: left; padding: 4px 10px; border: 0; background: none; border-radius: 5px; cursor: pointer; } #kfMenu button:hover { background: #e3ecfb; }
+/* Schriftinfo: Auswahl + Zahl nebeneinander (Weight Class wie Glyphs, freie Werte 1–1000) */
+.fiPair { display: flex; gap: 6px; align-items: center; }
+.fiPair select { flex: 1; min-width: 0; }
+.fiPair .fiNum { width: 72px; flex: none; }
+/* Schriftinfo › Other Names and Translations */
+.fiTable.props .fiTh, .fiTable.props .fiTr { grid-template-columns: 170px 170px 1fr 28px; }
+.fiTable.props .pill { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fiTable.props .ppNo { color: var(--muted, #8a97ad); padding-left: 8px; }
+.ppMenu { max-height: 320px; overflow: auto; }
+.ppMenu em { font-style: normal; color: var(--muted, #8a97ad); font-size: 11px; }

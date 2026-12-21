@@ -15,6 +15,7 @@ import { initUserScripts } from './userscripts.js';
 import { initOverviewExtras } from './ovextras.js';
 import { initFeaImport } from './feaimport.js';
 import { initGlyphsPackage } from './glyphspackage.js';
+import { initFontProps } from './fontprops.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
@@ -63,6 +64,7 @@ export function registerExtras() {
   initOverviewExtras();
   initFeaImport();
   initGlyphsPackage();
+  initFontProps();
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
