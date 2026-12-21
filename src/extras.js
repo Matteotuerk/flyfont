@@ -61,7 +61,7 @@ export function registerExtras() {
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });
   cmd('prevSample', 'Edit', 'Previous Sample Text', '', () => PR.stepSample(-1), { syn: 'sample string previous' });
   cmd('preferences', 'Edit', 'Preferences…', 'Ctrl+Comma', () => PR.openPrefs(), { syn: 'settings options shortcuts keys appearance sample strings' });
-  addToMenu('Edit', ['nextSample', 'prevSample', 'preferences']);
+  addToMenu('Edit', ['preferences']); /* Next/Previous Sample Text stehen schon unter Edit › Other */
   cmd('sortGlyphs', 'Glyph', 'Sort Glyphs…', '', () => FL.sortGlyphsDlg(), { syn: 'glyph order reorder sort alphabetical unicode' });
   cmd('addFilter', 'Glyph', 'Add Sidebar Filter…', '', () => FL.filterDlg(null), { syn: 'smart filter list sidebar custom' });
   cmd('toggleListView', 'View', 'Font View as List', '', () => { app.settings.fontListView = !app.settings.fontListView; saveSettings(); FL.showFontList(); }, { checked: () => !!app.settings.fontListView, syn: 'list table spacing sidebearings' });

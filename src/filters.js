@@ -72,7 +72,7 @@ async function filterDialog(id, title, fields, apply, hint) {
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
   const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
-  run(); setLastFilter(run);
+  run(); setLastFilter(run, title.replace(/…$/, ''));
 }
 
 // ---------------- die Filter ----------------
