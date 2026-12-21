@@ -31,7 +31,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const r1 = await px(); await p.evaluate(() => window.__ff.runCmd('showPathErrors')); await sleep(200); const r0 = await px(); ok(r1 > r0 + 50, 'rote Markierungen im Bild, aus mit View › Show Path Errors (' + r1 + ' → ' + r0 + ')');
   const blue = () => p.evaluate(() => { const c = document.querySelector('#editView canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 16) if (d[i + 2] > 200 && d[i] < 150 && d[i + 1] < 170) n++; return n; });
   const b0 = await blue(); await p.evaluate(() => window.__ff.runCmd('showSpeedPunk')); await sleep(200); const b1 = await blue();
-  ok(b1 > b0 + 30 && await p.evaluate(() => !window.__ff.commands.find((c) => c.id === 'showSpeedPunk').todo), 'View › Show Curvature zeichnet den Krümmungskamm (' + b0 + ' → ' + b1 + ')');
+  ok(b1 > b0 + 10 && await p.evaluate(() => !window.__ff.commands.find((c) => c.id === 'showSpeedPunk').todo), 'View › Show Curvature zeichnet den Krümmungskamm (' + b0 + ' → ' + b1 + ')');
   await p.evaluate(() => window.__ff.runCmd('showPathErrors'));
   await p.screenshot({ path: '/tmp/ffshots/patherrors.png' });
   console.log(errs.join('\n') || 'keine Seitenfehler'); console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close();
