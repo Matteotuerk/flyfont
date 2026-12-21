@@ -3,7 +3,7 @@
 //  – eine Komponente skaliert/gedreht/geneigt ist (außer Parameter „Keep Transformed Components“),
 //  – Komponenten sich überlappen (außer „Keep Overlapping Components“, dann mit OVERLAP_COMPOUND),
 //  – eine Komponente nicht exportiert wird, eine Smart-Komponente ist oder ein Export-Filter die Glyphe verändert hat,
-//  – der Parameter „Decompose Components“ / „Decompose Components in Variable Font“ es verlangt (optional mit Glyphenliste).
+//  – der Parameter „Decompose Components“ / „Decompose Components in Variable Font“ es verlangt (optional mit Glyphenliste) oder „Decompose Glyphs“ die Glyphe nennt.
 // Die Komponenten-Glyphen behalten ihre eigenen Anweisungen; ROUND_XY_TO_GRID setzt die Versätze aufs Pixelraster.
 
 const ARG_WORDS = 0x1, XY_VALUES = 0x2, ROUND_XY = 0x4, HAVE_SCALE = 0x8, MORE = 0x20, XY_SCALE = 0x40, TWO_BY_TWO = 0x80, HAVE_INSTR = 0x100, USE_MY_METRICS = 0x200, OVERLAP_COMPOUND = 0x400;
@@ -36,7 +36,7 @@ export function glyphComps(g, metrics, gid) {
 // Welche Glyphen bleiben zusammengesetzt? exported: Exportglyphen (mit compPos), metrics: {name: {dx, advance}}, gid: Name → Glyphennummer
 export function compositePlan(project, exported, metrics, gid, opts = {}) {
   const dec = cpOn(project, opts.variable ? 'Decompose Components in Variable Font' : 'Decompose Components'); if (dec === true) return [];
-  const decList = dec ? listOf(dec) : null; const keepT = !!cpOn(project, 'Keep Transformed Components'), keepO = !!cpOn(project, 'Keep Overlapping Components');
+  const dg = cpOn(project, 'Decompose Glyphs'); const decList = dec || dg ? [...(dec ? listOf(dec) : []), ...(dg && dg !== true ? listOf(dg) : [])] : null; /* Decompose Glyphs: diese Glyphen immer als Umriss */ const keepT = !!cpOn(project, 'Keep Transformed Components'), keepO = !!cpOn(project, 'Keep Overlapping Components');
   const byName = new Map(exported.map((g) => [g.name, g])); const out = [];
   for (const g of exported) {
     if (!g.isComposite || !g.compPos || !g.compPos.length || g.filtered || (decList && decList.includes(g.name))) continue;

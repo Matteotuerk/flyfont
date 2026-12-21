@@ -1216,6 +1216,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
   };
   // Komponenten mit festen Positionen (aus .glyphs-Dateien): je Master gespeichert, für Instanzen interpoliert
+  /* Skalierung/Drehung/Schräge der Komponenten mitinterpolieren (gingen hier vorher verloren) */
+  const tfMix = (cs, w) => { const o = {}; for (const k of ['sx', 'sy', 'angle']) if (cs.some((c) => c[k] != null)) o[k] = cs.reduce((s, c, j) => s + (c[k] != null ? +c[k] : k === 'angle' ? 0 : 1) * w[j], 0); if (cs.some((c) => c.slant)) o.slant = [0, 1].map((a) => cs.reduce((s, c, j) => s + ((c.slant && +c.slant[a]) || 0) * w[j], 0)); return o; };
   const compAt = (comps) => {
     const ms = masters.filter((m) => comps[m.name]);
     if (!ms.length) return comps[Object.keys(comps)[0]];
@@ -1223,7 +1225,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (instLocs) {
       const A = comps[ms[0].name]; if (!ms.every((m) => comps[m.name].length === A.length)) return A;
       const w = sourceWeights(ms.map(locsOf), instLocs, 0);
-      return A.map((c, i) => ({ ref: c.ref, piece: c.piece, x: ms.reduce((s, m, k) => s + comps[m.name][i].x * w[k], 0), y: ms.reduce((s, m, k) => s + comps[m.name][i].y * w[k], 0) }));
+      return A.map((c, i) => ({ ...c, ...tfMix(ms.map((m) => comps[m.name][i]), w), ref: c.ref, piece: c.piece, x: ms.reduce((s, m, k) => s + comps[m.name][i].x * w[k], 0), y: ms.reduce((s, m, k) => s + comps[m.name][i].y * w[k], 0) }));
     }
     const sorted = ms.slice().sort((a, b) => a.loc - b.loc);
     let a = sorted[0], b = sorted[sorted.length - 1];
@@ -1231,7 +1233,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const t = b.loc === a.loc ? 0 : Math.max(0, Math.min(1, (instLoc - a.loc) / (b.loc - a.loc)));
     const A = comps[a.name], B = comps[b.name];
     if (!B || B.length !== A.length) return A;
-    return A.map((c, i) => ({ ref: c.ref, piece: c.piece, x: c.x + (B[i].x - c.x) * t, y: c.y + (B[i].y - c.y) * t }));
+    return A.map((c, i) => ({ ...c, ...tfMix([c, B[i]], [1 - t, t]), ref: c.ref, piece: c.piece, x: c.x + (B[i].x - c.x) * t, y: c.y + (B[i].y - c.y) * t }));
   };
   let passMetrics = null; const dirty = new Set();
   for (let pass = 0; pass < 4; pass++) {

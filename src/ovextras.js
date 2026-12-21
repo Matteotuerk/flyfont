@@ -4,6 +4,7 @@ import { app, editFont, toast, curTab, hooks } from './app.js';
 import { commands, cmdById } from './app.js';
 import { replaceCmd } from './extras.js';
 import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers } from './fontview.js';
+import { isExported } from './model.js';
 import { keyFor, evalMetric, sideValue } from './metrics.js';
 import { filterMatch } from './fontlist.js';
 
@@ -95,7 +96,7 @@ export async function pasteSpecialDlg() {
 
 // ---------- Copy Glyph Names ----------
 const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ') + ','], ['slash', 'Slashed', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => ns.map((n) => '"' + n + '",').join('\n')], ['unicodes', 'Unicodes', (ns) => ns.map((n) => { /* Handbuch: eine Zeile je Glyphe, ohne Unicode „- # name“, mehrere mit Komma */ const g = app.font.glyph(n); const hx = (u) => u.toString(16).toUpperCase().padStart(4, '0');
-    const us = g && g.unicode != null ? [].concat(g.unicode) : []; const st = ((app.font.project.glyphSettings || {})[n] || {}).unicode; if (st) for (const u of String(st).split(/[ ,]+/)) { const v = parseInt(u, 16); if (!isNaN(v) && !us.includes(v)) us.push(v); }
+    const us = g && g.unicode != null ? [].concat(g.unicode) : []; for (const v of (g && g.moreUnicodes) || []) if (!us.includes(v)) us.push(v); /* mehrere Unicodes je Glyphe */
     return us.length ? us.map(hx).join(', ') : '- # ' + n; }).join('\n')]];
 export function copyNamesAs(fmt) { const names = selectedGlyphs().map((g) => g.name); if (!names.length) { toast('Select glyphs first.', 'warn'); return ''; } const F = FORMATS.find((x) => x[0] === fmt) || FORMATS[3]; const s = F[2](names); try { navigator.clipboard && navigator.clipboard.writeText(s).catch(() => {}); } catch (e) { /* */ } app.lastCopiedNames = s; toast('Copied: ' + s.slice(0, 60).replace(/\n/g, ' '), 'ok'); return s; }
 
@@ -125,7 +126,7 @@ function tileMarks(ctx, g, r, cell, sel) {
   let ty = r.y + 4; if (app.settings.cellUnicode && g.unicode != null && cell >= 48) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + 5, ty + 1); ty += 13; }
   const tg = tagsOf(g); if (tg.length && cell >= 60) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; const t = tg[0] + (tg.length > 1 ? ' +' + (tg.length - 1) : ''); const w = Math.min(ctx.measureText(t).width + 6, r.w / 2); ctx.fillStyle = '#e3ecfb'; ctx.fillRect(r.x + 4, ty, w, 12); ctx.fillStyle = '#1f4fa8'; ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4, ty, w, 12); ctx.clip(); ctx.fillText(t, r.x + 7, ty + 1.5); ctx.restore(); }
   // Export aus: gestrichelter Ring wie ein „Verbot“-Zeichen unten rechts
-  if (g.export === false) { const cx = r.x + r.w - 9, cy = r.y + cell - 9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.moveTo(cx - 3.2, cy + 3.2); ctx.lineTo(cx + 3.2, cy - 3.2); ctx.stroke(); }
+  if (!isExported(g)) { const cx = r.x + r.w - 9, cy = r.y + cell - 9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.moveTo(cx - 3.2, cy + 3.2); ctx.lineTo(cx + 3.2, cy - 3.2); ctx.stroke(); }
 }
 let metricCache = { rev: -1, m: null, map: new Map() };
 function metricState(g) {

@@ -3,17 +3,21 @@ import { app, changed, snapshotFont, recordFont, toast, editFont } from './app.j
 import { openEdit } from './main.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let root, before, master, sel = new Set(), anchorRow = null, fL = '', fR = '', sortBy = 'left', sortDir = 1, only = 'all', onKey = null, limit = 500;
+let root, before, master, sel = new Set(), anchorRow = null, qMode = 'contains', onlySel = false, fL = '', fR = '', sortBy = 'left', sortDir = 1, only = 'all', onKey = null, limit = 500;
 const LOCKI = '<svg viewBox="0 0 12 12" width="11" height="11"><rect x="2" y="5.2" width="8" height="5.6" rx="1" fill="currentColor"/><path d="M4 5.2V3.8a2 2 0 0 1 4 0V5.2" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
 const K = () => app.font.project.kerning || (app.font.project.kerning = []);
 const val = (k, m = master) => +(k.mv && k.mv[m] != null ? k.mv[m] : k.value) || 0;
 const kindOf = (k) => (k.left[0] === '@' ? 'G' : 'g') + (k.right[0] === '@' ? 'G' : 'g');
 // an exception: glyph-level on a side where that glyph has a kerning group
 function isException(k) { const L = k.left[0] !== '@' && app.font.glyph(k.left), R = k.right[0] !== '@' && app.font.glyph(k.right); return !!((L && L.rightGroup) || (R && R.leftGroup)); }
-const matches = (side, q) => { if (!q) return true; q = q.toLowerCase(); if (side.toLowerCase().includes(q)) return true;
-  if (side[0] === '@') { const g = side.slice(1); return app.font.glyphs.some((x) => (x.leftGroup === g || x.rightGroup === g) && x.name.toLowerCase() === q); } return false; };
+/* Suche wie Glyphs: enthält / ist genau / beginnt mit / endet mit / enthält nicht; bei Gruppen zählt auch ein Mitglied, das genau so heißt */
+const matches = (side, q) => { if (!q) return true; q = q.toLowerCase(); const t = side.toLowerCase(), bare = t.replace(/^@/, ''), qb = q.replace(/^@/, '');
+  const member = side[0] === '@' && app.font.glyphs.some((x) => (x.leftGroup === side.slice(1) || x.rightGroup === side.slice(1)) && x.name.toLowerCase() === q);
+  if (qMode === 'not') return !t.includes(q); if (qMode === 'is') return bare === qb || member; if (qMode === 'begins') return bare.startsWith(qb); if (qMode === 'ends') return t.endsWith(q);
+  return t.includes(q) || member; };
+const inFontSel = (side, left) => { const fs = app.fontSel; if (!fs || !fs.size) return true; if (side[0] !== '@') return fs.has(side); const g = side.slice(1); return app.font.glyphs.some((x) => fs.has(x.name) && (left ? x.rightGroup : x.leftGroup) === g); };
 function rows() {
-  let list = K().map((k, i) => ({ k, i })).filter(({ k }) => matches(k.left, fL) && matches(k.right, fR));
+  let list = K().map((k, i) => ({ k, i })).filter(({ k }) => matches(k.left, fL) && matches(k.right, fR) && (!onlySel || (inFontSel(k.left, true) || inFontSel(k.right, false))));
   if (only === 'groups') list = list.filter(({ k }) => kindOf(k) === 'GG'); else if (only === 'exc') list = list.filter(({ k }) => isException(k)); else if (only === 'glyphs') list = list.filter(({ k }) => kindOf(k) !== 'GG');
   const key = { left: ({ k }) => k.left.replace(/^@/, ''), right: ({ k }) => k.right.replace(/^@/, ''), value: ({ k }) => val(k) }[sortBy];
   list.sort((a, b) => { const x = key(a), y = key(b); return (typeof x === 'number' ? x - y : x < y ? -1 : x > y ? 1 : 0) * sortDir; });
@@ -40,7 +44,7 @@ function render() {
     (ms.length > 1 ? '<div class="kwTools"><select id="kwFrom" title="Master to copy from">' + ms.filter((m) => m !== master).map((m) => '<option>' + esc(m) + '</option>').join('') + '</select><button class="pbtn" id="kwCopyM" title="Copy all kerning values (or the selected pairs) from that master into the current master">Copy into ' + esc(master) + '</button></div>' : '') +
     '<div class="kwTools kwSelT"' + (sel.size ? '' : ' hidden') + '><span class="muted" id="kwSelN">' + sel.size + ' selected</span><input id="kwSetV" type="number" placeholder="Value" style="width:64px"><button class="pbtn" id="kwSetBtn">Set</button><button class="pbtn" id="kwDelSel">Delete</button></div>' +
     '<div class="hint" style="padding:8px 10px">Kerning in the text: Text tool, cursor between two glyphs, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>. The lock in the info box makes an exception. Click rows with <kbd>Shift</kbd> or <kbd>Ctrl</kbd> to select several; double-click a group to rename it.</div></nav>' +
-    '<section class="shMain"><button class="shClose" title="Close (Esc)">×</button><div class="kwSearch"><input id="kwL" placeholder="Left glyph or @group" value="' + esc(fL) + '" spellcheck="false"><input id="kwR" placeholder="Right glyph or @group" value="' + esc(fR) + '" spellcheck="false"><span class="muted">' + list.length + ' shown</span></div>' +
+    '<section class="shMain"><button class="shClose" title="Close (Esc)">×</button><div class="kwSearch"><input id="kwL" placeholder="Left glyph or @group" value="' + esc(fL) + '" spellcheck="false"><input id="kwR" placeholder="Right glyph or @group" value="' + esc(fR) + '" spellcheck="false"><select id="kwMode" title="How the search text is compared">' + [['contains', 'contains'], ['is', 'is'], ['begins', 'begins with'], ['ends', 'ends with'], ['not', 'does not contain']].map(([v, l]) => '<option value="' + v + '"' + (qMode === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select><label class="chk" title="Only pairs with a glyph (or its group) selected in the font view"><input type="checkbox" id="kwOnlySel"' + (onlySel ? ' checked' : '') + '> Selected glyphs</label><span class="muted">' + list.length + ' shown</span></div>' +
     '<table class="kwTable kTab"><thead><tr><th></th>' + sh('left', 'Left') + sh('right', 'Right') + sh('value', 'Value') + '<th></th></tr></thead><tbody>' + tr + '</tbody></table>' +
     (list.length > limit ? '<button class="pbtn" id="kwMore">Show more (' + (list.length - limit) + ' more)</button>' : '') +
     '<div class="kwAdd"><input id="kwAL" placeholder="Left" spellcheck="false"><input id="kwAR" placeholder="Right" spellcheck="false"><input id="kwAV" placeholder="Value" type="number"><button class="pbtn" id="kwAddBtn">Add Pair</button></div></section></div>';
@@ -48,6 +52,8 @@ function render() {
   const keep = (id) => { const el = root.querySelector('#' + id); el.oninput = () => { if (id === 'kwL') fL = el.value; else fR = el.value; const pos = el.selectionStart; render(); const n = root.querySelector('#' + id); n.focus(); n.setSelectionRange(pos, pos); }; };
   keep('kwL'); keep('kwR');
   root.querySelector('#kwMaster').onchange = (e) => { master = e.target.value; render(); };
+  root.querySelector('#kwMode').onchange = (e) => { qMode = e.target.value; render(); };
+  root.querySelector('#kwOnlySel').onchange = (e) => { onlySel = e.target.checked; render(); };
   root.ondblclick = (e) => { const c = e.target.closest('[data-grp]'); if (c) renameInline(c); };
   root.onclick = (e) => {
     if (e.target === root) return close(); const T = e.target;

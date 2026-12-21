@@ -65,6 +65,8 @@ function sourcesOf(g, target, opts = {}) {
   return src;
 }
 // Ebene einer Glyphe an einem beliebigen Ort (null, wenn nicht interpolierbar → dann nächste Quelle mit flag)
+// HOI (hoi.js): interpolierte Ebene auf Kurvenbahnen setzen
+export const hoiHook = { fn: null };
 export function interpolateGlyph(name, target, opts = {}) {
   const g = app.font.glyph(name); if (!g) return null;
   const src = sourcesOf(g, target, opts); if (!src.length) return null;
@@ -76,7 +78,8 @@ export function interpolateGlyph(name, target, opts = {}) {
   if (ok.length < src.length) return nearest();
   const w = sourceWeights(ok.map((s) => s.locs), target, 0); const vs = ok.map((s) => numsOf(LY(s.key)));
   const out = vs[0].map((_, i) => vs.reduce((a, v, j) => a + (w[j] ? v[i] * w[j] : 0), 0));
-  return { layer: fromNums(LY(ok[0].key), out) };
+  const lay = fromNums(LY(ok[0].key), out); if (hoiHook.fn && !opts.noHOI) try { hoiHook.fn(name, target, lay); } catch (e) { console.error(e); }
+  return { layer: lay };
 }
 
 // ---- Bearbeiten der Ebenen (mit Rückgängig) ----

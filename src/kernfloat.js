@@ -17,7 +17,16 @@ export function cursorPair() {
   const t = curTab(); if (!t || t.type !== 'edit') return null; const c = app.tool === 'text' ? t.cursor ?? 0 : (t.active ?? 0) + 1;
   const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null;
 }
-const matches = (side) => { if (!q) return true; const s = q.toLowerCase(); if (side.toLowerCase().includes(s)) return true; if (side[0] === '@') { const g = side.slice(1); return app.font.glyphs.some((x) => (x.leftGroup === g || x.rightGroup === g) && x.name.toLowerCase() === s); } return false; };
+/* Handbuch D37: Suchoptionen – enthält / ist genau / beginnt / endet / enthält nicht, Seite links/rechts, nur Gruppen/Glyphen, nur in der Übersicht gewählte Glyphen */
+const kfo = () => Object.assign({ mode: 'contains', side: 'both', kind: 'any', fsel: false }, app.settings.kfOpt || {});
+const txtHit = (t, s, mode) => (mode === 'is' ? t === s : mode === 'begins' ? t.startsWith(s) : mode === 'ends' ? t.endsWith(s) : mode === 'not' ? !t.includes(s) : t.includes(s));
+function pairMatches(k) {
+  const o = kfo(); const sides = o.side === 'left' ? [k.left] : o.side === 'right' ? [k.right] : [k.left, k.right];
+  if (o.kind !== 'any' && !sides.some((x) => (x[0] === '@') === (o.kind === 'group'))) return false;
+  if (o.fsel && app.fontSel && app.fontSel.size) { const inSel = (x) => (x[0] === '@' ? app.font.glyphs.some((g) => app.fontSel.has(g.name) && (g.leftGroup === x.slice(1) || g.rightGroup === x.slice(1))) : app.fontSel.has(x)); if (!sides.some(inSel)) return false; }
+  if (!q) return true; if (o.mode === 'not') return sides.every((x) => !matches(x, 'contains')); return sides.some((x) => matches(x, o.mode));
+}
+const matches = (side, mode = 'contains') => { if (!q) return true; const s = q.toLowerCase(); if (txtHit(side.toLowerCase(), s, mode) || (side[0] === '@' && txtHit(side.slice(1).toLowerCase(), s.replace(/^@/, ''), mode))) return true; if (mode !== 'contains') return false; if (side[0] === '@') { const g = side.slice(1); return app.font.glyphs.some((x) => (x.leftGroup === g || x.rightGroup === g) && x.name.toLowerCase() === s); } return false; };
 const cmpSide = (a, b) => (a[0] === '@') - (b[0] === '@') || (a.replace(/^@/, '') < b.replace(/^@/, '') ? -1 : a.replace(/^@/, '') > b.replace(/^@/, '') ? 1 : 0);
 
 export function isKerningFloatOpen() { return !!el && !el.hidden; }
@@ -37,6 +46,9 @@ function build() {
   el.addEventListener('change', (e) => { const t = e.target; if (t.dataset.kv == null) return; const k = K()[+t.dataset.kv]; if (!k) return; const v = Math.round(+t.value || 0);
     editFont('Kerning', () => { k.mv = k.mv || {}; k.mv[app.master] = v; if (app.master === app.font.masters[0]) k.value = v; }); });
   el.addEventListener('click', (e) => { const T = e.target;
+    if (T.closest('.kfOpt')) { const o = kfo(); const set = (k, v) => { app.settings.kfOpt = { ...kfo(), [k]: v }; saveSettings(); render(); }; const r = T.getBoundingClientRect();
+      const it = (lab, k, v) => ({ label: lab, checked: o[k] === v, run: () => set(k, v) });
+      window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'kfopt', x: r.left, y: r.bottom, items: [it('Contains', 'mode', 'contains'), it('Is', 'mode', 'is'), it('Begins With', 'mode', 'begins'), it('Ends With', 'mode', 'ends'), it('Does Not Contain', 'mode', 'not'), '-', it('Left or Right Side', 'side', 'both'), it('Left Side', 'side', 'left'), it('Right Side', 'side', 'right'), '-', it('Glyphs and Groups', 'kind', 'any'), it('Groups Only', 'kind', 'group'), it('Glyphs Only', 'kind', 'glyph'), '-', { label: 'Only Glyphs Selected in Font View', checked: o.fsel, run: () => set('fsel', !o.fsel) }] } })); return; }
     if (T.closest('.kfX')) { el.hidden = true; return; }
     const tw = T.closest('[data-tw]'); if (tw) { const l = tw.dataset.tw; if (closedL.has(l)) closedL.delete(l); else closedL.add(l); render(); return; }
     const d = T.closest('[data-kdel]'); if (d) { deletePairs([+d.dataset.kdel], e.altKey); return; }
@@ -66,14 +78,14 @@ function render(scroll) {
   if (!el || el.hidden) return; if (document.activeElement && el.contains(document.activeElement) && document.activeElement.dataset.kv != null) return; // nicht unter dem Tippen neu zeichnen
   const ae = document.activeElement; const hadF = !!(ae && el.contains(ae) && ae.classList.contains('kfList')); const sc0 = (el.querySelector('.kfList') || {}).scrollTop || 0;
   const all = K(); const pr = cursorPair(); const cur = pr ? findEntry(pr[0], pr[1]) : null;
-  const byL = new Map(); all.forEach((k, i) => { if (!matches(k.left) && !matches(k.right)) return; if (!val(k) && k !== cur) return; /* Paar hat in diesem Master keinen Wert */ if (!byL.has(k.left)) byL.set(k.left, []); byL.get(k.left).push({ k, i }); });
+  const byL = new Map(); all.forEach((k, i) => { if (!pairMatches(k)) return; if (!val(k) && k !== cur) return; /* Paar hat in diesem Master keinen Wert */ if (!byL.has(k.left)) byL.set(k.left, []); byL.get(k.left).push({ k, i }); });
   const lefts = [...byL.keys()].sort(cmpSide); let n = 0;
   const side = (s, sd, i) => '<span class="' + (s[0] === '@' ? 'kfG' : 'kfN') + '"' + (s[0] === '@' ? ' data-gname="' + esc(s.slice(1)) + '" data-gside="' + sd + '" data-grow="' + (i ?? -1) + '" title="Double-click to rename the group"' : '') + '>' + esc(s) + '</span>';
   const body = lefts.map((l) => { const items = byL.get(l).sort((a, b) => cmpSide(a.k.right, b.k.right)); n += items.length; const open = !closedL.has(l) || (cur && cur.left === l);
     return '<div class="kfL' + (cur && cur.left === l ? ' cur' : '') + '"><button class="kfTw" data-tw="' + esc(l) + '">' + (open ? '▼' : '▶') + '</button>' + side(l, 'L') + '<span class="muted">' + items.length + '</span></div>' +
       (open ? items.map(({ k, i }) => '<div class="kfR' + (k === cur ? ' on' : '') + (selRows.has(i) ? ' sel' : '') + '" data-row="' + i + '">' + side(k.right, 'R', i) + '<input data-kv="' + i + '" value="' + val(k) + '" inputmode="numeric"><button class="kfDel" data-kdel="' + i + '" title="Delete pair in this master (Alt: in all masters)">×</button></div>').join('') : ''); }).join('');
   el.innerHTML = '<div class="kfHead"><b>Kerning</b><span class="muted">' + esc(app.master) + '</span><span class="spacer"></span><button class="kfX" title="Close">×</button></div>' +
-    '<div class="kfSearch"><input id="kfQ" placeholder="Search glyph or @group" value="' + esc(q) + '" spellcheck="false"></div>' +
+    '<div class="kfSearch"><input id="kfQ" placeholder="Search glyph or @group" value="' + esc(q) + '" spellcheck="false"><button class="kfOpt' + (JSON.stringify(kfo()) !== JSON.stringify({ mode: 'contains', side: 'both', kind: 'any', fsel: false }) ? ' on' : '') + '" title="Search options">⋯</button></div>' +
     '<div class="kfList" tabindex="0">' + (body || '<div class="hint" style="padding:10px">No kerning pairs' + (q ? ' match.' : ' yet. Text tool: put the cursor between two glyphs and press Ctrl+Alt+← / →.') + '</div>') + '</div>' +
     '<div class="kfFoot"><button class="kfMinus" title="Delete the selected pairs in this master (Alt: in all masters). Ctrl+C / Ctrl+V copy pairs to another master."' + (selRows.size ? '' : ' disabled') + '>−</button><span>' + n + (n === 1 ? ' Pair' : ' Pairs') + (pr && !cur ? ' · <i>' + esc(pr[0]) + ' ' + esc(pr[1]) + ': no pair</i>' : '') + '</span><span class="spacer"></span><button class="kfGear" title="More"><svg viewBox="0 0 16 16" width="13" height="13"><path fill="currentColor" d="M6.6 1h2.8l.4 1.9 1.3.6 1.7-1 2 2-1 1.7.6 1.3 1.9.4v2.8l-1.9.4-.6 1.3 1 1.7-2 2-1.7-1-1.3.6-.4 1.9H6.6l-.4-1.9-1.3-.6-1.7 1-2-2 1-1.7-.6-1.3L0 9.4V6.6l1.9-.4.6-1.3-1-1.7 2-2 1.7 1 1.3-.6zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg></button></div>';
   { const L2 = el.querySelector('.kfList'); L2.scrollTop = sc0; if (hadF) L2.focus({ preventScroll: true }); }

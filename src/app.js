@@ -65,6 +65,7 @@ export const hooks = { afterLayer: null, ctx: [], palettes: [] }; // ctx: Zusät
 // Mehrere Ebenen einer Glyphe auf einmal (Ebenen anlegen/löschen/umbenennen): map { Schlüssel: { before, after } }, null = nicht vorhanden
 export function recordLayers(label, name, map, tabKeys) {
   if (!Object.keys(map).length) return; const master = app.master;
+  stampChanged(name);
   undoStack.push({ label, kind: 'layers', name, master, layers: clone(map), tabKeys: tabKeys ? clone(tabKeys) : null, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.touch(); changed('layer');
 }
@@ -110,6 +111,7 @@ export function recordLayer(label, name, master, before, others) {
   if (JSON.stringify(after) === JSON.stringify(before) && !Object.keys(multi).length) return;
   multi[master] = { before, after };
   if (hooks.afterLayer) try { hooks.afterLayer(name, before, after); } catch (e) { console.error(e); }
+  stampChanged(name);
   undoStack.push({ label, kind: 'layers', name, master, layers: multi, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.touch(); changed('layer');
 }
@@ -132,6 +134,11 @@ export function editLayer(label, fn) {
   recordLayer(label, name, app.master, before, others); return r;
 }
 // Änderung an mehreren Glyphen/Schrift: ganzer Glyphen-Stand + Projekt
+/* Zeitpunkt der letzten Änderung je Glyphe (wie Glyphs „lastChange“), außer mit Parameter „Disable Last Change“ */
+const pad2 = (n) => String(n).padStart(2, '0');
+export function stampChanged(name) { const f = app.font; if (!f || !name) return; const g = f.glyph(name); if (!g) return;
+  if ((f.project.customParams || []).some((c) => c && c.name === 'Disable Last Change' && !c.disabled && c.value !== false && +c.value !== 0)) return;
+  const d = new Date(); g.extra = Object.assign({}, g.extra, { lastChange: d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) + ' +0000' }); }
 export function snapshotFont() { return { glyphs: clone(app.font.glyphs), project: clone(app.font.project) }; }
 export function recordFont(label, before) {
   const after = snapshotFont(); undoStack.push({ label, kind: 'font', before, after }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();

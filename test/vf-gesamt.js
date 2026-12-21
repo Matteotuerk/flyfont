@@ -57,6 +57,7 @@ print(json.dumps(res))
       return { vf: Array.from(r.files[0].data), warn: r.warnings || [], st, axes: pj.axes.length, masters: pj.masters.length,
         kern: Object.keys(pj.kerning || {}).length, fea: !!String(pj.features || '').trim(), sample: [...new Set(a.font.glyphs.filter((g) => g.unicode != null && g.unicode > 32 && g.unicode < 0xffff && g.export !== false).map((g) => String.fromCodePoint(g.unicode)))].slice(0, 40).join('') }; });
     if (!ex.err && !ex.st.length) { console.log('     übersprungen: keine Instanz ohne eigene Filter'); await p.close(); continue; }
+    if (ex.err && /not compatible between the masters/.test(ex.err)) { console.log('übersprungen (wie Glyphs: inkompatible Glyphen verhindern Instanzen/VF): ' + ex.err.slice(0, 90)); await p.close(); continue; }
     if (ex.err) { chk(false, 'Export: ' + ex.err); await p.close(); continue; }
     const vfp = OUT + '/' + file.replace(/\.glyphs$/, '') + '-VF.ttf'; fs.writeFileSync(vfp, Buffer.from(ex.vf)); const statics = {};
     for (const s of ex.st) if (s.data) { const fp = OUT + '/' + file.replace(/\.glyphs$/, '') + '-' + s.name.replace(/\W+/g, '_') + '.ttf'; fs.writeFileSync(fp, Buffer.from(s.data)); statics[s.name] = fp; }
