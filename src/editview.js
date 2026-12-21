@@ -4,7 +4,7 @@ import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder } from './scripts.j
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
@@ -211,7 +211,7 @@ function metricLines() {
   const v = (k) => (m[k] != null ? +m[k] : +p[k]);
   const z = zonesOf(p, app.master);
   const out = [{ label: 'Ascender', y: v('ascender'), over: z.ascender }, { label: 'Cap Height', y: v('capHeight'), over: z.capHeight }, { label: 'x-Height', y: v('xHeight'), over: z.xHeight }, { label: 'Baseline', y: 0, over: z.baseline }, { label: 'Descender', y: v('descender'), over: z.descender }];
-  return out.filter((x) => !isNaN(x.y));
+  return (hooks.metricLines ? hooks.metricLines(out, m, activeGlyphName()) : out).filter((x) => !isNaN(x.y)); /* weitere Metriken (extrametrics.js) */
 }
 
 // Farbmarkierung wie Glyphs: farbige Leiste über der Glyphe (Breite der Glyphe, oberhalb der Oberlänge)

@@ -209,3 +209,6 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .fiTable.props .ppNo { color: var(--muted, #8a97ad); padding-left: 8px; }
 .ppMenu { max-height: 320px; overflow: auto; }
 .ppMenu em { font-style: normal; color: var(--muted, #8a97ad); font-size: 11px; }
+/* Schriftinfo › Masters › Other Metrics */
+.fiTable.exm .fiTh, .fiTable.exm .fiTr { grid-template-columns: 140px 1fr 1fr 80px 80px 28px; }
+.fiTable.exm input.bad { border-color: #e0a0a0; background: #fff6f6; }

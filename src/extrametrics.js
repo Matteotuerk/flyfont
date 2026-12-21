@@ -1,0 +1,69 @@
+// Weitere Metriken wie in Glyphs: eigene Namen (z. B. „Accent Top“) oder Standard-Metriken mit Filter
+// (z. B. x-Height für Kapitälchen mit „case == 3“). Schriftinfo › Masters › Other Metrics; in der Edit-Ansicht als Linien.
+import { app, changed, hooks } from './app.js';
+import * as GW from '../engine/fontbuilder.js';
+import { predicateMatches, predicateError } from '../engine/predicate.js';
+
+const TYPES = [['', 'Custom (named)'], ['ascender', 'Ascender'], ['cap height', 'Cap Height'], ['x-height', 'x-Height'], ['baseline', 'Baseline'], ['descender', 'Descender'], ['topHeight', 'Top Height'], ['midHeight', 'Middle Height'], ['bodyHeight', 'Body Height']];
+const LINE_LABEL = { ascender: 'Ascender', 'cap height': 'Cap Height', 'x-height': 'x-Height', baseline: 'Baseline', descender: 'Descender' };
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export function glyphProps(name) {
+  const g = app.font && app.font.glyph(name); const I = GW.glyphInfo(name) || {}; const X = (g && g.extra) || {};
+  const v = { name, category: X.category || I.category || '', subCategory: X.subCategory || I.subCategory || '', case: X.case || (/\.(sc|smcp|c2sc)(\.|$)/.test(name) ? 'smallCaps' : I.case) || '', script: X.script || I.script || '',
+    unicode: g && g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '', productionName: X.productionName || '', tags: X.tags || [], export: !(g && g.export === false),
+    leftKerningGroup: (g && g.leftGroup) || '', rightKerningGroup: (g && g.rightGroup) || '', note: X.note || '', color: X.color ?? '' };
+  return (k) => (k === 'glyphname' ? name : v[k]);
+}
+const valuesOf = (m) => (m.extraMetricValues = m.extraMetricValues || []);
+
+// Linien für die Edit-Ansicht: gefilterte Standard-Metriken ersetzen die Linie, benannte kommen dazu
+function lines(out, m, glyphName) {
+  const p = app.font && app.font.project; const EX = (p && p.extraMetrics) || []; if (!EX.length || !m) return out;
+  const vals = m.extraMetricValues || []; const get = glyphName ? glyphProps(glyphName) : null; const res = out.slice();
+  EX.forEach((x, k) => {
+    if (x.filter && !(get && predicateMatches(x.filter, get))) return;
+    const v = vals[k] || {}; const y = +v.pos || 0, over = +v.over || 0;
+    const std = !x.name && LINE_LABEL[x.type];
+    if (std && x.filter) { const i = res.findIndex((l) => l.label === LINE_LABEL[x.type]); if (i >= 0) { res[i] = { ...res[i], y, over }; return; } }
+    if (std && !x.filter) return; /* doppelte Standard-Metrik ohne Filter: steht schon oben */
+    res.push({ label: x.name || (TYPES.find((t) => t[0] === x.type) || [0, x.type])[1], y, over, extra: true });
+  });
+  return res;
+}
+
+let rerender = () => {};
+function sect(p, m, i) {
+  const EX = p.extraMetrics || []; const vals = m.extraMetricValues || [];
+  const typeSel = (k, cur) => '<select data-exm="' + k + ':type">' + TYPES.map(([t, n]) => '<option value="' + esc(t) + '"' + (t === (cur || '') ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  return '<div class="fiSec"><h3>Other Metrics</h3><button class="pbtn add" data-exm-add title="Add a metric (for all masters)">+</button></div>' +
+    (EX.length ? '<div class="fiTable exm"><div class="fiTh"><span>Type</span><span>Name</span><span>Filter</span><span>Position</span><span>Overshoot</span><span></span></div>' +
+      EX.map((x, k) => { const v = vals[k] || {}; const err = x.filter ? predicateError(x.filter) : null;
+        return '<div class="fiTr">' + typeSel(k, x.type) + '<input data-exm="' + k + ':name" value="' + esc(x.name || '') + '" placeholder="' + (x.type ? '' : 'Name') + '" spellcheck="false">' +
+          '<input data-exm="' + k + ':filter" value="' + esc(x.filter || '') + '" placeholder="e.g. case == 3" spellcheck="false"' + (err ? ' class="bad" title="' + esc(err) + '"' : ' title="Only for glyphs that match, e.g. case == 3 (small caps) or name BEGINSWITH &quot;a&quot;"') + '>' +
+          '<input data-exm="' + k + ':pos" value="' + esc(v.pos ?? '') + '" placeholder="0" inputmode="decimal"><input data-exm="' + k + ':over" value="' + esc(v.over ?? '') + '" placeholder="0" inputmode="decimal">' +
+          '<button class="pbtn" data-exm-del="' + k + '" title="Remove this metric from all masters">−</button></div>'; }).join('') + '</div>'
+      : '<div class="hint">Extra lines in Edit view, e.g. a height for accents, or an x-height only for small caps (Type x-Height, Filter case == 3).</div>');
+}
+function masterOf(e) { const inp = e.target.closest('.fiMain') && e.target.closest('.fiMain').querySelector('[data-m]'); const P = app.font.project; return inp ? P.masters[+inp.dataset.m] : P.masters[0]; }
+function onClick(e) {
+  const a = e.target.closest('[data-exm-add],[data-exm-del]'); if (!a || !app.font) return; e.stopPropagation(); const p = app.font.project;
+  p.extraMetrics = p.extraMetrics || [];
+  if (a.dataset.exmAdd != null) { p.extraMetrics.push({ name: 'Metric ' + (p.extraMetrics.length + 1) }); for (const m of p.masters) valuesOf(m).length = p.extraMetrics.length; for (const m of p.masters) for (let k = 0; k < p.extraMetrics.length; k++) if (!m.extraMetricValues[k]) m.extraMetricValues[k] = {}; }
+  else { const k = +a.dataset.exmDel; p.extraMetrics.splice(k, 1); for (const m of p.masters) if (m.extraMetricValues) m.extraMetricValues.splice(k, 1); if (!p.extraMetrics.length) { delete p.extraMetrics; for (const m of p.masters) delete m.extraMetricValues; } }
+  changed('font'); rerender();
+}
+function onInput(e) {
+  const t = e.target; if (!t.dataset || t.dataset.exm == null || !app.font) return; const p = app.font.project; const [k, f] = t.dataset.exm.split(':'); const x = (p.extraMetrics || [])[+k]; if (!x) return;
+  if (f === 'type') { if (t.value) x.type = t.value; else delete x.type; if (!x.type && !x.name) x.name = 'Metric ' + (+k + 1); if (e.type === 'change') rerender(); }
+  else if (f === 'name') { if (t.value.trim()) x.name = t.value.trim(); else delete x.name; }
+  else if (f === 'filter') { if (t.value.trim()) x.filter = t.value.trim(); else delete x.filter; t.classList.toggle('bad', !!(x.filter && predicateError(x.filter))); t.title = x.filter ? predicateError(x.filter) || '' : ''; }
+  else { const m = masterOf(e); if (!m) return; const V = valuesOf(m); V[+k] = V[+k] || {}; const n = t.value.trim(); if (n === '' || isNaN(+n)) delete V[+k][f]; else V[+k][f] = +n; }
+  changed('font');
+}
+export function initExtraMetrics() {
+  import('./fontinfo.js').then((F) => { F.fiHooks.masterSects.push(sect); rerender = F.fiRender; });
+  const prev = hooks.metricLines; hooks.metricLines = (out, m, n) => lines(prev ? prev(out, m, n) : out, m, n);
+  document.addEventListener('click', onClick, true); document.addEventListener('input', onInput, true); document.addEventListener('change', onInput, true);
+  window.__ffExm = { lines, glyphProps };
+}
