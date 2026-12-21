@@ -83,6 +83,7 @@ export function readLayers(d, font) {
       let FL;
       if (L.associatedMasterId) { FL = associatedLayer(g, L, names[ids.indexOf(L.associatedMasterId)], font); if (!FL) continue; }
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
+      if (+L.visible) FL.visible = true; else delete FL.visible; /* Ebenen-Auge */
       { const lk = {}; for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) if (L[a] != null && L[a] !== '') lk[k] = String(L[a]).startsWith('=') ? String(L[a]) : '=' + L[a]; if (Object.keys(lk).length) FL.keys = lk; else delete FL.keys; } // Ebenen-Schlüssel (==n)
       const shapes = L.shapes || (L.paths || []);
       if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length && !onlyStrokeAttr(sh.attr))) continue;
@@ -229,7 +230,7 @@ export function buildGlyphsText(font) {
       let FL;
       if (L.associatedMasterId) { const k = spKeyOf[L.layerId]; FL = k && g.layers[k]; if (!FL) continue; if (FL.meta && FL.meta.id) L.layerId = FL.meta.id; if (FL.meta && FL.meta.name && (+d['.formatVersion'] >= 3 || FL.meta.kind === 'smart')) L.name = FL.meta.name; }
       else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
-      L.width = r3(FL.width);
+      L.width = r3(FL.width); if (FL.visible) L.visible = 1; else delete L.visible;
       const sh = shapesOf(FL); if (sh.length) L.shapes = sh; else delete L.shapes;
       if (FL.anchors.length) L.anchors = anchorsOf(FL); else delete L.anchors;
       delete L.guides; delete L.guideLines;
