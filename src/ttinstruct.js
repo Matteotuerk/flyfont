@@ -69,7 +69,7 @@ export function drawTTHints(ctx, L, T) {
 }
 
 // ---- Export: Bytecode in glyf schreiben ----
-function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Punkte + Lage der Anweisungen
+export function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Punkte + Lage der Anweisungen
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength); const nc = dv.getInt16(0); if (nc <= 0) return null;
   const ends = []; for (let i = 0; i < nc; i++) ends.push(dv.getUint16(10 + 2 * i)); const n = ends[nc - 1] + 1; const il = dv.getUint16(10 + 2 * nc); let p = 12 + 2 * nc + il; const instrEnd = p;
   const flags = []; while (flags.length < n) { const f = d[p++]; flags.push(f); if (f & 8) { let r = d[p++]; while (r--) flags.push(f); } }
@@ -79,7 +79,7 @@ function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Punkte + L
 }
 // Knoten ↔ TrueType-Punktnummer über die Reihenfolge (Kontur für Kontur, Startpunkt und Richtung per Formvergleich).
 // So passen Hints aus einem Master auch auf Instanzen mit anderen Koordinaten (wie Glyphs: Hints werden übertragen).
-function structMap(L, g) {
+export function structMap(L, g) {
   const cl = L.paths.map((P, ci) => [P, ci]).filter(([P]) => P.closed && P.pts.length >= 2); if (cl.length !== g.nc) return null;
   const map = new Map(); let s0 = 0;
   const norm = (ps) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of ps) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0); return ps.map(([x, y]) => [(x - x0) / w, (y - y0) / h]); };
