@@ -1,7 +1,7 @@
 // Ductus – Ebenen einer Glyphe: Master-Ebenen und ihre Zusatz-Ebenen
 // Zwischen-Ebenen („Intermediate“, Brace {500}), Wechsel-Ebenen („Alternate“, Bracket [600‹]) und Sicherungen (Backup).
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
-import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks, saveSettings } from './app.js';
 import { clone, newLayer, partsHook } from './model.js';
 import { tracePath } from './geom.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -281,19 +281,41 @@ export function drawVisibleLayers(ctx, L, T) {
   for (const k of ks) for (const Pp of app.font.flatPaths(name, k)) tracePath(ctx, Pp, T);
   ctx.stroke(); ctx.restore();
 }
+const FUNNEL = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10L7 6.5V10L5 11V6.5z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+export function layerFilterMenu(x, y) {
+  const S = app.settings; const tog = (k) => { S[k] = !S[k]; saveSettings(); changed('layers'); };
+  const items = [
+    { label: 'Only Show Layers from Current Master', checked: !!S.lyOnlyCur, run: () => tog('lyOnlyCur') },
+    { label: 'Hide Backup Layers', checked: !!S.lyHideBackup, run: () => tog('lyHideBackup') },
+  ];
+  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
+}
+function initLayerGrip(sb) {
+  sb.addEventListener('pointerdown', (e) => {
+    const gp = e.target.closest('[data-lygrip]'); if (!gp) return; const list = sb.querySelector('.lyList'); if (!list) return;
+    e.preventDefault(); e.stopPropagation(); const y0 = e.clientY; const h0 = list.getBoundingClientRect().height;
+    const mv = (ev) => { const h = Math.max(40, Math.min(900, h0 + ev.clientY - y0)); app.settings.lyH = h; list.style.maxHeight = h + 'px'; list.style.overflowY = 'auto'; };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); saveSettings(); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  }, true);
+  sb.addEventListener('dblclick', (e) => { if (!e.target.closest('[data-lygrip]')) return; e.stopPropagation(); delete app.settings.lyH; saveSettings(); changed('layers'); }, true);
+}
 export function layersPaletteHTML(g) {
   if (!g) return '<div class="lyEmpty">Select a glyph.</div>';
-  const ak = activeKey(); let h = '<div class="lyList" role="listbox">';
+  const ak = activeKey(); const S = app.settings || {}; const lh = +S.lyH > 0 ? ' style="max-height:' + Math.round(+S.lyH) + 'px;overflow-y:auto"' : '';
+  let h = '<div class="lyList" role="listbox"' + lh + '>';
+  const akM = isMasterKey(ak) ? ak : (g.layers[ak] && g.layers[ak].meta && g.layers[ak].meta.master) || app.master;
   app.font.masters.forEach((m, i) => {
+    if (S.lyOnlyCur && m !== akM) return;
     const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
     h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
     for (const k of subLayers(g, m)) {
-      const X = g.layers[k]; const kind = X.meta.kind; const bad = isBad(g, k, st);
+      const X = g.layers[k]; const kind = X.meta.kind; if (S.lyHideBackup && kind === 'backup' && k !== ak) continue; const bad = isBad(g, k, st);
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
       h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true" title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
     }
   });
-  h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button></div>';
+  h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button><span class="lyFill"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button></div><div class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></div>';
   return h;
 }
 function layerMenu(key, x, y) {
@@ -322,10 +344,10 @@ export function initLayers() {
   sb.addEventListener('click', (e) => {
     const b = e.target.closest('[data-lyact]');
     const ey = e.target.closest('[data-lyeye]'); if (ey) { e.stopPropagation(); toggleLayerVisible(ey.dataset.lyeye); return; }
-    if (b) { e.stopPropagation(); const a = b.dataset.lyact; if (a === 'add') addBackupLayer(); else if (a === 'del') { const ks = selectedLayerKeys().filter((k) => !isMasterKey(k)); if (ks.length > 1) deleteLayers(ks); else deleteLayer(); } else { const r = b.getBoundingClientRect(); layerMenu(activeKey(), r.left, r.bottom + 2); } return; }
+    if (b) { e.stopPropagation(); const a = b.dataset.lyact; if (a === 'add') addBackupLayer(); else if (a === 'del') { const ks = selectedLayerKeys().filter((k) => !isMasterKey(k)); if (ks.length > 1) deleteLayers(ks); else deleteLayer(); } else if (a === 'filter') { const r = b.getBoundingClientRect(); layerFilterMenu(r.left, r.bottom + 2); } else { const r = b.getBoundingClientRect(); layerMenu(activeKey(), r.left, r.bottom + 2); } return; }
     const r = e.target.closest('[data-lkey]'); if (r) { e.stopPropagation(); clickLayer(r.dataset.lkey, e); }
   }, true);
-  initLayerDrag(sb);
+  initLayerDrag(sb); initLayerGrip(sb);
   sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { e.stopPropagation(); renameLayer(r.dataset.lkey); } }, true);
   sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
   // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
