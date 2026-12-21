@@ -17,10 +17,13 @@ const masterObj = (name) => app.font.project.masters.find((m) => m.name === name
 // ---- Art und Name einer Ebene ----
 export function isMasterKey(k) { return app.font.masters.includes(k); }
 export function layerKind(g, k) { if (isMasterKey(k)) return 'master'; const L = g && g.layers[k]; return (L && L.meta && L.meta.kind) || 'backup'; }
+// Handbuch: Achsenkürzel in der Ebenen-Anzeige wie [90‹wg]
+const AX_SHORT = { wght: 'wg', wdth: 'wd', ital: 'it', opsz: 'oz', slnt: 'sl' };
+export const axShort = (tag) => { const t = String(tag || '').trim(); return AX_SHORT[t] || t; };
 export function layerLabel(g, k) {
   if (isMasterKey(k)) return k; const L = g.layers[k]; const m = (L && L.meta) || {};
   if (m.kind === 'brace') { const b = GW.braceLocs(k) || []; return '{' + b.map(fmtN).join(', ') + '}'; }
-  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length > 1) return '[' + i.rules.map((r) => r.tag.trim() + ' ' + (r.min !== -Infinity ? fmtN(r.min) : '') + (r.max !== Infinity ? '‹' + fmtN(r.max) : '')).join('; ') + ']'; return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
+  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length > 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
   if (m.kind === 'smart') { const i = GW.smartPoleInfo(k); return i ? Object.keys(i.poles).map((a) => a + ' ' + (i.poles[a] === 'top' ? 'max' : 'min')).join(', ') : k; }
   return m.name || 'Backup';
 }
@@ -112,11 +115,12 @@ export async function addPartScaleLayer() {
 async function locDialog(title, defLocs, hint) {
   const ax = axesOf();
   const VM = virtualMasters(app.font.project);
-  const body = '<p class="dlgHint">' + hint + '</p>' + (VM.length ? '<div class="dlgRow vmPick"><span>Virtual Master</span>' + VM.map((v, k) => '<button class="pbtn" data-vm="' + k + '" title="Put the layer at this virtual master">' + esc(v.label) + '</button>').join('') + '</div>' : '') + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '"></label>').join('');
+  const body = '<p class="dlgHint">' + hint + '</p>' + (VM.length ? '<div class="dlgRow vmPick"><span>Virtual Master</span>' + VM.map((v, k) => '<button class="pbtn" data-vm="' + k + '" title="Put the layer at this virtual master">' + esc(v.label) + '</button>').join('') + '</div>' : '') + ax.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' (' + esc(a.tag || '') + ')</span><input data-ax="' + i + '" value="' + fmtN(defLocs[i]) + '" placeholder="' + fmtN(masterLocs(masterObj(app.master))[i]) + '" title="Leave empty to use the value of the current master"></label>').join('');
   const pr = dialog(title, body, [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]);
   const B = document.querySelector('#dlgBody'); B.onclick = (e) => { const t = e.target.closest('[data-vm]'); if (!t) return; const v = VM[+t.dataset.vm]; ax.forEach((_, i) => { const el = B.querySelector('[data-ax="' + i + '"]'); if (el && v.locs[i] != null) el.value = fmtN(v.locs[i]); }); };
   const r = await pr; B.onclick = null; if (r !== 'ok') return null;
-  return ax.map((_, i) => +(document.querySelector('#dlgBody [data-ax="' + i + '"]') || {}).value);
+  const ml = masterLocs(masterObj(app.master)); /* Handbuch E40: leeres Feld = Koordinate des aktuellen Masters */
+  return ax.map((_, i) => { const v = String((document.querySelector('#dlgBody [data-ax="' + i + '"]') || {}).value ?? '').trim(); return v === '' ? +ml[i] || 0 : +v; });
 }
 // Zwischen-Ebene (Brace): Ort abfragen, gleich richtig interpoliert anlegen und auswählen (Glyphs: erst kopieren, dann Re-Interpolate)
 export async function addIntermediateLayer(locs) {
