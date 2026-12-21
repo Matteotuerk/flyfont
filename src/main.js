@@ -588,6 +588,8 @@ function arrowKey(e) {
   }
   if (!H || !hasGlyph()) return false;
   const name = activeGlyphName(); if (!name) return false;
+  if (e.ctrlKey && e.altKey && app.tool === 'text' && curTab().kern === false) { toast('Kerning is off in this tab (button at the bottom).', 'info', 1800); return true; }
+  if (!(e.ctrlKey && e.altKey) && (e.altKey || e.ctrlKey) && curTab().kern === 'locked') { toast('Kerning is locked in this tab: spacing shortcuts are off (button at the bottom).', 'info', 2000); return true; }
   if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
@@ -1018,7 +1020,9 @@ function registerCommands() {
   todo('textPreview', 'Window', 'Text Preview');
   // Kerning at the text cursor (no menu, but shortcuts + command search)
   const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
-  const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair();
+  const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair() && curTab().kern !== false;
+  const KM = { true: 'On', false: 'Off', locked: 'Locked' };
+  cmd('kernMode', 'View', () => 'Kerning: ' + KM[String(isEdit() ? curTab().kern ?? true : true)], '', () => { const t = curTab(); const cur = t.kern ?? true; t.kern = cur === true ? false : cur === false ? 'locked' : true; changed('text'); toast(t.kern === false ? 'Kerning off in this tab: no kerning shown, kerning shortcuts are off.' : t.kern === 'locked' ? 'Kerning locked: kerning is shown, spacing shortcuts are off so you only change kerning.' : 'Kerning on.', 'info', 2600); }, { enabled: isEdit, syn: 'kerning modus aus an gesperrt locked' });
   for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowLeft', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowRight', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowLeft', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowRight', 10]])
     cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
@@ -1327,7 +1331,7 @@ function renderStatus() {
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
-  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); $('#zoomLabel').textContent = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : '';
 }
