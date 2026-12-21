@@ -144,3 +144,17 @@ export function curvatureJumps(pts, closed) {
   }
   return res;
 }
+
+// Handbuch (Fit Curve −/+): Spannung der gewählten Kurvensegmente gleichmäßig um delta (Anteil, z. B. 0.02) ändern;
+// jeder Griff behält seine Richtung, sein Anteil an der Strecke zum Tunni-Schnittpunkt wächst/schrumpft
+export function nudgeTension(pts, closed, sel, delta) {
+  const out = pts.map(cp), S = sel ? new Set(sel) : null; let changed = 0;
+  for (const [i, j] of segments(out.length, closed)) {
+    if (!segSel(S, i, j) || !isCurve(out, i, j)) continue;
+    const p0 = out[i].a, p3 = out[j].a, X = tunni(p0, out[i].r, out[j].l, p3); if (!X) continue;
+    const da = len(sub(X, p0)), db = len(sub(X, p3)); if (da < 1e-6 || db < 1e-6) continue;
+    const fa = Math.max(0.05, Math.min(1.2, len(sub(out[i].r, p0)) / da + delta)), fb = Math.max(0.05, Math.min(1.2, len(sub(out[j].l, p3)) / db + delta));
+    out[i].r = add(p0, mul(sub(X, p0), fa)); out[j].l = add(p3, mul(sub(X, p3), fb)); changed++;
+  }
+  return { pts: out, changed };
+}
