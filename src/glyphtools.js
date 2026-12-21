@@ -165,7 +165,10 @@ export function parseGlyphDataXML(xml) {
   const out = []; for (const el of doc.querySelectorAll('glyph')) { const r = {}; for (const k of ['name', 'unicode', 'category', 'subCategory', 'case', 'script', 'production', 'altNames', 'description', 'decompose']) { const v = el.getAttribute(k); if (v) r[k] = v; } if (r.name) out.push(r); }
   if (!out.length) throw new Error('No <glyph name="…"> entries found.'); return out;
 }
-export function applyCustomGlyphData() { setCustomGlyphData(app.settings.customGlyphData || []); }
+/* Schrift-Parameter „Ignore custom GlyphData file“: für diese Schrift nur die eingebauten Daten */
+const ignoreCustom = () => { const x = ((app.font && app.font.project && app.font.project.customParams) || []).find((c) => c && c.name === 'Ignore custom GlyphData file' && !c.disabled); return !!x && x.value !== false && +x.value !== 0 && x.value !== '0'; };
+export function applyCustomGlyphData() { setCustomGlyphData(ignoreCustom() ? [] : app.settings.customGlyphData || []); }
+if (typeof window !== 'undefined') window.addEventListener('ff-fontloaded', () => { applyCustomGlyphData(); app.font.reindex && app.font.reindex(); });
 export async function customGlyphDataDlg() {
   const cur = app.settings.customGlyphData || [];
   const body = '<p>Your own glyph data, like a GlyphData.xml in Glyphs. Entries here win over the built-in data: names, Unicodes, categories, case, script, and components (decompose).</p>' +

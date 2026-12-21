@@ -120,6 +120,7 @@ const CP = [
   { n: 'Keep Kerning in one Lookup', d: 'All kerning pairs go into one lookup instead of separate lookups for letters and marks.', t: 'bool' },
   { n: 'Use Extension Kerning', d: 'Writes the GPOS lookups as extension lookups (32-bit offsets), for very large kerning.', t: 'bool' },
   { n: 'Write DisplayStrings', d: 'Off (0): the texts of the Edit tabs are not saved in the file (DisplayStrings).', t: 'bool', fx: 1 },
+  { n: 'Ignore custom GlyphData file', d: 'This font uses only the built-in glyph data, not your own GlyphData (Glyph › Custom GlyphData…). Takes effect when the font is opened.', t: 'bool', fx: 1 },
   { n: 'InterpolationWeightY', d: 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', t: 'num' },
   { n: 'Link Metrics With Master', d: 'Take the metrics of all masters from one master.', t: 'master' },
 ];
