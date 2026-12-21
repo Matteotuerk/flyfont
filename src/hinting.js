@@ -3,7 +3,6 @@
 import { ttfaAvailable, ttfaRun } from './ttfautohint.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, cmd, toast, saveSettings, changed, hooks } from './app.js';
 import { exportFonts } from './io.js';
-import { initHintEdit } from './hintedit.js';
 import { dialog, selNodes } from './main.js';
 
 const $ = (s) => document.querySelector(s);
@@ -67,7 +66,6 @@ async function hintingPreview() {
 }
 
 export function registerHinting() {
-  initHintEdit();
   cmd('showHints', 'View', 'Show Hints', '', () => { app.settings.showHints = app.settings.showHints === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showHints !== false });
   cmd('addGhostHint', 'Path', 'Add Ghost Hint', '', addGhostHint, { enabled: () => isEdit() && selNodes().length === 1, syn: 'hint hinting ghost edge top bottom' });
   cmd('flipGhostHint', 'Path', 'Flip Ghost Hints (top ↔ bottom)', '', flipGhost, { enabled: () => isEdit() && !!activeLayer() && (activeLayer().hints || []).some((h) => h.ghost) });
