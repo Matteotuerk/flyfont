@@ -61,25 +61,45 @@ export function expandTokens(code, ctx) {
       return err('Wert');
     };
     const aggregate = () => { let m = /^\s*\{/.exec(p); if (!m) err('„{…}“'); take(m); const vs = [value()]; while ((m = /^\s*,/.exec(p))) { take(m); vs.push(value()); } m = /^\s*\}/.exec(p); if (!m) err('„}“'); take(m); return vs; };
-    const parse = () => {
-      let m = /^\s*(not|!)\s+/i.exec(p); const inv = !!m; if (m) take(m);
-      let obj, cmp, exp;
-      if ((m = OBJ_RE.exec(p))) { take(m); obj = m[1]; m = CMP_RE.exec(p) || err('Vergleich'); take(m); cmp = ({ '=': '==', '=>': '>=', '=<': '<=', '<>': '!=' })[m[1]] || m[1].toLowerCase(); exp = cmp === 'in' || cmp === 'between' ? aggregate() : value(); }
-      else if (/\bin\b/i.test(p)) { exp = value(); m = CMP_RE.exec(p) || err('„in“'); take(m); m = OBJ_RE.exec(p) || err('Glyphen-Eigenschaft'); take(m); obj = m[1]; cmp = 'contains'; }
+    // Grammatik wie Glyphs: OR < AND < NOT < ( … ) | Vergleich; „name in class(X)“, „"ipa" in tags“, „layer.anchors.top.y > 600“
+    const word = (re) => { const m = re.exec(p); if (m) take(m); return m; };
+    const objVal = (g, obj) => {
+      if (obj.startsWith('layer.')) { if (!ctx.layerValue) return null; try { return ctx.layerValue(g.name, obj.slice(6)); } catch (e) { return null; } }
+      const v = g[obj]; return obj === 'tags' && typeof v === 'string' ? v.split(/[\s,]+/).filter(Boolean) : v;
+    };
+    const OBJ2 = new RegExp('^\\s*(layer(?:\\.[A-Za-z_][\\w]*)+|' + OBJECTS.join('|') + ')\\b');
+    const classArg = () => { const m = word(/^\s*class\s*\(\s*@?([\w.\-]+)\s*\)/i); if (!m) return null; return new Set(classOf(m[1])); };
+    const comparison = () => {
+      let m, obj, cmp, exp, set = null;
+      if ((m = OBJ2.exec(p))) {
+        take(m); obj = m[1]; m = CMP_RE.exec(p) || err('Vergleich'); take(m); cmp = ({ '=': '==', '=>': '>=', '=<': '<=', '<>': '!=' })[m[1]] || m[1].toLowerCase();
+        if (cmp === 'in') { set = classArg(); if (!set) exp = aggregate(); } else exp = cmp === 'between' ? aggregate() : value();
+      } else if (/\bin\b/i.test(p)) { exp = value(); m = CMP_RE.exec(p) || err('„in“'); take(m); m = OBJ2.exec(p) || err('Glyphen-Eigenschaft'); take(m); obj = m[1]; cmp = 'contains'; }
       else err('Glyphen-Eigenschaft (name, category, case …)');
-      const out = [];
-      for (const g of ctx.glyphs) { if (g.export === false) continue; let ok = !!CMP[cmp](g[obj], exp); if (inv) ok = !ok; if (ok) out.push(g.name); }
-      m = /^\s*(and|&&|or|\|\|)\s*/i.exec(p);
-      if (m) {
-        take(m); const rest = parse();
-        if (/^(and|&&)$/i.test(m[1])) { const s2 = new Set(rest); return out.filter((n) => s2.has(n)); }
-        const s1 = new Set(out); return out.concat(rest.filter((n) => !s1.has(n)));
-      }
-      if (p.trim()) err('„and“/„or“');
+      const out = new Set();
+      for (const g of ctx.glyphs) { if (g.export === false) continue; const v = objVal(g, obj); if (set ? set.has(String(v)) : CMP[cmp](v, exp)) out.add(g.name); }
       return out;
     };
+    const unary = () => {
+      if (word(/^\s*(not\b|!(?!=))\s*/i)) { const inner = unary(); const all = new Set(ctx.glyphs.filter((g) => g.export !== false).map((g) => g.name)); for (const n of inner) all.delete(n); return all; }
+      if (word(/^\s*\(/)) { const r = orExpr(); if (!word(/^\s*\)/)) err('„)“'); return r; }
+      return comparison();
+    };
+    const andExpr = () => { let r = unary(); while (word(/^\s*(and\b|&&)\s*/i)) { const q = unary(); r = new Set([...r].filter((n) => q.has(n))); } return r; };
+    const orExpr = () => { let r = andExpr(); while (word(/^\s*(or\b|\|\|)\s*/i)) { const q = andExpr(); for (const n of q) r.add(n); } return r; };
+    const parse = () => { const r = orExpr(); if (p.trim()) err('„and“/„or“'); const order = ctx.glyphs.map((g) => g.name); return order.filter((n) => r.has(n)); };
     return parse();
   };
+  // Klassen aus dem Feature-Code (für class(Name) in Prädikaten); Inhalt wird selbst aufgelöst (Tokens, @Andere)
+  const classCache = {}, busy = new Set();
+  const classOf = (name) => {
+    if (classCache[name]) return classCache[name]; if (busy.has(name)) return [];
+    const re = new RegExp('@' + name.replace(/[.\-]/g, '\\$&') + '\\s*=\\s*\\['); const src = re.test(code) ? code : String(ctx.allCode || ''); const m = re.exec(src); if (!m) throw new Error('Unbekannte Klasse „' + name + '“ in class(…)');
+    let i = m.index + m[0].length, d = 1; const st = i; while (i < src.length && d) { if (src[i] === '[') d++; else if (src[i] === ']') d--; i++; }
+    busy.add(name); let body = src.slice(st, i - 1); body = expandTokens(body, ctx);
+    const out = body.split(/\s+/).filter(Boolean).flatMap((t) => (t[0] === '@' ? classOf(t.slice(1)) : [t])); busy.delete(name); return (classCache[name] = out);
+  };
+  const closeBracket = (t) => { let d = 0; for (let i = 1; i < t.length; i++) { if (t[i] === '[') d++; else if (t[i] === ']') { d--; if (d === 0) return i; } } return -1; };
   let out = '', s = code;
   while (s.length) {
     const k = s.indexOf('$'); if (k < 0) { out += s; break; }
@@ -87,7 +107,7 @@ export function expandTokens(code, ctx) {
     let m;
     if ((m = /^\$\{([^}:]+):([^}]+)\}/.exec(s))) out += numberToken(m[2], m[1]);
     else if ((m = /^\$\{([^}]+)\}/.exec(s))) out += numberToken(m[1]);
-    else if ((m = /^\$\[([^\]]+)\]/.exec(s))) out += predicate(m[1]).join(' ');
+    else if (s[1] === '[' && closeBracket(s) > 0) { const e = closeBracket(s); m = [s.slice(0, e + 1)]; out += predicate(s.slice(2, e)).join(' '); }
     else if ((m = /^\$(\w+)\b/.exec(s))) out += bare(m[1]);
     else throw new Error('Unbekanntes Token „' + s.slice(0, 10) + '“');
     s = s.slice(m[0].length);
