@@ -1,7 +1,8 @@
 // Ductus – Komponenten-Extras wie im Glyphs-3-Info-Feld und in der Seitenleiste:
 // Schrägstellung (slant), Bezugspunkt 3×3 mit Position/Größe der Komponente, Kästchen Mask und Reverse.
-import { app, activeLayer, editLayer, toast, hooks } from './app.js';
+import { app, activeLayer, editLayer, toast, hooks, cmdById } from './app.js';
 import { compMatrix, transformPath, pathsBounds } from './model.js';
+import { dialog } from './main.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => String(Math.round(n * 100) / 100);
@@ -90,6 +91,7 @@ function pick(i) { const g = hits[i]; const inp = document.getElementById('ib_cr
 let init = false;
 export function initCompAttr() {
   hooks.palettes.push(compPalette);
+  const ac = cmdById.get('addComponent'); if (ac) ac.run = addComponentPicker;
   if (init) return; init = true;
   const sb = document.getElementById('sidebar'); if (sb) sb.addEventListener('change', onSidebar);
   document.addEventListener('focusin', (e) => { if (e.target.id === 'ib_cref') { e.target.select(); openPop(e.target); } });
@@ -101,4 +103,34 @@ export function initCompAttr() {
     else if (e.key === 'Enter' && hi >= 0 && hits[hi] && e.target.value.trim() !== hits[hi].name && !app.font.glyph(e.target.value.trim())) { e.target.value = hits[hi].name; closePop(); }
     else if (e.key === 'Escape') { e.stopPropagation(); closePop(); }
   }, true);
+}
+
+// Glyph › Add Component (Strg+Umschalt+C) wie Glyphs: Suchfeld mit Trefferliste (Vorschau, Unicode), auch ein Zeichen eintippen (ü)
+function anchorHost(L, nm) {
+  const a = L.anchors.find((b) => b.name === nm); if (a) return a;
+  for (let j = L.components.length - 1; j >= 0; j--) { const c = L.components[j]; const C = app.font.layer(c.ref, app.master); const h = C && C.anchors.find((b) => b.name === nm); if (h) return { x: h.x + (+c.x || 0), y: h.y + (+c.y || 0) }; }
+  return null;
+}
+export async function addComponentPicker() {
+  const t = app.tabs[app.tab]; const self = t && t.text ? t.text[t.active] : null; if (!self || !app.font.glyph(self)) return;
+  let list = [], hi = 0;
+  const find = (q) => { q = q.trim(); const byChar = [...q].length === 1 ? app.font.glyphForChar(q) : null; const ql = q.toLowerCase();
+    const sc = (g) => (g.name === byChar ? 5 : !ql ? 1 : g.name.toLowerCase() === ql ? 4 : g.name.toLowerCase().startsWith(ql) ? 3 : g.name.toLowerCase().includes(ql) ? 2 : 0);
+    return app.font.glyphs.filter((g) => g.name !== self).map((g) => [g, sc(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 40).map((x) => x[0]); };
+  const render = () => { const box = document.getElementById('acList'); if (!box) return; box.innerHTML = list.length ? list.map((g, i) => '<div class="cpRow' + (i === hi ? ' on' : '') + '" data-ac="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>'; const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' }); };
+  list = find(''); hi = 0;
+  const onKey = (e) => { if (e.target.id !== 'acSearch') return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (list.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; render(); } } };
+  const onClick = (e) => { const r = e.target.closest && e.target.closest('[data-ac]'); if (!r) return; hi = +r.dataset.ac; render(); if (e.detail >= 2) { const okb = [...document.querySelectorAll('#dlgBtns [data-i]')].pop(); if (okb) okb.click(); } };
+  document.addEventListener('keydown', onKey, true); document.addEventListener('click', onClick);
+  setTimeout(() => { render(); const s = document.getElementById('acSearch'); if (s) s.focus(); }, 0);
+  const r = await dialog('Add Component', '<input type="text" id="acSearch" placeholder="Glyph name or character, e.g. dieresiscomb or ü" spellcheck="false"><div class="compPick acList" id="acList"></div><div class="hint">With matching anchors (top / _top) the component is placed on them.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }],
+    { onInput: (e) => { if (e.target.id === 'acSearch') { list = find(e.target.value); hi = 0; render(); } } });
+  document.removeEventListener('keydown', onKey, true); document.removeEventListener('click', onClick);
+  if (r !== 'ok' || !list[hi]) return; const ref = list[hi].name;
+  editLayer('Add Component', (L) => {
+    const C = app.font.layer(ref, app.master); let x = 0, y = 0;
+    for (const a of C.anchors) if (a.name[0] === '_') { const h = anchorHost(L, a.name.slice(1)); if (h) { x = h.x - a.x; y = h.y - a.y; break; } }
+    L.components.push({ ref, x: Math.round(x), y: Math.round(y) }); if (!L.paths.length && L.components.length === 1) L.width = C.width; app.sel.clear(); app.sel.add('k:' + (L.components.length - 1));
+  });
+  toast('Component “' + ref + '” added.', 'ok');
 }

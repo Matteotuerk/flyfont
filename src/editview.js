@@ -20,6 +20,7 @@ export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
 const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { console.error(e); } };
 import { drawMarkPreview } from './anchors.js';
 import { drawPathExtras } from './patherrors.js';
+import { joinDraggedEnd } from './penextras.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -495,6 +496,7 @@ function onUp(e) {
   if (d.kind === 'rotate' && d.clickSet && !d.moved) { setPivotAt(d.start, d.box, e.altKey); return; }
   if (d.kind === 'rotate') { if (d.moved) recordLayer('Rotate', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'scale') { if (d.moved) recordLayer('Scale', d.name, d.master, d.before); changed('layer'); return; }
+  if (d.kind === 'move' && d.moved && !d.others) { const L = activeLayer(); const nk = L && joinDraggedEnd(L, 6 / V().s); if (nk) { app.sel = new Set([nk]); d.label = 'Connect Paths'; } } // offenes Ende auf offenes Ende (penextras.js)
   if (d.kind === 'move' || d.kind === 'pen' || d.kind === 'insert') { recordLayer(d.label || 'Move', d.name, d.master, d.before, d.others); }
   if (d.kind === 'band' && !d.cur) { if (!e.shiftKey) app.sel.clear(); }
   changed('sel');
@@ -748,7 +750,8 @@ function penDown(e, p0) {
 }
 function penDrag(d, p0, e) {
   if (d.kind !== 'pen') return; const L = activeLayer(); const Pp = L.paths[d.ci]; if (!Pp) return; const q = Pp.pts[d.i];
-  let p = snap(p0); if (e.shiftKey) p = constrain45(d.start, p);
+  let p = snap(p0);
+  if (d.spaceMove) { if (d.spaceLast) { const dd = sub(p, d.spaceLast); for (const k of ['a', 'l', 'r']) q[k] = add(q[k], dd); d.start = add(d.start, dd); if (d.frozen) d.frozen = add(d.frozen, dd); changed('layer'); } d.spaceLast = p; return; } d.spaceLast = null; // Leertaste: neuen Punkt samt Griffen verschieben if (e.shiftKey) p = constrain45(d.start, p);
   const dv = sub(p, d.start); if (len(dv) * V().s < 3) return;
   // Ziehen = Griffe: in Zeichenrichtung r (am Ende) bzw. l (am Anfang)
   const forward = !(ui.pen && ui.pen.end === 0) || d.closing;
@@ -821,7 +824,7 @@ export function ensureVisible() {
 }
 
 // ---------- Leertaste: Vorschau + Hand ----------
-export function setSpace(on) { if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
+export function setSpace(on) { if (ui.drag && ui.drag.kind === 'pen') { ui.drag.spaceMove = on; ui.drag.spaceLast = null; return; } if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
 export function spaceState() { return ui.space; }
 export function openGlyphInTab(name, newTab) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [name], newTab } })); }
 function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Glyphs)

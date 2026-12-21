@@ -30,6 +30,7 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
+import { initPathPlus, transformComponent } from './pathplus.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
@@ -447,7 +448,7 @@ function transformSel(label, fn) {
     const tp = (p) => fn(p, c, b);
     L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (whole || nodeSel.has(ci + ':' + i)) { q.a = tp(q.a); q.l = tp(q.l); q.r = tp(q.r); } else { for (const s of ['l', 'r']) if (app.sel.has('h:' + ci + ':' + i + ':' + s)) q[s] = tp(q[s]); } }));
     L.anchors.forEach((a, k) => { if (whole || app.sel.has('a:' + k)) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); } });
-    L.components.forEach((co, k) => { if (whole || app.sel.has('k:' + k)) { const p = tp([+co.x || 0, +co.y || 0]); co.x = Math.round(p[0]); co.y = Math.round(p[1]); } });
+    L.components.forEach((co, k) => { if (whole || app.sel.has('k:' + k)) transformComponent(co, tp); }); // auch Spiegeln/Drehen/Schrägstellen der Komponente selbst (pathplus.js)
     for (const P of L.paths) for (const q of P.pts) for (const s of ['a', 'l', 'r']) q[s] = [Math.round(q[s][0] * 100) / 100, Math.round(q[s][1] * 100) / 100];
   });
 }
@@ -1357,7 +1358,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

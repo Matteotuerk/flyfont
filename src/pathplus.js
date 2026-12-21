@@ -1,0 +1,78 @@
+// Ductus – Path-Befehle wie in Glyphs: Correct Path Direction / Tidy up Paths / Add Extremes
+// mit Auswahl (nur gewählte Pfade), ohne Auswahl (ganze Ebene), in der Übersicht für alle gewählten Glyphen,
+// „for all Masters“ (Strg+Alt+Umschalt+R / +T) und Runden aufs Raster.
+import { app, editLayer, editFont, toast, cmd, cmdById, curTab } from './app.js';
+import * as GW from '../engine/fontbuilder.js';
+import { gridStep } from './textline.js';
+import { compMatrix, transformPath, clone as cloneM, reversePath } from './model.js';
+
+const isFont = () => { const t = curTab(); return t && t.type === 'font'; };
+const names = () => (isFont() ? [...app.fontSel] : (() => { const t = curTab(); const n = t && t.text ? t.text[t.active] : null; return n && n !== '\n' && app.font.glyph(n) ? [n] : []; })());
+const rnd = (v, g) => Math.round(v / g) * g;
+
+// Befehl auf eine Ebene anwenden; sel = Set der Auswahl-Schlüssel (nur für die aktive Ebene)
+function applyTo(L, c, sel) {
+  const anySel = sel && [...sel].some((k) => k[0] === 'n');
+  const paths = L.paths.map((P, ci) => ({ closed: P.closed, pts: P.pts.map((q, i) => ({ a: q.a, l: q.l, r: q.r, smooth: q.smooth, sel: anySel && sel.has('n:' + ci + ':' + i) ? 'a' : '' })) }));
+  const r = GW.pathCommand(paths, c);
+  const g = gridStep(); const round = c === 'extremes' && g >= 1;
+  const before = new Set(L.paths.map((P) => JSON.stringify(P.pts.map((q) => q.a))));
+  L.paths = r.paths.map((P) => { const pts = P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: !!q.smooth }));
+    // neue Extrempunkte liegen wie in Glyphs auf dem Raster (Griffe gleiten mit)
+    if (round && !before.has(JSON.stringify(pts.map((q) => q.a)))) for (const q of pts) { const nx = rnd(q.a[0], g), ny = rnd(q.a[1], g); const dx = nx - q.a[0], dy = ny - q.a[1]; if (dx || dy) { q.a = [nx, ny]; q.l = [q.l[0] + dx, q.l[1] + dy]; q.r = [q.r[0] + dx, q.r[1] + dy]; } }
+    return { closed: P.closed !== false, pts }; });
+  return r.info || '';
+}
+const LABEL = { direction: 'Correct Path Direction', tidy: 'Tidy up Paths', extremes: 'Add Extremes' };
+export function runPathCommand(c, allMasters) {
+  const ns = names(); if (!ns.length) { toast('Select glyphs first.', 'info'); return; }
+  const label = LABEL[c] + (allMasters ? ' for all Masters' : '');
+  if (!isFont() && !allMasters) { let info = ''; editLayer(LABEL[c], (L) => { info = applyTo(L, c, app.sel); app.sel.clear(); }); if (info) toast(info, 'ok', 2200); return; }
+  const ms = allMasters ? app.font.masters : [app.master]; let n = 0;
+  editFont(label, (f) => { for (const nm of ns) for (const m of ms) { const L = f.layer(nm, m); if (!L || !L.paths.length) continue; const sel = !isFont() && m === app.master ? app.sel : null; applyTo(L, c, sel); n++; } });
+  if (!isFont()) app.sel.clear();
+  toast(label + ': ' + n + ' layer(s)' + (ns.length > 1 ? ' in ' + ns.length + ' glyphs' : '') + '.', 'ok', 2500);
+}
+
+export function initPathPlus() {
+  const en = () => names().length > 0;
+  for (const [id, c] of [['correctDirection', 'direction'], ['tidy', 'tidy'], ['addExtremes', 'extremes']]) { const x = cmdById.get(id); if (x) { x.run = () => runPathCommand(c, false); x.enabled = en; } }
+  // Glyphs: ⌘⌥⇧R = Correct Path Direction for all Masters (Reverse Contours hat dort kein Kürzel)
+  const rev = cmdById.get('reverse'); if (rev && rev.keys === 'Ctrl+Alt+Shift+R') rev.keys = '';
+  cmd('correctDirectionAll', 'Path', 'Correct Path Direction for all Masters', 'Ctrl+Alt+Shift+R', () => runPathCommand('direction', true), { enabled: en, syn: 'direction all masters' });
+  cmd('tidyAll', 'Path', 'Tidy up Paths for all Masters', 'Ctrl+Alt+Shift+T', () => runPathCommand('tidy', true), { enabled: en, syn: 'redundant points all masters' });
+  cmd('decomposeAll', 'Glyph', 'Decompose Components in all Masters', 'Ctrl+Alt+Shift+D', decomposeAllMasters, { enabled: () => names().length > 0, syn: 'decompose all masters components' });
+  cmd('addExtremesAll', 'Path', 'Add Extremes for all Masters', '', () => runPathCommand('extremes', true), { enabled: en });
+}
+
+// Komponente mittransformieren (Spiegeln, Drehen, Schrägstellen, Skalieren) wie Glyphs: Ergebnis als
+// Skalierung, Drehung und waagrechte Schrägstellung der Komponente (Reihenfolge scale → rotate → slant), Position = neuer Ursprung
+export function transformComponent(c, tp) {
+  const o = tp([0, 0]), ex = tp([1, 0]), ey = tp([0, 1]); const T = [ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1]]; // lineare Abbildung (Spalten)
+  const M0 = compMatrix(c); const a = T[0] * M0[0] + T[2] * M0[1], b = T[1] * M0[0] + T[3] * M0[1], cc = T[0] * M0[2] + T[2] * M0[3], d = T[1] * M0[2] + T[3] * M0[3];
+  // M = [[a, cc], [b, d]] = K(u)·R(θ)·S(sx, sy)
+  const m00 = a, m10 = b, m01 = cc, m11 = d; let u = 0;
+  const A = -m11 * m10, B = m01 * m10 + m11 * m00, C = -(m01 * m00 + m10 * m11);
+  if (Math.abs(A) < 1e-12) { if (Math.abs(B) > 1e-12) u = -C / B; } else { const D = B * B - 4 * A * C; if (D >= 0) { const s = Math.sqrt(D); const r1 = (-B + s) / (2 * A), r2 = (-B - s) / (2 * A); u = Math.abs(r1) < Math.abs(r2) ? r1 : r2; } }
+  let th = Math.atan2(m10, m00 - u * m10); let sx = Math.hypot(m10, m00 - u * m10); const co = Math.cos(th), si = Math.sin(th);
+  let sy = Math.abs(co) > 1e-6 ? m11 / co : -(m01 - u * m11) / si;
+  let deg = th * 180 / Math.PI; if (Math.abs(Math.abs(deg) - 180) < 1e-6) { deg = 0; sx = -sx; sy = -sy; }
+  const R = (v, n) => Math.round(v * n) / n;
+  const p = tp([+c.x || 0, +c.y || 0]); c.x = Math.round(p[0]); c.y = Math.round(p[1]);
+  sx = R(sx, 100000); sy = R(sy, 100000); deg = R(deg, 1000); const sl = R(Math.atan(u) * 180 / Math.PI, 1000);
+  if (sx === 1 && sy === 1) { delete c.sx; delete c.sy; } else { c.sx = sx; c.sy = sy; }
+  if (deg) c.angle = deg; else delete c.angle;
+  if (sl) c.slant = [sl, 0]; else delete c.slant;
+}
+
+// Decompose Components in all Masters (Alt-Variante in Glyphs), auch für mehrere Glyphen in der Übersicht
+export function decomposeAllMasters() {
+  const ns = names(); if (!ns.length) return; const selK = !isFont() ? [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]) : []; let n = 0;
+  editFont('Decompose Components in all Masters', (f) => {
+    for (const nm of ns) for (const m of f.masters) { const L = f.layer(nm, m); if (!L || !L.components.length) continue; const which = (selK.length ? selK : L.components.map((_, k) => k)).filter((k) => L.components[k]).sort((a, b) => b - a);
+      for (const k of which) { const c = L.components[k]; const mk = f.masterOfKey(nm, m); const sub = f.smartPaths(c, mk) || f.flatPaths(c.ref, mk); const at = c.attr || {};
+        const ps = sub.map((P) => transformPath(+at.reverse ? reversePath(P) : P, compMatrix(c))).map((P) => { const q = cloneM(P); if (+at.mask) q.attr = { ...(q.attr || {}), mask: 1 }; return q; });
+        L.paths.push(...ps); L.components.splice(k, 1); n++; } }
+  });
+  app.sel.clear(); toast(n ? n + ' component(s) decomposed in all masters.' : 'No components to decompose.', n ? 'ok' : 'info');
+}
