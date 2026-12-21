@@ -97,6 +97,16 @@ export function addBackupLayer() {
   const key = change('Add Layer', name, (g) => { const k = '~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const L = clone(g.layers[src]); delete L.meta; L.meta = { kind: 'backup', master: app.font.masterOfKey(name, src), name: stamp() }; g.layers[k] = L; return k; });
   selectLayer(key); toast('Layer “' + app.font.glyph(name).layers[key].meta.name + '” added – a copy to try things out. It is not exported.', 'ok');
 }
+// Handbuch D122: Bauteil-Glyphen (_corner/_cap/_segment/_brush) bekommen Zwischen-Ebenen für Breite/Höhe statt Achsen-Orte
+export const isPartGlyph = (n) => /^_(corner|cap|segment|brush)\./.test(n || '');
+export async function addPartScaleLayer() {
+  const name = activeGlyphName(); if (!name) return; const src = activeKey(); const master = app.font.masterOfKey(name, src);
+  const r = await dialog('Add Intermediate Layer – ' + name, '<div class="hint">Draw the part as it should look at this size. Scaling the part in a glyph then interpolates between the master and these layers instead of stretching.</div><label class="fld">Width <input type="number" id="psW" value="150" step="5"> %</label> <label class="fld">Height <input type="number" id="psH" value="100" step="5"> %</label>', [{ label: 'Cancel', value: null }, { label: 'Add', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const w = +document.getElementById('psW').value || 100, h = +document.getElementById('psH').value || 100;
+  if (w === 100 && h === 100) { toast('Width and height 100 % is the master itself.', 'info'); return; }
+  const key = change('Add Intermediate Layer', name, (g) => { const k = '~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const L = clone(g.layers[master]); delete L.meta; L.meta = { kind: 'backup', master, name: 'Width ' + w + '% Height ' + h + '%' }; g.layers[k] = L; return k; });
+  selectLayer(key); toast('Intermediate layer “Width ' + w + '% Height ' + h + '%” added. Change its outline; scaled parts interpolate towards it.', 'ok', 5000);
+}
 async function locDialog(title, defLocs, hint) {
   const ax = axesOf();
   const VM = virtualMasters(app.font.project);
@@ -238,7 +248,7 @@ function layerMenu(key, x, y) {
   const m = isMasterKey(key); const kind = layerKind(g, key);
   const items = [
     { label: 'Add Layer (Copy)', run: () => { selectLayer(key); addBackupLayer(); } },
-    { label: 'Add Intermediate Layer…', run: () => addIntermediateLayer() },
+    { label: 'Add Intermediate Layer…', run: () => (isPartGlyph(name) ? addPartScaleLayer() : addIntermediateLayer()) },
     { label: 'Add Alternate Layer…', run: () => { if (!m) selectLayer(g.layers[key].meta.master); addAlternateLayer(); } },
     '-',
     { label: 'Re-Interpolate', disabled: m, run: () => reinterpolateLayer(key) },
@@ -293,7 +303,7 @@ export function showAllMasters() {
 
 export function registerLayerCommands() {
   const E = () => !!activeGlyphName();
-  cmd('addIntermediate', '', 'Add Intermediate Layer…', '', () => addIntermediateLayer(), { enabled: E, syn: 'brace layer intermediate master virtual' });
+  cmd('addIntermediate', '', 'Add Intermediate Layer…', '', () => (isPartGlyph(activeGlyphName()) ? addPartScaleLayer() : addIntermediateLayer()), { enabled: E, syn: 'brace layer intermediate master virtual' });
   cmd('addAlternate', '', 'Add Alternate Layer…', '', () => addAlternateLayer(), { enabled: E, syn: 'bracket layer alternate switching shapes' });
   cmd('reinterpolate', '', 'Re-Interpolate Layer', '', () => reinterpolateLayer(), { enabled: () => E() && !isMasterKey(activeKey()), syn: 'brace bracket layer interpolate' });
   cmd('addLayerCopy', '', 'Add Layer (Backup Copy)', '', () => addBackupLayer(), { enabled: E, syn: 'layer backup copy' });

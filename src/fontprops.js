@@ -39,7 +39,7 @@ function sect(p) {
 }
 let rerender = () => {};
 function onClick(e) {
-  const b = e.target.closest('[data-pp]'); if (!b || !app.font) return; e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.pp.split(':');
+  const b = e.target.closest('[data-pp]'); if (!b || !app.font || b.closest('.pfWin')) return; /* Preferences-Reiter haben auch data-pp */ e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.pp.split(':');
   if (a === 'menu') { menu = !menu; rerender(); return; }
   menu = false; p.props = p.props || [];
   if (a === 'add') {

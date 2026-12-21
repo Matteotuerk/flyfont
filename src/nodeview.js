@@ -61,7 +61,7 @@ export function extraNodes(L) {
     for (let k = 0; k < A.pl.length - 1; k++) for (let m = 0; m < B.pl.length - 1; m++) {
       const x = segX(A.pl[k], A.pl[k + 1], B.pl[m], B.pl[m + 1]); if (!x) continue;
       if (adj && (near(x, A.pl[0]) || near(x, A.pl[A.pl.length - 1]))) continue; // shared node of neighbouring segments
-      if (!out.some((q) => near(q, x))) out.push(x);
+      if (!out.some((q) => near(q, x))) { x.at = [A.ci, (A.i + 1) % L.paths[A.ci].pts.length, B.ci, (B.i + 1) % L.paths[B.ci].pts.length]; out.push(x); } /* at: Endpunkte der beiden Segmente (für Ecken an Extra-Knoten) */
     }
   }
   return out;
