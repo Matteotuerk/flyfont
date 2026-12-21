@@ -31,9 +31,11 @@ import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
 import { initPathPlus, transformComponent } from './pathplus.js';
+import { initG2 } from './g2.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
+import { previewOpts, renderPreviewOpts, previewMirror } from './previewopts.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -380,7 +382,7 @@ function renderSidebar() {
 // =============== Vorschau unten ===============
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
-  cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const PO = previewOpts(); ctx.fillStyle = PO.invert ? '#000' : '#fff'; ctx.fillRect(0, 0, w, h);
   const mode = app.settings.previewMode || 'line';
   $('#previewModes').innerHTML = PREVIEW_MODES.map(([k, l]) => '<button class="' + (k === mode ? 'on' : '') + '" data-pm="' + k + '">' + l + '</button>').join('');
   const t = curTab(); const p = app.font.project; const act = activeGlyphName();
@@ -391,14 +393,16 @@ function drawPreview() {
   renderVfBar($('#previewStrip'), drawPreview); const vl = vfLoc();
   const pathsOf = (n) => { if (!vl) return app.font.flatPaths(n, app.master); const r = glyphAt(n, vl); return r ? r.paths : []; };
   if (vl) { let dx = 0; items.forEach((it, k) => { const r = glyphAt(it.name, vl); const nw = r ? r.width : it.w; it.x += dx; dx += nw - it.w; it.w = nw; }); }
-  const s = (h * 0.5) / (p.ascender - p.descender); const left = 110, room = w - left - 16;
+  const s = (PO.px || h * 0.5) / (p.ascender - p.descender); const left = 110, room = w - left - 16; renderPreviewOpts($('#previewStrip'), drawPreview, PO.px || h * 0.5); // Größe, Weiß auf Schwarz, Spiegeln (previewopts.js)
   // nur ganze Wörter zeigen, die in die Zeile passen
   let cut = items.length; for (let k = 0; k < items.length; k++) if ((items[k].x + items[k].w) * s > room) { const wd = items[k].word; cut = items.findIndex((it) => it.word === wd); if (cut <= 0) cut = k; break; }
   items.splice(cut); const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
-  const ox = left + Math.max(0, (room - total) / 2), oy = h * 0.25 + p.ascender * s;
-  ctx.beginPath(); for (const it of items) { for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = '#17171a'; ctx.fill('nonzero');
+  const ox = left + Math.max(0, (room - total) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
+  ctx.save(); previewMirror(ctx, ox + total / 2, h / 2);
+  ctx.beginPath(); for (const it of items) { for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
-  if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = '#2f6fdf'; ctx.fill('nonzero'); }
+  if (mode !== 'line' && act) { ctx.beginPath(); for (const it of items) { if (it.name !== act) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#7fa8ff' : '#2f6fdf'; ctx.fill('nonzero'); }
+  ctx.restore();
 }
 
 // =============== Bearbeiten-Befehle ===============
@@ -1359,7 +1363,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

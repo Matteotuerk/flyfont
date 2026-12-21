@@ -64,3 +64,11 @@
 .compPick .cpU { color: #7b8aa8; font-variant-numeric: tabular-nums; font-size: 11px; }
 .compPick .cpEmpty { padding: 6px; color: #7b8aa8; }
 .compPick.acList { position: static; box-shadow: none; max-height: 300px; min-height: 120px; margin-top: 8px; }
+/* Vorschau unten: Größe, Weiß auf Schwarz, Spiegeln */
+.pvOpts { position: absolute; right: 10px; bottom: 8px; display: flex; align-items: center; gap: 4px; padding: 3px 6px; font-size: 11px; color: #4b5463; border: 1px solid var(--line); border-radius: 8px; background: rgba(247,249,253,.95); z-index: 2; }
+.pvOpts label { display: flex; align-items: center; gap: 6px; margin-right: 4px; }
+.pvOpts .pvSz { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.pvOpts input[type=range] { accent-color: var(--acc); width: 110px; }
+.pvOpts button { display: grid; place-items: center; width: 24px; height: 22px; border: 1px solid transparent; border-radius: 5px; background: none; color: #4b5463; cursor: pointer; }
+.pvOpts button:hover { background: #e8f0fd; }
+.pvOpts button.on { background: #dde8fa; border-color: #b9cdf3; color: #1f4fae; }

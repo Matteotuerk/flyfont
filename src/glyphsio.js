@@ -6,7 +6,7 @@ import { readAssocLayers, writeAssocLayers } from './colorfont.js';
 import { readTTExtra, writeTTExtra } from './ttformat.js';
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
-import { plistTuple as T } from '../engine/glyphsfile.js';
+import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const same = (a, b) => Math.abs(a[0] - b[0]) < 0.001 && Math.abs(a[1] - b[1]) < 0.001;
@@ -15,7 +15,7 @@ const same = (a, b) => Math.abs(a[0] - b[0]) < 0.001 && Math.abs(a[1] - b[1]) < 
 function nodeList(sh) {
   return (sh.nodes || []).map((nd) => {
     if (typeof nd === 'string') { const q = nd.trim().split(/\s+/); const V2 = { LINE: 'l', CURVE: 'c', OFFCURVE: 'o', QCURVE: 'q' }; return { x: +q[0], y: +q[1], t: (V2[q[2]] || 'l') + (q[3] === 'SMOOTH' ? 's' : '') }; }
-    return { x: +nd[0], y: +nd[1], t: String(nd[2] || 'l') };
+    return { x: +nd[0], y: +nd[1], t: String(nd[2] || 'l'), d: nd[3] && typeof nd[3] === 'object' ? nd[3] : null };
   });
 }
 export function shapeToPath(sh) {
@@ -23,7 +23,7 @@ export function shapeToPath(sh) {
   const nodes = nodeList(sh); const pts = []; let off = [], lead = null;
   for (const n of nodes) {
     if (n.t[0] === 'o') { off.push([n.x, n.y]); continue; }
-    const p = { a: [n.x, n.y], l: [n.x, n.y], r: [n.x, n.y], smooth: n.t.endsWith('s') };
+    const p = { a: [n.x, n.y], l: [n.x, n.y], r: [n.x, n.y], smooth: n.t.endsWith('s') }; if (n.d) nodeDataIn(p, n.d);
     if (off.length >= 2) { if (pts.length) { pts[pts.length - 1].r = off[0]; p.l = off[off.length - 1]; } else { lead = off; p.l = off[off.length - 1]; } }
     else if (off.length === 1) { const prev = pts[pts.length - 1]; if (prev) { prev.r = [prev.a[0] + (off[0][0] - prev.a[0]) * 2 / 3, prev.a[1] + (off[0][1] - prev.a[1]) * 2 / 3]; p.l = [p.a[0] + (off[0][0] - p.a[0]) * 2 / 3, p.a[1] + (off[0][1] - p.a[1]) * 2 / 3]; } }
     pts.push(p); off = [];
@@ -35,17 +35,22 @@ export function shapeToPath(sh) {
   }
   const P = { closed, pts }; if (sh.attr && Object.keys(sh.attr).length && onlyStrokeAttr(sh.attr)) P.attr = { ...sh.attr }; return P;
 }
+// Knoten-Daten (name, userData) bleiben erhalten; Super-Smooth (G2, Stern-Punkt) als userData-Merker
+const G2KEY = 'com.ductus.superSmooth';
+function nodeDataIn(p, d) { const c = JSON.parse(JSON.stringify(d)); if (c.userData && c.userData[G2KEY]) { p.g2 = true; delete c.userData[G2KEY]; if (!Object.keys(c.userData).length) delete c.userData; } if (Object.keys(c).length) p.nd = c; }
+function nodeDataOut(p) { if (!p.nd && !p.g2) return null; const d = p.nd ? JSON.parse(JSON.stringify(p.nd)) : {}; if (p.g2 && p.smooth) d.userData = { ...(d.userData || {}), [G2KEY]: 1 }; return Object.keys(d).length ? d : null; }
 // ---- Pfad → Knoten ----
 export function pathToShape(P) {
   const pts = P.pts, n = pts.length, nodes = [];
   const kind = (p, curve) => (curve ? 'c' : 'l') + (p.smooth ? 's' : '');
+  const T = (x, y, k, p) => { const d = p && nodeDataOut(p); return d ? T0(x, y, k, d) : T0(x, y, k); };
   if (P.closed) {
-    for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
+    for (let k = 1; k <= n; k++) { const prev = pts[k - 1], p = pts[k % n]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) { nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); } nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
     return withAttr(P, { closed: 1, nodes });
   }
   if (!n) return withAttr(P, { closed: 0, nodes });
-  nodes.push(T(r3(pts[0].a[0]), r3(pts[0].a[1]), 'l'));
-  for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve))); }
+  nodes.push(T(r3(pts[0].a[0]), r3(pts[0].a[1]), 'l', pts[0]));
+  for (let k = 1; k < n; k++) { const prev = pts[k - 1], p = pts[k]; const curve = !same(prev.r, prev.a) || !same(p.l, p.a); if (curve) nodes.push(T(r3(prev.r[0]), r3(prev.r[1]), 'o'), T(r3(p.l[0]), r3(p.l[1]), 'o')); nodes.push(T(r3(p.a[0]), r3(p.a[1]), kind(p, curve), p)); }
   return withAttr(P, { closed: 0, nodes });
 }
 // Strich-Attribute (Kontur) wie Glyphs 3 vor closed/nodes
