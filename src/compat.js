@@ -1,6 +1,7 @@
 // Ductus – View › Show Master Compatibility: alle Master übereinander, Verbindungslinien zwischen gleichen Punkten,
 // Griffe mit stark abweichender Richtung markiert, Liste der Probleme mit „Fix“ (Reihenfolge, Startpunkt, Richtung).
-import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLayers, toast, cmd } from './app.js';
+import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLayers, toast, cmd, activeLayer, snapshotLayer, recordLayer } from './app.js';
+import { screenOf } from './editview.js';
 import { clone, pathsBounds } from './model.js';
 import { signedArea } from './geom.js';
 
@@ -161,5 +162,36 @@ export function updateCompatPanel() {
     (fixable ? '<button class="pbtn" data-cfix title="Match path order, start points, directions, component and anchor order to the active layer">Fix automatically</button>' : '');
 }
 export function registerCompatCommands() {
+  setTimeout(initShapeDrag, 0);
   cmd('fixCompat', '', 'Fix Master Compatibility', '', () => { const n = fixCompatibility(); toast(n ? 'Repaired ' + n + ' layer(s).' : 'Nothing to repair automatically.', n ? 'ok' : 'info'); changed('layer'); }, { enabled: () => !!activeGlyphName(), syn: 'compatibility repair start point order direction shape order masters' });
+}
+
+// Handbuch E34: in „Master übereinander“ den Verbindungspunkt (Formzentrum) einer Form auf eine andere ziehen = Formen tauschen
+let shapeDrag = null;
+const centersOnScreen = (L) => L.paths.map((P) => (P.pts.length ? screenOf(center(P)) : null));
+export function drawShapeDrag(ctx, L, T) {
+  if (!shapeDrag || !L || shapeDrag.name !== activeGlyphName()) return; const P = L.paths[shapeDrag.ci]; if (!P) return;
+  const a = T(center(P)); const r = ctx.canvas.getBoundingClientRect(); const b = [shapeDrag.cur[0] - r.left, shapeDrag.cur[1] - r.top];
+  ctx.save(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.arc(b[0], b[1], 4, 0, Math.PI * 2); ctx.fill();
+  if (shapeDrag.target != null && L.paths[shapeDrag.target]) { const t = T(center(L.paths[shapeDrag.target])); ctx.beginPath(); ctx.arc(t[0], t[1], 7, 0, Math.PI * 2); ctx.stroke(); }
+  ctx.restore();
+}
+export function swapShapes(name, master, i, j) {
+  const L = app.font.glyph(name) && app.font.glyph(name).layers[master]; if (!L || i === j || !L.paths[i] || !L.paths[j]) return false;
+  const before = snapshotLayer(name, master); const t = L.paths[i]; L.paths[i] = L.paths[j]; L.paths[j] = t;
+  app.font.touch && app.font.touch(); recordLayer('Change Shape Order', name, master, before); changed('layer'); return true;
+}
+export function initShapeDrag() {
+  const cv = document.getElementById('editCanvas'); if (!cv) return;
+  cv.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || app.tool !== 'select' || !app.settings.showMasters || app.bgEdit) return; const L = activeLayer(); if (!L || L.paths.length < 2) return;
+    const cs = centersOnScreen(L); const ci = cs.findIndex((s) => s && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 6); if (ci < 0) return;
+    e.preventDefault(); e.stopImmediatePropagation(); shapeDrag = { ci, name: activeGlyphName(), cur: [e.clientX, e.clientY], target: null }; changed('sel');
+  }, true);
+  window.addEventListener('pointermove', (e) => { if (!shapeDrag) return; shapeDrag.cur = [e.clientX, e.clientY]; const L = activeLayer(); const cs = L ? centersOnScreen(L) : [];
+    const t = cs.findIndex((s, k) => s && k !== shapeDrag.ci && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 12); shapeDrag.target = t >= 0 ? t : null; changed('sel'); }, true);
+  window.addEventListener('pointerup', () => { if (!shapeDrag) return; const d = shapeDrag; shapeDrag = null;
+    if (d.target != null && swapShapes(d.name, app.master, d.ci, d.target)) toast('Shapes ' + (d.ci + 1) + ' and ' + (d.target + 1) + ' swapped in “' + app.master + '”.', 'ok', 2500); else changed('sel'); }, true);
+  window.__ffShape = { swapShapes, centersOnScreen: () => { const L = activeLayer(); return L ? centersOnScreen(L) : []; } };
 }
