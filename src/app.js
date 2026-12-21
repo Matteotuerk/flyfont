@@ -116,7 +116,7 @@ export function recordLayer(label, name, master, before, others) {
   app.font.touch(); changed('layer');
 }
 // Befehle, die pro Master neu gerechnet werden (statt Verschiebung übertragen)
-const PER_MASTER_RERUN = new Set(['Break Path', 'Open Corners', 'Reconnect Nodes', 'Sharpen Corner', 'Connect Nodes', 'Close Open Paths', 'Toggle Corner / Smooth', 'Set Start Point', 'Reverse Contours', 'Delete', 'Remove Overlap', 'Decompose Components', 'Direction', 'Align', 'Flip', 'Rotate', 'Scale', 'Set Anchors', 'Correct Path Direction', 'Tidy up Paths', 'Add Extremes', 'Round Coordinates', 'Reset Anchors']);
+const PER_MASTER_RERUN = new Set(['Expand Outline', 'Break Path', 'Open Corners', 'Reconnect Nodes', 'Sharpen Corner', 'Connect Nodes', 'Close Open Paths', 'Toggle Corner / Smooth', 'Set Start Point', 'Reverse Contours', 'Delete', 'Remove Overlap', 'Decompose Components', 'Direction', 'Align', 'Flip', 'Rotate', 'Scale', 'Set Anchors', 'Correct Path Direction', 'Tidy up Paths', 'Add Extremes', 'Round Coordinates', 'Reset Anchors']);
 // Änderung an der aktiven Ebene mit Rückgängig
 export function editLayer(label, fn) {
   const name = activeGlyphName(); if (!name) return false;
