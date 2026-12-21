@@ -302,10 +302,10 @@ function drawActive(it, T) {
   });
   const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
-  if (SH) L.paths.forEach((Pp) => Pp.pts.forEach((q, i) => {
+  if (SH) L.paths.forEach((Pp, ci0) => !pathOff(Pp, ci0) && Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) { const A = T(q.a), B = T(q[s]); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); }
   })); ctx.stroke();
-  if (SH) L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
+  if (SH) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) {
       const B = T(q[s]); const on = app.sel.has('h:' + ci + ':' + i + ':' + s);
       ctx.beginPath(); ctx.arc(B[0], B[1], on ? 3.6 : 3, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.strokeStyle = on ? C.sel : C.handle; ctx.lineWidth = 1.2; ctx.stroke();
@@ -328,8 +328,11 @@ function drawActive(it, T) {
         const t1 = fmt(Math.round(d * 10) / 10), t2 = fmt(Math.round(ang * 10) / 10) + '°'; ctx.font = '600 11px ' + UI_FONT; const tw = Math.max(ctx.measureText(t1).width, ctx.measureText(t2).width) + 10;
         const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
+  /* gesperrte Pfade: Schloss am Startpunkt; außerhalb des Fokus: blass überdeckt */
+  L.paths.forEach((Pp, ci) => { if (!Pp.pts.length || !pathOff(Pp, ci)) return; if (Pp.locked) { const q = T(Pp.pts[0].a); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(q[0] - 4.5, q[1] - 1, 9, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(q[0], q[1] - 1, 3, Math.PI, 0); ctx.stroke(); ctx.restore(); }
+    else { ctx.save(); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); } });
   // Knoten
-  if (nodesFg()) L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => {
+  if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = on ? 4.5 : 3.8; ctx.beginPath();
     if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
@@ -442,17 +445,20 @@ export function shiftAll(L, dx, dy = 0) { for (const Pp of L.paths) for (const q
 
 // ---------- Treffer ----------
 const tol = () => 7 / V().s;
+/* gesperrte Pfade (Lock Path) und Pfade außerhalb des Fokus (Focus on Selected Path) sind nicht wählbar und zeigen keine Punkte */
+export const focus = { glyph: null, set: null };
+export function pathOff(Pp, ci) { return !!(Pp && Pp.locked) || (focus.set != null && focus.glyph === activeGlyphName() && !focus.set.has(ci)); }
 function hit(p, opts = {}) {
   const L = activeLayer(); if (!L) return null; const r = tol();
   let best = null; const take = (h, d) => { if (d <= r && (!best || d < best.d)) best = { ...h, d }; };
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => take({ type: 'node', ci, i }, len(sub(q.a, p)))));
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => take({ type: 'node', ci, i }, len(sub(q.a, p)))));
   if (best) return best;
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) take({ type: 'handle', ci, i, s }, len(sub(q[s], p))); }));
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) take({ type: 'handle', ci, i, s }, len(sub(q[s], p))); }));
   if (best) return best;
   L.anchors.forEach((a, k) => take({ type: 'anchor', k }, len(sub([a.x, a.y], p))));
   if (best) return best;
   if (opts.noSeg) return null;
-  L.paths.forEach((Pp, ci) => { for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
+  L.paths.forEach((Pp, ci) => { if (pathOff(Pp, ci)) return; for (let i = 0; i < segCount(Pp); i++) { const n = nearestOnSeg(segOf(Pp, i), p); if (n.d <= r) take({ type: 'seg', ci, i, t: n.t }, n.d); } });
   if (best) return best;
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => { const a = (+gd.angle || 0) * Math.PI / 180; const d = Math.abs(-(p[0] - gd.x) * Math.sin(a) + (p[1] - gd.y) * Math.cos(a)); take({ type: 'guide', k }, d); });
   if (best) return best;
@@ -476,6 +482,7 @@ function onDown(e) {
   if (e.button === 1 || ui.space || app.tool === 'hand') { ui.drag = { kind: 'pan', start: sp, ox: t.view.ox, oy: t.view.oy }; ui.spaceUsed = true; return; }
   if (e.button !== 0) return;
   if (app.tool === 'text') { placeCaret(e); return; }
+  { const g0 = app.font.glyph(activeGlyphName()); if (g0 && g0.extra && +g0.extra.locked && !/^(hand|zoom|measure|annotate)$/.test(app.tool)) { const it0 = itemAt(e); const a0 = activeItem(); if (!it0 || !a0 || it0.i === a0.i) { toast('This glyph is locked. Glyph › Lock Glyph unlocks it.', 'warn', 2200); return; } } }
   // Klick auf eine andere Glyphe der Zeile → aktivieren (wie Doppelklick in Glyphs; einfacher Klick reicht bei leerer Stelle)
   const it = itemAt(e); const act = activeItem();
   if (!act || (it && it.i !== act.i && !hit(local(e)))) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; }
@@ -736,7 +743,7 @@ function bandSelect(d, shift, nodesOnly) {
   const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
   const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
   app.sel = new Set(shift ? d.base : []);
-  L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
   L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }
