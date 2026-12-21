@@ -10,6 +10,7 @@ import { readTables } from '../engine/fontbuilder.js';
 import * as GT from './glyphtools.js';
 import * as IM from './importer.js';
 import * as EX from './editextras.js';
+import { initSymbolTemplate } from './sfsymbol.js';
 import * as FP from './feapreview.js';
 import { newFromGlyphSets } from './newfont.js';
 import { openKerningWindow, cleanUpKerning, compressKerning } from './kernwin.js';
@@ -52,6 +53,7 @@ export function registerExtras() {
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
   { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
   IM.initDrop();
+  initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);
   // Grundlagen
   replaceCmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', () => PR.sampleTextDlg(), { syn: 'text proof words sample strings' });
   cmd('nextSample', 'Edit', 'Next Sample Text', '', () => PR.stepSample(1), { syn: 'sample string next' });

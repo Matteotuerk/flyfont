@@ -103,6 +103,7 @@ E21. **Schriftinfo › Font:** Bei Custom Parameters „+“: links die Liste, r
 E22. **Schriftinfo › Exports und Features:** „+“ › Add Variable Font Setting legt eine eigene Einstellung für den variablen Export an. Bei Features „+ Feature“ (Liste mit Suche) und „+ Class“ (z. B. Uppercase, wird automatisch gefüllt).
 E23. **Schriftinfo › Masters / Exports / Other / ?:** Unter Exports zeigt „Preview“ eine Textprobe der gewählten Instanz (Text änderbar). Masters-„+“ zeigt Add Master, Add Other Font… (Master aus einer anderen .glyphs-Datei) und Duplicate Selected, unten steht „1 of 2“. Other hat „Use Custom Naming“ und die Dateiformat-Version. Das „?“ oben rechts erklärt jeden Reiter.
 E24. **Übersicht › Listenansicht und Filter:** Rechtsklick auf die Spaltenköpfe blendet Spalten ein/aus (Script, Subcategory, Case …). Das „+“ unter den Filtern bietet Add Smart Filter, Add List Filter, Add Folder und Remove Filter; Filter kommen per Doppelklick › Folder in einen Ordner.
+E25. **File › Export Symbol Template…:** Eine oder mehrere Glyphen wählen. Im Dialog den Gewichten Ultralight, Regular und Black je einen Master zuordnen und dann auf Export klicken. Pro Glyphe entsteht eine SVG-Vorlage für Symbol-Apps (Größe S, mit Grundlinie, Capline und Rändern).
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 
