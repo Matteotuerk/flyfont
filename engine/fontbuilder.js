@@ -1,5 +1,6 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
+import { devaRules, DEVA_ORDER } from './autodeva.js';
 import * as opentype from 'opentype.js';
 import { Font as FEFont } from 'fonteditor-core';
 import { glyphNameFor, charFromName, normalizeName, glyphInfo } from './names.js';
@@ -790,18 +791,20 @@ export function contoursToPath(contours, dx, dy = 0) {
 const SUFFIX_FEATURES = {
   sc: 'smcp', smcp: 'smcp', c2sc: 'c2sc', case: 'case', osf: 'onum', onum: 'onum', lf: 'lnum', lnum: 'lnum',
   tf: 'tnum', tnum: 'tnum', pf: 'pnum', pnum: 'pnum', sups: 'sups', superior: 'sups', subs: 'subs', inferior: 'subs', sinf: 'sinf',
-  zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi',
+  zero: 'zero', pc: 'pcap', pcap: 'pcap', c2pc: 'c2pc', tosf: 'tosf', swsh: 'swsh', titl: 'titl', salt: 'salt', alt: 'salt', ordn: 'ordn', numr: 'numr', dnom: 'dnom', hist: 'hist', init: 'init', fina: 'fina', medi: 'medi', isol: 'isol',
 };
 export function autoFeatures(names) {
   const has = new Set(names);
-  const singles = {}; const ligs = { liga: [], dlig: [] }; const alts = {};
+  const singles = {}; const ligs = { liga: [], dlig: [], rlig: [] }; const alts = {};
   const addS = (f, a, b) => { (singles[f] = singles[f] || []).push([a, b]); };
   for (const n of names) {
     const dot = n.indexOf('.', 1);
     const base = dot > 0 ? n.slice(0, dot) : n, suf = dot > 0 ? n.slice(dot + 1) : '';
     if (base.includes('_') && !base.startsWith('_')) {
-      const parts = base.split('_');
-      if (parts.every((p) => has.has(p))) ligs[suf === 'dlig' ? 'dlig' : 'liga'].push([parts, n]);
+      // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
+      const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
+      const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
+      if (parts.every((p) => has.has(p))) ligs[suf === 'dlig' ? 'dlig' : sm && sm[2] === '-ar' ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
     // Ligaturen mit eigenem Unicode ohne Unterstrich (fi, fl, ffi …): Bestandteile aus der Unicode-Zerlegung, wie Glyphs
@@ -839,7 +842,7 @@ export function autoFeatures(names) {
 
 // Automatischer Feature-Code wie in Glyphs (aus Glyphennamen). Features, die im eigenen Code stehen, ersetzen den
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
-const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'init', 'medi', 'fina'];
+const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hist', 'titl', 'salt', 'swsh', 'isol', 'init', 'medi', 'fina', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
 export function autoFeaCode(names, userCode) {
   const has = new Set(names);
@@ -848,7 +851,7 @@ export function autoFeaCode(names, userCode) {
   const rules = {}; // tag -> fea-Zeilen
   const add = (t, line) => { (rules[t] = rules[t] || []).push(line); };
   for (const f in af.singles) for (const [a, b] of af.singles[f]) add(f, 'sub ' + a + ' by ' + b + ';');
-  for (const f of ['liga', 'dlig']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
+  for (const f of ['liga', 'dlig', 'rlig']) for (const [parts, n] of af.ligs[f].slice().sort((x, y) => y[0].length - x[0].length)) add(f, 'sub ' + parts.join(' ') + ' by ' + n + ';');
   for (const b in af.alts) add('salt', af.alts[b].length === 1 ? 'sub ' + b + ' by ' + af.alts[b][0] + ';' : 'sub ' + b + ' from [' + af.alts[b].join(' ') + '];');
   // ccmp: i/j werden vor Akzenten oben zu dotlessi/dotlessj (wie Glyphs)
   const tops = TOP_MARKS.filter((m) => has.has(m));
@@ -874,6 +877,10 @@ export function autoFeaCode(names, userCode) {
     if (digs.length && ord.length && !(rules.ordn || []).length) add('ordn', ord.map(([g, l]) => "sub [" + digs.join(' ') + "] [" + l.filter((x) => has.has(x)).join(' ') + "]' by " + g + ';').join('\n') + (has.has('numero') && has.has('N') && has.has('o') ? '\nsub N o by numero;' : '')); }
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
+  // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
+  const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
+  if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
+  if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
   const altsOf = {};
   for (const f in af.singles) for (const [a, b] of af.singles[f]) { const k = a.includes('.') && has.has(a.split('.')[0]) ? a.split('.')[0] : a; (altsOf[k] = altsOf[k] || new Set()).add(b); }

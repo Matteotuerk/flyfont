@@ -10,4 +10,20 @@ ok(/sub a by a\.pc/.test(R('pcap')) && /sub A by A\.pc/.test(R('c2pc')) && /sub 
 ok(/sub one from \[[^\]]*one\.osf[^\]]*one\.tosf/.test(R("aalt")) && !/sub one\.tf/.test(R('aalt')), 'aalt fasst alle Ziffernformen beim Grundzeichen zusammen');
 ok(/sub f i by f_i/.test(R('liga')) && /zero by zero\.zero/.test(R('zero')) && /FRAC_num/.test(R('frac')), 'liga, zero, frac weiterhin da');
 let err = null; try { compileFeatures(r.code, { glyphNames: names }); } catch (e) { err = e.message; } ok(!err, 'Code kompiliert' + (err ? ': ' + err : ''));
+// Devanagari
+const dn = 'ka-deva kha-deva ssa-deva ja-deva nya-deva ra-deva ta-deva halant-deva nukta-deva k-deva ss-deva t-deva k_ssa-deva k_ss-deva j_nya-deva reph-deva rakar-deva k_ka-deva k_ra-deva t_ra-deva k_t_ra-deva kaNukta-deva'.split(' ');
+const rd = autoFeaCode(dn, ''); const D = (t) => (rd.rules[t] || []).join('\n');
+ok(/sub ka-deva halant-deva by k-deva/.test(D('half')) && /sub ssa-deva halant-deva by ss-deva/.test(D('half')) && /sub k_ssa-deva halant-deva by k_ss-deva/.test(D('half')), 'half: Halbformen (auch k_ss)');
+ok(/sub ka-deva halant-deva ssa-deva by k_ssa-deva/.test(D('akhn')) && /sub ja-deva halant-deva nya-deva by j_nya-deva/.test(D('akhn')), 'akhn: k_ssa, j_nya');
+ok(/sub ra-deva halant-deva by reph-deva/.test(D('rphf')) && /sub halant-deva ra-deva by rakar-deva/.test(D('blwf')), 'rphf + blwf (Reph, Rakar)');
+ok(/sub ka-deva halant-deva ra-deva by k_ra-deva/.test(D('rkrf')) && /sub k-deva ka-deva by k_ka-deva/.test(D('pres')) && /sub k-deva ta-deva rakar-deva by k_t_ra-deva/.test(D('pres')), 'rkrf/pres: Konjunkte');
+ok(/sub ka-deva nukta-deva by kaNukta-deva/.test(D('nukt')), 'nukt: Nukta-Form');
+ok(rd.langsys.some(([s]) => s === 'dev2') && rd.langsys.some(([s]) => s === 'deva'), 'Sprachsysteme dev2 + deva');
+ok(!/k_ssa/.test(D('liga')), 'Konjunkte nicht in liga');
+{ let e = null; try { compileFeatures(rd.code, { glyphNames: dn }); } catch (x) { e = x.message; } ok(!e, 'Devanagari-Code kompiliert' + (e ? ': ' + e : '')); }
+// Arabisch
+const an = 'beh-ar beh-ar.init beh-ar.medi beh-ar.fina beh-ar.isol lam-ar alef-ar lam_alef-ar'.split(' ');
+const ra = autoFeaCode(an, ''); const A = (t) => (ra.rules[t] || []).join('\n');
+ok(/sub beh-ar by beh-ar\.init/.test(A('init')) && /beh-ar\.medi/.test(A('medi')) && /beh-ar\.fina/.test(A('fina')) && /beh-ar\.isol/.test(A('isol')), 'Arabisch: init/medi/fina/isol aus Endungen');
+ok(/sub lam-ar alef-ar by lam_alef-ar/.test(A('rlig')) && ra.langsys.some(([s]) => s === 'arab'), 'Arabisch: lam_alef in rlig, Sprachsystem arab');
 process.exit(fails ? 1 : 0);
