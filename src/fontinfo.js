@@ -169,6 +169,7 @@ const CPI = [
   ['Export TrueType Hints', 'Off: TrueType fonts are written without instructions.', 'bool'],
   ['Instance Preview', 'Glyph names shown in the preview of this instance (instead of the sample text).', 'list'],
   ['Optical Size', 'Builds the size feature: design size; subfamily ID; range start; range end; menu name (sizes in tenths of a point, e.g. 120; 1; 90; 140; Text).', 'str'],
+  ['Keep Kerning in one Lookup', 'All kerning pairs go into one lookup (for apps that read only the first kerning lookup).', 'bool'],
   ['Italic Style Linking', 'Variable font: the STAT table links this upright font to its italic (ital 0 → 1).', 'bool'],
   ['Export STAT Table', 'Off: the variable font is written without a STAT table.', 'bool'],
   ['Ignore out of bounds instances', 'Instances outside the masters are left out of the variable font.', 'bool'],
