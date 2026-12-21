@@ -10,5 +10,5 @@ ok(val('feature cpsp { pos A 10 (wdth:80) 20 (wdth:40 opsz:28) 30; } cpsp;', { w
 const four = val('feature kern { pos A <10 50 20 0 (wght:700) 30 40 60 0> one; } kern;', { wght: 700 });
 ok(four.w.length === 0, 'Vier-Werte-Form ohne Warnung ' + four.w.join(' '));
 const vf = val('feature cpsp { pos A 10 (wght:700) 20; } cpsp;', { wght: 100 }, { variableFont: true });
-ok(vf.v.xAdv === 10 && vf.w.some((x) => /variable positioning/.test(x)), 'Variable Font: Standardwert + Hinweis');
+ok(vf.v.xAdv === 10 && vf.v.vk === 0, 'Variable Font: Standardwert, als variabler Wert markiert (Variationen schreibt fontbuilder, Test ui-varpos)');
 console.log(fails ? fails + ' Fehler' : 'alles ok'); process.exit(fails ? 1 : 0);

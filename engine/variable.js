@@ -297,7 +297,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   { const seen = new Set(); mN.forEach((l, i) => { const k = JSON.stringify(l); if (seen.has(k)) throw new Error('Master ' + masters[i].name + ' liegt an derselben Stelle wie ein anderer Master.'); seen.add(k); }); }
   const mModel = new VariationModel(mN);
   const supToRegion = (sup) => defL.map((_, a) => (sup[a] ? { start: sup[a][0], peak: sup[a][1], end: sup[a][2] } : { start: 0, peak: 0, end: 0 }));
-  const gposVar = { regions: mModel.supports.slice(1).map(supToRegion), masters: others.map((b) => ({ kern: b.kernByGid || {}, anchors: b.anchorPos || {} })), deltasOf: (v, vs) => mModel.deltas([v, ...vs]).slice(1) };
+  const gposVar = { regions: mModel.supports.slice(1).map(supToRegion), masters: others.map((b) => ({ kern: b.kernByGid || {}, anchors: b.anchorPos || {}, fea: b.feaVarVals || [] })), deltasOf: (v, vs) => mModel.deltas([v, ...vs]).slice(1) };
   if (!multi) gposVar.regions = gposVar.regions.map((r) => r[0]);
   const first = buildFont({ ...p2, ignoreBrackets: true }, rawAll, { instance: instOf(def, 0), ttf: true, variable: true, featureVariations, dirFlags: first0.dirFlags, gposVar });
   const builds = [first, ...others];

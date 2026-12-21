@@ -1537,6 +1537,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   }
   if (cursMap.size) lookups.push({ feature: 'curs', type: 3, flag: 8, subtables: [gposCursive(cursMap)] });
   let layout = {};
+  /* variable Werte aus dem Feature-Code („pos a 10 (wght:700) 20;“): Werte derselben Regel in den anderen Mastern → Variationen */
+  if (GV && compiled.varVals && compiled.varVals.length) { let nv = 0; for (const v of compiled.varVals) { const dev = {}; for (const k of ['xPla', 'yPla', 'xAdv', 'yAdv']) { const others = GV.masters.map((m) => { const o = m.fea && m.fea[v.vk]; return o ? o[k] || 0 : v[k] || 0; }); const ix = VS.idx(gvD(v[k] || 0, others)); if (ix != null) { dev[k] = ix; nv++; } } if (Object.keys(dev).length) v.dev = dev; } if (nv) warnings.push('Feature code: ' + nv + ' variable positioning value(s) vary along the axes.'); }
   try { layout = buildLayout(compiled, gid, lookups, warnings, { featureVariations: opts.featureVariations }); } catch (e) { warnings.push('Features konnten nicht geschrieben werden: ' + e.message); }
   const featLog = [...(layout.GSUBfeatures || []), ...(layout.GPOSfeatures || [])];
 
@@ -1629,7 +1631,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   patchVerticalMetrics(otf, vmet);
 
   const anchorPos = {}; for (const g of exported) for (const a of g.anchors) anchorPos[gid(g.name) + '|' + a.name] = [a.x + metrics[g.name].dx, a.y];
-  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length, kernByGid: font.kerningPairs, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
+  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length, kernByGid: font.kerningPairs, feaVarVals: compiled.varVals, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
     features: [...new Set(featLog)].sort(), styleName, familyName: project.familyName,
     compatibility: checkCompatibility(rawGlyphs, masters) };
   if (opts.ttf || opts.woff) {
