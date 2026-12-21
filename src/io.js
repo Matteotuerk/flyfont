@@ -9,6 +9,7 @@ import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanc
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
 import { mappingsFromParam } from '../engine/varmodel.js';
+import { mergeImports } from './importfont.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -92,13 +93,14 @@ export function download(name, data, type = 'application/octet-stream') {
 // ---- Export ----
 export function exportFonts(opts) {
   const { project, raws } = app.font.toEngine();
+  const warnings0 = []; mergeImports(project, raws, warnings0); /* Import Font / Import Master */
   // Export-Optionen: Autohint (PostScript-Stämme) ein/aus, nur für diesen Export
   if (opts.noHints) { project.psHinting = false; project.psStemHints = false; }
   else if (opts.autohint === false) project.psStemHints = false; else if (opts.autohint === true) { project.psHinting = true; project.psStemHints = true; }
   const insts = opts.instances && opts.instances.length ? opts.instances : [null];
   const names = raws.map((r) => r.name);
   const fam = (project.familyName || 'Font').replace(/[^\w\-]+/g, '');
-  const files = []; const warnings = [];
+  const files = []; const warnings = [...warnings0];
   /* Enforce Compatibility Check (wie Glyphs): alle Glyphen, auch nicht exportierte, müssen zwischen den Mastern kompatibel sein, sonst kein Export von Instanzen/Variable Font */
   { const ec = cpValue(project, 'Enforce Compatibility Check'); if (ec != null && ec !== false && +ec !== 0 && app.font.masters.length > 1 && (opts.variable || (opts.instances || []).length)) {
     const bad = app.font.glyphs.filter((g) => incompatible(g.name)).map((g) => g.name); if (bad.length) throw new Error('Enforce Compatibility Check: ' + bad.length + ' glyph(s) are not compatible between the masters: ' + bad.slice(0, 12).join(', ') + (bad.length > 12 ? ' …' : '') + '. Fix them (Glyph › Master Compatibility) or turn the parameter off.'); } }

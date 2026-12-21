@@ -132,9 +132,19 @@ fn user_folder_open(kind: String) -> Result<(), String> {
     Command::new(prog).arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+// „Import Font“/„Import Master“: eine .glyphs-Datei über ihren vollen Pfad lesen (nur diese Endung)
+#[tauri::command]
+fn read_text_file(path: String) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    if !p.extension().map(|x| x.eq_ignore_ascii_case("glyphs")).unwrap_or(false) {
+        return Err("only .glyphs files".into());
+    }
+    std::fs::read_to_string(p).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }
