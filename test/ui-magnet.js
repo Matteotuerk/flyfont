@@ -1,0 +1,22 @@
+// Punkte rasten beim Ziehen an den Metriklinien ein (bis 8 px Abstand am Bildschirm), weiter weg bleiben sie frei
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = require('fs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'R.glyphs'), fs.readFileSync(process.argv[2] || '/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
+  await p.evaluate(() => window.__ff.openEdit(['A'], false)); await sleep(300);
+  let ok = true; const chk = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) ok = false; };
+  const xh = await p.evaluate(() => { const a = window.__ff.app; const pr = a.font.project; const m = (pr.masters || []).find((x) => x.name === a.master) || {}; return +(m.xHeight ?? pr.xHeight); });
+  const s1 = await p.evaluate(() => window.__ff.app.tabs[window.__ff.app.tab].view.s);
+  for (const [off, want] of [[5, true], [14, false]]) {
+    await p.evaluate((xh) => { const a = window.__ff.app; a.font.project.gridSpacing = 1; const L = a.font.layer('A', a.master); L.paths = [{ closed: false, pts: [{ a: [100, xh - 60], l: [100, xh - 60], r: [100, xh - 60] }, { a: [300, 100], l: [300, 100], r: [300, 100] }] }]; a.sel.clear(); window.__ff.changed(); }, xh); await sleep(100);
+    const sc = await p.evaluate((xh) => window.__ff.screenOf([100, xh - 60]), xh);
+    const dy = 60 * s1 - off; // Bildschirm: bis off Pixel unter die x-Höhe
+    await p.mouse.move(sc[0], sc[1]); await p.mouse.down(); await p.mouse.move(sc[0], sc[1] - dy, { steps: 6 }); await p.mouse.up(); await sleep(100);
+    const y = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].pts[0].a[1]; });
+    chk(want ? y === xh : y !== xh, (want ? 'rastet ein' : 'bleibt frei') + ' bei ' + off + ' px: y=' + y + ' (x-Höhe ' + xh + ')');
+  }
+  chk(!errs.length, 'keine Seitenfehler ' + errs.join(';')); console.log(ok ? 'alles ok' : 'FEHLER'); await b.close();
+})();
