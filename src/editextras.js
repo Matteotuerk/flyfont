@@ -247,7 +247,7 @@ function onDbl(e) {
   if (!isEdit() || !evApi.activeItem()) return; const L = activeLayer(); if (!L) return; const p = evApi.local(e); const s = curTab().view.s;
   if (app.tool === 'annotate' || app.tool === 'select') { const k = annoHit(L, p, s); if (k >= 0 && L.annotations[k].type === 'text') { e.stopImmediatePropagation(); editAnnoText(k); return; } }
   if (app.tool !== 'select' || evApi.hitAt(e)) return;
-  if (sel.kind === 'mg') { e.stopImmediatePropagation(); editGlobalGuide(sel.k); return; }
+  if (sel.kind === 'mg') { e.stopImmediatePropagation(); if (e.altKey) { editGlobalGuide(sel.k); return; } /* Handbuch: Doppelklick dreht um 90°, Alt+Doppelklick = Werte-Dialog (wie lokale Linien) */ const k = sel.k; editFont('Rotate Global Guide', () => { const g = app.font.project.masterGuides[app.master][k]; if (g && !g.lockAngle) g.angle = (((+g.angle || 0) + 90) % 180 + 180) % 180; }); return; }
   const im = L.image; if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
 }
 async function editGlobalGuide(k) {
