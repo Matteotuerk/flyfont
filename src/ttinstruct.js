@@ -76,6 +76,26 @@ function parseSimple(d) { // d: Uint8Array einer einfachen Glyphe → Punkte + L
   v = 0; for (const f of flags) { if (f & 4) { const b = d[p++]; v += f & 32 ? b : -b; } else if (!(f & 32)) { v += dv.getInt16(p); p += 2; } ys.push(v); }
   return { nc, ends, il, instrStart: 12 + 2 * nc, instrEnd, pts: xs.map((x, i) => [x, ys[i], !!(flags[i] & 1)]) };
 }
+// Knoten ↔ TrueType-Punktnummer über die Reihenfolge (Kontur für Kontur, Startpunkt und Richtung per Formvergleich).
+// So passen Hints aus einem Master auch auf Instanzen mit anderen Koordinaten (wie Glyphs: Hints werden übertragen).
+function structMap(L, g) {
+  const cl = L.paths.map((P, ci) => [P, ci]).filter(([P]) => P.closed && P.pts.length >= 2); if (cl.length !== g.nc) return null;
+  const map = new Map(); let s0 = 0;
+  const norm = (ps) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of ps) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0); return ps.map(([x, y]) => [(x - x0) / w, (y - y0) / h]); };
+  for (let k = 0; k < g.nc; k++) { const e = g.ends[k]; const on = []; for (let i = s0; i <= e; i++) if (g.pts[i][2]) on.push(i); s0 = e + 1;
+    // Punkte, die nur beim Teilen in Quadratkurven entstehen, liegen genau in der Mitte ihrer beiden Off-Curve-Nachbarn
+    { const st = k ? g.ends[k - 1] + 1 : 0, len = e - st + 1; const nb = (i, d) => g.pts[st + ((i - st + d) % len + len) % len];
+      const real = on.filter((i) => { const a = nb(i, -1), b = nb(i, 1); return a[2] || b[2] || Math.abs(a[0] + b[0] - 2 * g.pts[i][0]) > 1 || Math.abs(a[1] + b[1] - 2 * g.pts[i][1]) > 1; });
+      if (real.length === cl[k][0].pts.length) on.splice(0, on.length, ...real); }
+    const [P, ci] = cl[k]; const n = P.pts.length, m = on.length; if (m < n) return null; // beim Umwandeln in Quadratkurven können Punkte dazukommen
+    const A = norm(P.pts.map((q) => q.a)), B = norm(on.map((i) => g.pts[i])); const D = (i, j) => Math.hypot(A[i][0] - B[j][0], A[i][1] - B[j][1]);
+    let best = null, bd = Infinity;
+    for (const dir of [1, -1]) for (let r = 0; r < m; r++) { if (m > n && D(0, r) > 0.2) continue; let d = D(0, r), pos = 0; const seq = [r];
+      for (let i = 1; i < n && d < bd; i++) { let bj = -1, bv = Infinity; for (let s = pos + 1; s <= Math.min(m - 1, pos + 1 + (m - n)); s++) { const v = D(i, ((r + dir * s) % m + m) % m); if (v < bv) { bv = v; bj = s; } } if (bj < 0) { d = Infinity; break; } d += bv; pos = bj; seq.push(((r + dir * bj) % m + m) % m); }
+      if (dir === 1 && r === 0) d *= 0.5; /* gleiche Reihenfolge wie in Ductus bevorzugen (Formen der Instanzen weichen ab) */ if (d < bd && seq.length === n) { bd = d; best = seq; } }
+    if (!best || bd / n > 0.6) return null; best.forEach((t, i) => map.set(ci + ':' + i, on[t])); }
+  return map;
+}
 const push = (vals) => { const out = []; for (let i = 0; i < vals.length; i += 8) { const ch = vals.slice(i, i + 8); if (ch.every((v) => v < 256)) out.push(0xb0 + ch.length - 1, ...ch); else { out.push(0xb8 + ch.length - 1); for (const v of ch) out.push((v >> 8) & 255, v & 255); } } return out; };
 export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs) {
   const code = []; let maxStack = 0;
@@ -126,7 +146,8 @@ export function instructTTF(bytes, master) {
       if (g) { const on = g.pts.map((p, i) => [p, i]).filter(([p]) => p[2]); const nodes = (k) => L.paths[k[0]] && L.paths[k[0]].pts[k[1]] && L.paths[k[0]].pts[k[1]].a;
         // Versatz zwischen Zeichnung und Datei (z. B. Seitenabstand-Ausgleich) über die linkeste Kante schätzen
         let mx = Infinity; for (const P of L.paths) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const tx = Math.min(...g.pts.map((p) => p[0])); const dx = isFinite(mx) ? tx - mx : 0; const tol = upm * 0.004 + 0.6;
-        const idxOf = (k) => { const a = nodes(k); if (!a) return null; let best = null, bd = Infinity; for (const [p, i] of on) { const dd = Math.hypot(p[0] - a[0] - dx, p[1] - a[1]); if (dd < bd) { bd = dd; best = i; } } return bd <= tol ? best : null; };
+        const smap = structMap(L, g);
+        const idxOf = (k) => { const a = nodes(k); if (!a) return null; const sk = smap && smap.get(k[0] + ':' + k[1]); let best = null, bd = Infinity; for (const [p, i] of on) { const dd = Math.hypot(p[0] - a[0] - dx, p[1] - a[1]); if (dd < bd) { bd = dd; best = i; } } return bd <= tol ? best : sk != null ? sk : null; }; /* gleiche Koordinate (Master) zuerst, sonst Punktreihenfolge (Instanz) */
         for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sv = h.stem != null && h.stem >= 0 ? stemVal(h.stem) : 0; h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
         const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1]); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
@@ -149,6 +170,7 @@ export function instructTTF(bytes, master) {
 }
 
 export function registerTTInstruct() {
+  window.__ffTTI = { instructTTF };
   const E = () => !!activeGlyphName();
   cmd('addTTStem', 'Path', 'Add TrueType Stem', '', () => addTT('stem'), { enabled: E, syn: 'truetype instructor stem hint ttstem manual hinting' });
   cmd('addTTAnchor', 'Path', 'Add TrueType Align', '', () => addTT('anchor'), { enabled: E, syn: 'truetype instructor align anchor round grid ttanchor manual hinting' });

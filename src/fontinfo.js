@@ -77,6 +77,8 @@ const CP = [
   { n: 'TTFOvershootSuppressionBelowPPM', d: 'Below this pixel size (ppem), TrueType Snap hints flatten overshoots to the flat edge of their zone.', t: 'num' },
   { n: 'TTZoneRoundingThreshold', d: 'Pixels added to positive TrueType zone positions before rounding, so zones round up sooner (xHeight: twice). Default 0.09375.', t: 'num' },
   { n: 'TTMinimumDistance', d: 'Smallest length in pixels a hinted TrueType stem is drawn with. Default 0.25.', t: 'num' },
+  { n: 'TTFAutohint control instructions', d: 'Extra instructions for ttfautohint, one per line (its control file syntax, e.g. a touch 2 yshift 0.5 @ 12).', t: 'str' },
+  { n: 'Get Hints From Master', d: 'Name of the master whose hints (PostScript and TrueType) are used for all instances. Default: the first master.', t: 'str' },
   { n: 'blueScale', d: 'PostScript BlueScale: up to which size overshoots are suppressed. Empty = calculated from the largest zone.', t: 'num' },
   { n: 'blueShift', d: 'PostScript BlueShift: overshoots smaller than this (units) are suppressed. Default 7.', t: 'num' },
   { n: 'blueFuzz', d: 'PostScript BlueFuzz: extends every alignment zone by this many units. Default 1.', t: 'num' },

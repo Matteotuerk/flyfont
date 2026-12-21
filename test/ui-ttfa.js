@@ -6,11 +6,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PY = '/tmp/ttfa/v/bin/python'; const HAVE = fs.existsSync(PY);
 (async () => {
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
-  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); let calls = 0;
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); let calls = 0, ctlSeen = null;
   await p.exposeFunction('__ttfaNode', (cmd, a) => {
     if (cmd === 'ttfautohint_version') return execFileSync(PY, ['-m', 'ttfautohint', '--version']).toString().split('\n')[0];
     calls++; const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ttfa-')); fs.writeFileSync(d + '/in.ttf', Buffer.from(a.font));
-    execFileSync(PY, ['-m', 'ttfautohint', ...a.args, d + '/in.ttf', d + '/out.ttf']); return Array.from(fs.readFileSync(d + '/out.ttf'));
+    const ctl = a.control ? (fs.writeFileSync(d + '/ctl.txt', a.control), ['-m', d + '/ctl.txt']) : []; if (a.control) ctlSeen = a.control;
+    execFileSync(PY, ['-m', 'ttfautohint', ...a.args, ...ctl, d + '/in.ttf', d + '/out.ttf']); return Array.from(fs.readFileSync(d + '/out.ttf'));
   });
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
   await p.evaluate((t) => window.__ff.openText(t, 'R.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
@@ -44,6 +45,10 @@ const PY = '/tmp/ttfa/v/bin/python'; const HAVE = fs.existsSync(PY);
     await p.click('#dlgBtns [data-i="0"]'); await sleep(100);
     const f1 = await doExport('ttf'); const t1 = f1.length ? tables(f1[0]) : [];
     chk(calls >= 1 && ['fpgm', 'prep', 'cvt '].every((x) => t1.includes(x)), 'TTF mit ttfautohint gehintet ' + t1.join(','));
+    // TTFAutohint control instructions → Steuerdatei
+    await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams = (pj.customParams || []).concat([{ name: 'TTFAutohint control instructions', value: 'a touch 2 yshift 0.5 @ 12' }]); });
+    const fc = await doExport('ttf'); chk(ctlSeen === 'a touch 2 yshift 0.5 @ 12' && fc.length && tables(fc[0]).includes('fpgm'), 'TTFAutohint control instructions als Steuerdatei übergeben');
+    await p.evaluate(() => { const pj = window.__ff.app.font.project; pj.customParams = pj.customParams.filter((c) => c.name !== 'TTFAutohint control instructions'); });
     const c0 = calls; const f2 = await doExport('web'); const w = f2.find((u) => String.fromCharCode(...u.slice(0, 4)) === 'wOFF');
     const wt = []; if (w) { const n = (w[12] << 8) | w[13]; for (let i = 0; i < n; i++) wt.push(String.fromCharCode(...w.slice(44 + 20 * i, 48 + 20 * i))); }
     chk(calls > c0 && wt.includes('fpgm'), 'WOFF ebenfalls gehintet ' + wt.join(','));

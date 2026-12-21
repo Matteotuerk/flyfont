@@ -53,7 +53,9 @@ export function buildOptions(v, rest) {
 export async function ttfaVersion(exe) { const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.'); return inv('ttfautohint_version', { exe: exe || null }); }
 export async function ttfaRun(bytes, opts) {
   const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.');
-  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || null, args: splitArgs(opts || ''), font: Array.from(bytes) });
+  // Glyphs-Parameter „TTFAutohint control instructions“ (Text, eine Anweisung je Zeile) → Steuerdatei für ttfautohint (-m)
+  const c = (app.font.project.customParams || []).find((x) => x && x.name === 'TTFAutohint control instructions' && !x.disabled); const control = c ? [].concat(c.value).join('\n') : null;
+  const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || null, args: splitArgs(opts || ''), font: Array.from(bytes), control });
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
 
@@ -63,7 +65,7 @@ export async function postExport(res, opts) { return sbixPostExport(manualTT(awa
 function manualTT(res, opts) {
   if (res.ttfAutohinted || opts.variable || opts.autohint === false || !(opts.ttf || opts.woff)) return res;
   if (!app.font.glyphs.some((g) => Object.values(g.layers).some((L) => (L.hints || []).some((h) => h.tt)))) return res;
-  const master = opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name) ? opts.instances[0].name : app.font.masters[0];
+  const master = app.font.hintMaster(); /* Glyphs: Hints aus dem ersten Master bzw. „Get Hints From Master“, per Punktreihenfolge auf jede Instanz übertragen */
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name)); if (opts.woff && !opts.ttf) ttfs = exportFonts({ ...opts, woff: false, otf: false, ttf: true }).files;
   const done = new Map(); for (const f of ttfs) { const r = instructTTF(f.data, master); (res.warnings = res.warnings || []).push(...(r.warnings || [])); if (r.n) done.set(f.name.replace(/\.ttf$/i, ''), r.bytes); res.ttInstructed = (res.ttInstructed || 0) + r.n; }
   for (const f of res.files) { const h = done.get(f.name.replace(/\.(ttf|woff)$/i, '')); if (!h) continue; if (/\.ttf$/i.test(f.name)) f.data = h; else if (/\.woff$/i.test(f.name)) f.data = makeWOFF(h); }

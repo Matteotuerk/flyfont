@@ -62,6 +62,8 @@ export class Font {
     for (const k in g.layers) if (k.startsWith(master + ' #')) raw.layers[k] = toRaw(g.layers[k].paths);
     try { const geo = GW.smartGeomAt(raw, axes, c.piece || {}, [{ name: master, loc: 0 }], 0); return geo.contours.map((ct, i) => ({ closed: L.paths[i] ? L.paths[i].closed : true, pts: ct.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) })); } catch (e) { return null; }
   }
+  // Glyphs-Parameter „Get Hints From Master“ (Name oder ID): aus diesem Master kommen die Hints für alle Instanzen, sonst aus dem ersten
+  hintMaster() { const P = this.project || {}; const c = (P.customParams || []).find((x) => x && x.name === 'Get Hints From Master' && !x.disabled); if (c) { const v = String(c.value); const i = (P.masters || []).findIndex((m) => m.id === v || m.name === v); if (i >= 0 && this.masters[i]) return this.masters[i]; if (this.masters.includes(v)) return v; } return this.masters[0]; }
   bounds(name, master) { return pathsBounds(this.flatPaths(name, master)); }
   lsb(name, master) { const b = this.bounds(name, master); return b ? b.xMin : null; }
   rsb(name, master) { const b = this.bounds(name, master); const L = this.layer(name, master); return b ? L.width - b.xMax : null; }
@@ -155,9 +157,9 @@ export class Font {
         s.masterMetrics[k] = b ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
       }
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
-      { const L0 = g.layers[this.masters[0]]; const hv = { h: [], v: [] }; // Stamm-Hints für den Export (CFF)
+      { const L0 = g.layers[this.hintMaster()]; const hv = { h: [], v: [], ref: { h: [], v: [] } }; // Stamm-Hints für den Export (CFF), mit Punkt-Bezug für Instanzen
         for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
-        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost && !x.tt)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); }
+        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost && !x.tt)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); hv.ref[h.h ? 'h' : 'v'].push([h.o[0], h.o[1], h.t[0], h.t[1]]); }
         if (hv.h.length || hv.v.length || hv.g) s.hints = hv; else delete s.hints; }
       if (anyComp) { s.components = comps; if (!g.layers[this.masters[0]].paths.length) s.mode = 'components'; }
       const m0 = s.masterMetrics[this.masters[0]] || {};

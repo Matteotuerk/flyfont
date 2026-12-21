@@ -94,6 +94,12 @@ export function correctPathDirection(contours, flagsOut, flagsIn) {
   });
 }
 
+// Hints mit Punkt-Bezug (Pfad, Knoten) auf die Umrisse der Instanz übertragen (wie Glyphs: Hints aus einem Master gelten für alle Instanzen)
+function instHints(mh, contours) {
+  const at = (ci, i, c) => { const P = contours && contours[ci]; const q = P && P.pts && P.pts[i]; return q ? (q.a || q)[c] : undefined; };
+  const out = { ...mh }; for (const [k, c] of [['h', 1], ['v', 0]]) out[k] = (mh[k] || []).map((pr, n) => { const r = (mh.ref[k] || [])[n]; if (!r) return pr; const a = at(r[0], r[1], c), b = at(r[2], r[3], c); return a !== undefined && b !== undefined ? [a, b] : pr; });
+  return out;
+}
 export function bounds(contours) {
   let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
   for (const c of contours) for (const pt of flatten(c.pts, 16)) {
@@ -1091,7 +1097,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     contours = fixDir(name + '#src', contours);
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
     const settings = settingsAt(S(raw.name), raw, geom);
-    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
+    glyphs.push({ name, src: raw.name, keepOpenCorners: !!raw.keepOpenCorners, settings, contours, hintSrc: geom.contours, anchors: geom.anchors || [], artboardWidth: geom.width != null ? geom.width : raw.artboardWidth });
   }
   const byName = () => Object.fromEntries(glyphs.map((g) => [g.name, g]));
 
@@ -1280,7 +1286,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const og = new opentype.Glyph({ name: g.name, unicode: u1[0], unicodes: u1, advanceWidth: zeroWidthMark(g) ? 0 : Math.max(0, GRID > 1 ? gridRound(m.advance) : Math.round(m.advance)), path: contoursToPath(g.contours, m.dx) });
     if (has0 && !warned0) { warned0 = true; warnings.push('„' + g.name + '“: Unicode U+0000 (NULL) wird nicht in die Zeichentabelle geschrieben (wird von Programmen ohnehin nicht angezeigt).'); }
     // Hints von Hand (wie in Glyphs gesetzt) gehen vor die automatische Erkennung
-    const mh = g.settings && g.settings.hints; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
+    const mh0 = g.settings && g.settings.hints; const mh = mh0 && mh0.ref ? instHints(mh0, g.hintSrc) : mh0; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
     otGlyphs.push(og);
   }
   if (dupU.length) warnings.push('Unicode-Werte mehrfach vergeben, nur der erste Glyph bekommt sie: ' + dupU.slice(0, 8).join(', ') + (dupU.length > 8 ? ' …' : ''));
