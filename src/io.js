@@ -4,6 +4,7 @@ import { Font } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { applyExportParams, effectiveInstance, cpValue } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
+import { readTTZones } from './ttformat.js';
 
 const FS = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
 
@@ -13,7 +14,7 @@ export function loadFontFromText(text, fileName) {
   const d = GW.parsePlist(text);
   const res = GW.parseGlyphsFile(d);
   const f = Font.fromEngine(res);
-  try { readLayers(d, f); readBackgrounds(d, f); readZones(d, f); readDims(d, f); } catch (e) { console.warn('Ebenen lesen', e); }
+  try { readLayers(d, f); readBackgrounds(d, f); readZones(d, f); readDims(d, f); readTTZones(d, f); } catch (e) { console.warn('Ebenen lesen', e); }
   return f;
 }
 export function setFont(f, fileName, handle) {
