@@ -1,5 +1,6 @@
 // Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { cpOf } from './scripts.js';
+import { masterIconHTML } from './mastericon.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
@@ -1420,7 +1421,7 @@ function renderStatus() {
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
-  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + esc(m) + '</button>'; }).join('');
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : ''; }

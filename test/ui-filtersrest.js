@@ -32,6 +32,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const one = () => { try { window.__ff.exportFonts({ otf: true, instances: [pj.instances[0] || { name: 'X', loc: pj.masters[0].loc }] }); return 'ok'; } catch (e) { return e.message; } };
     const before = one(); pj.customParams = (pj.customParams || []).concat([{ name: 'Enforce Compatibility Check', value: 1 }]); const after = one(); return { before, after }; });
   chk(ec.before === 'ok' && /Enforce Compatibility Check: \d+ glyph/.test(ec.after) && /\bA\b/.test(ec.after), 'Enforce Compatibility Check stoppt den Export: ' + ec.after.slice(0, 120));
+  // Rounded Font: Radius 0 = halber dünnster Stamm
+  await sq(); await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters.find((x) => x.name === window.__ff.app.master); pj.stemDefs = []; m.stemV = 80; m.stemH = 120; window.__ff.runCmd('fRoundedFont'); }); await sleep(200);
+  const rh = await p.$eval('#dialog', (d) => d.textContent); await setVal('radius', 0); await btn(1); await sleep(400);
+  const rf = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const xs = L.paths.flatMap((P) => P.pts.map((q) => q.a[0])); return { n: L.paths.length, minX: Math.min(...xs), pts: L.paths.reduce((s, P) => s + P.pts.length, 0) }; });
+  chk(/\(40\)/.test(rh) && rf.n === 1 && rf.pts > 4, 'Rounded Font Radius 0 → 40 aus den Stämmen ' + JSON.stringify(rf));
+  // Master Icon Glyph Name: Symbol im Master-Schalter
+  await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters[0]; m.customParams = (m.customParams || []).concat([{ name: 'Master Icon Glyph Name', value: 'n' }]); window.__ff.changed('font'); }); await sleep(200);
+  const ic = await p.evaluate(() => { const s = document.querySelector('#masterSwitch [data-mi="0"] svg.mIcon path'); return s ? s.getAttribute('d').length : 0; });
+  chk(ic > 20, 'Master Icon Glyph Name: Symbol im Master-Schalter (' + ic + ' Zeichen Pfad)');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

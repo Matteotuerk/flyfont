@@ -19,7 +19,7 @@ import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
 import * as F from '../engine/glyphfilters.js';
 import { registerNodeView } from './nodeview.js';
-import { registerTTZones } from './ttzones.js';
+import { registerTTZones, psStems } from './ttzones.js';
 import { registerCtxMenu } from './ctxmenu.js';
 
 const $ = (s) => document.querySelector(s);
@@ -95,8 +95,10 @@ function extrudeDlg() {
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, { ...o, subtract: !o.dontSubtract })));
 }
 function roundedFontDlg() {
+  /* Radius 0 = aus den Stämmen des Masters (Font Info › Masters › Stems): halber dünnster Stamm, damit die Enden ganz rund werden */
+  const fromStems = () => { const w = psStems(app.master).map((x) => +x.width).filter((v) => v > 0); return w.length ? Math.round(Math.min(...w) / 2) : 0; };
   filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius)), 'Every corner becomes round. Good for rounded terminals of a whole font.');
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius || fromStems() || 20)), 'Every corner becomes round. Good for rounded terminals of a whole font. Radius 0 takes half of the thinnest stem of this master' + (fromStems() ? ' (' + fromStems() + ').' : ' (no stems set, 20).'));
 }
 
 // ---------------- Shape Order ----------------
