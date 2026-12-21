@@ -224,3 +224,7 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .feaTokList { font-family: var(--mono, ui-monospace, monospace); line-height: 1.6; word-spacing: 4px; max-width: 420px; }
 .feaTokErr { color: #c2410c; max-width: 360px; }
 #feaTokPop { z-index: 90; }
+.kwTable tr.sel td { background: #e3edfd; }
+.kwTable tr[data-row] { cursor: default; }
+.kwSelT { align-items: center; border-top: 1px solid var(--line2); }
+.kwSelT[hidden] { display: none; }
