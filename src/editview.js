@@ -769,6 +769,7 @@ function bandSelect(d, shift, nodesOnly) {
   app.sel = new Set(shift ? d.base : []);
   L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
   L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
+  if (!nodesOnly && L.paths.length) return; /* Glyphs: Rahmen-Ziehen ignoriert Komponenten außer mit Alt (bzw. wenn es nur Komponenten gibt) */
   L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben
