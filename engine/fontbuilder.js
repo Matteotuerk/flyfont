@@ -1290,7 +1290,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   let colorTables = null, colorTables_svg = null;
   if (project.colorFont) {
     const palette = [], baseRecs = [], layerRecs = [], layerGlyphs = []; let needV1 = false; const v1Bases = [];
-    // feste Paletten aus Flyfont (Farbebenen mit Paletten-Index): Einträge 0…NP−1, frei gewählte Farben dahinter
+    // feste Paletten aus Ductus (Farbebenen mit Paletten-Index): Einträge 0…NP−1, frei gewählte Farben dahinter
     const NP = project.cpalPalettes && project.cpalPalettes.length ? Math.max(...project.cpalPalettes.map((x) => x.length)) : 0;
     const colorIdx = (hex) => { let i = palette.indexOf(hex); if (i < 0) { palette.push(hex); i = palette.length - 1; } return i; };
     const svgDocs = [];

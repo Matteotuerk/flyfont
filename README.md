@@ -1,4 +1,4 @@
-# Flyfont
+# Ductus
 
 Eigenes Schriftgestaltungs-Programm für Windows und Web. Aufbau, Menüs und Tastenkürzel folgen Glyphs (englische Oberfläche, ⌘ = Strg, ⌥ = Alt), mit eigener Optik und eigenem Code.
 
@@ -7,11 +7,11 @@ Eigenes Schriftgestaltungs-Programm für Windows und Web. Aufbau, Menüs und Tas
 ```
 npm install
 npm run build        # Oberfläche → app/ (im Browser: app/index.html öffnen)
-npm run pack         # Testpaket: out/Flyfont/Flyfont.html (eine Datei)
+npm run pack         # Testpaket: out/Ductus/Ductus.html (eine Datei)
 npx tauri build      # Windows-App (auf Windows, braucht Rust)
 ```
 
-Die Windows-App baut GitHub Actions bei jedem Push auf `main` (Workflow „Windows-App bauen“). Den Installer gibt es dann unter *Actions › letzter Lauf › Artifacts › Flyfont-Windows*.
+Die Windows-App baut GitHub Actions bei jedem Push auf `main` (Workflow „Windows-App bauen“). Den Installer gibt es dann unter *Actions › letzter Lauf › Artifacts › Ductus-Windows*.
 
 ## Aufbau
 

@@ -1,4 +1,4 @@
-// Flyfont – Schriftinfo › Features: Liste (Präfix, Klassen, eigene und automatische Features), „Generate automatically“ je Feature,
+// Ductus – Schriftinfo › Features: Liste (Präfix, Klassen, eigene und automatische Features), „Generate automatically“ je Feature,
 // Update-Knopf, benannte Stylistic Sets, Tokens einfügen, Hilfe für Kontext-Kerning
 import { app } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -34,7 +34,7 @@ export function featuresPage(p, chk) {
   const grp = (k, items) => '<div class="fiGrpT">' + k + '</div>' + (items || '<div class="fiGrpE">none</div>');
   const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
     return '<button data-fea-line="' + f.line + '" title="' + esc(feaName(f.tag)) + '"><b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
-      (can ? '<label class="feaTog" title="Generate automatically: Flyfont writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
+      (can ? '<label class="feaTog" title="Generate automatically: Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
   const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em></button>').join('');
   const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
     grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +

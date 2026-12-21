@@ -1,4 +1,4 @@
-// Flyfont – Komponenten-Extras wie im Glyphs-3-Info-Feld und in der Seitenleiste:
+// Ductus – Komponenten-Extras wie im Glyphs-3-Info-Feld und in der Seitenleiste:
 // Schrägstellung (slant), Bezugspunkt 3×3 mit Position/Größe der Komponente, Kästchen Mask und Reverse.
 import { app, activeLayer, editLayer, toast, hooks } from './app.js';
 import { compMatrix, transformPath, pathsBounds } from './model.js';

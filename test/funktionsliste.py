@@ -16,7 +16,7 @@ rows = [
 ("Zeichnen","Doppelklick/Enter: Ecke ↔ Rund","Drawing paths",1,""),
 ("Zeichnen","Alt-Klick auf Linie → Kurve, Umschalt-Alt orthogonal","Drawing good paths",1,"Alt-Klick auf gerades Segment macht es zur Kurve, im Select- und im Draw-Werkzeug"),
 ("Zeichnen","Umschalt-Klick (Pen): Punkt an Extrem/Wendepunkt","Drawing good paths",1,""),
-("Zeichnen","Tab/Umschalt-Tab: nächster Punkt","Drawing good paths",0,""),
+("Zeichnen","Tab/Umschalt-Tab: nächster Punkt","Drawing good paths",1,"Punkte und Griffe in Pfadreihenfolge, auch Null-Griffe an Kurven"),
 ("Zeichnen","Segment ziehen (Kurve formen), Alt = Griffrichtung halten","Drawing good paths",1,""),
 ("Zeichnen","Strg+Alt-Ziehen/-Pfeile: Nudge (Kurve proportional)","Drawing good paths",1,""),
 ("Zeichnen","Alt-Ziehen grüner Punkt (G2 halten), Stern-Punkt (G2)","Drawing good paths",0.5,"Gleiten zwischen festen Griffen fertig, auch wenn Alt erst während des Ziehens gedrückt wird; Stern-Punkt (Glyphs 4) fehlt"),
@@ -51,9 +51,9 @@ rows = [
 ("Bauteile","Component from Selection (Namensdialog, alle kompatiblen Master)","Component tricks / Video",1,""),
 ("Bauteile","Recipes / Glyph-Rezepte (Add Glyphs mit =)","Recipes",1,"a+b=c, Anker-Platzierung, Ligaturen, Bereiche"),
 ("Spacing","LSB/RSB/Breite im Info-Feld, Metrik-Schlüssel =n, =|o, Rechnen","Spacing",1,""),
-("Spacing","Tastenkürzel LSB/RSB ändern, Glyphe in Breite verschieben","Spacing",0,""),
-("Spacing","Update Metrics (+ alle Master), == nur ein Master","Spacing",0.5,"== fehlt"),
-("Spacing","Transform Metrics (Relative)","Spacing",0,""),
+("Spacing","Tastenkürzel LSB/RSB ändern, Glyphe in Breite verschieben","Spacing",1,"Alt+Pfeil LSB, Strg+Pfeil RSB, Umschalt ×10, Strg+Alt+Pfeil verschiebt in der Breite"),
+("Spacing","Update Metrics (+ alle Master), == nur ein Master","Spacing",1,"==n gilt nur für den Master, in .glyphs als Ebenen-Schlüssel"),
+("Spacing","Transform Metrics (Relative)","Spacing",1,"LSB/RSB/Breite, relativ, zentrieren, alle Master, mehrere Glyphen"),
 ("Spacing","Vorschau unten (Größe, Weiß-auf-Schwarz, Spiegeln)","Spacing",0.5,""),
 ("Kerning","Kerning mit Tastatur (Paar links/rechts, Umschalt ×10)","Kerning",1,""),
 ("Kerning","Gruppen im Info-Feld, Schloss (Ausnahmen)","Kerning",1,"Schloss neben Kern macht/entfernt eine Ausnahme"),
@@ -91,10 +91,10 @@ rows = [
 ("Hinting","TrueType-Autohinting (ttfautohint extern)","TT autohinting",1,"Window › TrueType Autohint…: Optionen wie Glyphs-Parameter TTFAutohint options (speichern/laden), Programm-Pfad + Test; Export TTF/WOFF und Hinting Preview rufen das extern installierte ttfautohint in der Windows-App auf (GPL, nicht eingebaut)"),
 ("Hinting","Manuelles TrueType-Hinting","Manual TT hinting",0,""),
 ("Farbe/Spezial","Farbschrift COLR/CPAL, Layered color","Color fonts",1,"Palette Color Layers (anlegen, Farbe wählen, Reihenfolge, löschen, bearbeiten mit Vorschau aller Farben), Window › Color Palettes…, Export COLR/CPAL mit mehreren Paletten"),
-("Farbe/Spezial","sbix, SVG-Farbschrift","Color fonts",0.5,"SVG-Tabelle aus Farbebenen (Häkchen im Color-Palettes-Fenster bzw. Parameter Export SVG Table); sbix/Bild-Ebenen noch nicht"),
+("Farbe/Spezial","sbix, SVG-Farbschrift","Color fonts",1,"SVG-Tabelle aus Farbebenen (Häkchen im Color-Palettes-Fenster bzw. Parameter Export SVG Table); sbix aus Glyphenbildern in wählbaren Pixelgrößen (Parameter Export sbix Table)"),
 ("Farbe/Spezial","Pixel-Schrift (Pixel-Komponente, Raster)","Pixel font",1,"Pixel-Werkzeug (Rechtsklick auf Pencil): Klick setzt/löscht Komponente „pixel“ im Raster, Ziehen malt; Glyphe pixel automatisch (nicht exportiert); Filter › Pixelate… wandelt Umrisse um"),
 ("Farbe/Spezial","Icon-Fonts / SF Symbol","Icons / SF Symbol",0.5,"File › Import › Icons (SVG)…: viele SVG auf einmal, Höhe/Position/Vorbreite, PUA-Codes ab E000, Ligatur-Namen (heart tippen = Icon); File › Export Icon Webfont… (WOFF + CSS-Klassen + HTML-Übersicht); SF-Symbol-Vorlage fehlt"),
-("Farbe/Spezial","Arabisch / Devanagari / Hangeul (Schreibrichtung, Positionsformen)","Arabic / Devanagari / Hangeul",0.5,"Arabisch: Schreibrichtung + Positionsformen; Devanagari-/Hangeul-Werkzeuge fehlen"),
+("Farbe/Spezial","Arabisch / Devanagari / Hangeul (Schreibrichtung, Positionsformen)","Arabic / Devanagari / Hangeul",0.5,"Arabisch: Schreibrichtung + Positionsformen; Hangeul: Glyph › Hangul Jamo + Hangul Syllables… (Silben aus Jamo-Komponenten, Varianten nach Regeln); Devanagari: shoulderHeight-Linie; Devanagari-Namen/-Features (Halbformen, Konjunkte) fehlen"),
 ("Import","Import aus Illustrator (Einfügen von SVG/PDF-Pfaden)","Importing from Illustrator",1,"SVG aus Zwischenablage, SVG/PDF/AI-Datei"),
 ("Import","Bestehende Schriften öffnen (OTF/TTF/UFO)","Importing existing fonts / UFO",1,"OTF/TTF/WOFF inkl. Kerning+Features, UFO/designspace/ufoz"),
 ("Import","Bild einfügen (Add Image) / Hintergrundbild","Sketching",1,""),
@@ -126,7 +126,7 @@ rows = [
 ("Export","Export-Ziel merken (Export Destination)","Testing in Adobe apps",1,""),
 ("Hinting","TT-Instructor (Wasserfall, ClearType/DirectWrite-Vorschau)","Manual TT hinting",0.5,"View › Show TrueType Pixels: Pixelraster über der Glyphe (Schwarzweiß/Graustufen/ClearType), Leiste px ▲▼, Wasserfall 8–40 px, mit ttfautohint gehintet; eigene TT-Anweisungen setzen fehlt"),
 ("Import","Symbol Template / SF Symbol Export","SF Symbol",1,"File › Export Symbol Template…: SVG-Vorlage je Glyphe mit Ultralight/Regular/Black (S), Grundlinie/Capline, Ränder, Master-Zuordnung (raten nach Name/Achse); Import der Vorlage noch nicht"),
-("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",0.5,"Validate Font prüft, keine Markierung im Bild"),
+("Ansicht","Pfadfehler-Markierung + Select Glyphs with Outline Errors","Drawing paths (Plugins)",1,"View › Show Path Errors: rote Pfeile mit Erklärung (offen, Extrempunkt fehlt, Richtung, fast waagrecht/senkrecht, doppelte Punkte); Edit › Select Glyphs with Outline Errors"),
 ("Bauteile","Komponenten-Teil im Info-Feld: Name tauschen, X/Y, Skalierung, Drehung (wird gespeichert und exportiert)","Video Building Diacritics",1,""),
 ("Grundlagen","Sprachen-Filter (Latin + Untergruppen) mit Zählern, Missing Glyphs › Generate mit automatischen Akzenten (.case)","Video Building Diacritics",1,"nur Latin bisher"),
 ("Grundlagen","Find and Replace im Glyphennamen (Vorschau, Regex)","Video Building Diacritics",1,""),
@@ -144,10 +144,10 @@ areas = []
 for r in rows:
     if r[0] not in areas: areas.append(r[0])
 sym = {1:'✓',0.5:'◐',0:'○'}
-out = ["# Flyfont – Funktionsliste nach glyphsapp.com/learn","",
+out = ["# Ductus – Funktionsliste nach glyphsapp.com/learn","",
 f"**Stand:** {round(100*w/n)} % ({w:g} von {n} Punkten). ✓ fertig = 1, ◐ teilweise = ½, ○ fehlt = 0.","",
 "Quelle: 92 durchgearbeitete Tutorials (von 109) auf glyphsapp.com/learn, nur als Beschreibung genutzt. Gezählt werden Funktionen, die in Glyphs selbst stecken; Plug-ins und Skripte von Dritten sind nicht dabei. Installations- und Mac-Themen (Lizenz, Font-Cache, Abstürze, Glyphs Mini) fallen weg.","",
-"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Flyfont. Diese Punkte gehen schneller.",""]
+"„Engine vorhanden“ heißt: Die Rechenlogik gibt es schon aus dem Illustrator-Plugin, es fehlt nur die Bedienung in Ductus. Diese Punkte gehen schneller.",""]
 for a in areas:
     rs=[r for r in rows if r[0]==a]; aw=sum(r[3] for r in rs)
     out += [f"## {a} – {round(100*aw/len(rs))} %","","| | Funktion | Tutorial | Notiz |","|---|---|---|---|"]

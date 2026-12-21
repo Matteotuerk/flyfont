@@ -1,4 +1,4 @@
-/* Flyfont – eigenes, ruhiges Erscheinungsbild: hell, eine Akzentfarbe, klare Felder */
+/* Ductus – eigenes, ruhiges Erscheinungsbild: hell, eine Akzentfarbe, klare Felder */
 :root { color-scheme: light;
   --bg: #eff4fb; --panel: #f5f8fd; --line: #d8dee8; --line2: #c8ced9; --ink: #1d1d20; --mut: #626770; --mut2: #828893;
   --acc: #2f6fdf; --accSoft: #e6eefc; --accInk: #1f4fa8; --field: #ffffff; --warn: #b4690e; --err: #c0392b; --ok: #1a8a5a;

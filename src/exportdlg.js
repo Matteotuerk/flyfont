@@ -1,4 +1,4 @@
-// Flyfont – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
+// Ductus – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
 import { postExport } from './ttfautohint.js';
 import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';

@@ -1,4 +1,4 @@
-// Flyfont – Pixel-Schrift wie in Glyphs: Pixel-Werkzeug (Variante des Pencil, Rechtsklick auf das Werkzeug),
+// Ductus – Pixel-Schrift wie in Glyphs: Pixel-Werkzeug (Variante des Pencil, Rechtsklick auf das Werkzeug),
 // setzt bzw. löscht Komponenten der Glyphe „pixel“ auf dem Raster (Font Info › Grid Spacing). Ziehen malt weiter.
 // Dazu Filter › Pixelate… (eigene Ergänzung): vorhandene Umrisse in Pixel-Komponenten umwandeln.
 import { app, curTab, activeGlyphName, activeLayer, snapshotLayer, recordLayer, editFont, editLayer, changed, cmd, toast, saveSettings } from './app.js';

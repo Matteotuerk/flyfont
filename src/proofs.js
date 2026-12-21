@@ -1,4 +1,4 @@
-// Flyfont – Wort-Proben für die Vorschau unten
+// Ductus – Wort-Proben für die Vorschau unten
 import { kernValue } from './model.js';
 
 // Häufige deutsche und englische Wörter (eigene Auswahl)

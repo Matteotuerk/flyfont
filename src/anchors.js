@@ -1,4 +1,4 @@
-// Flyfont – Anker und Komponenten-Helfer:
+// Ductus – Anker und Komponenten-Helfer:
 // Set Anchors / Reset Anchors für mehrere Glyphen (Alt = alle Master), Ligatur-Anker top_1 … und caret_1 …,
 // Komponente an einen bestimmten Anker hängen (top_2), automatische Ausrichtung ein/aus,
 // „Show all glyphs using this glyph as component“.

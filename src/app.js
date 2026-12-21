@@ -1,4 +1,4 @@
-// Flyfont – zentraler Zustand, Rückgängig, Befehle
+// Ductus – zentraler Zustand, Rückgängig, Befehle
 import { Font, clone } from './model.js';
 import { nameAt } from './textline.js';
 

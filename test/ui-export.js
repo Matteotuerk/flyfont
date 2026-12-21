@@ -17,12 +17,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => window.__ff.app.font.project.masters[0].typoAscender === 900), 'typoAscender pro Master gespeichert');
   // Custom Parameters, die beim Export wirken
   await p.click('[data-page="font"]'); await sleep(60);
-  await p.evaluate(() => { const pr = window.__ff.app.font.project; pr.customParams = (pr.customParams || []).concat([{ name: 'openTypeNameDescription', value: 'Flyfont Testbeschreibung' }, { name: 'panose', value: [2, 11, 5, 3, 0, 0, 0, 2, 0, 4] }, { name: 'Remove Glyphs', value: ['A*'] }, { name: 'Name Table Entry', value: '19; Sample Text Flyfont' }]); });
+  await p.evaluate(() => { const pr = window.__ff.app.font.project; pr.customParams = (pr.customParams || []).concat([{ name: 'openTypeNameDescription', value: 'Ductus Testbeschreibung' }, { name: 'panose', value: [2, 11, 5, 3, 0, 0, 0, 2, 0, 4] }, { name: 'Remove Glyphs', value: ['A*'] }, { name: 'Name Table Entry', value: '19; Sample Text Ductus' }]); });
   await p.click('[data-page="masters"]'); await sleep(40); await p.click('[data-page="font"]'); await sleep(60);
   ok(await p.evaluate(() => ![...document.querySelectorAll('.cpName')].some((x) => /openTypeNameDescription|panose|Remove Glyphs/.test(x.textContent) && /saved only/.test(x.textContent))), 'Description/panose/Remove Glyphs nicht mehr „saved only“');
   await p.keyboard.press('Escape'); await sleep(80);
   const r = await p.evaluate(() => { const res = window.__ff.exportFonts({ otf: true, ttf: true, instances: [window.__ff.app.font.project.instances[0]] }); const f = res.files[0].data; const t = window.__ffx.readTables(f).tables; const dv = new DataView(t['OS/2'].buffer, t['OS/2'].byteOffset); const nm = t.name; let s = ''; for (const x of nm) s += String.fromCharCode(x);
-    const op = window.opentype; return { n: res.files.length, typoAsc: dv.getInt16(68), winDesc: dv.getUint16(76), pan: [...t['OS/2'].slice(32, 42)].join(','), desc: s.replace(/\0/g, '').includes('Flyfont Testbeschreibung'), sample: s.replace(/\0/g, '').includes('Sample Text Flyfont'), names: res.files.map((x) => x.name) }; });
+    const op = window.opentype; return { n: res.files.length, typoAsc: dv.getInt16(68), winDesc: dv.getUint16(76), pan: [...t['OS/2'].slice(32, 42)].join(','), desc: s.replace(/\0/g, '').includes('Ductus Testbeschreibung'), sample: s.replace(/\0/g, '').includes('Sample Text Ductus'), names: res.files.map((x) => x.name) }; });
   ok(r.typoAsc === 900 && r.winDesc === 333, 'Export: typoAscender 900, winDescent 333 (' + r.typoAsc + ', ' + r.winDesc + ')');
   ok(r.pan === '2,11,5,3,0,0,0,2,0,4', 'Export: PANOSE geschrieben');
   ok(r.desc && r.sample, 'Export: name ID 10 und Name Table Entry 19');

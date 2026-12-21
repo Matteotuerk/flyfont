@@ -1,4 +1,4 @@
-// Flyfont – Hinting: Ghost Hints (ein Punkt an Ober- oder Unterkante), View › Show Hints, Fenster „Hinting Preview“
+// Ductus – Hinting: Ghost Hints (ein Punkt an Ober- oder Unterkante), View › Show Hints, Fenster „Hinting Preview“
 // (Wasserfall und vergrößerte Pixel der exportierten Schrift, mit und ohne Hints, so wie der Browser bzw. Windows sie rastert).
 import { ttfaAvailable, ttfaRun } from './ttfautohint.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, cmd, toast, saveSettings, changed, hooks } from './app.js';

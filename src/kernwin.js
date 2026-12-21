@@ -1,4 +1,4 @@
-// Flyfont – Window › Kerning: all pairs of a master with search, sorting, exceptions, Clean Up and Compress
+// Ductus – Window › Kerning: all pairs of a master with search, sorting, exceptions, Clean Up and Compress
 import { app, changed, snapshotFont, recordFont, toast, editFont } from './app.js';
 import { openEdit } from './main.js';
 

@@ -1,4 +1,4 @@
-// Flyfont – View › Show Master Compatibility: alle Master übereinander, Verbindungslinien zwischen gleichen Punkten,
+// Ductus – View › Show Master Compatibility: alle Master übereinander, Verbindungslinien zwischen gleichen Punkten,
 // Griffe mit stark abweichender Richtung markiert, Liste der Probleme mit „Fix“ (Reihenfolge, Startpunkt, Richtung).
 import { app, changed, curTab, activeGlyphName, activeKey, layerStruct, recordLayers, toast, cmd } from './app.js';
 import { clone, pathsBounds } from './model.js';

@@ -1,4 +1,4 @@
-// Flyfont – Eingaben für LSB/Breite/RSB wie in Glyphs:
+// Ductus – Eingaben für LSB/Breite/RSB wie in Glyphs:
 //  50, -10 → fester Wert        +10 / +-10 → relativ zum jetzigen Wert
 //  =n   → gleicher Wert wie n (gleiche Seite)     =|o → Wert der Gegenseite von o
 //  =n+5, =n*1.1, =40+10 → Rechnung; Schlüssel (=…) werden gemerkt und mit „Metriken aktualisieren“ neu angewendet
@@ -7,8 +7,17 @@ export function sideValue(font, name, master, k) {
   const b = font.bounds(name, master); if (!b) return NaN;
   return k === 'lsb' ? b.xMin : L.width - b.xMax;
 }
+// Schlüssel einer Seite: Ebenen-Schlüssel (nur dieser Master, eingegeben als ==n) vor Glyphen-Schlüssel (=n)
+export function keyFor(font, name, master, k) {
+  const L = font.layer(name, master); if (L && L.keys && L.keys[k]) return { key: L.keys[k], layer: true };
+  const g = font.glyph(name); return g && g.keys && g.keys[k] ? { key: g.keys[k], layer: false } : null;
+}
+// So wie im Eingabefeld gezeigt: ==n für Ebenen-Schlüssel, =n für Glyphen-Schlüssel
+export function shownKey(font, name, master, k) { const r = keyFor(font, name, master, k); return r ? (r.layer ? '=' : '') + r.key : ''; }
 export function evalMetric(font, name, master, k, input) {
-  const s = String(input).trim(); if (!s) return null;
+  const s0 = String(input).trim(); if (!s0) return null;
+  if (/^==/.test(s0)) { const r = evalMetric(font, name, master, k, s0.slice(1)); return r && r.key ? { ...r, layer: true } : r; }
+  const s = s0;
   const cur = sideValue(font, name, master, k);
   if (/^\+/.test(s)) { const d = calc(s.slice(1)); return { value: cur + d }; } // „+10“, „+-10“ = relativ
   if (s[0] !== '=') { const v = calc(s); return { value: v }; }

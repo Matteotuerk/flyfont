@@ -1,4 +1,4 @@
-// Flyfont – Strang „Features, Glyphen, Export, Import, Grundlagen“: Befehle anmelden und Menüs ergänzen.
+// Ductus – Strang „Features, Glyphen, Export, Import, Grundlagen“: Befehle anmelden und Menüs ergänzen.
 // Eigene Befehle kommen ans Ende eines Menüs; vorhandene Platzhalter („soon“) werden hier durch echte Befehle ersetzt.
 import { cmd, commands, cmdById, app, saveSettings } from './app.js';
 import { MENU_SPEC, openEdit } from './main.js';

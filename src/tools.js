@@ -1,4 +1,4 @@
-// Flyfont – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
+// Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
 import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast } from './app.js';
 import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
@@ -135,7 +135,7 @@ export const EXTRA_TOOLS = new Set(['pencil', 'shape', 'rotate', 'scale', 'knife
 export function toolDown(e, p, scale) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.down(e, p);
   const tool = app.tool; const L = activeLayer(); if (!L) return;
-  if (tool === 'annotate') { toast('Annotations come in a later Flyfont version.', 'info', 2000); return; }
+  if (tool === 'annotate') { toast('Annotations come in a later Ductus version.', 'info', 2000); return; }
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
   if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
   if (tool === 'rotate' || tool === 'scale') { const c = selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p }); return; }

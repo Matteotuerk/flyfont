@@ -1,6 +1,6 @@
-// Flyfont – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
+// Ductus – Bearbeitungsansicht: Textzeile mit Glyphen, aktive Glyphe als Umriss mit Punkten
 import { drawTTView } from './ttview.js';
-import { mirrorRTL, drawMarkCloud, drawCJKGrid } from './scripts.js';
+import { mirrorRTL, drawMarkCloud, drawCJKGrid, drawShoulder } from './scripts.js';
 import { withStrokes, hasStroke } from './monoline.js';
 import { colorStack } from './colorfont.js';
 import { drawGhostHints } from './hinting.js';
@@ -10,7 +10,7 @@ import { zonesOf } from './glyphsio.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
-import { evalMetric } from './metrics.js';
+import { evalMetric, shownKey } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
 import { drawPartsOverlay } from './parts.js';
@@ -19,6 +19,7 @@ import { gridStep, nameAt, PH } from './textline.js';
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
 const runHooks = (a, ...x) => { for (const f of a) try { f(...x); } catch (e) { console.error(e); } };
 import { drawMarkPreview } from './anchors.js';
+import { drawPathExtras } from './patherrors.js';
 
 let cv, ctx, wrap, dpr = 1, W = 0, H = 0;
 const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: null, caretOn: true, slash: null };
@@ -190,7 +191,7 @@ function drawStem(act) {
   ctx.strokeStyle = '#1a9e75'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   for (const q of [a, b]) { ctx.beginPath(); ctx.arc(q[0], q[1], 2.5, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
   const M = (P().masters || []).find((x) => x.name === app.master) || {}; const dims = Object.values(M.dims || {}); const w = Math.round(r.n.w);
-  const hitDim = dims.some((d) => Math.abs(d - w) <= 1); // matches a Dimensions value → highlighted (Flyfont addition)
+  const hitDim = dims.some((d) => Math.abs(d - w) <= 1); // matches a Dimensions value → highlighted (Ductus addition)
   const tx = String(w) + (hitDim ? ' ✓' : ''); ctx.font = '600 12px ' + UI_FONT; const tw = ctx.measureText(tx).width + 10; const mx = (a[0] + b[0]) / 2 + 8, my = (a[1] + b[1]) / 2 - 22;
   ctx.fillStyle = hitDim ? '#d9f2e8' : '#dde8fa'; ctx.fillRect(mx, my, tw, 18); ctx.fillStyle = hitDim ? '#1a6a45' : '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(tx, mx + 5, my + 9);
 }
@@ -256,7 +257,7 @@ function drawActive(it, T) {
   });
   if (!app.bgEdit) { drawPartsOverlay(ctx, it.name, L, T); drawMarkPreview(ctx, L, T); }
   if (!app.bgEdit) drawMarkCloud(ctx, it.name, T, tracePath);
-  drawCJKGrid(ctx, LF.width, T);
+  drawCJKGrid(ctx, LF.width, T); drawShoulder(ctx, LF.width, T);
   if (!app.bgEdit) drawTTView(ctx, it.name, LF.width, T);
   // Pfade
   const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
@@ -282,6 +283,7 @@ function drawActive(it, T) {
     if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
     else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
   if (app.settings.showBBox) { const bb = pathsBounds(app.font.flatPaths(it.name, itemKey(it))); if (bb) { const a1 = T([bb.xMin, bb.yMax]), b1 = T([bb.xMax, bb.yMin]); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#9b51e0'; ctx.strokeRect(a1[0] + 0.5, a1[1] + 0.5, b1[0] - a1[0], b1[1] - a1[1]); ctx.setLineDash([]); } }
+  if (!app.bgEdit) drawPathExtras(ctx, L, T); // Krümmungskamm, Pfadfehler (patherrors.js)
   // Griffe
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
@@ -389,7 +391,7 @@ function placeMetricBox(act, preview) {
   box.style.width = Math.max(190, x1 - x0) + 'px';
   const b = app.font.bounds(act.name, app.master); const g = app.font.glyph(act.name);
   const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : fmt(val); el.classList.toggle('key', !!key); el.title = key ? 'Metrics key ' + key : ''; };
-  set('mb_lsb', b ? b.xMin : null, g.keys.lsb); set('mb_width', L.width, g.keys.width); set('mb_rsb', b ? L.width - b.xMax : null, g.keys.rsb);
+  const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
 export const fmt = (v) => String(Math.round(v * 10) / 10);
@@ -400,7 +402,8 @@ export function setMetric(k, raw) {
     const g = app.font.glyph(name);
     const r = evalMetric(app.font, name, app.master, k, val);
     if (r == null || isNaN(r.value)) { toast('“' + val + '” is not a valid value. Examples: 50, +10, =n, =|o, =n+5', 'warn'); return; }
-    if (r.key) g.keys[k] = r.key; else delete g.keys[k];
+    if (r.layer) L.keys = { ...(L.keys || {}), [k]: r.key }; // ==n: nur dieser Master
+    else { if (r.key) g.keys[k] = r.key; else delete g.keys[k]; if (L.keys) { delete L.keys[k]; if (!Object.keys(L.keys).length) delete L.keys; } }
     applyMetricValue(app.font, name, app.master, k, r.value);
   });
 }

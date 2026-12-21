@@ -1,10 +1,11 @@
-// Flyfont – TrueType-Autohinting mit dem externen Programm ttfautohint (GPL, darum nicht eingebaut:
+// Ductus – TrueType-Autohinting mit dem externen Programm ttfautohint (GPL, darum nicht eingebaut:
 // die Windows-App ruft das separat installierte Programm auf). Window › TrueType Autohint… stellt es ein,
 // der Export (TTF und Webfont) hintet dann jede statische TrueType-Datei damit.
 import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { exportFonts } from './io.js';
 import { makeWOFF } from '../engine/fontbuilder.js';
 import { dialog } from './main.js';
+import { sbixPostExport } from './sbix.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -48,17 +49,18 @@ export function buildOptions(v, rest) {
   if (rest && rest.trim()) out.push(rest.trim()); return out.join(' ');
 }
 
-export async function ttfaVersion(exe) { const inv = invoke(); if (!inv) throw new Error('Only in the Flyfont Windows app.'); return inv('ttfautohint_version', { exe: exe || null }); }
+export async function ttfaVersion(exe) { const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.'); return inv('ttfautohint_version', { exe: exe || null }); }
 export async function ttfaRun(bytes, opts) {
-  const inv = invoke(); if (!inv) throw new Error('Only in the Flyfont Windows app.');
+  const inv = invoke(); if (!inv) throw new Error('Only in the Ductus Windows app.');
   const out = await inv('ttfautohint_run', { exe: (app.settings.ttfa || {}).exe || null, args: splitArgs(opts || ''), font: Array.from(bytes) });
   return out instanceof Uint8Array ? out : new Uint8Array(out);
 }
 
 // Nach dem Export: statische TrueType-Dateien (auch WOFF) hinten
-export async function postExport(res, opts) {
+export async function postExport(res, opts) { return sbixPostExport(await ttfaPost(res, opts), opts); }
+async function ttfaPost(res, opts) {
   const p = app.font.project; if (!p.ttfAutohint || opts.autohint === false || opts.variable || !(opts.ttf || opts.woff)) return res;
-  if (!ttfaAvailable()) { (res.warnings = res.warnings || []).push('TrueType autohinting needs the Flyfont Windows app with ttfautohint installed; files were exported without it.'); return res; }
+  if (!ttfaAvailable()) { (res.warnings = res.warnings || []).push('TrueType autohinting needs the Ductus Windows app with ttfautohint installed; files were exported without it.'); return res; }
   let ttfs = res.files.filter((f) => /\.ttf$/i.test(f.name));
   if (opts.woff && !opts.ttf) { const r = exportFonts({ ...opts, woff: false, otf: false, ttf: true }); ttfs = r.files; }
   const hinted = new Map(); let n = 0;
@@ -70,12 +72,12 @@ export async function postExport(res, opts) {
 async function setupDlg() {
   const p = app.font.project; const st = app.settings.ttfa || {}; const { v, rest } = parseOptions(p.ttfAutohintOptions || ''); const avail = ttfaAvailable();
   const row = (f) => '<label>' + esc(f.lbl) + '</label><input id="ta_' + f.k + '"' + (f.num ? ' type="number"' : '') + ' value="' + esc(v[f.k] ?? f.def) + '">';
-  const body = (avail ? '' : '<p class="ocHint" style="margin-top:0">TrueType autohinting runs the separate program ttfautohint and works in the Flyfont Windows app. In the browser the settings are saved with the font only.</p>') +
+  const body = (avail ? '' : '<p class="ocHint" style="margin-top:0">TrueType autohinting runs the separate program ttfautohint and works in the Ductus Windows app. In the browser the settings are saved with the font only.</p>') +
     '<label class="ocChk"><input type="checkbox" id="taOn"' + (p.ttfAutohint ? ' checked' : '') + '> Autohint TrueType exports (TTF and webfonts) with ttfautohint</label>' +
     '<div class="ocGrid" style="margin-top:10px">' + FIELDS.map(row).join('') + '<span></span><div>' + FLAGS.map((g) => '<label class="ocChk"><input type="checkbox" id="ta_' + g.k + '"' + (v[g.k] ? ' checked' : '') + '> ' + esc(g.lbl) + '</label>').join('') + '</div>' +
     '<label>Other options</label><input id="taRest" value="' + esc(rest) + '" placeholder="for example --stem-width-mode=nnn">' +
-    '<label>Program</label><div style="display:flex;gap:6px"><input id="taExe" style="flex:1" value="' + esc(st.exe || '') + '" placeholder="ttfautohint.exe next to Flyfont, or in PATH"><button class="btn" id="taTest"' + (avail ? '' : ' disabled') + '>Test</button></div>' +
-    '<span></span><div class="ocHint" id="taMsg" style="margin:0">ttfautohint is free software (GPL) from freetype.org. Flyfont does not include it; install it separately.</div></div>';
+    '<label>Program</label><div style="display:flex;gap:6px"><input id="taExe" style="flex:1" value="' + esc(st.exe || '') + '" placeholder="ttfautohint.exe next to Ductus, or in PATH"><button class="btn" id="taTest"' + (avail ? '' : ' disabled') + '>Test</button></div>' +
+    '<span></span><div class="ocHint" id="taMsg" style="margin:0">ttfautohint is free software (GPL) from freetype.org. Ductus does not include it; install it separately.</div></div>';
   setTimeout(() => { const b = $('#taTest'); if (b) b.onclick = async () => { $('#taMsg').textContent = 'Testing …'; try { const ver = await ttfaVersion($('#taExe').value); $('#taMsg').textContent = 'Found: ' + (ver || 'ttfautohint'); } catch (e) { $('#taMsg').textContent = String(e.message || e); } }; }, 20);
   const r = await dialog('TrueType Autohint', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return;
   const nv = {}; for (const f of FIELDS) nv[f.k] = $('#ta_' + f.k).value.trim(); for (const g of FLAGS) nv[g.k] = $('#ta_' + g.k).checked;

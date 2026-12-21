@@ -1,5 +1,6 @@
-// Flyfont – Bedienung der Farbschriften: Palette „Color Layers“ (Seitenleiste) und Fenster „Color Palettes“
+// Ductus – Bedienung der Farbschriften: Palette „Color Layers“ (Seitenleiste) und Fenster „Color Palettes“
 // Farbebenen gehören zu einem Master (wie in Glyphs „Color Palette“-Ebenen). Reihenfolge = Stapel von unten nach oben.
+import { sbixSizes, setSbixSizes } from './sbix.js';
 import { app, curTab, activeGlyphName, editLayer, editFont, cmd, toast, changed, hooks } from './app.js';
 import { clone } from './model.js';
 import { dialog } from './main.js';
@@ -22,7 +23,7 @@ function colorPalette(pal) {
   const opts = (cur) => '<option value="*"' + (cur === '*' ? ' selected' : '') + '>* text color</option>' + (pals[0] || []).map((c, k) => '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' + k + ' · ' + c.hex + '</option>').join('');
   const rows = list.map((e, i) => {
     const k = kindOf(e); const col = k === 'color'; const idx = col ? colorIndexOf(e) : null;
-    return '<div class="layerRow clRow' + (si === i ? ' on' : '') + (e.editable ? '' : ' off') + '" data-cl="sel" data-i="' + i + '" title="' + (e.editable ? 'Click to edit this layer' : 'Kept as it is when saving (not editable in Flyfont yet)') + '">' +
+    return '<div class="layerRow clRow' + (si === i ? ' on' : '') + (e.editable ? '' : ' off') + '" data-cl="sel" data-i="' + i + '" title="' + (e.editable ? 'Click to edit this layer' : 'Kept as it is when saving (not editable in Ductus yet)') + '">' +
       (col ? swatch(idx, pals) : '<span class="clSw none"></span>') + '<span class="clN">' + esc(col ? 'Color ' + idx : k) + (e.name && !/^Color /.test(e.name) ? ' <em>' + esc(e.name) + '</em>' : '') + '</span>' +
       (col ? '<select data-cl="idx" data-i="' + i + '" title="Palette color">' + opts(idx) + '</select>' : '') +
       '<button data-cl="up" data-i="' + i + '" title="Move down in the stack">↓</button><button data-cl="del" data-i="' + i + '" title="Delete layer">×</button></div>';
@@ -41,7 +42,7 @@ function onEvent(e) {
   if (e.type !== 'click' || el.tagName === 'SELECT' || e.target.tagName === 'SELECT') return;
   const n = activeGlyphName(); const FL = masterLayer(); if (!FL) return;
   if (k === 'master') { app.subLayer = null; app.sel.clear(); changed('layer'); return; }
-  if (k === 'sel') { const S = FL.assoc && FL.assoc[i]; if (!S || !S.editable) return toast('This layer is kept as it is when saving. Flyfont cannot edit it yet.', 'info'); app.subLayer = { name: n, master: app.master, i }; app.sel.clear(); changed('layer'); return; }
+  if (k === 'sel') { const S = FL.assoc && FL.assoc[i]; if (!S || !S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info'); app.subLayer = { name: n, master: app.master, i }; app.sel.clear(); changed('layer'); return; }
   if (k === 'del') { e.stopPropagation(); editMaster('Delete Layer', (L) => { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; }); app.subLayer = null; changed('layer'); return; }
   if (k === 'up') { e.stopPropagation(); if (i <= 0) return; editMaster('Layer Order', (L) => { const a = L.assoc; [a[i - 1], a[i]] = [a[i], a[i - 1]]; }); if (subIdx() === i) app.subLayer.i = i - 1; changed('layer'); return; }
   if (k === 'add') { const pals = getPalettes(app.font.project); const used = new Set(colorLayers(FL).map(colorIndexOf)); let idx = 0; const n0 = (pals[0] || []).length; while (idx < n0 && used.has(idx)) idx++; if (!n0) idx = 0;
@@ -61,7 +62,8 @@ async function paletteDialog() {
   };
   const body = '<p class="ocHint" style="margin-top:0">Every palette has the same number of colors. Color layers use the color number; other palettes are alternatives (for example dark mode).</p><div id="cpBox" class="cpBox"></div>' +
     '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cpAddC">+ Color</button><button class="btn" id="cpDelC">− Last Color</button><button class="btn" id="cpAddP">+ Palette</button></div>' +
-    '<label class="ocChk" style="margin-top:12px"><input type="checkbox" id="cpSvg"' + (app.font.project.svgTable ? ' checked' : '') + '> Also export an SVG table (same color layers, for apps without COLR)</label>';
+    '<label class="ocChk" style="margin-top:12px"><input type="checkbox" id="cpSvg"' + (app.font.project.svgTable ? ' checked' : '') + '> Also export an SVG table (same color layers, for apps without COLR)</label>' +
+    '<label class="ocChk" style="margin-top:6px;display:flex;gap:6px;align-items:center">sbix bitmap sizes (px) <input id="cpSbix" style="width:140px" value="' + sbixSizes(app.font.project).join(' ') + '" placeholder="e.g. 32 64 160"></label><p class="ocHint" style="margin:2px 0 0">Glyph images (Glyph › Add Image…) go into an Apple sbix table at these sizes. Empty = no sbix.</p>';
   setTimeout(() => {
     render();
     $('#cpBox').oninput = (e) => { const t = e.target; const pi = +t.dataset.p, k = +t.dataset.k; const P = pals[pi]; while (P.length <= k) P.push({ ...(P[P.length - 1] || { hex: '#000000', a: 1 }) }); if (t.dataset.cp === 'c') P[k].hex = t.value; if (t.dataset.cp === 'a') P[k].a = Math.max(0, Math.min(100, +t.value || 0)) / 100; };
@@ -70,9 +72,9 @@ async function paletteDialog() {
     $('#cpDelC').onclick = () => { for (const P of pals) if (P.length > 1) P.pop(); render(); };
     $('#cpAddP').onclick = () => { pals.push(clone(pals[0])); render(); };
   }, 20);
-  const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; const svgT = !!($('#cpSvg') && $('#cpSvg').checked);
+  const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; const svgT = !!($('#cpSvg') && $('#cpSvg').checked); const sbx = ($('#cpSbix') ? $('#cpSbix').value : '').split(/[\s,;]+/).map(Number).filter((x) => x >= 8 && x <= 512);
   const n = Math.max(...pals.map((P) => P.length)); pals = pals.map((P) => Array.from({ length: n }, (_, k) => P[k] || P[P.length - 1]));
-  editFont('Color Palettes', (f) => { setPalettes(f.project, pals); if (svgT) f.project.svgTable = true; else delete f.project.svgTable; }); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
+  editFont('Color Palettes', (f) => { setPalettes(f.project, pals); if (svgT) f.project.svgTable = true; else delete f.project.svgTable; setSbixSizes(f.project, sbx); }); toast(pals.length + ' palette(s) with ' + n + ' color(s) saved. Export makes a COLR/CPAL color font.', 'ok', 3000);
 }
 
 let init = false;

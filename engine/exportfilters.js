@@ -1,4 +1,4 @@
-// Flyfont – Filter als Export-Parameter (wie die Glyphs-Parameter „Filter“ und „PreFilter“ in Schrift oder Instanz):
+// Ductus – Filter als Export-Parameter (wie die Glyphs-Parameter „Filter“ und „PreFilter“ in Schrift oder Instanz):
 // „RoundCorner;30;1“, „RoundCornerInverted;20“, „Roughenizer;20;6;6;0“, „OffsetCurve;10;10;0;0.5“,
 // „HatchOutlineFilter;0;0;10;45;30“, „Extrude;40;-35“, „RoundedFont;20“, jeweils optional mit „include:a,b“ / „exclude:c,d“.
 // PreFilter läuft vor dem Entfernen der Überlappungen, Filter danach. Wirkt auf die interpolierten Exportglyphen.
@@ -45,5 +45,5 @@ export function applyExportFilters(glyphs, list, warnings) {
   if (!list.length) return; const unknown = new Set();
   for (const g of glyphs) { if (!g.contours || !g.contours.length) continue;
     for (const f of list) { if (!applies(f, g.name)) continue; try { const r = runFilter(f, g.contours); if (r == null) { unknown.add(f.name); continue; } g.contours = r; } catch (e) { warnings.push('Filter ' + f.name + ' (' + g.name + '): ' + e.message); } } }
-  for (const n of unknown) warnings.push('Filter „' + n + '“ is not supported in Flyfont exports and was skipped.');
+  for (const n of unknown) warnings.push('Filter „' + n + '“ is not supported in Ductus exports and was skipped.');
 }

@@ -1,4 +1,4 @@
-/* Flyfont – Ebenen-Palette, Bauteile, Smart Components, Variable-Vorschau (Strang Bauteile/Master) */
+/* Ductus – Ebenen-Palette, Bauteile, Smart Components, Variable-Vorschau (Strang Bauteile/Master) */
 .lyList { display: flex; flex-direction: column; gap: 1px; }
 .layerRow.lyMaster .lyN { font-weight: 600; }
 .layerRow.lySub { padding-left: 22px; font-size: 12px; }

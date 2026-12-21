@@ -1,7 +1,7 @@
 [package]
-name = "flyfont"
+name = "ductus"
 version = "0.1.0"
-description = "Flyfont – Schriftgestaltung"
+description = "Ductus – Schriftgestaltung"
 edition = "2021"
 
 [build-dependencies]

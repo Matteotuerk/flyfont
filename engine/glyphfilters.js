@@ -1,6 +1,6 @@
 // Filter für Glyphen-Ebenen (Menü „Filter“): Round Corners, Roughen, Hatch Outline, Extrude, Rounded Font, Shape Order,
 // dazu Pfad-Befehle Harmonize und Cursivy. Reine Geometrie, ohne Oberfläche.
-// Pfadform wie in Flyfont: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] } (absolute Koordinaten)
+// Pfadform wie in Ductus: { closed, pts: [{ a:[x,y], l:[x,y], r:[x,y], smooth }] } (absolute Koordinaten)
 import { removeOverlap, intersectContours, subtractContours, uniteContours } from './overlap.js';
 import { strokeContour } from './stroke.js';
 

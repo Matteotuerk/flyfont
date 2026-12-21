@@ -1,4 +1,4 @@
-// Flyfont – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
+// Ductus – Oberfläche: Menüs, Werkzeuge, Reiter, Tastenkürzel, Info-Feld, Seitenleiste, Dialoge
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue } from './model.js';
 import { buildComposite } from './composite.js';
@@ -8,7 +8,7 @@ import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
-import { evalMetric } from './metrics.js';
+import { evalMetric, shownKey, keyFor } from './metrics.js';
 import * as GW from '../engine/fontbuilder.js';
 import { openFontInfo } from './fontinfo.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
@@ -28,6 +28,8 @@ import { initParts, partsPaletteHTML, registerPartCommands } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
 import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
+import { initPathErrors } from './patherrors.js';
+import { initTransformMetrics } from './transformmetrics.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar } from './vfpreview.js';
@@ -219,19 +221,19 @@ function renderInfo() {
   const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
   const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
-  const mv = (k, val) => (g.keys[k] ? g.keys[k] : val);
-  const sub2 = (k, val) => (g.keys[k] && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
+  const mv = (k, val) => shownKey(app.font, name, app.master, k) || val;
+  const sub2 = (k, val) => (shownKey(app.font, name, app.master, k) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
   let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
-    '<span class="ib-mx"><input id="ib_lsb" class="' + (g.keys.lsb ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
+    '<span class="ib-mx"><input id="ib_lsb" class="' + (shownKey(app.font, name, app.master, 'lsb') ? 'key' : '') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
-    '<span class="ib-mx"><input id="ib_rsb" class="' + (g.keys.rsb ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
+    '<span class="ib-mx"><input id="ib_rsb" class="' + (shownKey(app.font, name, app.master, 'rsb') ? 'key' : '') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
     '<input id="ib_kr" class="ib-k" value="' + (kR == null ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    '<span class="ib-mx wide"><input id="ib_width" class="' + (g.keys.width ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
+    '<span class="ib-mx wide"><input id="ib_width" class="' + (shownKey(app.font, name, app.master, 'width') ? 'key' : '') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = '';
@@ -352,7 +354,7 @@ function renderSidebar() {
   const L = g && (activeLayer() || app.font.layer(name, app.master));
   const anchors = (L && L.anchors.length ? L.anchors.map((a, k) => '<div class="layerRow' + (app.sel.has('a:' + k) ? ' on' : '') + '" data-anchor="' + k + '"><span class="dot" style="background:#e0573b"></span><span>' + esc(a.name) + '</span><span class="k">' + fmt(a.x) + ', ' + fmt(a.y) + '</span></div>').join('') : '<div class="muted" style="padding:2px 0 6px">No anchors.</div>') +
     '<div class="prow"><button class="pbtn" data-cmd="addAnchor">Add…</button><button class="pbtn" data-cmd="autoAnchors" title="Set typical anchors (top, bottom …)">Automatic</button></div>';
-  // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Flyfont addition)
+  // Dimensions: stem widths of the current master (like Glyphs), with an on-demand Measure button (Ductus addition)
   const M = app.font.project.masters.find((x) => x.name === app.master) || {}; const dm = M.dims || {};
   const DIM_TIP = { HV: 'H: vertical stem', HH: 'H: crossbar', OV: 'O: thickest vertical part (sides)', OH: 'O: horizontal part (top/bottom)', nV: 'n: vertical stem', nd: 'Diagonal stem (v, w)', oV: 'o: sides', oH: 'o: top/bottom', tH: 't: crossbar' };
   // like Glyphs: large light letters “HO / no t”, the values sit right on the stems they describe
@@ -680,6 +682,7 @@ export function renameGlyph(oldN, newN) {
     const B = "[\\s\\[\\]()',;]"; const re = new RegExp('(^|' + B + ')' + oldN.replace(/[.\-]/g, '\\$&') + '(?=' + B + '|$)', 'g');
     if (f.project.features) f.project.features = f.project.features.replace(re, (m, a) => { nFea++; return a + newN; });
     for (const x of f.glyphs) for (const k of ['lsb', 'rsb', 'width']) if (x.keys[k]) x.keys[k] = x.keys[k].replace(new RegExp('^(=\\|?)' + oldN.replace(/[.\-]/g, '\\$&') + '\\b'), '$1' + newN);
+    for (const x of f.glyphs) for (const m in x.layers) { const LK = x.layers[m].keys; if (LK) for (const k in LK) LK[k] = LK[k].replace(new RegExp('^(=\\|?)' + oldN.replace(/[.\-]/g, '\\$&') + '\\b'), '$1' + newN); } // Ebenen-Schlüssel (==n)
     f.reindex();
   });
   for (const t of app.tabs) if (t.text) t.text = t.text.map((n) => (n === oldN ? newN : n));
@@ -755,7 +758,7 @@ function realignComponents(onlyUsersOf) {
 function findAnchorInComps(L, name) { for (const c of L.components) { const A = app.font.layer(c.ref, app.master); const a = A && A.anchors.find((x) => x.name === name); if (a) return { x: a.x + (+c.x || 0), y: a.y + (+c.y || 0) }; } return null; }
 function updateMetrics(all) {
   const names = all ? app.font.glyphs.map((g) => g.name) : [activeGlyphName()].filter(Boolean); let n = 0;
-  editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) if (g.keys[k]) { const r = evalMetric(f, nm, m, k, g.keys[k]); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
+  editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
   toast(n ? n + ' value(s) updated from metrics keys.' : 'No metrics keys found (e.g. =n in the LSB field).', n ? 'ok' : 'info');
 }
 async function newFontDlg() {
@@ -782,7 +785,7 @@ function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.maste
 
 // =============== Commands ===============
 // Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
-const SOON = 'Coming in a later Flyfont version.';
+const SOON = 'Coming in a later Ductus version.';
 function todo(id, menu, label, keys) { return cmd(id, menu, label, keys || '', () => toast(SOON, 'info', 2000), { todo: true, enabled: () => false, disabledMsg: SOON }); }
 function toggle(id, menu, label, keys, key, after, opts = {}) { return cmd(id, menu, label, keys, () => { app.settings[key] = !app.settings[key]; saveSettings(); if (after) after(); changed('view'); }, { checked: () => !!app.settings[key], ...opts }); }
 function registerCommands() {
@@ -885,7 +888,7 @@ function registerCommands() {
   cmd('setStart', 'Path', 'Set Start Point', 'Ctrl+Alt+S', setStart, { enabled: S });
   cmd('connectNodes', 'Path', 'Connect Nodes', '', connectNodes, { enabled: () => S() && openEnds().length === 2 });
   cmd('closePaths', 'Path', 'Close Open Paths', '', closePaths, { enabled: () => E() && activeLayer().paths.some((P) => !P.closed) });
-  // Flyfont-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
+  // Ductus-Ergänzung (juju): offenen Pfad glatt schließen – Endgriffe gespiegelt (gleicher Winkel, gleiche Länge wie auf der anderen Seite)
   const openTargets = (L) => { const sel = new Set(selNodes().map(([ci]) => ci)); const all = L.paths.map((P, ci) => ci).filter((ci) => !L.paths[ci].closed && L.paths[ci].pts.length > 1); const s2 = all.filter((ci) => sel.has(ci)); return s2.length ? s2 : all; };
   cmd('closePathSmooth', 'Path', 'Close Path Smoothly', '', () => editLayer('Close Path', (L) => { for (const ci of openTargets(L)) { const P = L.paths[ci]; const F = P.pts[0], Ln = P.pts[P.pts.length - 1];
       if (len(sub(F.a, Ln.a)) < 0.5) { F.l = Ln.l.slice(); P.pts.pop(); P.closed = true; F.smooth = !same(F.l, F.a) && !same(F.r, F.a); continue; }
@@ -1003,11 +1006,11 @@ function registerCommands() {
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
-  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters'],
-  Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll'],
+  Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
+  Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables'],
   Path: ['reverse', 'correctDirection', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate'],
-  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView'],
+  View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodeLabels', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'shapeOrder', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', '-', 'showPathErrors'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
   Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint'],
   Help: ['shortcuts', 'palette2'],
@@ -1242,8 +1245,16 @@ function onKey(e) {
 }
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
 function tabNode(d) {
-  const L = activeLayer(); if (!L) return; const all = []; L.paths.forEach((P, ci) => P.pts.forEach((_, i) => all.push('n:' + ci + ':' + i))); if (!all.length) return;
-  const cur = [...app.sel].find((k) => k[0] === 'n'); let i = cur ? all.indexOf(cur) : -1; i = (i + d + all.length) % all.length; app.sel = new Set([all[i]]); changed('sel');
+  // wie Glyphs: Punkte und Griffe in Pfadreihenfolge (auch Null-Griffe an Kurven), Umschalt+Tab rückwärts
+  const L = activeLayer(); if (!L) return; const all = []; const eq = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
+  L.paths.forEach((P, ci) => { const n = P.pts.length; P.pts.forEach((q, i) => { const pv = P.pts[(i - 1 + n) % n], nx = P.pts[(i + 1) % n];
+    const inCurve = (P.closed || i > 0) && (!eq(pv.r, pv.a) || !eq(q.l, q.a)), outCurve = (P.closed || i < n - 1) && (!eq(q.r, q.a) || !eq(nx.l, nx.a));
+    if (inCurve) all.push('h:' + ci + ':' + i + ':l'); all.push('n:' + ci + ':' + i); if (outCurve) all.push('h:' + ci + ':' + i + ':r'); }); });
+  if (!all.length) return;
+  // Reihenfolge: Punkt, sein rechter Griff, dann linker Griff des nächsten Punkts, nächster Punkt …
+  const order = []; for (const k of all) { if (k.endsWith(':l')) continue; order.push(k); } const res = []; for (const k of order) { res.push(k); if (k.endsWith(':r')) { const [, ci, i] = k.split(':'); const P = L.paths[+ci]; const j = (+i + 1) % P.pts.length; const lk = 'h:' + ci + ':' + j + ':l'; if (all.includes(lk) && (P.closed || j > 0)) res.push(lk); } }
+  for (const k of all) if (!res.includes(k)) res.push(k);
+  const cur = [...app.sel].find((k) => k[0] === 'n' || k[0] === 'h'); let i = cur ? res.indexOf(cur) : -1; i = (i + d + res.length) % res.length; app.sel = new Set([res[i]]); changed('sel');
 }
 function palKey(e) {
   const lis = [...document.querySelectorAll('#palList li[data-run]')];
@@ -1256,7 +1267,7 @@ function palKey(e) {
 async function showWelcome() {
   const auto = await getAutosave(); const w = $('#welcome');
   const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
-  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M5 20 L11 4 h3 l-5 13 h7 l-1 3 z" fill="currentColor"/><circle cx="18" cy="6" r="2.2" fill="currentColor"/></svg>Flyfont</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
+  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
     (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' automatisch gesichert</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
@@ -1279,7 +1290,7 @@ function tips() {
 
 // =============== Status ===============
 function renderStatus() {
-  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Flyfont';
+  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
   const n = activeGlyphName(); const L = activeLayer();
   $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
@@ -1346,7 +1357,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }

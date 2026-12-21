@@ -1,4 +1,4 @@
-// Flyfont – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
+// Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
 import { app, toast, editLayer, activeLayer, changed } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
@@ -10,7 +10,7 @@ export const FONT_EXT = /\.(otf|ttf|woff)$/i;
 
 // ================= OTF / TTF / WOFF =================
 const P2 = (p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
-// opentype.js-Pfad -> Flyfont-Pfade (Quadratisch wird kubisch)
+// opentype.js-Pfad -> Ductus-Pfade (Quadratisch wird kubisch)
 export function commandsToPaths(cmds) {
   const out = []; let cur = null, last = null;
   const close = () => { if (!cur) return; const pts = cur.pts; if (pts.length > 1) { const a = pts[0], z = pts[pts.length - 1]; if (Math.abs(a.a[0] - z.a[0]) < 0.01 && Math.abs(a.a[1] - z.a[1]) < 0.01) { a.l = z.l; pts.pop(); } } if (pts.length) out.push(cur); cur = null; };
@@ -140,7 +140,7 @@ export async function openFile(file, handle) {
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai)$/.test(n)) { await importOutlinesFile(file); return; }
-    toast('Flyfont cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
+    toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label) {
@@ -211,7 +211,7 @@ export function parsePathData(d) {
   }
   return out;
 }
-// Konturen (mit Matrix) -> Flyfont-Pfade
+// Konturen (mit Matrix) -> Ductus-Pfade
 function contoursToPaths(list, m) {
   const out = [];
   for (const c of list) {

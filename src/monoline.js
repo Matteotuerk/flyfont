@@ -1,4 +1,4 @@
-// Flyfont – Konturen an Pfaden (Monoline / Strokes wie in Glyphs 3)
+// Ductus – Konturen an Pfaden (Monoline / Strokes wie in Glyphs 3)
 // Ein Pfad (offen oder geschlossen) bekommt Strich-Attribute: P.attr = { strokeWidth, strokeHeight, strokePos, lineCapStart, lineCapEnd, fill }
 // (Werte im Glyphs-3-Format: strokePos 0 = rechts/außen, 0,5 = Mitte, 1 = links/innen). Die Fläche wird live berechnet:
 // Anzeige, Maße und Export nutzen die ausgedehnte Kontur, bearbeitet wird weiter der Mittelpfad.
@@ -7,7 +7,7 @@ import { removeOverlap, subtractContours } from '../engine/overlap.js';
 
 export const STROKE_KEYS = ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill'];
 export const hasStroke = (P) => !!(P && P.attr && +P.attr.strokeWidth > 0);
-// nur Strich-Attribute? (andere Attribute wie Farben/Masken behandelt Flyfont noch nicht selbst)
+// nur Strich-Attribute? (andere Attribute wie Farben/Masken behandelt Ductus noch nicht selbst)
 export const onlyStrokeAttr = (attr) => !attr || Object.keys(attr).every((k) => STROKE_KEYS.includes(k) || k === 'mask');
 export const isMask = (P) => !!(P && P.attr && +P.attr.mask === 1);
 

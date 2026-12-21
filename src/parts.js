@@ -1,4 +1,4 @@
-// Flyfont – Bauteile: Corner Components (_corner.*), Cap Components (_cap.*), Segment Components (_segment.*) und Brushes (_brush.*)
+// Ductus – Bauteile: Corner Components (_corner.*), Cap Components (_cap.*), Segment Components (_segment.*) und Brushes (_brush.*)
 // Die Bauteile hängen an Punkten der Pfade (L.parts: { type, name, at:[Pfad, Punkt], to?, raw:{options, scale …} }).
 // Die Engine rechnet die Formen (wie beim .glyphs-Import); hier: Anwenden fürs Zeichnen/Exportieren, Bedienung, Palette.
 import { app, changed, onChange, activeGlyphName, activeLayer, activeKey, editLayer, editFont, recordLayers, toast, cmd, hooks, curTab } from './app.js';
@@ -18,7 +18,7 @@ export function partGlyphs(type) { const pre = PART_PREFIX[type]; return app.fon
 // Auswahl-Dialog mit Suche (wie Glyphs: Liste der passenden Teil-Glyphen); bietet an, ein neues Bauteil anzulegen
 async function pickPart(type) {
   const list = partGlyphs(type);
-  const body = '<p class="dlgHint">' + (list.length ? 'Choose the ' + LABEL[type].toLowerCase() + '. The glyph names start with “' + PART_PREFIX[type] + '”.' : 'There is no glyph starting with “' + PART_PREFIX[type] + '” yet. Flyfont can create one with a simple starting shape that you then redraw.') + '</p>' +
+  const body = '<p class="dlgHint">' + (list.length ? 'Choose the ' + LABEL[type].toLowerCase() + '. The glyph names start with “' + PART_PREFIX[type] + '”.' : 'There is no glyph starting with “' + PART_PREFIX[type] + '” yet. Ductus can create one with a simple starting shape that you then redraw.') + '</p>' +
     (list.length ? '<input id="ppSearch" type="text" placeholder="Search" spellcheck="false"><div class="dlgList" id="ppList">' + list.map((n, i) => '<button data-pp="' + esc(n) + '" class="' + (i === 0 ? 'on' : '') + '">' + esc(n) + '</button>').join('') + '</div>' : '') +
     '<label class="dlgRow"><span>New part named</span><input id="ppNew" value="' + esc(PART_PREFIX[type] + (type === 'corner' ? 'serif' : type === 'cap' ? 'round' : type === 'segment' ? 'wave' : 'calligraphic')) + '"></label>';
   let chosen = list[0] || null;
