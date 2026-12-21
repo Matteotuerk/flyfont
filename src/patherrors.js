@@ -5,6 +5,7 @@ import { refresh as refreshFontView } from './fontview.js';
 import { drawAngled } from './angledhandles.js';
 import { drawSmartHandles } from './smarthandles.js';
 import { drawCompSnap } from './compview.js';
+import { drawShapeDrag } from './compat.js';
 
 const EPS = 0.01;
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -53,7 +54,7 @@ const isEdit = () => { const t = curTab(); return t && t.type !== 'font'; };
 // Zeichnen im aktiven Glyph: rote Markierungen mit kurzer Erklärung, Krümmungskamm
 export function drawPathExtras(ctx, L, T) {
   if (app.settings.showCurvature) drawCurvature(ctx, L, T);
-  drawAngled(ctx, L, T); drawSmartHandles(ctx, L, T); drawCompSnap(ctx, T);
+  drawAngled(ctx, L, T); drawSmartHandles(ctx, L, T); drawCompSnap(ctx, T); drawShapeDrag(ctx, L, T);
   if (!app.settings.showPathErrors) return;
   const errs = pathErrors(L); if (!errs.length) return;
   ctx.save(); ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
