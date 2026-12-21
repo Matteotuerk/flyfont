@@ -1,5 +1,6 @@
 // Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
-import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast } from './app.js';
+import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
+import { dialog } from './main.js';
 import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 
@@ -9,6 +10,16 @@ import { gridStep } from './textline.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
 
 let D = null; // current drag
+/* Primitives: einmal klicken öffnet die Maßeingabe (wie Glyphs); die Form beginnt unten links am Klickpunkt */
+async function shapeDialog(at) {
+  const oval = app.settings.shapeKind === 'oval'; const last = app.settings.shapeSize || [100, 100];
+  const r = await dialog(oval ? 'Oval' : 'Rectangle', '<div class="ocGrid"><label>Width</label><input type="number" id="shW" value="' + last[0] + '"><label>Height</label><input type="number" id="shH" value="' + last[1] + '"></div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const w = +document.getElementById('shW').value, h = +document.getElementById('shH').value; if (!(w > 0) || !(h > 0)) return;
+  app.settings.shapeSize = [w, h]; saveSettings();
+  const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const L = activeLayer(); if (!L) return;
+  L.paths.push(shapePath(at, [at[0] + w, at[1] + h], oval)); app.sel.clear(); L.paths[L.paths.length - 1].pts.forEach((_, i) => app.sel.add('n:' + (L.paths.length - 1) + ':' + i));
+  recordLayer(oval ? 'Oval' : 'Rectangle', name, app.master, before); changed('layer');
+}
 
 // ---------- shared helpers ----------
 function selNodeSet() { const s = new Set(); for (const k of app.sel) { const a = k.split(':'); if (a[0] === 'n') s.add(a[1] + ':' + a[2]); } return s; }
@@ -169,7 +180,7 @@ export function toolUp(e, p, scale) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.up(e, p);
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
-  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) L.paths.splice(D.ci, 1); commit(); return true; }
+  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } commit(); return true; }
   if (app.tool === 'rotate' || app.tool === 'scale') { commit(); return true; }
   if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
   if (D.kind === 'measure') { D.keep = true; return true; }

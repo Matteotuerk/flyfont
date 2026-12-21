@@ -128,7 +128,7 @@ function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
   $('#viewBtns').innerHTML = isFont() ? b('i', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Glyph info (bottom left)', ICON.info) : isEdit() ? b('i', 'toggleInfo', app.settings.infoBox, 'Info panel', ICON.info) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Seitenleiste', ICON.side) : '';
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
-  $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
+  $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
 const keyOf = (id) => { const c = cmdById.get(id); return c ? c.keys.split(',')[0] : ''; };
 
@@ -1305,11 +1305,12 @@ async function showWelcome() {
   const auto = await getAutosave(); const w = $('#welcome');
   const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
   w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
-    (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' automatisch gesichert</span></button>' : '') +
+    (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' · autosaved</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
     '</div><div class="wcKeys"><div><span>Find command</span><kbd>Ctrl K</kbd></div><div><span>Select / Draw / Text</span><span><kbd>V</kbd> <kbd>P</kbd> <kbd>T</kbd></span></div><div><span>Preview (hold)</span><kbd>Space</kbd></div><div><span>Info panel</span><kbd>Ctrl Shift I</kbd></div><div><span>Open glyph</span><span>Double-click / <kbd>Enter</kbd></span></div><div><span>All shortcuts</span><kbd>F1</kbd></div></div>' +
-    '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p></div>';
+    '<p style="margin-top:18px;text-align:center"><a href="#" data-w="close" style="color:var(--mut)">Continue without a file</a></p><label class="chk" style="justify-content:center;margin-top:6px;font-size:12px;color:var(--mut)"><input type="checkbox" id="wcStartup"' + (app.settings.welcomeOnStart !== false ? ' checked' : '') + '> Show this window on startup</label></div>';
+  { const c = w.querySelector('#wcStartup'); if (c) c.onchange = () => { app.settings.welcomeOnStart = c.checked; saveSettings(); }; }
   w.hidden = false;
   w.onclick = async (e) => { const b = e.target.closest('[data-w]'); if (!b) return; e.preventDefault(); const a = b.dataset.w; hideWelcome(); if (a === 'restore') restoreAutosave(auto); if (a === 'new') newFontDlg(); if (a === 'open') openDialog(); };
 }
@@ -1363,6 +1364,11 @@ function bind() {
     const d = e.target.closest('.msDrop'); if (!d) return; e.stopPropagation(); const gA = activeGlyphName() && app.font.glyph(activeGlyphName());
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
+  { const g = $('#pvGrip'); let d = null; /* Vorschau-Leiste höher/niedriger ziehen, Text wächst mit (wie Glyphs) */
+    g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { y: e.clientY, h: $('#previewStrip').getBoundingClientRect().height }; g.classList.add('on'); });
+    g.addEventListener('pointermove', (e) => { if (!d) return; const h = Math.max(70, Math.min(520, Math.round(d.h - (e.clientY - d.y)))); $('#previewStrip').style.height = h + 'px'; app.settings.previewH = h; drawPreview(); });
+    g.addEventListener('pointerup', () => { if (!d) return; d = null; g.classList.remove('on'); saveSettings(); });
+    g.addEventListener('dblclick', () => { delete app.settings.previewH; $('#previewStrip').style.height = ''; saveSettings(); drawPreview(); }); }
   { const g = $('#sideGrip'); let d = null; // Seitenleiste breiter/schmaler ziehen, Breite wird gemerkt
     g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { x: e.clientX, w: $('#sidebar').getBoundingClientRect().width }; g.classList.add('on'); });
     g.addEventListener('pointermove', (e) => { if (!d) return; const w = Math.max(180, Math.min(520, Math.round(d.w - (e.clientX - d.x)))); $('#sidebar').style.width = w + 'px'; app.settings.sideW = w; });
@@ -1395,7 +1401,7 @@ function bind() {
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
   initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); onChange(() => updateCompatPanel());
-  app.master = app.font.masters[0]; showTab(0); startAutosave(); showWelcome();
+  app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands };
 }
 init();
