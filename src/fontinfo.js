@@ -153,7 +153,20 @@ function instancesPage(p) {
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + '</div></div>';
-  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + vfSection(p) + '</div></div>';
+  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + vfSection(p) + instPreview(L.length) + '</div></div>';
+}
+// Text sample of the selected instance (as in Glyphs, below the instance settings)
+let instTxt = 'AangE';
+function instPreview(n) { return n ? '<div class="instPrevWrap">' + sect('Preview') + '<div class="instPrev"><input id="instPrevTxt" value="' + esc(instTxt) + '" spellcheck="false" title="Sample text"><canvas id="instPrevCv" height="120"></canvas></div></div>' : ''; }
+async function drawInstPreview() {
+  const cv = root && root.querySelector('#instPrevCv'); if (!cv) return; const x = (P().instances || [])[selI]; if (!x) return;
+  const { glyphAt } = await import('./vfpreview.js'); const { masterLocs } = await import('./layers.js'); const { tracePath } = await import('./geom.js');
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = 120; cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const p = P(), upm = +p.unitsPerEm || 1000, sc = (H * 0.62) / upm, base = H * 0.78, locs = masterLocs(x); let px = 12;
+  ctx.fillStyle = '#1d2a44'; const path = new Path2D(); let bad = false;
+  for (const ch of instTxt) { const nm = app.font.glyphForChar(ch); const g = app.font.glyph(nm) ? glyphAt(nm, locs) : null; if (!g) { px += upm * 0.3 * sc; continue; } if (g.incompatible) bad = true;
+    const ox = px; for (const P2 of g.paths) tracePath(path, P2, (q) => [ox + q[0] * sc, base - q[1] * sc]); px += (g.width || 0) * sc; if (px > W) break; }
+  ctx.fill(path, 'nonzero'); cv.title = bad ? 'Some glyphs are not compatible between masters; the nearest master is shown' : '';
 }
 // Variable Font Settings (Exports +): one variable font file per setting, with its own name and custom parameters
 function vfSection(p) {
@@ -200,10 +213,11 @@ function render() {
   else if (page === 'other') body = otherPage(p);
   else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
-  root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
+  root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
   bind();
   if (page === 'features') { syncNums(); }
   if (cpPick === 'cp') cpListRender('');
+  if (page === 'instances') drawInstPreview();
 }
 function cpListRender(q, descOnly) {
   const el = root.querySelector('#cpList'); if (!el) return; const p = P(); const has = new Set(cpRows(p).map((r) => r.n)); const qq = q.toLowerCase();
@@ -281,6 +295,8 @@ function bind() {
   };
   root.oninput = (e) => { const t = e.target; const p = P();
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
+    if (t.id === 'instPrevTxt') { instTxt = t.value; drawInstPreview(); return; }
+    if (page === 'instances') setTimeout(drawInstPreview, 0);
     if (page === 'features' && featuresInput(t, p)) return;
     if (t.dataset.k) { const k = t.dataset.k; let v = t.type === 'checkbox' ? t.checked : t.value;
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
