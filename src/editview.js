@@ -10,7 +10,7 @@ import { zonesOf } from './glyphsio.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
-import { evalMetric } from './metrics.js';
+import { evalMetric, shownKey } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines } from './compat.js';
 import { drawPartsOverlay } from './parts.js';
@@ -391,7 +391,7 @@ function placeMetricBox(act, preview) {
   box.style.width = Math.max(190, x1 - x0) + 'px';
   const b = app.font.bounds(act.name, app.master); const g = app.font.glyph(act.name);
   const set = (id, val, key) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = val == null ? '' : fmt(val); el.classList.toggle('key', !!key); el.title = key ? 'Metrics key ' + key : ''; };
-  set('mb_lsb', b ? b.xMin : null, g.keys.lsb); set('mb_width', L.width, g.keys.width); set('mb_rsb', b ? L.width - b.xMax : null, g.keys.rsb);
+  const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
 export const fmt = (v) => String(Math.round(v * 10) / 10);
@@ -402,7 +402,8 @@ export function setMetric(k, raw) {
     const g = app.font.glyph(name);
     const r = evalMetric(app.font, name, app.master, k, val);
     if (r == null || isNaN(r.value)) { toast('“' + val + '” is not a valid value. Examples: 50, +10, =n, =|o, =n+5', 'warn'); return; }
-    if (r.key) g.keys[k] = r.key; else delete g.keys[k];
+    if (r.layer) L.keys = { ...(L.keys || {}), [k]: r.key }; // ==n: nur dieser Master
+    else { if (r.key) g.keys[k] = r.key; else delete g.keys[k]; if (L.keys) { delete L.keys[k]; if (!Object.keys(L.keys).length) delete L.keys; } }
     applyMetricValue(app.font, name, app.master, k, r.value);
   });
 }

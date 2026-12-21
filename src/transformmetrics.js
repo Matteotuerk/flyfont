@@ -1,0 +1,51 @@
+// Ductus – Glyph › Transform Metrics: LSB, RSB und Breite für mehrere Glyphen auf einmal setzen oder verändern
+import { app, editFont, toast, cmdById, cmd, curTab } from './app.js';
+import { applyMetricValue, shiftAll } from './editview.js';
+import { calc } from './metrics.js';
+import { dialog } from './main.js';
+
+const isFontTab = () => { const t = curTab(); return t && t.type === 'font'; };
+const targets = () => (isFontTab() ? [...app.fontSel] : (() => { const t = curTab(); const n = t && t.text ? t.text[t.active] : null; return n && n !== '\n' ? [n] : []; })());
+const num = (v) => { const s = String(v || '').trim().replace(',', '.'); if (!s) return null; const x = calc(s); return isNaN(x) ? NaN : x; };
+
+// o: { lsb, rsb, width (Zahlen oder null), relative, center, all }
+export function transformMetrics(names, o) {
+  const ms = o.all ? app.font.masters : [app.master]; let n = 0;
+  editFont('Transform Metrics', (f) => {
+    for (const nm of names) for (const m of ms) {
+      const L = f.layer(nm, m); if (!L) continue; const b = f.bounds(nm, m); const curL = b ? b.xMin : 0, curR = b ? L.width - b.xMax : 0, curW = L.width;
+      if (o.lsb != null) applyMetricValue(f, nm, m, 'lsb', o.relative ? curL + o.lsb : o.lsb);
+      if (o.rsb != null) { const b2 = f.bounds(nm, m); const L2 = f.layer(nm, m); applyMetricValue(f, nm, m, 'rsb', o.relative ? (b2 ? L2.width - b2.xMax : 0) + o.rsb : o.rsb); }
+      if (o.width != null && o.lsb == null && o.rsb == null) {
+        const w = Math.max(0, Math.round(o.relative ? curW + o.width : o.width));
+        if (o.center && b) { const ink = b.xMax - b.xMin; const nl = Math.round((w - ink) / 2); shiftAll(L, nl - b.xMin); }
+        L.width = w;
+      }
+      void curR; n++;
+    }
+  });
+  return n;
+}
+
+async function transformMetricsDlg() {
+  const names = targets(); if (!names.length) { toast('Select glyphs first.', 'info'); return; }
+  const st = Object.assign({ relative: true, center: true, all: false }, app.settings.transformMetrics || {});
+  const body = '<p class="dlgHint">' + (names.length === 1 ? '“' + names[0] + '”' : names.length + ' glyphs') + '. Empty fields stay as they are. Arithmetic like 10*2 is allowed.</p>' +
+    '<div class="dlgGrid"><label>LSB <input id="tmL" spellcheck="false"></label><label>RSB <input id="tmR" spellcheck="false"></label><label>Width <input id="tmW" spellcheck="false"></label></div>' +
+    '<label class="chk"><input type="checkbox" id="tmRel"' + (st.relative ? ' checked' : '') + '> Relative (add to the current values, e.g. -10)</label>' +
+    '<label class="chk"><input type="checkbox" id="tmCen"' + (st.center ? ' checked' : '') + '> Center the glyph when only the width changes</label>' +
+    '<label class="chk"><input type="checkbox" id="tmAll"' + (st.all ? ' checked' : '') + '> All masters</label>';
+  const r = await dialog('Transform Metrics', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const $ = (id) => document.getElementById(id);
+  const o = { lsb: num($('tmL').value), rsb: num($('tmR').value), width: num($('tmW').value), relative: $('tmRel').checked, center: $('tmCen').checked, all: $('tmAll').checked };
+  app.settings.transformMetrics = { relative: o.relative, center: o.center, all: o.all };
+  if ([o.lsb, o.rsb, o.width].some((x) => Number.isNaN(x))) { toast('Please enter numbers (e.g. 40, -10 or 10*2).', 'warn'); return; }
+  if (o.lsb == null && o.rsb == null && o.width == null) { toast('Nothing to change: all fields are empty.', 'info'); return; }
+  const n = transformMetrics(names, o);
+  toast('Metrics changed in ' + n + ' layer(s)' + (o.width != null && (o.lsb != null || o.rsb != null) ? ' (width ignored because LSB/RSB were set)' : '') + '.', 'ok');
+}
+
+export function initTransformMetrics() {
+  const en = () => targets().length > 0; const c = cmdById.get('transformMetrics');
+  if (c) { c.run = transformMetricsDlg; c.enabled = en; delete c.todo; delete c.disabledMsg; } else cmd('transformMetrics', 'Glyph', 'Transform Metrics', '', transformMetricsDlg, { enabled: en });
+}
