@@ -64,7 +64,7 @@ const CP = [
   { n: 'Variable Font File Name', d: 'File name used only for the variable font export.', t: 'str' },
   { n: 'Axis Mappings', d: 'Maps user values (what apps show on the slider) to design values of the masters (avar table). Edit with Axes › Mappings….', t: 'str', fx: 1 },
   { n: 'Disable Masters', d: 'Leaves these masters out of this variable font (smaller design space). Master names, comma separated.', t: 'str' },
-  { n: 'Feature for Feature Variations', d: 'Feature tag that carries alternate glyphs of bracket layers (default rvrn).', t: 'str' },
+  { n: 'Feature for Feature Variations', d: 'Feature tag that switches the alternate layers in the variable font (default rvrn). With e.g. ss01 and an alternate layer without limits “[]”, the alternate becomes a stylistic set.', t: 'str', fx: 1 },
   { n: 'Filter', d: 'Runs a filter on every glyph during export.', t: 'str' },
   { n: 'PreFilter', d: 'Runs a filter before overlaps are removed during export.', t: 'str' },
   { n: 'Remove Glyphs', d: 'Glyph names that are left out on export.', t: 'list' },

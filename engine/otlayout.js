@@ -645,12 +645,14 @@ export function buildLayout(compiled, gidOf, extraGPOS /* [{feature, type, subta
     let fvars = null;
     if (table === 'GSUB' && opts.featureVariations && opts.featureVariations.length) {
       if (!langSys.size) langSys.set(lsKey('DFLT', 'dflt'), { script: 'DFLT', lang: 'dflt', features: [] });
-      for (const ls of langSys.values()) addFeature('rvrn', [], ls.script, ls.lang);
-      const rv = features.findIndex((f) => f.key === 'rvrn|');
+      /* Ziel-Feature je Eintrag: „rvrn“ oder Parameter „Feature for Feature Variations“ (z. B. ss01). Gibt es das Feature schon,
+         behält der Ersatz dessen Lookups und hängt die Umschaltung an. */
+      const tagsFV = [...new Set(opts.featureVariations.map((r) => r.tag || 'rvrn'))];
+      for (const t of tagsFV) if (!features.some((f) => f.tag === t)) for (const ls of langSys.values()) addFeature(t, [], ls.script, ls.lang);
       fvars = opts.featureVariations.map((r) => {
         const m = new Map(); for (const [a, b] of r.subs) { const ga = G(a), gb = G(b); if (ga != null && gb != null && ga >= 0 && gb >= 0) m.set(ga, gb); }
-        binLookups.push({ type: 1, flag: 0, subtables: m.size ? [gsubSingle(m)] : [] });
-        return { conds: r.conds, subs: [{ featureIndex: rv, lookups: [binLookups.length - 1] }] };
+        binLookups.push({ type: 1, flag: 0, subtables: m.size ? [gsubSingle(m)] : [] }); const li = binLookups.length - 1; const t = r.tag || 'rvrn';
+        return { conds: r.conds, subs: features.map((f, fi) => [f, fi]).filter(([f]) => f.tag === t).map(([f, fi]) => ({ featureIndex: fi, lookups: [...new Set([...f.lookups, li])].sort((x, y) => x - y) })) };
       });
     }
     // Lookup-Indizes je Feature sortiert (OpenType wendet sie in Lookup-Reihenfolge an)
