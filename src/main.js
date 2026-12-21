@@ -250,6 +250,7 @@ export function dialog(title, bodyHTML, buttons, opts = {}) {
 }
 
 // =============== Info-Feld (wie ⓘ) ===============
+function zoomTxt(t) { return t && t.view ? Math.round(t.view.s * (app.font.project.unitsPerEm || 1000)) + ' pt' : ''; }
 function renderInfo() {
   const box = $('#infoBox'); if (box.hidden) return; const name = activeGlyphName(); const g = name && app.font.glyph(name);
   if (!g) { box.innerHTML = '<div class="muted" style="padding:4px">No active glyph. Double-click a glyph in the line or in the font overview.</div>'; return; }
@@ -264,7 +265,8 @@ function renderInfo() {
   const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
   const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || (auto && val !== '' ? 'auto' : val);
-  const stl = staleSides(app.font, name, app.master); const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (stl.includes(k) ? ' stale' : '');
+  const stl = staleSides(app.font, name, app.master); const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
+  const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (orph(k) ? ' orphan' : stl.includes(k) ? ' stale' : '');
   const sub2 = (k, val) => ((shownKey(app.font, name, app.master, k) || auto) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '') + (stl.includes(k) ? '<button class="ib-upd" data-cmd="updateMetrics" title="The metrics key gives a different value – click to update (like Glyphs)">⟳</button>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
@@ -280,6 +282,15 @@ function renderInfo() {
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
+  { const gk = nSel === 1 && [...app.sel][0].startsWith('g:') ? +[...app.sel][0].split(':')[1] : null; const gd = gk != null && L.guides ? L.guides[gk] : null;
+    if (!sp && gd) { /* Handbuch: gewählte Hilfslinie im Info-Feld – Position, Winkel mit Schloss, Ausrichtung, Messen, Name */
+      const ab = (v, lbl, tip) => '<button class="ib-gal' + ((gd.align || '') === v ? ' on' : '') + '" data-gal="' + v + '" title="' + tip + '">' + lbl + '</button>';
+      sp = '<div class="ib-head"><span>Guide</span></div><div class="ib-row c2">' + f('ib_gx', 'X', fmt(+gd.x || 0), { title: 'Position of the guide knob' }) + f('ib_gy', 'Y', fmt(+gd.y || 0), { title: 'Position of the guide knob' }) +
+        f('ib_gang', '∠', fmt(+gd.angle || 0) + '°', { title: 'Angle in degrees' }) + '<button class="ib-glk' + (gd.lockAngle ? ' on' : '') + '" id="ib_glk" title="Lock the angle">' + (gd.lockAngle ? '🔒︎' : '🔓︎') + '</button>' +
+        '<span class="ib-gals">' + ab('', '⇤', 'Relative to the left sidebearing') + ab('center', '⇹', 'Relative to the center of the width') + ab('right', '⇥', 'Relative to the right sidebearing') + '</span>' +
+        '<button class="ib-gms' + (gd.measure ? ' on' : '') + '" id="ib_gms" title="Show measurements along the guide">📏︎</button>' +
+        '<label class="ib-f wide" title="Name of the guide"><span>Name</span><input id="ib_gname" value="' + esc(gd.name || '') + '" spellcheck="false"></label></div>';
+    } }
   if (!sp && si) {
     const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
     const kk = nSel === 1 && [...app.sel][0].startsWith('k:') ? +[...app.sel][0].split(':')[1] : null; const cc = kk != null && activeLayer() ? activeLayer().components[kk] : null;
@@ -332,6 +343,8 @@ function infoChange(e) {
   if (e.target.id === 'ib_an') { const k = +([...app.sel][0] || 'a:-1').split(':')[1]; const L = activeLayer(); const nm = e.target.value.trim(); if (L && L.anchors[k] && nm && nm !== L.anchors[k].name) { if (L.anchors.some((x, i) => i !== k && x.name === nm)) toast('There is already an anchor “' + nm + '”.', 'warn'); else editLayer('Rename Anchor', (L2) => { L2.anchors[k].name = nm; }); } return; } /* Handbuch: Ankername im Info-Feld */
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
+  if (/^ib_g(x|y|ang|name)$/.test(id)) { const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; const n = parseFloat(v.replace('°', '').replace(',', '.'));
+      if (id === 'ib_gname') { if (v) gd.name = v; else delete gd.name; } else if (!isNaN(n)) { if (id === 'ib_gx') gd.x = n; else if (id === 'ib_gy') gd.y = n; else if (!gd.lockAngle) gd.angle = ((n % 180) + 180) % 180; } }); renderInfo(); return; }
   if (compInfoChange(id, v)) return; // Schrägstellung, Bezugspunkt-Position/-Größe (compattr.js)
   if (/^ib_c(ref|x|y|sx|sy|ang)$/.test(id)) { // component part
     const k = +[...app.sel][0].split(':')[1]; const key = id.slice(4);
@@ -487,7 +500,7 @@ function deleteSel() {
     const removePaths = [];
     for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
     // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
-    for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { const q = L.paths[+s[1]].pts[+s[2]]; q[s[3]] = q.a.slice(); q.smooth = false; } }
+    for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { /* Handbuch: Griff löschen macht das Segment zur Geraden (beide Griffe weg) */ const P = L.paths[+s[1]], i = +s[2], n = P.pts.length, q = P.pts[i]; const j = s[3] === 'r' ? (i + 1) % n : (i - 1 + n) % n, o = P.pts[j]; q[s[3]] = q.a.slice(); if (o && (P.closed || (s[3] === 'r' ? i < n - 1 : i > 0))) { o[s[3] === 'r' ? 'l' : 'r'] = o.a.slice(); o.smooth = false; } q.smooth = false; } }
     removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
     const an = [...app.sel].filter((k) => k[0] === 'a').map((k) => +k.split(':')[1]).sort((a, b) => b - a); an.forEach((k) => L.anchors.splice(k, 1));
     const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
@@ -1045,7 +1058,7 @@ function registerCommands() {
   cmd('guideUnlockAll', 'Path', 'Unlock All Guides', '', () => editLayer('Unlock Guides', (L2) => { for (const g of L2.guides || []) delete g.locked; }), { enabled: () => !!(activeLayer() && (activeLayer().guides || []).some((g) => g.locked)) });
   cmd('guideMeasure', 'Path', () => { const L0 = activeLayer(); const g = L0 && L0.guides && L0.guides[selGuide()]; return g && g.measure ? 'Hide Measurements' : 'Show Measurements'; }, '', () => guideFlag('measure', 'Measurement Guide'), { enabled: () => selGuide() >= 0, syn: 'measurement guide distances' });
   cmd('guideRotate', 'Path', 'Rotate Guide 90°', '', () => { const k = selGuide(); if (k >= 0) window.dispatchEvent(new CustomEvent('ff-guide-rot', { detail: { k } })); }, { enabled: () => selGuide() >= 0 });
-  hooks.ctx.push((d, ids) => { if (d.where === 'font' || !isEdit()) return ids; const L0 = activeLayer(); if (selGuide() >= 0) return ids.concat(['-', 'guideLock', 'guideMeasure', 'guideRotate']); if (L0 && (L0.guides || []).some((g) => g.locked)) return ids.concat(['-', 'guideUnlockAll']); return ids; });
+  hooks.ctx.push((d, ids) => { if (d.where === 'font' || !isEdit()) return ids; const L0 = activeLayer(); if (selGuide() >= 0) return ids.concat(['-', 'guideLock', 'guideMeasure', 'guideRotate', 'guideGlobal']); if (L0 && (L0.guides || []).some((g) => g.locked)) return ids.concat(['-', 'guideUnlockAll']); return ids; });
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
@@ -1419,7 +1432,7 @@ function onKey(e) {
   if (!$('#palette').hidden) return palKey(e);
   if (!$('#welcome').hidden) { if (e.key === 'Escape') hideWelcome(); return; }
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key))))) return; }
+  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); const inInput = document.activeElement.tagName === 'INPUT' && !document.activeElement.closest('#dialog,#sheet,#palette'); /* Handbuch: Menü-Kürzel wirken auch im Zahlenfeld, außer den Textkürzeln */ if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key)) || (inInput && !/^(a|c|v|x|z|y|Arrow\w+|Backspace|Delete|Home|End|Control|Alt|Shift)$/i.test(e.key))))) return; }
   if (!$('#menuPop').hidden || !$('#ctxMenu').hidden) { if (e.key === 'Escape') { closePops(); e.preventDefault(); return; } }
   const combo = comboOf(e);
   if (isEdit() && /^Arrow/.test(e.key) && (e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph') && !e.ctrlKey) && arrowKey(e)) { e.preventDefault(); return; }
@@ -1505,7 +1518,7 @@ function renderStatus() {
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
-  const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : ''; }
+  const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }
 }
 
 // =============== Start ===============
@@ -1533,7 +1546,12 @@ function bind() {
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
   /* Zoomfeld unten rechts wie Glyphs: Prozent eintippen */
-  $('#zoomLabel').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.target.blur(); renderStatus(); } if (e.key !== 'Enter') return; const t = curTab(); const v = parseFloat(e.target.value); if (t && t.view && v > 0) { const cur = t.view.s * 100 * 1000 / app.font.project.unitsPerEm; zoomBy(Math.min(6400, Math.max(1, v)) / cur); } e.target.blur(); renderStatus(); });
+  /* Handbuch: Zoomfeld zeigt die Schriftgröße in pt (1 Einheit = 1 Punkt bei 1000 pt), ↑/↓ zoomen schrittweise */
+  $('#zoomLabel').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.target.blur(); renderStatus(); return; }
+    const t = curTab(); if (!t || !t.view) return; const upm = app.font.project.unitsPerEm || 1000; const cur = t.view.s * upm;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const f = e.shiftKey ? 2 : 1.25; zoomBy(e.key === 'ArrowUp' ? f : 1 / f); e.target.value = zoomTxt(t); e.target.select(); return; }
+    if (e.key !== 'Enter') return; const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) zoomBy(Math.min(64000, Math.max(5, v)) / cur); e.target.blur(); renderStatus(); });
+  setInterval(() => { const zl = $('#zoomLabel'); const t = curTab(); if (zl && zl !== document.activeElement && t && t.view) { const v = zoomTxt(t); if (zl.value !== v) zl.value = v; } }, 300); /* bleibt nach Mausrad/Strg+0 aktuell */
   $('#zoomLabel').addEventListener('focus', (e) => e.target.select());
   $('#previewCanvas').addEventListener('dblclick', (e) => { const r = e.currentTarget.getBoundingClientRect(); const x = e.clientX - r.left; const hit = pvHits.find((q) => x >= q.x0 && x <= q.x1); if (!hit) return; const t = curTab(); const i = t.text.indexOf(hit.name); if (i >= 0) { t.active = i; app.sel.clear(); changed('active'); } else openEdit([hit.name], true); });
   { const g = $('#pvGrip'); let d = null; /* Vorschau-Leiste höher/niedriger ziehen, Text wächst mit (wie Glyphs) */
@@ -1560,7 +1578,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }

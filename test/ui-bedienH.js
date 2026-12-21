@@ -62,6 +62,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => window.__ff.app.settings.selBox !== false), 'Auswahlrahmen standardmäßig an');
   await p.evaluate(() => window.__ff.runCmd('showBBox')); chk(await p.evaluate(() => window.__ff.app.settings.selBox === false), 'View › Show Bounding Box schaltet den Rahmen aus');
   await p.evaluate(() => window.__ff.runCmd('showBBox'));
+  // Griff löschen → Segment wird Gerade
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.master); L.paths = [{ closed: false, pts: [{ a: [100, 100], l: [100, 100], r: [150, 200] }, { a: [300, 100], l: [250, 200], r: [300, 100] }] }]; a.sel = new Set(['h:0:0:r']); window.__ff.changed(); }); await sleep(80);
+  await p.keyboard.press('Delete'); await sleep(120);
+  chk(await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('a', a.master).paths[0]; return P.pts[0].r.join() === '100,100' && P.pts[1].l.join() === '300,100'; }), 'Griff löschen macht das Segment zur Geraden');
+  // Hilfslinie im Info-Feld
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.infoBox = true; const L = a.font.layer('a', a.master); L.guides = [{ x: 50, y: 200, angle: 0 }]; a.sel = new Set(['g:0']); window.__ff.changed(); }); await sleep(150);
+  chk(await p.evaluate(() => !!document.querySelector('#ib_gx') && document.querySelector('#ib_gy').value === '200'), 'Info-Feld zeigt gewählte Hilfslinie (X/Y/Winkel)');
+  await p.evaluate(() => { const i = document.querySelector('#ib_gang'); i.value = '30'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+  chk(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).guides[0].angle === 30; }), 'Winkel im Info-Feld ändert die Linie');
+  await p.click('#ib_glk'); await sleep(100);
+  chk(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).guides[0].lockAngle === true; }), 'Schloss sperrt den Winkel');
+  // Zoomfeld in pt
+  await p.evaluate(() => window.__ff.runCmd('zoomActual')); await sleep(400);
+  chk(await p.evaluate(() => document.querySelector('#zoomLabel').value === '1000 pt'), 'Zoomfeld zeigt 1000 pt bei Actual Size: ' + await p.evaluate(() => document.querySelector('#zoomLabel').value));
+  // Correct Path Direction ordnet Formen von links nach rechts
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.master); const P = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.guides = []; L.paths = [{ closed: true, pts: [P(400, 0), P(500, 0), P(500, 100), P(400, 100)] }, { closed: true, pts: [P(0, 0), P(100, 0), P(100, 100), P(0, 100)] }]; a.sel.clear(); window.__ff.changed(); }); await sleep(80);
+  await p.evaluate(() => window.__ff.runCmd('correctDirection')); await sleep(150);
+  chk(await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('a', a.master); return Math.min(...L.paths[0].pts.map((q) => q.a[0])) === 0; }), 'Correct Path Direction ordnet die Formen (links zuerst)');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'ALLES OK' : 'FEHLER'); await b.close();
 })();

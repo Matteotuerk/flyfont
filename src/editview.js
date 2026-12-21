@@ -625,8 +625,8 @@ function insertOthers(name, before, h) {
 }
 function selectDown(e, p, sp) {
   if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: ui.pivotS.box }; return; }
-  if (ui.boxH && !e.altKey) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: pivotOf(rz.box), start: local(e), label: 'Rotate' }; return; } } // Drehpunkt gehört zur Auswahl: neue Auswahl = Mitte, mit Rotate around Point verstellt bleibt er auch fürs Drehen an den Ecken
-  if (ui.boxH && !e.altKey) { const bh = ui.boxH.find((b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
+  if (ui.boxH) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: e.altKey ? [(rz.box.x0 + rz.box.x1) / 2, (rz.box.y0 + rz.box.y1) / 2] : pivotOf(rz.box), /* Alt: um die Auswahlmitte (Handbuch) */ start: local(e), label: 'Rotate' }; return; } } // Drehpunkt gehört zur Auswahl: neue Auswahl = Mitte, mit Rotate around Point verstellt bleibt er auch fürs Drehen an den Ecken
+  if (ui.boxH) { const bh = ui.boxH.find( /* Alt am Griff: von der Mitte aus skalieren (Handbuch) */(b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
   const L = activeLayer(); const h = hit(p);
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey) { ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
@@ -922,6 +922,12 @@ export function textKey(e) {
   if (t.vertical && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowUp' ? -1 : 1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (t.rtl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { t.cursor = Math.max(0, Math.min(t.text.length, t.cursor + (e.key === 'ArrowLeft' ? 1 : -1))); syncActiveFromCaret(t); changed('active'); return true; }
   if (/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key)) { if (e.shiftKey) { if (t.selA == null) t.selA = t.cursor; } else if (t.selA != null) { const rg = textRange(t); t.selA = null; if (rg && /^Arrow/.test(e.key)) { t.cursor = e.key === 'ArrowLeft' ? rg[0] : rg[1]; syncActiveFromCaret(t); changed('active'); return true; } } }
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !t.vertical) { /* Zeile hoch/runter wie in jedem Texteditor (Handbuch: übliche Textsteuerung) */
+    const items = layout(t); const cp = caretPos(t, items); const dir = e.key === 'ArrowUp' ? 1 : -1; const ys = [...new Set(items.filter((x) => !x.nl).map((x) => x.y))];
+    const ty = ys.filter((y) => (dir > 0 ? y > cp.y + 1 : y < cp.y - 1)).sort((a, b) => (dir > 0 ? a - b : b - a))[0];
+    if (ty == null) { if (e.shiftKey && t.selA == null) t.selA = t.cursor; else if (!e.shiftKey) t.selA = null; t.cursor = dir > 0 ? 0 : t.text.length; syncActiveFromCaret(t); changed('active'); return true; }
+    let best = null; for (const x of items) { if (x.nl || Math.abs(x.y - ty) > 1) continue; for (const [pos, xx] of [[x.i, x.x], [x.i + 1, x.x + x.w]]) { const d = Math.abs(xx - cp.x); if (!best || d < best.d) best = { d, pos }; } }
+    if (best) { if (e.shiftKey) { if (t.selA == null) t.selA = t.cursor; } else t.selA = null; t.cursor = best.pos; syncActiveFromCaret(t); changed('active'); } return true; }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'Home') { t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }

@@ -1,6 +1,6 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks } from './app.js';
 import { evHooks, evApi, insertText, layout } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
@@ -299,6 +299,8 @@ function toggleGlobal() {
     for (const k of ks) { const g = L2.guides[k]; if (!g) continue; arr.push({ ...g }); L2.guides.splice(k, 1); } });
   app.sel.clear(); toast(ks.length + ' guide' + (ks.length > 1 ? 's are' : ' is') + ' now global (red): visible in every glyph of this master.', 'ok', 3000);
 }
+/* Rechtsklick auf eine gewählte globale Hilfslinie: Make Guide Local (Handbuch) */
+hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && sel.kind === 'mg' ? ['guideGlobal'] : ids));
 function onKey(e) {
   { const ae = document.activeElement; const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
     if (!typing && isEdit() && app.tool === 'annotate') { const L = activeLayer();
