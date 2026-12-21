@@ -430,7 +430,7 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
   { const ta = root.querySelector('#feaCode'); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line)); }
-  const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr');
+  const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr'); if (!out || !ul) return errors;
   if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));

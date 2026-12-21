@@ -53,7 +53,7 @@ export function enhanceFeaEditor(ta, ctx) {
   paint();
   let last = ta.value; ta.addEventListener('keyup', () => { if (ta.value !== last) { last = ta.value; paint(); } });
   ta.addEventListener('scroll', () => { pre.scrollTop = ta.scrollTop; pre.scrollLeft = ta.scrollLeft; });
-  let live = 0; ta.addEventListener('input', () => { paint(); clearTimeout(live); live = setTimeout(() => { if (ctx.check) ctx.check(true); }, 900); acUpdate(); });
+  let live = 0; ta.addEventListener('input', () => { paint(); clearTimeout(live); live = setTimeout(() => { if (ctx.check && ta.isConnected) ctx.check(true); }, 900); acUpdate(); });
   // ---- Vorschläge ----
   const pop = document.createElement('div'); pop.className = 'feaAc'; pop.hidden = true; wrap.appendChild(pop); let items = [], selI = 0, word = '';
   const cw = (() => { const c = document.createElement('canvas').getContext('2d'); c.font = getComputedStyle(ta).font; return c.measureText('0000000000').width / 10 || 7.2; })();
