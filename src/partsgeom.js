@@ -4,6 +4,7 @@ import { applyCornerComponents, applyCapComponents, glyphsNodesToUfo, ufoToGlyph
 import { eraseOpenCornersUfo } from '../engine/opencorners.js';
 import { applySegmentComponents, applyBrushes } from '../engine/segments.js';
 import { sourceWeights } from '../engine/varmodel.js';
+import { removeOverlap } from '../engine/overlap.js';
 
 const nodesOf = (P) => pathToShape(P).nodes.map((n) => { const it = n.items || n; return { x: +it[0], y: +it[1], t: String(it[2]) }; });
 const toUfo = (P) => { const u = glyphsNodesToUfo(nodesOf(P), P.closed); if (!P.closed) u.closed = false; return u; };
@@ -32,6 +33,13 @@ function partGeomScaled(font, name, master, sc) {
   const anchors = {}; for (const a in base.anchors) anchors[a] = [0, 1].map((i) => mix((x) => (x.geom.anchors[a] || base.anchors[a])[i]));
   return { geom: { paths, anchors }, rest };
 }
+// Handbuch D124: Ecke an einem Extra-Knoten (Kreuzung zweier Segmente); at = [Pfad1, Endpunkt1, Pfad2, Endpunkt2] wie Glyphs-indexPath mit 4 Werten
+const flatSeg = (P, k, N = 64) => { const n = P.pts.length, p = P.pts[(k - 1 + n) % n], q = P.pts[k]; const s = [p.a, p.r, q.l, q.a]; const o = []; for (let j = 0; j <= N; j++) { const t = j / N, u = 1 - t; o.push([0, 1].map((i) => u * u * u * s[0][i] + 3 * u * u * t * s[1][i] + 3 * u * t * t * s[2][i] + t * t * t * s[3][i])); } return o; };
+function segX(a, b, c, d) { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]]; const den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-9) return null; const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null; }
+export function crossOf(paths, at) {
+  const A = paths[at[0]], B = paths[at[2]]; if (!A || !B || !A.pts[at[1]] || !B.pts[at[3]]) return null; const a = flatSeg(A, at[1]), b = flatSeg(B, at[3]);
+  for (let i = 0; i < a.length - 1; i++) for (let j = 0; j < b.length - 1; j++) { const x = segX(a[i], a[i + 1], b[j], b[j + 1]); if (x) return x; } return null;
+}
 const cache = new WeakMap();
 // Pfade einer Ebene mit angewendeten Bauteilen (für Zeichnen, Maße, Export)
 export function applyParts(font, name, key, L, warn) {
@@ -44,7 +52,9 @@ export function applyParts(font, name, key, L, warn) {
   const scaled = (P, sc) => { if (!sc) return [P.name, sc]; const r = partGeomScaled(font, P.name, master, sc); if (!r.geom || r.rest === sc) return [P.name, sc]; const id = P.name + '\u0001' + geoms.size; geoms.set(id, r.geom); return [id, r.rest]; };
   const nodeAt = (r) => { if (!r) return null; const pi = r[0], ni = gIdx(L, r); const path = ufo[pi]; if (!path || ni == null) return null; return path.closed === false ? path[ni] : path[(ni + 1) % path.length]; };
   const corners = [], caps = [], segs = [], brushes = [];
+  const extra = [];
   for (const P of L.parts) {
+    if (P.at && P.at.length === 4) { if (P.type === 'corner') extra.push(P); continue; }
     const raw = P.raw || {}; const sc = raw.scale ? (Array.isArray(raw.scale) ? raw.scale.map(Number) : String(raw.scale).replace(/[{}()]/g, '').split(',').map(Number)) : null;
     const pi = P.at ? P.at[0] : -1; const ni = P.at ? gIdx(L, P.at) : null;
     if (P.type === 'corner') { if (ni == null) continue; const [nm, sc2] = scaled(P, sc); corners.push({ name: nm, pathIndex: pi, nodeIndex: ni, alignment: +raw.options || 0, scale: sc2 }); }
@@ -58,7 +68,21 @@ export function applyParts(font, name, key, L, warn) {
     if (segs.length) applySegmentComponents(ufo, segs, get, W, false);
     if (brushes.length) applyBrushes(ufo, brushes, get, W, false);
   } catch (e) { W(e.message); }
-  const out = ufo.map((u, i) => fromUfo(u, L.paths[i] ? L.paths[i].closed : true));
+  let out = ufo.map((u, i) => fromUfo(u, L.paths[i] ? L.paths[i].closed : true));
+  if (extra.length) { /* Extra-Knoten: Überlappung entfernen, dann Ecken an den Kreuzungspunkten anwenden */
+    const xs = extra.map((P) => ({ P, x: crossOf(L.paths, P.at) })).filter((o) => o.x);
+    if (xs.length) try {
+      const cl = out.filter((P) => P.closed), op = out.filter((P) => !P.closed);
+      const merged = removeOverlap(cl.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) }))).map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map((v) => Math.round(v * 100) / 100), l: (q.l || q.a).map((v) => Math.round(v * 100) / 100), r: (q.r || q.a).map((v) => Math.round(v * 100) / 100), smooth: false })) })).concat(op);
+      const tmp = { paths: merged }; const u2 = merged.map(toUfo); const cs = [];
+      for (const { P, x } of xs) { let best = null; merged.forEach((Q, ci) => Q.pts.forEach((q, k) => { const d = Math.hypot(q.a[0] - x[0], q.a[1] - x[1]); if (d < 2 && (!best || d < best.d)) best = { d, ci, k }; }));
+        if (!best) { W('Extra node of ' + P.name + ' not found after removing overlap'); continue; } const o = hintOut(tmp, [best.ci, best.k]); if (!o) continue;
+        const raw = P.raw || {}; const sc = raw.scale ? (Array.isArray(raw.scale) ? raw.scale.map(Number) : String(raw.scale).replace(/[{}()]/g, '').split(',').map(Number)) : null; const [nm, sc2] = scaled(P, sc);
+        cs.push({ name: nm, pathIndex: best.ci, nodeIndex: o[1], alignment: +raw.options || 0, scale: sc2 }); }
+      if (cs.length) applyCornerComponents(u2, cs, get, W, eraseOpenCornersUfo);
+      out = u2.map((u, i) => fromUfo(u, merged[i].closed));
+    } catch (e) { W(e.message); }
+  }
   cache.set(L, { sig, out }); return out;
 }
 

@@ -3,7 +3,9 @@
 // Die Engine rechnet die Formen (wie beim .glyphs-Import); hier: Anwenden fürs Zeichnen/Exportieren, Bedienung, Palette.
 import { app, changed, onChange, activeGlyphName, activeLayer, activeKey, editLayer, editFont, recordLayers, toast, cmd, cmdById, hooks, curTab } from './app.js';
 import { partsHook, clone, newLayer, pathsBounds } from './model.js';
-import { applyParts } from './partsgeom.js';
+import { applyParts, crossOf } from './partsgeom.js';
+import { extraNodes } from './nodeview.js';
+import { screenOf } from './editview.js';
 export { applyParts };
 import { tracePath } from './geom.js';
 import { dialog } from './main.js';
@@ -19,17 +21,17 @@ export function partGlyphs(type) { const pre = PART_PREFIX[type]; return app.fon
 async function pickPart(type) {
   const list = partGlyphs(type);
   const body = '<p class="dlgHint">' + (list.length ? 'Choose the ' + LABEL[type].toLowerCase() + '. The glyph names start with “' + PART_PREFIX[type] + '”.' : 'There is no glyph starting with “' + PART_PREFIX[type] + '” yet. Ductus can create one with a simple starting shape that you then redraw.') + '</p>' +
-    (list.length ? '<input id="ppSearch" type="text" placeholder="Search" spellcheck="false"><div class="dlgList" id="ppList">' + list.map((n, i) => '<button data-pp="' + esc(n) + '" class="' + (i === 0 ? 'on' : '') + '">' + esc(n) + '</button>').join('') + '</div>' : '') +
+    (list.length ? '<input id="ppSearch" type="text" placeholder="Search" spellcheck="false"><div class="dlgList" id="ppList">' + list.map((n, i) => '<button data-ppk="' + esc(n) + '" class="' + (i === 0 ? 'on' : '') + '">' + esc(n) + '</button>').join('') + '</div>' : '') +
     '<label class="dlgRow"><span>New part named</span><input id="ppNew" value="' + esc(PART_PREFIX[type] + (type === 'corner' ? 'serif' : type === 'cap' ? 'round' : type === 'segment' ? 'wave' : 'calligraphic')) + '"></label>';
   let chosen = list[0] || null;
   const r = await dialog('Add ' + LABEL[type], body, [{ label: 'Cancel', value: null }, { label: 'Create New Part', value: 'new' }, { label: 'Add', primary: true, value: 'ok' }], { onInput: (e) => {
-    if (e.target.id === 'ppSearch') { const q = e.target.value.toLowerCase(); let first = null; document.querySelectorAll('#ppList [data-pp]').forEach((b) => { const v = b.dataset.pp.toLowerCase().includes(q); b.hidden = !v; b.classList.remove('on'); if (v && !first) first = b; }); if (first) { first.classList.add('on'); chosen = first.dataset.pp; } } } });
+    if (e.target.id === 'ppSearch') { const q = e.target.value.toLowerCase(); let first = null; document.querySelectorAll('#ppList [data-ppk]').forEach((b) => { const v = b.dataset.ppk.toLowerCase().includes(q); b.hidden = !v; b.classList.remove('on'); if (v && !first) first = b; }); if (first) { first.classList.add('on'); chosen = first.dataset.ppk; } } } });
   if (r === 'new' || (r === 'ok' && !chosen)) { const nn = document.getElementById('ppNew').value.trim(); if (!nn) return null; return createPartGlyph(type, nn.startsWith(PART_PREFIX[type]) ? nn : PART_PREFIX[type] + nn); }
   return r === 'ok' ? chosen : null;
 }
 // Klick in der Liste wählt
-document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#ppList [data-pp]'); if (!b) return; document.querySelectorAll('#ppList [data-pp]').forEach((x) => x.classList.toggle('on', x === b)); const s = document.getElementById('ppSearch'); if (s) { s.value = b.dataset.pp; s.dispatchEvent(new Event('input', { bubbles: true })); } });
-document.addEventListener('dblclick', (e) => { const b = e.target.closest && e.target.closest('#ppList [data-pp]'); if (!b) return; const ok = [...document.querySelectorAll('#dlgBtns [data-i]')].pop(); if (ok) ok.click(); });
+document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#ppList [data-ppk]'); if (!b) return; document.querySelectorAll('#ppList [data-ppk]').forEach((x) => x.classList.toggle('on', x === b)); const s = document.getElementById('ppSearch'); if (s) { s.value = b.dataset.ppk; s.dispatchEvent(new Event('input', { bubbles: true })); } });
+document.addEventListener('dblclick', (e) => { const b = e.target.closest && e.target.closest('#ppList [data-ppk]'); if (!b) return; const ok = [...document.querySelectorAll('#dlgBtns [data-i]')].pop(); if (ok) ok.click(); });
 // Neue Teil-Glyphe mit Startform, nicht exportiert, Anker wie Glyphs sie erwartet
 export function createPartGlyph(type, name) {
   if (app.font.glyph(name)) return name;
@@ -67,6 +69,22 @@ export async function addCornerComponent() {
   const n = everyLayer('Add Corner Component', (LL) => { LL.parts = LL.parts || []; for (const at of ns) { if (LL.parts.some((p) => p.type === 'corner' && p.at && p.at[0] === at[0] && p.at[1] === at[1])) continue; LL.parts.push({ type: 'corner', name, at }); } });
   changed('layer'); toast(ns.length + ' corner component(s) “' + name + '” added' + (n > 1 ? ' in ' + n + ' layers (all compatible masters)' : '') + '. Alignment and size: Parts palette on the right.', 'ok', 4500);
 }
+// Handbuch D124: Rechtsklick auf einen Extra-Knoten (View › Show Nodes › Extra Nodes) › Add Corner Component
+export async function addCornerAtExtra(at) {
+  const name = await pickPart('corner'); if (!name) return;
+  const n = everyLayer('Add Corner Component', (LL) => { LL.parts = LL.parts || []; if (!LL.parts.some((p) => p.type === 'corner' && JSON.stringify(p.at) === JSON.stringify(at))) LL.parts.push({ type: 'corner', name, at: at.slice() }); });
+  changed('layer'); toast('Corner component “' + name + '” added at the extra node' + (n > 1 ? ' in ' + n + ' layers' : '') + '. The overlap is removed there in the preview and on export.', 'ok', 4500);
+}
+export function extraNodeAtScreen(cx, cy) {
+  if (!app.settings.extraNodes) return null; const L = activeLayer(); if (!L || !L.paths.length) return null;
+  for (const x of extraNodes(L)) { const s = screenOf(x); if (s && Math.hypot(s[0] - cx, s[1] - cy) <= 6 && x.at) return x; } return null;
+}
+function initExtraCtx() {
+  const cv = document.getElementById('editCanvas'); if (!cv || cv.__ffExtra) return; cv.__ffExtra = true;
+  cv.addEventListener('contextmenu', (e) => { const x = extraNodeAtScreen(e.clientX, e.clientY); if (!x) return; e.preventDefault(); e.stopImmediatePropagation();
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'extra', items: [{ label: 'Add Corner Component…', run: () => addCornerAtExtra(x.at) }], x: e.clientX, y: e.clientY } })); }, true);
+}
+setTimeout(initExtraCtx, 0); document.addEventListener('DOMContentLoaded', initExtraCtx);
 // zwei benachbarte Punkte eines Pfades (für Kappen und Segmente) in Pfadrichtung
 function pairSel() {
   const L = activeLayer(); const ns = selNodes(); if (ns.length !== 2 || ns[0][0] !== ns[1][0]) return null; const P = L.paths[ns[0][0]]; const n = P.pts.length;
@@ -148,7 +166,7 @@ export function drawPartsOverlay(ctx, name, L, T) {
     ctx.fillStyle = sel.has(k) ? 'rgba(47,111,223,0.38)' : 'rgba(47,111,223,0.13)'; fillDiff(ctx, R, base, W); fillDiff(ctx, base, R, W); });
   ctx.beginPath(); for (const P of out) tracePath(ctx, P, T); ctx.strokeStyle = 'rgba(80,84,96,0.55)'; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]);
   ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.textBaseline = 'bottom';
-  L.parts.forEach((P, k) => { const q = P.at && L.paths[P.at[0]] && L.paths[P.at[0]].pts[P.at[1]]; if (!q) return; const s = T(q.a);
+  L.parts.forEach((P, k) => { const xq = P.at && P.at.length === 4 && crossOf(L.paths, P.at); const q = xq ? { a: xq } : P.at && L.paths[P.at[0]] && L.paths[P.at[0]].pts[P.at[1]]; if (!q) return; const s = T(q.a);
     ctx.fillStyle = sel.has(k) ? '#1f4fae' : '#2f6fdf'; ctx.globalAlpha = sel.has(k) ? 1 : 0.75; ctx.fillText(P.name.replace(/^_(corner|cap|segment|brush)\./, ''), s[0] + 8, s[1] - 6); ctx.globalAlpha = 1; });
   ctx.restore();
 }
@@ -226,7 +244,7 @@ export function partsPaletteHTML() {
   const rows = ps.map((P, i) => {
     const raw = P.raw || {}; const sc = raw.scale ? String(Array.isArray(raw.scale) ? raw.scale.join(',') : raw.scale).replace(/[{}()\s]/g, '').split(',').map(Number) : [1, 1];
     const al = +raw.options || 0;
-    const where = P.at ? 'path ' + (P.at[0] + 1) + ', point ' + (P.at[1] + 1) + (P.to ? '–' + (P.to[1] + 1) : '') : 'whole path';
+    const where = P.at && P.at.length === 4 ? 'extra node: path ' + (P.at[0] + 1) + ' × path ' + (P.at[2] + 1) : P.at ? 'path ' + (P.at[0] + 1) + ', point ' + (P.at[1] + 1) + (P.to ? '–' + (P.to[1] + 1) : '') : 'whole path';
     let ctl = '';
     if (P.type === 'corner') ctl = '<span class="partAlign" title="Which side of the corner the part follows">' + ALIGN.map(([v, l, t]) => '<button data-palign="' + i + ':' + v + '" class="' + (al === v ? 'on' : '') + '" title="' + t + '">' + l + '</button>').join('') + '</span>';
     if (P.type === 'cap') ctl = '<span class="partAlign"><button data-pfit="' + i + '" class="' + ((al & 3) ? 'on' : '') + '" title="Stretch the cap to the width of the stroke">Fit</button></span>';
