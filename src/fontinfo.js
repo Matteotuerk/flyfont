@@ -5,6 +5,7 @@ import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
 import { EXPORT_PARAMS } from '../engine/exportparams.js';
+import { feaVariants } from '../engine/feapre.js';
 import { featuresPage as featuresPage2, featuresClick, featuresInput, fea } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -420,7 +421,7 @@ function syncNums() { const ta = root.querySelector('#feaCode'); const n = (ta.v
 export function checkFea() {
   const p = P(); const errors = []; const warnings = [];
   const names = app.font.glyphs.map((g) => g.name);
-  try { compileFeatures(p.features || '', { glyphNames: names, normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+  for (const code of feaVariants(p.features || '')) { const e0 = [], w0 = []; try { compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: w0, errors: e0 }); } catch (e) { e0.push({ line: null, msg: e.message }); } for (const e of e0) if (!errors.some((x) => x.line === e.line && x.msg === e.msg)) errors.push(e); for (const w of w0) if (!warnings.includes(w)) warnings.push(w); }
   // Häufigster Fehler zuerst klar benennen: Regel ohne Semikolon
   const lines = (p.features || '').split('\n');
   lines.forEach((l, i) => { const t = l.replace(/#.*/, '').trim(); if (/^(sub|substitute|pos|position|ignore|rsub|enum)\b/.test(t) && !/;\s*$/.test(t)) errors.unshift({ line: i + 1, msg: 'Missing semicolon “;” at the end of the rule' }); });

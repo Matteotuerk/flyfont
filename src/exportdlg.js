@@ -1,6 +1,7 @@
 // Ductus – File › Export (Strg+E): Formate, Remove Overlap, Autohint, Prüfung vor dem Export, Export-Ziel merken
 import { postExport } from './ttfautohint.js';
 import { compressWoff2Files } from './woff2web.js';
+import { feaVariants } from '../engine/feapre.js';
 import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
@@ -49,7 +50,7 @@ export function preflight(font = app.font) {
   // Feature-Code
   if ((font.project.features || '').trim()) {
     const errors = [], warnings = [];
-    try { compileFeatures(font.project.features, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    try { compileFeatures(feaVariants(font.project.features)[0], { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
     for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
   }
   // Instanzen
