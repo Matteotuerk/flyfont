@@ -200,7 +200,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   const warnings = [];
   // Achsen (eine oder mehrere) und normalisierte Orte der Master
   const multi = (project.axes || []).length > 1;
-  const axesP = multi ? project.axes : [{ tag: project.axisTag || (project.axes && project.axes[0] && project.axes[0].tag) || 'wght', name: project.axisName || (project.axes && project.axes[0] && project.axes[0].name) || 'Weight' }];
+  const axesP = multi ? project.axes : [{ tag: project.axisTag || (project.axes && project.axes[0] && project.axes[0].tag) || 'wght', name: project.axisName || (project.axes && project.axes[0] && project.axes[0].name) || 'Weight', hidden: project.axes && project.axes[0] && project.axes[0].hidden }];
   const nA = axesP.length;
   const pad = (l) => { l = (l || []).slice(0, nA).map(Number); while (l.length < nA) l.push(defL ? defL[l.length] : 0); return l; };
   let defL = null; defL = pad(multi ? locsOf(def) : [+def.loc]);
@@ -420,7 +420,7 @@ export function buildVariableFont(project, rawGlyphs, opts = {}) {
   tables.name = nameT;
   const fv = new W();
   fv.u16(1); fv.u16(0); fv.u16(16); fv.u16(2); fv.u16(nA); fv.u16(20); fv.u16(insts.length); fv.u16(4 + 4 * nA);
-  tags.forEach((t, a) => { fv.tag(t); fv.fixed(uLo(a)); fv.fixed(toUser(a, defL[a])); fv.fixed(uHi(a)); fv.u16(0); fv.u16(ids[axNames[a]]); });
+  tags.forEach((t, a) => { fv.tag(t); fv.fixed(uLo(a)); fv.fixed(toUser(a, defL[a])); fv.fixed(uHi(a)); fv.u16(axesP[a] && +axesP[a].hidden ? 1 : 0); fv.u16(ids[axNames[a]]); }); /* Flag 1 = HIDDEN_AXIS (Achse in Font Info als versteckt markiert) */
   insts.forEach((it, k) => { fv.u16(ids[it.name]); fv.u16(0); iLocs[k].forEach((v, a) => fv.fixed(toUser(a, Math.max(mins[a], Math.min(maxs[a], v))))); });
   tables.fvar = fv.bytes();
   // avar: Nutzer-Werte (Schieberegler) → Design-Werte der Master

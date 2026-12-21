@@ -23,6 +23,10 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   const ks = await p.evaluate((n) => Object.keys(window.__ff.app.font.glyph(n).layers), nm);
   const k = ks.find((x) => /\[.*;.*\]/.test(x)); ok(!!k && /\[\S+ 600; \S+ ‹80\]$/.test(k), 'Schlüssel mit beiden Achsen: ' + k);
   const out = await p.evaluate(() => window.__ff.glyphsText()); ok(/axisRules/.test(out), 'als axisRules gespeichert');
+  // Handbuch E6: versteckte Achse → fvar-Flag HIDDEN_AXIS
+  const fl = await p.evaluate(() => { const P = window.__ff.app.font.project; P.axes[P.axes.length - 1].hidden = 1; const { files } = window.__ff.exportFonts({ variable: true }); const out = [];
+    for (const f of files) { const d = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data); const dv = new DataView(d.buffer, d.byteOffset); const n = dv.getUint16(4); for (let i = 0; i < n; i++) { const o = 12 + 16 * i; if (String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]) !== 'fvar') continue; const off = dv.getUint32(o + 8); const na = dv.getUint16(off + 8); for (let a = 0; a < na; a++) out.push(dv.getUint16(off + 16 + 20 * a + 16)); } } return out.join(); });
+  ok(fl === '0,1', 'versteckte Achse: fvar-Flag 1, andere 0 (' + fl + ')');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();
