@@ -82,6 +82,37 @@ function readFeatures(ot, nameOf) {
   return { code: code.trim(), skipped };
 }
 const nm = (ot, id) => { const n = ot.names; const e = (n.windows && n.windows[id]) || (n.macintosh && n.macintosh[id]) || n[id]; return e ? e.en || Object.values(e)[0] : ''; };
+// PostScript-Hinting-Werte aus dem CFF Private DICT: Ausrichtungszonen → Overshoots je Metrik, StdHW/StdVW + StemSnap → Stämme, BlueScale/Shift/Fuzz → Master-Parameter
+// CFF-DICT lesen (Zahlen, Kommazahlen, Operatoren); Delta-Arrays werden aufsummiert
+export function readCFFPrivate(cff, off, size) {
+  const u = cff; const out = {}; let ops = []; let i = off; const end = off + size;
+  const NAMES = { 6: 'blueValues', 7: 'otherBlues', 10: 'stdHW', 11: 'stdVW', 1209: 'blueScale', 1210: 'blueShift', 1211: 'blueFuzz', 1212: 'stemSnapH', 1213: 'stemSnapV' }; const DELTA = new Set([6, 7, 1212, 1213]);
+  while (i < end) { const b = u[i];
+    if (b <= 21) { let op = b; i++; if (b === 12) { op = 1200 + u[i]; i++; } const nm = NAMES[op]; if (nm) { if (DELTA.has(op)) { let acc = 0; out[nm] = ops.map((v) => (acc += v)); } else out[nm] = ops[0]; } ops = []; }
+    else if (b === 28) { ops.push(((u[i + 1] << 24) >> 16) | u[i + 2]); i += 3; }
+    else if (b === 29) { ops.push((u[i + 1] << 24) | (u[i + 2] << 16) | (u[i + 3] << 8) | u[i + 4]); i += 5; }
+    else if (b === 30) { let str = ''; i++; let done = false; while (!done && i < end) { const x = u[i++]; for (const n of [x >> 4, x & 15]) { if (n === 15) { done = true; break; } str += n < 10 ? String(n) : n === 10 ? '.' : n === 11 ? 'E' : n === 12 ? 'E-' : n === 14 ? '-' : ''; } } ops.push(parseFloat(str)); }
+    else if (b >= 32 && b <= 246) { ops.push(b - 139); i++; }
+    else if (b >= 247 && b <= 250) { ops.push((b - 247) * 256 + u[i + 1] + 108); i += 2; }
+    else if (b >= 251 && b <= 254) { ops.push(-(b - 251) * 256 - u[i + 1] - 108); i += 2; }
+    else i++; }
+  return out;
+}
+export function psPrivate(ot, project, bytes) {
+  const top = ot.tables.cff && ot.tables.cff.topDict; if (!top || !top.private || !bytes) return false;
+  const cff = GW.readTables(bytes).tables['CFF ']; if (!cff) return false; const pd = readCFFPrivate(cff, +top.private[1], +top.private[0]);
+  const m = project.masters[0]; const arr = (v) => (Array.isArray(v) ? v.map(Number) : v != null ? [+v] : []);
+  const pairs = (v) => { const a = arr(v); const out = []; for (let i = 0; i + 1 < a.length; i += 2) out.push([a[i], a[i + 1]]); return out; };
+  const zones = pairs(pd.blueValues).concat(pairs(pd.otherBlues)); let any = false;
+  if (zones.length) { const z = {}; const pos = { baseline: 0, xHeight: +project.xHeight, capHeight: +project.capHeight, ascender: +project.ascender, descender: +project.descender };
+    for (const [a, b] of zones) for (const k in pos) { if (z[k] != null) continue; if (k === 'baseline' || k === 'descender' ? b === pos[k] : a === pos[k]) { z[k] = k === 'baseline' || k === 'descender' ? a - b : b - a; break; } }
+    if (Object.keys(z).length) { for (const k in pos) if (z[k] == null) z[k] = 0; m.zones = z; any = true; } }
+  const H = [...new Set(arr(pd.stdHW).concat(arr(pd.stemSnapH)).filter((x) => x > 0).map(Math.round))], V = [...new Set(arr(pd.stdVW).concat(arr(pd.stemSnapV)).filter((x) => x > 0).map(Math.round))];
+  if (H.length || V.length) { project.stemDefs = H.map((_, i) => ({ name: 'H' + (i + 1), horizontal: true })).concat(V.map((_, i) => ({ name: 'V' + (i + 1) }))); m.stemValues = H.concat(V); if (H[0]) m.stemH = H[0]; if (V[0]) m.stemV = V[0]; any = true; }
+  const cps = []; for (const [k, n, def] of [['blueScale', 'blueScale', 0.039625], ['blueShift', 'blueShift', 7], ['blueFuzz', 'blueFuzz', 1]]) if (pd[k] != null && +pd[k] !== def) cps.push({ name: n, value: +pd[k] });
+  if (cps.length) { m.customParams = (m.customParams || []).concat(cps); any = true; }
+  return any;
+}
 export function fontFromOpenType(bytes, fileName) {
   const ot = GW.parseFont(bytes); const warnings = [];
   const fam = nm(ot, 'preferredFamily') || nm(ot, 'fontFamily') || ot.names.fontFamily && ot.names.fontFamily.en || fileName.replace(/\.[^.]+$/, '');
@@ -95,6 +126,7 @@ export function fontFromOpenType(bytes, fileName) {
   if (ot.tables.hhea) Object.assign(project.masters[0], { hheaAscender: ot.tables.hhea.ascender, hheaDescender: ot.tables.hhea.descender, hheaLineGap: ot.tables.hhea.lineGap });
   if (os2.achVendID && /^[\x20-\x7e]{4}$/.test(os2.achVendID) && os2.achVendID.trim() !== 'UKWN') project.vendorID = os2.achVendID;
   if (ot.tables.fvar) warnings.push('Variable font: only the default instance is imported.');
+  try { psPrivate(ot, project, bytes); } catch (e) { /* ohne Hinting-Werte weiter */ }
   const used = new Set(); const names = [];
   for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;

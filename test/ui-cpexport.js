@@ -9,7 +9,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
   const exp = (cps, mcp, opts) => p.evaluate((cps, mcp, opts) => { const a = window.__ff.app; const P = a.font.project;
     const sq = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((q) => ({ a: q, l: q, r: q }));
-    for (const n of ['H', 'O']) { const L = a.font.layer(n, a.master); if (L) L.paths = [{ closed: true, pts: sq(50, 0, 80, 700) }, { closed: true, pts: sq(300, 0, 80, 700) }, { closed: true, pts: sq(50, 320, 330, 60) }]; }
+    for (const n of ['H', 'O']) { const L = a.font.layer(n, a.master); if (L) L.paths = [{ closed: true, pts: sq(50, 0, 80, 700) }, { closed: true, pts: sq(300, 0, 80, 700) }, { closed: true, pts: sq(140, 320, 150, 60) }]; }
+    { const L = a.font.layer('l', a.master); if (L) L.paths = [{ closed: true, pts: sq(60, 0, 90, 720) }]; }
     P.features = 'feature smcp {\n sub H by O;\n} smcp;'; P.customParams = cps;
     if (P.masters.length) P.masters[0].customParams = mcp; else { P.masterParams = {}; P.masterParams[a.master] = mcp; }
     window.__ff.changed('font'); const r = window.__ff.exportFonts(opts); return r.files.map((f) => ({ name: f.name, data: Array.from(f.data) })); }, cps, mcp, opts);
@@ -33,6 +34,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const n2 = py(f0, 'pd=f["CFF "].cff.topDictIndex[0].Private\nprint(json.dumps({"bs":getattr(pd,"BlueScale",None),"sh":getattr(pd,"BlueShift",None),"fz":getattr(pd,"BlueFuzz",None),"bv":list(getattr(pd,"BlueValues",[])),"sp":f["OS/2"].yStrikeoutPosition}))');
   ok(Math.abs(n2.bs - 0.039625) < 1e-9 && n2.sh === 9 && n2.fz === 2 && n2.bv.length > 0, 'blueScale/Shift/Fuzz im Private DICT: ' + JSON.stringify(n2));
   ok(n2.sp === 333, 'strikeoutPosition (Master) → OS/2');
+  /* Wieder öffnen: Zonen, Stämme und Blue-Parameter kommen zurück (PostScript-Hinting-Import) */
+  const back = await p.evaluate(async (d) => { await window.__ffOpenFile(new File([new Uint8Array(d)], 'back.otf')); await new Promise((r) => setTimeout(r, 300)); const P = window.__ff.app.font.project; const m = P.masters[0]; return { z: m.zones, st: m.stemValues, sd: (P.stemDefs || []).map((x) => x.horizontal ? 'h' : 'v'), cp: m.customParams }; }, Array.from(fs.readFileSync(f0)));
+  ok(back.z && back.z.xHeight === 20 && back.z.baseline === -20, 'Import: Zonen als Overshoots ' + JSON.stringify(back.z));
+  ok(back.st && back.st.length >= 2 && back.sd.includes('h') && back.sd.includes('v'), 'Import: Stämme ' + JSON.stringify(back));
+  ok((back.cp || []).some((c) => c.name === 'blueScale' && Math.abs(c.value - 0.039625) > 1e-9 || c.name === 'blueShift' && c.value === 9), 'Import: blueShift/blueScale als Master-Parameter ' + JSON.stringify(back.cp));
   // Export PostScript Hints aus
   [f0] = dump(await exp([{ name: 'Export PostScript Hints', value: 0 }], [], { otf: true }));
   const n3 = py(f0, 'pd=f["CFF "].cff.topDictIndex[0].Private\nprint(json.dumps({"bv":list(getattr(pd,"BlueValues",[]) or [])}))');
