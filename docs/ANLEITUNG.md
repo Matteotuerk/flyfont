@@ -61,6 +61,7 @@ F15. **Arabisch/RTL:** Glyphen beh-ar, beh-ar.init, beh-ar.medi, beh-ar.fina, al
 F16. **Mark Cloud und CJK-Raster:** View › Show Mark Cloud einschalten und „a“ öffnen: alle Akzente mit passendem Anker erscheinen blass darüber; bei einem Akzent erscheinen alle Buchstaben, auf die er passt. File › Font Info › Font › Custom Parameters › „CJK Grid“ = 8 und „CJK Guide“ = 80: die Edit-Ansicht zeigt die Geviert-Box mit Raster und Mittelquadrat.
 F17. **TrueType-Pixel:** View › Show TrueType Pixels: über der Glyphe erscheint das Pixelraster, rechts ein Wasserfall 8–40 px, unten rechts eine Leiste (px ▲▼, Black & White / Grayscale / ClearType, × schließt). Ein Klick im Wasserfall wählt die Größe. In der Windows-App mit ttfautohint zeigen die Pixel die gehintete Schrift.
 F18. **Filter beim Export:** File › Font Info › Font › Custom Parameters › „Filter“ mit dem Wert RoundCorner;40;0 (optional ;exclude:h) anlegen, dann exportieren: alle Ecken sind gerundet, h bleibt eckig. „PreFilter“ läuft vor dem Entfernen der Überlappungen. Filter aus Glyphs-Dateien (auch in Instanzen) bleiben beim Speichern erhalten.
+F19. **sbix-Bildschrift:** In einer Glyphe Glyph › Add Image… (PNG) setzen. Window › Color Palettes… › „sbix bitmap sizes“ z. B. 32 64 160 eintragen. File › Export als OTF oder TTF: die Datei enthält die Bilder als Apple-sbix-Tabelle (Mac/iOS, Chrome zeigen sie farbig).
 
 ### Features, Glyphen, Export, Import, Einstellungen
 
