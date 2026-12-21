@@ -20,6 +20,10 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   const w = await p.evaluate(() => { const a = window.__ff.app; return [a.font.layer('h', a.font.masters[0]).width, window.__cfB.glyph('h').layers[window.__cfB.masters[0]].width]; });
   ok(w[0] === w[1], 'Use Right übernimmt die Breite ' + w);
   ok(await p.evaluate(() => document.querySelectorAll('.cfRow').length === 2), 'Liste aktualisiert (h passt jetzt)');
+  // Use Left: Fassung dieser Schrift in die andere Datei (Handbuch E76)
+  await p.click('[data-cfleft="a"]'); await sleep(150);
+  ok(await p.evaluate(() => { const a = window.__ff.app; return JSON.stringify(a.font.layer('a', a.font.masters[0]).paths) === JSON.stringify(window.__cfB.glyph('a').layers[window.__cfB.masters[0]].paths); }), 'Use Left übernimmt den linken Umriss in die andere Datei');
+  ok(await p.evaluate(() => !!document.querySelector('[data-cfsave]') && document.querySelectorAll('.cfRow').length === 1), 'Knopf „Save Other File…“, Liste aktualisiert');
   await p.evaluate(() => { const s = document.getElementById('cfK'); s.value = 'only in other'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(80);
   ok(await p.evaluate(() => document.querySelectorAll('.cfRow').length === 1), 'Filter „only in other“');
   await p.click('[data-cfall]'); await sleep(150);

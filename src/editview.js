@@ -15,7 +15,7 @@ import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular , compSnap, isVertOnly } from './compview.js';
+import { compColor, drawCompPlaceholder, isCircular , compSnap, isAutoAligned } from './compview.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -612,7 +612,7 @@ function selectDown(e, p, sp) {
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
-  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
+  else if (al && (h.type === 'path' || h.type === 'comp' || h.type === 'seg' || h.type === 'anchor' || h.type === 'guide')) mode = 'dup'; /* Anker: Kopie mit „_“ am Namen (wie Glyphs) */
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master);
   if (mode === 'dup') duplicateSel(L);
   startMove(p, mode, extra, before); if (unsel) ui.drag.unsel = unsel;
@@ -630,6 +630,7 @@ function duplicateSel(L) {
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
   for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
+  for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'g') continue; const g = (L.guides || [])[+s[1]]; if (!g) continue; const ng = L.guides.length; L.guides.push(clone(g)); nsel.add('g:' + ng); }
   for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'a') continue; const a = L.anchors[+s[1]]; if (!a) continue; let nm = a.name + '_'; while (L.anchors.some((x) => x.name === nm)) nm += '_'; const na = L.anchors.length; L.anchors.push({ ...clone(a), name: nm }); nsel.add('a:' + na); }
   if (nsel.size) app.sel = nsel;
 }
@@ -679,7 +680,7 @@ function moveDrag(d, p, shift) {
   if (!d.mode && d.altNode) { L.paths = clone(d.orig.paths); }
   if (d.mode && d.mode !== 'dup') { L.paths = clone(d.orig.paths); dragSpecial(L, d, dv); if (d.mode === 'slide') g2Snap(L, 10 / V().s); changed('layer'); return; }
   d.magY = null; const shiftH = shift && !d.handleKey && dv[1] === 0; /* Umschalt waagrecht: Magnet darf y nicht ändern (juju) */
-  if (!d.handleKey && isVertOnly(L) && [...app.sel].every((k) => k === 'k:0')) dv = [0, dv[1]]; /* einzelne automatisch ausgerichtete Komponente: nur senkrecht (compview.js) */
+  if (!d.handleKey && app.sel.size && [...app.sel].every((k) => k[0] === 'k' && isAutoAligned(L, L.components[+k.split(':')[1]] || {}))) dv = [0, dv[1]]; /* automatisch ausgerichtete Komponenten: nur senkrecht (Handbuch D67/D79, compview.js) */
   if (!d.handleKey && !shiftH && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   moveSelection(L, d.orig, dv, true);

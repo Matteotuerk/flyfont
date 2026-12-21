@@ -45,6 +45,7 @@ import { initSmartHandles } from './smarthandles.js';
 import { initCompareFonts } from './comparefonts.js';
 import { initAxisMap } from './axismap.js';
 import { initGenerateInstances } from './geninstances.js';
+import { initShapesPalette } from './shapespal.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
 import { vfLoc, glyphAt, renderVfBar, allInstancesItems } from './vfpreview.js';
@@ -321,6 +322,7 @@ function infoChange(e) {
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { setMetric(id.slice(3), v); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
+  if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
@@ -353,10 +355,12 @@ function renderSidebar() {
   const sv = (d) => '<svg viewBox="0 0 20 20" width="20" height="20">' + d + '</svg>';
   const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
   const org = app.settings.tOrigin || 'c'; const lock = app.settings.tLock !== false;
-  const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + '"></button>').join('') + '</div>';
+  const oy = app.settings.tOriginY || '';
+  const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + (oy && k[0] !== 'm' && k !== 'c' ? ' dim' : '') + '"></button>').join('') + '</div>';
+  const metricSel = '<div class="tRow tMetric" title="Height of the transform origin: the selection box (grid) or a metric line, like Glyphs"><select id="tOriginY">' + [['', 'Origin height: selection'], ['base', 'Baseline'], ['xh2', '½ x-Height'], ['xh', 'x-Height'], ['ch2', '½ Cap Height'], ['ch', 'Cap Height']].map(([k, l]) => '<option value="' + k + '"' + (oy === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>';
   const numRow = (left, id, val, unit, right) => '<div class="tRow">' + left + '<span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em></span>' + right + '</div>';
   const transform =
-    '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' +
+    '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' + metricSel +
     numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
     '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
@@ -391,6 +395,7 @@ function renderSidebar() {
   // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
   const lo = app.settings.fitLo ?? 56, hi = app.settings.fitHi ?? 75;
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+    (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
@@ -398,6 +403,17 @@ function renderSidebar() {
 
 // =============== Vorschau unten ===============
 let pvHits = []; /* Doppelklick in der Vorschau öffnet die Glyphe (wie Glyphs) */
+/* Fit Curve: aktuelle Grifflänge in % (Griff / Weg bis zum Schnittpunkt beider Griffe), wie Glyphs unter den Knöpfen */
+function selTension() {
+  const L = isEdit() && activeLayer(); if (!L || !app.sel.size) return ''; const vals = [];
+  const X = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [c[0] - d[0], c[1] - d[1]]; const den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-9) return null; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den; return [a[0] + r[0] * t, a[1] + r[1] * t]; };
+  L.paths.forEach((P, ci) => { const n = P.pts.length; for (let i = 0; i < (P.closed ? n : n - 1); i++) { const j = (i + 1) % n; const A = P.pts[i], B = P.pts[j];
+    const on = (app.sel.has('n:' + ci + ':' + i) && app.sel.has('n:' + ci + ':' + j)) || app.sel.has('h:' + ci + ':' + i + ':r') || app.sel.has('h:' + ci + ':' + j + ':l'); if (!on) continue;
+    const curve = Math.hypot(A.r[0] - A.a[0], A.r[1] - A.a[1]) > 0.01 && Math.hypot(B.l[0] - B.a[0], B.l[1] - B.a[1]) > 0.01; if (!curve) continue;
+    const m = X(A.a, A.r, B.a, B.l); if (!m) continue; const da = Math.hypot(m[0] - A.a[0], m[1] - A.a[1]), db = Math.hypot(m[0] - B.a[0], m[1] - B.a[1]); if (da < 0.01 || db < 0.01) continue;
+    vals.push(Math.round(100 * Math.hypot(A.r[0] - A.a[0], A.r[1] - A.a[1]) / da), Math.round(100 * Math.hypot(B.l[0] - B.a[0], B.l[1] - B.a[1]) / db)); } });
+  if (!vals.length) return ''; const lo = Math.min(...vals), hi = Math.max(...vals); return lo === hi ? lo + ' %' : lo + '–' + hi + ' %';
+}
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
   cv.width = w * dpr; cv.height = h * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const PO = previewOpts(); ctx.fillStyle = PO.invert ? '#000' : '#fff'; ctx.fillRect(0, 0, w, h);
@@ -672,7 +688,10 @@ function pathCmd(label, c) {
   });
 }
 // Transform origin (3×3 grid in the Transformations palette)
-function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const y = o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
+/* wie Glyphs: statt der Rahmen-Höhe auch ein Metrikpunkt als Ursprung (Grundlinie, halbe/volle x-Höhe, halbe/volle Versalhöhe) */
+function metricOriginY() { const k = app.settings.tOriginY; if (!k) return null; const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const v = (n) => (m[n] != null ? +m[n] : +p[n] || 0);
+  return k === 'base' ? 0 : k === 'xh2' ? v('xHeight') / 2 : k === 'xh' ? v('xHeight') : k === 'ch2' ? v('capHeight') / 2 : k === 'ch' ? v('capHeight') : null; }
+function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
@@ -1081,7 +1100,7 @@ export const MENU_SPEC = {
   File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteSpecial', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
-  Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
+  Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'forceExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
@@ -1452,11 +1471,15 @@ function bind() {
   $('#sidebar').addEventListener('change', (e) => {
     const d = e.target.dataset && e.target.dataset.dim;
     if (d) { const v = e.target.value.trim(); editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v); }); changed('font'); renderSidebar(); return; }
+    if (e.target.id === 'tOriginY') { app.settings.tOriginY = e.target.value || ''; if (!app.settings.tOriginY) delete app.settings.tOriginY; saveSettings(); renderSidebar(); return; }
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { app.settings[e.target.id] = Math.max(0, Math.min(150, v)); saveSettings(); } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
   $('#infoBox').addEventListener('click', (e) => { if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
-  $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
+  $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
+    /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1); e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
+    if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
   $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
   let ibFresh = null; // like Glyphs: clicking into a field selects its whole value
   $('#infoBox').addEventListener('focusin', (e) => { if (e.target.tagName === 'INPUT') { e.target.select(); ibFresh = e.target; } });
@@ -1468,7 +1491,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

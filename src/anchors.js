@@ -36,6 +36,11 @@ export function defaultAnchors(name, master) {
     if (/cedilla|ogonek/.test(name)) return [{ name: name.includes('ogonek') ? '_ogonek' : '_bottom', x: cx, y: 0 }];
     return [{ name: '_bottom', x: cx, y: 0 }, { name: 'bottom', x: cx, y: R(b.yMin - Math.max(20, -b.yMin * 0.25)) }];
   }
+  if (/^_(segment|brush)\./.test(name)) { /* Handbuch D131: Segment-/Pinsel-Bauteile bekommen start und end (Enden des offenen Pfads, sonst links/rechts mittig) */
+    const P = (L.paths || []).find((q) => !q.closed && q.pts.length > 1);
+    if (P) { const a0 = P.pts[0].a, a1 = P.pts[P.pts.length - 1].a; const [s0, s1] = a0[0] <= a1[0] ? [a0, a1] : [a1, a0]; return [{ name: 'start', x: R(s0[0]), y: R(s0[1]) }, { name: 'end', x: R(s1[0]), y: R(s1[1]) }]; }
+    const my = b ? R((b.yMin + b.yMax) / 2) : 0; return [{ name: 'start', x: b ? R(b.xMin) : 0, y: my }, { name: 'end', x: b ? R(b.xMax) : R(L.width), y: my }];
+  }
   const n = ligatureParts(name);
   if (n > 1) { // Ligatur: top_1 … top_n über den Teilen, caret_1 … zwischen den Teilen
     const w = L.width; const out = [];

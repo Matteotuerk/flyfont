@@ -47,6 +47,12 @@ const CP = [
   { n: 'TTFAutohint options', d: 'Options for the external ttfautohint program when exporting TrueType.', t: 'str', fx: 1, get: (p) => p.ttfAutohintOptions, set: (p, v) => { p.ttfAutohintOptions = String(v); p.ttfAutohint = true; }, del: (p) => { delete p.ttfAutohintOptions; } },
   { n: 'Export SVG Table', d: 'Writes color layers as an SVG table into the font.', t: 'bool', fx: 1, get: (p) => (p.svgTable ? 1 : undefined), set: (p, v) => { p.svgTable = !!+v; }, del: (p) => { delete p.svgTable; } },
   { n: 'Variable Font Origin', d: 'Master that serves as the default instance of the variable font.', t: 'master', fx: 1, get: (p) => p.variableOrigin, set: (p, v) => { p.variableOrigin = String(v); }, del: (p) => { delete p.variableOrigin; } },
+  { n: 'Variable Font Style Name', d: 'Style name of the variable font (name ID 17 or 2).', t: 'str' },
+  { n: 'variablePostscriptFontName', d: 'PostScript name of the variable font (name ID 6).', t: 'str' },
+  { n: 'variableStyleNames', d: 'Localized style names of the variable font.', t: 'str' },
+  { n: 'Export STAT Table', d: 'Off: the variable font is written without a STAT table.', t: 'bool' },
+  { n: 'Ignore out of bounds instances', d: 'Instances outside the masters are left out of the variable font.', t: 'bool' },
+  { n: 'Disable autohinting for glyphs', d: 'These glyphs get no automatic PostScript hints (wildcards like *.sc work).', t: 'list' },
   { n: 'isFixedPitch', d: 'Marks the font as monospaced in the post table.', t: 'bool' },
   { n: 'meta Table', d: 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', t: 'str' },
   { n: 'Prevent Name ID', d: 'These name table IDs are left out of the exported file.', t: 'list' },
@@ -171,6 +177,14 @@ const CPI = [
   ['Export OpenType', 'Off: the file has no OpenType layout tables (GSUB, GPOS, GDEF).', 'bool'],
   ['Export PostScript Hints', 'Off: CFF fonts are written without hints and alignment zones.', 'bool'],
   ['Export TrueType Hints', 'Off: TrueType fonts are written without instructions.', 'bool'],
+  ['Instance Preview', 'Glyph names shown in the preview of this instance (instead of the sample text).', 'list'],
+  ['Export STAT Table', 'Off: the variable font is written without a STAT table.', 'bool'],
+  ['Ignore out of bounds instances', 'Instances outside the masters are left out of the variable font.', 'bool'],
+  ['Disable autohinting for glyphs', 'These glyphs get no automatic PostScript hints (wildcards like *.sc work).', 'list'],
+  ['preferredFamilyNames', 'Typographic family name (name ID 16), one entry per language.', 'str'],
+  ['preferredSubfamilyNames', 'Typographic style name (name ID 17), one entry per language.', 'str'],
+  ['styleMapFamilyNames', 'Family name for style linking (name ID 1), one entry per language.', 'str'],
+  ['styleMapStyleNames', 'Style name for style linking (name ID 2), one entry per language.', 'str'],
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
 for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n)) c.fx = 1;
@@ -299,7 +313,11 @@ async function drawInstPreview() {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 600, H = 120; cv.width = W * dpr; cv.height = H * dpr; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const p = P(), upm = +p.unitsPerEm || 1000, sc = (H * 0.62) / upm, base = H * 0.78, locs = masterLocs(x); let px = 12;
   ctx.fillStyle = '#1d2a44'; const path = new Path2D(); let bad = false;
-  for (const ch of instTxt) { const nm = app.font.glyphForChar(ch); const g = app.font.glyph(nm) ? glyphAt(nm, locs) : null; if (!g) { px += upm * 0.3 * sc; continue; } if (g.incompatible) bad = true;
+  /* Instanz-Parameter „Instance Preview“: Glyphennamen (oder Zeichen) statt des Probetexts */
+  const ipv = ((x.customParams || []).find((c) => c && !c.disabled && c.name === 'Instance Preview') || {}).value;
+  const seq = ipv != null && ipv !== '' ? [].concat(ipv).flatMap((v) => String(v).split(/[\s,]+/)).filter(Boolean).map((t) => (app.font.glyph(t) ? { n: t } : [...t].map((c) => ({ c })))).flat() : [...instTxt].map((c) => ({ c }));
+  { const inp = root.querySelector('#instPrevTxt'); if (inp) { const fromP = ipv != null && ipv !== ''; inp.disabled = fromP; inp.title = fromP ? 'Set by the custom parameter “Instance Preview”' : 'Sample text'; if (fromP) inp.value = seq.map((q) => (q.n ? '/' + q.n + ' ' : q.c)).join('').trim(); else if (inp.value !== instTxt) inp.value = instTxt; } }
+  for (const it of seq) { const nm = it.n || app.font.glyphForChar(it.c); const g = app.font.glyph(nm) ? glyphAt(nm, locs) : null; if (!g) { px += upm * 0.3 * sc; continue; } if (g.incompatible) bad = true;
     const ox = px; for (const P2 of g.paths) tracePath(path, P2, (q) => [ox + q[0] * sc, base - q[1] * sc]); px += (g.width || 0) * sc; if (px > W) break; }
   ctx.fill(path, 'nonzero'); cv.title = bad ? 'Some glyphs are not compatible between masters; the nearest master is shown' : '';
 }

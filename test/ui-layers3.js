@@ -11,7 +11,7 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   await p.evaluate(() => { window.__ff.openEdit(['D'], true); }); await sleep(100);
   await p.evaluate(() => window.__ff.runCmd('showAllMasters')); await sleep(150);
   const t = await p.evaluate(() => { const t = window.__ff.app.tabs[window.__ff.app.tab]; return { text: t.text, keys: t.keys }; });
-  ok(t.text.length === 4 && t.keys.join('|') === 'Regular|Bold|Bold [‹600]|Regular [‹600]', 'D: 2 Master + 2 Wechsel-Ebenen ' + t.keys.join('|'));
+  ok(t.keys.filter((k) => k !== '').join('|') === 'Regular|Bold|Bold [‹600]|Regular [‹600]' && (t.keys.indexOf('') === 2 || !t.text.includes('space')), 'D: 2 Master, Abstand, 2 Wechsel-Ebenen ' + t.keys.join('|'));
   await p.evaluate(() => window.__ff.runCmd('showAllMasters')); await sleep(100);
   ok(await p.evaluate(() => window.__ff.app.tabs[window.__ff.app.tab].text.length === 1), 'nochmal: zurück zur normalen Zeile');
   // zwei Achsen: Wechsel-Ebene mit Bereich je Achse
