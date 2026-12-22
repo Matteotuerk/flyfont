@@ -185,6 +185,7 @@ E93. **Add Other Font und Update**: (1) Font Info › Masters › + › Add Othe
 E94. **Speichern im Glyphs-2-Format**: (1) Eine Glyphs-2-Datei öffnen, etwas ändern, speichern: die Datei bleibt im Glyphs-2-Format (kein „.formatVersion“, Master mit ascender/xHeight, Pfade mit LINE/CURVE). (2) Font Info › Other › File Format Version „Version 2“ wählen und speichern: dasselbe für eine Glyphs-3-Datei; der Hinweis darunter nennt, was Version 2 nicht speichern kann. (3) Die gespeicherte Datei wieder öffnen: Umrisse, Komponenten, Anker, Master-Metriken, Stämme und Kerning sind gleich.
 E95. **Virtual Master**: Font Info › Font › Custom Parameters › + › Virtual Master; den Wert anklicken: ein Fenster fragt die Koordinate je Achse ab (wie bei einem Master); OK speichert sie.
 E96. **Color Palettes in Font Info**: Font Info › Font › Custom Parameters: beim Parameter „Color Palettes“ den Wert anklicken: der Paletten-Editor öffnet sich; nach OK zeigt die Zeile die neuen Farben.
+E97. **Metrikname anklicken wie Glyphs 4**: Font Info › Masters › Metrics: auf „x-Height“ klicken, Name „Small x“ und Filter „case == 3“ eintragen, OK: die Zeile selbst heißt jetzt „Small x“ (kein neuer Eintrag unter Other Metrics); im Edit-Fenster erscheint die Linie nur bei Kapitälchen. Kategorie auf „Top Height“ stellen: die Zeile wird zu einer Top-Height-Metrik; stellt man sie unter Other Metrics wieder auf „Cap Height“, ist die Standardzeile zurück.
 
 **Bitte melden:** am besten gesammelt als Liste, das Wichtigste oben, gern mit Screenshot.
 

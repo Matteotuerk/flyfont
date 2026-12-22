@@ -18,7 +18,14 @@ export function glyphProps(name) {
 const valuesOf = (m) => (m.extraMetricValues = m.extraMetricValues || []);
 
 // Linien für die Edit-Ansicht: gefilterte Standard-Metriken ersetzen die Linie, benannte kommen dazu
-function lines(out, m, glyphName) {
+const STD_LABEL = { ascender: 'Ascender', capHeight: 'Cap Height', xHeight: 'x-Height', baseline: 'Baseline', descender: 'Descender' };
+function stdLines(out, glyphName) { /* Standardzeile mit Namen/Filter (Font Info › Masters): Name als Etikett, Linie nur in passenden Glyphen */
+  const SM = (app.font && app.font.project.stdMetricMeta) || {}; if (!Object.keys(SM).length) return out; const get = glyphName ? glyphProps(glyphName) : null;
+  return out.filter((l) => { const k = Object.keys(STD_LABEL).find((x) => STD_LABEL[x] === l.label); const me = k && SM[k]; if (!me) return true; if (me.hidden) return false; if (me.filter && !(get && predicateMatches(me.filter, get))) return false; return true; })
+    .map((l) => { const k = Object.keys(STD_LABEL).find((x) => STD_LABEL[x] === l.label); const me = k && SM[k]; return me && me.name ? { ...l, label: me.name } : l; });
+}
+function lines(out0, m, glyphName) {
+  const out = stdLines(out0, glyphName);
   const p = app.font && app.font.project; const EX = (p && p.extraMetrics) || []; if (!EX.length || !m) return out;
   const vals = m.extraMetricValues || []; const get = glyphName ? glyphProps(glyphName) : null; const res = out.slice();
   EX.forEach((x, k) => {
@@ -49,13 +56,20 @@ function masterOf(e) { const inp = e.target.closest('.fiMain') && e.target.close
 /* Klick auf eine Standard-Metrik (Font Info › Masters): Typ, Name und Geltungsbereich wie in Glyphs 4 – eine Variante mit Filter wird als weitere Metrik angelegt */
 const ZTYPE = { ascender: 'ascender', capHeight: 'cap height', xHeight: 'x-height', baseline: 'baseline', descender: 'descender' };
 async function editStdMetric(k, e) {
-  const { dialog } = await import('./main.js'); const p = app.font.project; const m = masterOf(e) || p.masters[0];
-  const r = await dialog('Metric', '<label class="fl">Type<select id="emType">' + TYPES.map(([t, n]) => '<option value="' + esc(t) + '"' + (t === ZTYPE[k] ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label><label class="fl">Name<input id="emName" spellcheck="false" placeholder="(standard name)"></label><label class="fl">Filter<input id="emFilter" spellcheck="false" placeholder="e.g. case == 3 (small caps)"></label><div class="hint">With a name or filter, this becomes an extra metric (listed under Other Metrics) that starts at the current values.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  /* Handbuch: „Click the name of a metric to edit its category, name, and scope.“ – Name und Filter ändern die Zeile selbst */
+  const { dialog } = await import('./main.js'); const p = app.font.project; const m = masterOf(e) || p.masters[0]; const SM = p.stdMetricMeta || {}; const me = SM[k] || {};
+  const r = await dialog('Metric', '<label class="fl">Type<select id="emType">' + TYPES.map(([t, n]) => '<option value="' + esc(t) + '"' + (t === ZTYPE[k] ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label><label class="fl">Name<input id="emName" spellcheck="false" placeholder="(standard name)" value="' + esc(me.name || '') + '"></label><label class="fl">Filter<input id="emFilter" spellcheck="false" placeholder="e.g. case == 3 (small caps)" value="' + esc(me.filter || '') + '"></label><div class="hint">The filter limits the metric to matching glyphs; its line is hidden in all other glyphs.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const type = document.getElementById('emType').value, name = document.getElementById('emName').value.trim(), filter = document.getElementById('emFilter').value.trim();
-  if (!name && !filter && type === ZTYPE[k]) return; if (filter && predicateError(filter)) { const { toast } = await import('./app.js'); toast('Filter: ' + predicateError(filter), 'warn'); return; }
-  const x = {}; if (type) x.type = type; if (name) x.name = name; if (filter) x.filter = filter; if (!x.type && !x.name) x.name = 'Metric'; (p.extraMetrics = p.extraMetrics || []).push(x);
-  for (const mm of p.masters) { const V = valuesOf(mm); while (V.length < p.extraMetrics.length) V.push({}); V[p.extraMetrics.length - 1] = { pos: +(mm[k] ?? p[k] ?? 0) || 0 }; }
-  changed('font'); rerender();
+  if (filter && predicateError(filter)) { const { toast } = await import('./app.js'); toast('Filter: ' + predicateError(filter), 'warn'); return; }
+  const { editFont } = await import('./app.js');
+  editFont('Edit Metric', () => { const S = (p.stdMetricMeta = Object.assign({}, p.stdMetricMeta || {}));
+    if (type === ZTYPE[k]) { const x = Object.assign({}, S[k] || {}); if (name) x.name = name; else delete x.name; if (filter) x.filter = filter; else delete x.filter; if (Object.keys(x).length) S[k] = x; else delete S[k]; }
+    else { /* andere Kategorie: die Zeile wird zu einer Metrik dieses Typs; der Standardwert bleibt nur intern erhalten */
+      const x = {}; if (type) x.type = type; if (name) x.name = name; if (filter) x.filter = filter; if (!x.type && !x.name) x.name = 'Metric'; (p.extraMetrics = p.extraMetrics || []).push(x);
+      for (const mm of p.masters) { const V = valuesOf(mm); while (V.length < p.extraMetrics.length) V.push({}); V[p.extraMetrics.length - 1] = { pos: +(mm[k] ?? p[k] ?? 0) || 0 }; }
+      S[k] = Object.assign({}, S[k] || {}, { hidden: true }); }
+    if (!Object.keys(S).length) delete p.stdMetricMeta; });
+  void m; changed('font'); rerender();
 }
 async function editStemScope(k) {
   const { dialog } = await import('./main.js'); const p = app.font.project; const st = (p.stemDefs || [])[k]; if (!st) return;
@@ -73,7 +87,12 @@ function onClick(e) {
 }
 function onInput(e) {
   const t = e.target; if (!t.dataset || t.dataset.exm == null || !app.font) return; const p = app.font.project; const [k, f] = t.dataset.exm.split(':'); const x = (p.extraMetrics || [])[+k]; if (!x) return;
-  if (f === 'type') { if (t.value) x.type = t.value; else delete x.type; if (!x.type && !x.name) x.name = 'Metric ' + (+k + 1); if (e.type === 'change') rerender(); }
+  if (f === 'type') { if (t.value) x.type = t.value; else delete x.type; if (!x.type && !x.name) x.name = 'Metric ' + (+k + 1);
+    /* wird eine Metrik wieder zur ausgeblendeten Standardkategorie, kehrt die Standardzeile mit diesen Werten zurück */
+    const sk = Object.keys(ZTYPE).find((q) => ZTYPE[q] === x.type); const SM = p.stdMetricMeta || {}; if (e.type === 'change' && sk && SM[sk] && SM[sk].hidden) {
+      for (const m of p.masters) { const V = valuesOf(m); const v = V[+k]; if (v && v.pos != null) m[sk] = +v.pos; V.splice(+k, 1); } if (p.masters[0] && p.masters[0][sk] != null) p[sk] = p.masters[0][sk];
+      p.extraMetrics.splice(+k, 1); const me = Object.assign({}, SM[sk]); delete me.hidden; if (x.name) me.name = x.name; if (x.filter) me.filter = x.filter; if (Object.keys(me).length) SM[sk] = me; else delete SM[sk]; p.stdMetricMeta = SM; changed('font'); rerender(); return; }
+    if (e.type === 'change') rerender(); }
   else if (f === 'name') { if (t.value.trim()) x.name = t.value.trim(); else delete x.name; }
   else if (f === 'filter') { if (t.value.trim()) x.filter = t.value.trim(); else delete x.filter; t.classList.toggle('bad', !!(x.filter && predicateError(x.filter))); t.title = x.filter ? predicateError(x.filter) || '' : ''; }
   else { const m = masterOf(e); if (!m) return; const V = valuesOf(m); V[+k] = V[+k] || {}; const n = t.value.trim(); if (n === '' || isNaN(+n)) delete V[+k][f]; else V[+k][f] = +n; }
