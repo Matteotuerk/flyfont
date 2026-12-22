@@ -1580,7 +1580,7 @@ function comboOf(e) {
   if (e.ctrlKey && e.altKey && !/^[a-z]$/i.test(k) && e.code && /^Key[A-Z]$/.test(e.code)) k = e.code.slice(3); /* K042: Strg+Alt = AltGr auf deutscher Tastatur liefert µ, €, @ … – dann zählt die Taste */
   return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
 }
-function keyMap() { { const mp = commands.find((c) => c.id === 'macroPanel'); if (mp && !mp.keys && !mp._k) { mp._k = 1; mp.keys = 'Ctrl+Alt+M'; } } /* K072: Glyphs ⌘⌥M; teilt sich Strg+Alt+M mit Update Metrics (⌃⌘M): in der Edit-Ansicht gewinnt Update Metrics, sonst öffnet sich das Macro Panel */ const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
+function keyMap() { { const mp = commands.find((c) => c.id === 'macroPanel'); if (mp && !mp.keys && !mp._k) { mp._k = 1; mp.keys = 'Alt+F11'; } } /* FE3-234: Glyphs 4 hat Macro Panel ⌘⌥M und Update Metrics ⌃⌘M – unter Windows beide Strg+Alt+M. Strg+Alt+M bleibt Update Metrics (auch Übersicht mit Auswahl), Macro Panel = Alt+F11 (Windows-Kürzel für den Makro-Editor) */ const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
 let KEYS = null;
 export function resetKeyMap() { KEYS = null; }
 function onKey(e) {
