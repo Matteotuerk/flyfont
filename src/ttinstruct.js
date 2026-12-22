@@ -163,7 +163,7 @@ export function structMap(L, g) {
   return map;
 }
 const push = (vals) => { const out = []; for (let i = 0; i < vals.length; i += 8) { const ch = vals.slice(i, i + 8); if (ch.every((v) => v < 256)) out.push(0xb0 + ch.length - 1, ...ch); else { out.push(0xb8 + ch.length - 1); for (const v of ch) out.push((v >> 8) & 255, v & 255); } } return out; };
-export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs, posOf) {
+export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs, posOf, diagOf) {
   const code = []; let maxStack = 0;
   for (const axis of [true, false]) { const hs = hints.filter((h) => !!h.h === axis); if (!hs.length) continue; code.push(axis ? 0x00 : 0x01); // SVTCA y / x
     // in der Reihenfolge, in der sie angelegt wurden (wie Glyphs); Delta erst nach IUP
@@ -171,17 +171,19 @@ export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs, posOf) {
     const mode = (h, def) => { const r = h.round != null ? h.round & 7 : def; return r === 1 ? 0x7c : r === 2 ? 0x7d : r === 4 ? null : 0x18; }; // RUTG/RDTG/RTG; 3 = nur GDI ClearType: im Bytecode wie Round
     const wrap = (m, ops) => (m === 0x7c || m === 0x7d ? [m, ...ops, 0x18] : ops);
     for (const [hk, h] of hs.entries()) { const o = idxOf(h.o); if (o == null) continue;
+      /* Diagonalen erhalten (Handbuch, TTFDontPreserveDiagonals aus): liegt der Punkt an einer schrägen Geraden, wandert er entlang dieser Linie (SFVTL), danach wieder entlang der Achse */
+      const dg = (ref, ops) => { const d = diagOf && diagOf(ref, axis); const p = idxOf(ref); if (d == null || p == null) return ops; maxStack = Math.max(maxStack, 2); return [...push([p, d]), 0x08, ...ops, axis ? 0x04 : 0x05]; };
       if (h.tt === 'anchor') { const m = mode(h, 0); const cz = axis && zoneCvt ? zoneCvt(h) : null;
         if (cz != null) { const miap = wrap(m, [...push([o, cz]), m == null ? 0x3e : 0x3f]); // Snap in einer Zone: MIAP auf die Zonenkante (cvt), Überhang bleibt über der cut-in-Grenze
-          if (ovs > 0) code.push(0x4b, ...push([ovs]), 0x50, 0x58, 0xb8, 0x40, 0x00, 0x1d, ...miap, ...push([68]), 0x1d, 0x1b, ...miap, 0x59); // unter ovs ppem: cut-in groß → immer flach
-          else code.push(...miap); maxStack = Math.max(maxStack, 2); continue; }
-        code.push(...wrap(m, [...push([o]), m == null ? 0x2e : 0x2f])); maxStack = Math.max(maxStack, 1); continue; } // Snap: MDAP[rnd]
+          if (ovs > 0) code.push(...dg(h.o, [0x4b, ...push([ovs]), 0x50, 0x58, 0xb8, 0x40, 0x00, 0x1d, ...miap, ...push([68]), 0x1d, 0x1b, ...miap, 0x59])); // unter ovs ppem: cut-in groß → immer flach
+          else code.push(...dg(h.o, miap)); maxStack = Math.max(maxStack, 2); continue; }
+        code.push(...dg(h.o, wrap(m, [...push([o]), m == null ? 0x2e : 0x2f]))); maxStack = Math.max(maxStack, 1); continue; } // Snap: MDAP[rnd]
       if (h.tt === 'delta') continue;
       if (h.tt === 'ip' || h.tt === 'shift') { const m = mode(h, 4); let tgt;
         if (h.tt === 'ip') { const b = idxOf(h.t), q = idxOf(h.p); if (b == null || q == null) continue; code.push(...push([o]), 0x11, ...push([b]), 0x12, ...push([q]), 0x39); tgt = q; } // Interpolate: SRP1/SRP2, IP
         else { const t = idxOf(h.t); if (t == null) continue; code.push(...push([o]), 0x11, ...push([t]), 0x33); tgt = t; } // Shift: SRP1, SHP[rp1]
         if (m != null) code.push(...wrap(m, [...push([tgt]), 0x2f])); maxStack = Math.max(maxStack, 1); continue; }
-      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); const m = h.stem === -1 ? null : mode(h, 0); /* No Stem: Abstand behalten, nicht runden */ const done = hs.slice(0, hk).some((x) => x.tt !== 'delta' && [x.tt === 'shift' || x.tt === 'ip' ? null : x.o, x.t, x.p].some((r) => r && idxOf(r) === o)); code.push(...push([o]), done ? 0x10 : 0x2f, ...wrap(m, [...push([t, c]), m == null ? 0xe9 : 0xed])); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd?,black]
+      const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); const m = h.stem === -1 ? null : mode(h, 0); /* No Stem: Abstand behalten, nicht runden */ const done = hs.slice(0, hk).some((x) => x.tt !== 'delta' && [x.tt === 'shift' || x.tt === 'ip' ? null : x.o, x.t, x.p].some((r) => r && idxOf(r) === o)); code.push(...(done ? [...push([o]), 0x10] : dg(h.o, [...push([o]), 0x2f])), ...dg(h.t, wrap(m, [...push([t, c]), m == null ? 0xe9 : 0xed]))); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd?,black]
     { /* Triple Hint (Handbuch): drei verbundene Stämme halten zueinander mindestens 1 px Abstand – Lücke messen (MD), bei < 64 den oberen Stamm um den Rest schieben (SHPIX) */
       const tri = hs.filter((h) => h.tt === 'stem' && (h.round || 0) & 128 && idxOf(h.o) != null && idxOf(h.t) != null);
       if (tri.length >= 2) { const P = (r) => (posOf ? posOf(r, axis) : null); const lo = (h) => { const a = P(h.o), b = P(h.t); return a && b ? Math.min(a, b) : 0; };
@@ -239,7 +241,9 @@ export function instructTTF(bytes, master) {
         for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sd = h.stem != null && h.stem >= 0 ? ctx.stems[h.stem] : null; const sv = sd && forGlyph(sd, name) ? stemVal(h.stem) : 0; /* Stamm mit Glyphenfilter gilt nur für passende Glyphen, sonst Auto */ h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
         const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1], name); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
-        const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs, (k, y) => { const a = nodes(k); return a ? a[y ? 1 : 0] : null; }); for (const h of hs) delete h._d;
+        const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs, (k, y) => { const a = nodes(k); return a ? a[y ? 1 : 0] : null; }, ctx.noDiag ? null : (k, y) => { /* Nachbarpunkt auf einer schrägen Geraden (10°–80°) */ const P = TP[k[0]]; if (!P) return null; const n = P.pts.length; const q = P.pts[k[1]]; if (!q) return null; const st = (A, B) => A.r[0] === A.a[0] && A.r[1] === A.a[1] && B.l[0] === B.a[0] && B.l[1] === B.a[1];
+          let best = null, bl = 0; for (const j of [k[1] - 1, k[1] + 1]) { if (P.closed === false && (j < 0 || j >= n)) continue; const jj = (j + n) % n; const r = P.pts[jj]; const line = j < k[1] ? st(r, q) : st(q, r); if (!line) continue; const dx = r.a[0] - q.a[0], dy = r.a[1] - q.a[1]; const ang = Math.abs(Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI); const len = Math.hypot(dx, dy); if (ang < 10 || ang > 80 || len < 4) continue; if (len > bl) { bl = len; best = jj; } }
+          return best == null ? null : idxOf([k[0], best]); }); for (const h of hs) delete h._d;
         if (c.code.length && gp.composite) { const cm = gp.composite; const nd = new Uint8Array(cm.end + 2 + c.code.length); nd.set(d.slice(0, cm.end), 0); const ndv = new DataView(nd.buffer); /* WE_HAVE_INSTRUCTIONS an der letzten Komponente, Bytecode dahinter */
           ndv.setUint16(cm.lastFlagAt, ndv.getUint16(cm.lastFlagAt) | 0x100); ndv.setUint16(cm.end, c.code.length); nd.set(c.code, cm.end + 2); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); }
         else if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);

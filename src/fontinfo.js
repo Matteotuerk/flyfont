@@ -199,6 +199,7 @@ const CP = [
   { n: 'TTFOvershootSuppressionBelowPPM', d: 'Below this pixel size (ppem), TrueType Snap hints flatten overshoots to the flat edge of their zone.', t: 'num' },
   { n: 'TTFZoneRoundingThreshold', d: 'Pixels added to positive TrueType zone positions before rounding, so zones round up sooner (xHeight: twice). Default 0.09375.', t: 'num' },
   { n: 'TTFMinimumDistance', d: 'Smallest length in pixels a hinted TrueType stem is drawn with. Default 0.25.', t: 'num' },
+  { n: 'TTFDontPreserveDiagonals', d: 'Manual TrueType hinting: points on slanted straight stems move straight up/down instead of along the slant (angles are not preserved).', t: 'bool' },
   { n: 'TTFFamilyZonesThreshold', d: 'Pixel size (PPM) below which the family TrueType zones (TTFZones as a font parameter) replace the master zones.', t: 'num' },
   { n: 'TTFAutohint control instructions', d: 'Extra instructions for ttfautohint, one per line (its control file syntax, e.g. a touch 2 yshift 0.5 @ 12).', t: 'str' },
   { n: 'TrueType Curve Error', d: 'Largest allowed deviation (units) when curves are converted to TrueType. Smaller = more points. Default 0.5.', t: 'num' },
