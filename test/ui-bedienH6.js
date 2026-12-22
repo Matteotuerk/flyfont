@@ -36,6 +36,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await F(() => window.__ff.runCmd('undo')); await sleep(150);
     const w = await F(() => { const a = window.__ff.app; return [a.font.layer('a', a.master).width, a.font.layer('n', a.master).width]; });
     chk(w[0] === r.w0a && w[1] === 888, 'Strg+Z mit aktiver a nimmt nur die Änderung an a zurück (' + w.join(', ') + ' / vorher ' + r.w0a + ')'); }
+  // senkrechtes Info-Feld: Kerning mit der Glyphe darüber + obere Gruppe
+  await F(() => { const ff = window.__ff, a = ff.app; ff.openEdit(['a', 'n'], false); ff.setTool('select'); a.sel.clear(); const t = a.tabs[a.tab]; t.vertical = true; t.active = 1; a.settings.infoBox = true; ff.changed('all'); }); await sleep(300);
+  await F(() => { const i = document.querySelector('#ib_vkt'); i.value = '-30'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  await F(() => { const i = document.querySelector('#ib_tg'); i.value = 'NT'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  chk(await F(() => { const a = window.__ff.app; const e = (a.font.project.vertKerning || [])[0]; return !!e && e.left === 'a' && e.right === 'n' && e.mv[a.master] === -30 && a.font.glyph('n').topGroup === 'NT'; }), 'senkrechtes Info-Feld: Kern oben = -30 und obere Gruppe gesetzt');
+  await F(() => { const a = window.__ff.app; a.tabs[a.tab].vertical = false; });
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'ok   alle' : 'FEHLER gesamt'); process.exit(ok ? 0 : 1);
 })();
