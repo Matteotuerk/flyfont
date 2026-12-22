@@ -7,7 +7,7 @@ import { replaceCmd } from './extras.js';
 import { registerErase } from './erasetool.js';
 import { registerImageTools } from './imagetools.js';
 import { registerToolExtras } from './toolextras.js';
-import { drawColorGlyph } from './colorfont.js';
+import { drawColorGlyph, patternsReady } from './colorfont.js';
 import { fullLayer } from './gradientui.js';
 import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
@@ -252,6 +252,7 @@ async function glyphImageDlg() {
   const r = await dialog('Glyph as Image', body, [{ label: 'Cancel' }, { label: 'Save', primary: true, value: 'ok' }]); if (r !== 'ok') return;
   const o = { fmt: $('#giF').value, size: Math.max(16, Math.min(4096, +$('#giS').value || 512)), pad: +$('#giP').value || 0, bg: $('#giB').checked, color: $('#giC').value };
   (app.settings.filters = app.settings.filters || {}).glyphImage = o; saveSettings();
+  { const urls = new Set(); for (const n of names) { const L = app.font.layer(n, app.master); for (const e of (L && L.assoc) || []) for (const P of e.paths || []) if (P.attr && P.attr.patternImage && P.attr.patternImage.image) urls.add(P.attr.patternImage.image); } if (urls.size) await patternsReady([...urls]); } /* Musterbilder vor dem Zeichnen laden */
   for (const n of names) {
     const { svg } = glyphSVG(n, o);
     if (o.fmt === 'svg') { download(n + '.svg', svg, 'image/svg+xml'); continue; }
