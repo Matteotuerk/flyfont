@@ -51,7 +51,10 @@ export function buildRecipe(f, rec) {
 // Text aus dem Add-Glyphs-Feld: Rezepte und Bereiche selbst, alles andere wie bisher
 export async function addGlyphsText(txt) {
   const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [];
-  for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; } plain.push(t); }
+  for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; }
+    /* Handbuch „Naming Glyphs“: uni00E4 / u1F600 (auch mit Suffix) wird zum lesbaren Namen mit Unicode */
+    const um = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(t); if (um) { const ch = String.fromCodePoint(parseInt(um[1] || um[2], 16)); plain.push(app.font.glyphForChar(ch) + (um[3] || '')); continue; }
+    plain.push(t); }
   if (plain.length) await addGlyphsFrom(plain.join(' '), { ask: true });
   if (!recs.length) return;
   // wie Glyphs: gibt es die Glyphe schon, fragen: ersetzen oder behalten
@@ -215,3 +218,4 @@ export function updateGlyphInfoFor(names) {
   changed('font');
   return { renamed, changed: changedN, names: out };
 }
+window.__ffAddGlyphsText = addGlyphsText;

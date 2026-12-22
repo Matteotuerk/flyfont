@@ -507,7 +507,7 @@ export function assembleGlyphsPackage(read, list) {
 export function parseGlyphsFile(text, opts = {}) {
   const d = typeof text === 'string' ? parsePlist(text) : text;
   const warnings = [];
-  STROKE_FMT = +d['.formatVersion'] || 2;
+  STROKE_FMT = +d['.formatVersion'] || 2; const srcFormat = Math.min(4, +d['.formatVersion'] || 2); /* Handbuch: ältere Dateien bleiben in ihrem Format (kompatibler Modus) */
   if (+d['.formatVersion'] >= 4) { upgradeV4(d, warnings); warnings.push('Datei im Glyphs-4-Format gelesen.'); }
   const v3 = +d['.formatVersion'] === 3;
   if (!v3) warnings.push('Datei im Glyphs-2-Format: wird so gut wie möglich gelesen. Am besten in Glyphs 3 einmal neu speichern.');
@@ -525,6 +525,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const prop1 = (key) => { const p = (d.properties || []).find((x) => x.key === key); if (!p) return ''; if (p.value !== undefined) return String(p.value); const vs = p.values || []; const dv = vs.find((x) => x.language === 'dflt') || vs[0]; return dv ? String(dv.value) : ''; };
   const ud = (d.userData || {})['de.glyphswerkstatt'] || {};
   const project = Object.assign({}, DEFAULT_PROJECT, {
+    fileFormat: srcFormat,
     familyName: d.familyName || 'Unbenannt', unitsPerEm: +d.unitsPerEm || 1000,
     version: (d.versionMajor || 1) + '.' + String(d.versionMinor || 0).padStart(3, '0'),
     ascender: val('ascender', 800) || 800, descender: val('descender', -200), capHeight: val('cap height', 700), xHeight: val('x-height', 500),

@@ -362,6 +362,7 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiTr input[type=checkbox] { justify-self: center; }
 .fiTable.cp .fiTr { grid-template-columns: 220px 1fr 30px 30px; }
 .fiTable.cp .fiTr.off { opacity: .5; }
+.fiTable.cp .fiTr[data-cprow] { border-radius: 5px; outline: none; } .fiTable.cp .fiTr.sel { background: #dbe7fb; } .fiTable.cp .fiTr.sel .cpName { color: #1f4fa8; }
 .cpName { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpName em, .fiPickList i { font-style: normal; font-size: 10px; color: var(--warn); border: 1px solid #f0d9b5; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
 .fiTable.met .fiTh, .fiTable.met .fiTr { grid-template-columns: 130px 110px 110px; justify-content: start; }

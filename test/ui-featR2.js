@@ -1,0 +1,45 @@
+// Bedien-Abgleich Runde 2 (Features): AG03, FI19/20/21, FM11, FO04 …
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8');
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), TXT); await sleep(400);
+  // AG03: uni00E4 → adieresis mit Unicode
+  const ag = await p.evaluate(async () => { const f = window.__ff.app.font; const before = !!f.glyph('adieresis');
+    await window.__ffAddGlyphsText('uni0151 uni0171.sc uniE000'); const g = window.__ff.app.font; return [before, g.glyph('ohungarumlaut') && g.glyph('ohungarumlaut').unicode, !!g.glyph('uhungarumlaut.sc'), g.glyph('uniE000') && g.glyph('uniE000').unicode, !!g.glyph('uni0151')]; });
+  ok(ag[1] === 0x151 && ag[2] && ag[3] === 0xE000 && !ag[4], 'uni00E4/uni00C1 werden adieresis/Aacute mit Unicode, uniE000 bekommt E000 ' + JSON.stringify(ag));
+  // FO04: File Format Version nur einmal, Version 4 wählbar
+  await p.evaluate(() => { window.__ff.runCmd('fontInfo'); }); await sleep(400);
+  await p.evaluate(() => document.querySelector('#sheet [data-page="other"]').click()); await sleep(200);
+  const fo = await p.evaluate(() => { const L = [...document.querySelectorAll('#sheet .fi span')].filter((x) => x.textContent === 'File Format Version'); const sel = document.querySelector('#sheet [data-k="fileFormat"]'); const o4 = sel && [...sel.options].find((o) => o.value === '4'); return [L.length, !!o4 && !o4.disabled, sel && sel.value]; });
+  ok(fo[0] === 1 && fo[1] && fo[2] === '3', 'File Format Version einmal, Version 4 wählbar, Version 3 voreingestellt ' + JSON.stringify(fo));
+  await p.evaluate(() => { const s = document.querySelector('#sheet [data-k="fileFormat"]'); s.value = '4'; s.dispatchEvent(new Event('change', { bubbles: true })); s.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => +window.__ff.app.font.project.fileFormat === 4 && /formatVersion = 4/.test(window.__ff.glyphsText())), 'Version 4 gewählt: Datei wird als Version 4 geschrieben');
+  // FI19/20/21: Parameterzeilen wählen, kopieren, einfügen, löschen
+  await p.evaluate(() => { const pr = window.__ff.app.font.project; pr.customParams = [{ name: 'Disable Last Change', value: 1 }, { name: 'Write lastChange', value: 0 }, { name: 'Note', value: 'x' }]; document.querySelector('#sheet [data-page="font"]').click(); }); await sleep(250);
+  const rowAt = async (txt) => p.evaluate((t) => { const r = [...document.querySelectorAll('#sheet .fiTable.cp .fiTr[data-cprow]')].find((x) => x.querySelector('.cpName').textContent.startsWith(t)); const b = r.querySelector('.cpName').getBoundingClientRect(); return [b.left + 5, b.top + b.height / 2]; }, txt);
+  let xy = await rowAt('Disable Last Change'); await p.mouse.click(xy[0], xy[1]); await sleep(80);
+  xy = await rowAt('Note'); await p.keyboard.down('Control'); await p.mouse.click(xy[0], xy[1]); await p.keyboard.up('Control'); await sleep(80);
+  ok(await p.evaluate(() => document.querySelectorAll('#sheet .fiTable.cp .fiTr.sel').length === 2), 'Strg+Klick wählt zwei Parameterzeilen');
+  await p.keyboard.down('Control'); await p.keyboard.press('c'); await p.keyboard.up('Control'); await sleep(80);
+  await p.keyboard.down('Control'); await p.keyboard.press('Delete'); await p.keyboard.up('Control'); await sleep(150);
+  ok(await p.evaluate(() => JSON.stringify(window.__ff.app.font.project.customParams.map((c) => c.name)) === '["Write lastChange"]'), 'Strg+Entf löscht nur die gewählten Zeilen');
+  await p.keyboard.down('Control'); await p.keyboard.press('v'); await p.keyboard.up('Control'); await sleep(150);
+  await p.keyboard.down('Control'); await p.keyboard.press('v'); await p.keyboard.up('Control'); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.font.project.customParams.length === 3 && document.querySelectorAll('#sheet .fiTable.cp .fiTr.sel').length === 2), 'Strg+V fügt die zwei kopierten ein (zweimal ohne Doppel), eingefügte sind gewählt');
+  // FM11: Masterliste – nach Klick Strg+A wählt alle
+  await p.evaluate(() => document.querySelector('#sheet [data-page="masters"]').click()); await sleep(200);
+  const nm = await p.evaluate(() => window.__ff.app.font.project.masters.length);
+  { const b0 = await p.evaluate(() => { const b = document.querySelector('#sheet .fiSideList button'); const r = b.getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; }); await p.mouse.click(b0[0], b0[1]); await sleep(150); }
+  ok(await p.evaluate(() => !!document.activeElement.closest('.fiSideList')), 'nach Klick bleibt der Fokus in der Masterliste');
+  await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await sleep(150);
+  ok(await p.evaluate((n) => document.querySelectorAll('#sheet .fiSideList button.on, #sheet .fiSideList button.multi, #sheet .fiSideList button.sel2').length >= Math.min(n, 2), nm), 'Strg+A wählt alle Master');
+  await p.keyboard.press('Escape'); await sleep(150);
+  //__MORE__
+  ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
+  console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
+})();

@@ -7,6 +7,7 @@ import { readTTExtra, writeTTExtra, writeTTZones } from './ttformat.js';
 const TTPROG = 'com.ductus.ttProgram'; // { pts: Punktzahl, asm: Anweisungen } einer importierten TrueType-Glyphe
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
+import { exportV4 } from '../engine/glyphsv4.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
 import { quadOfSeg } from './quadratic.js';
 
@@ -278,6 +279,7 @@ export function buildGlyphsText(font) {
   d.glyphs = out; writeLayerExtras(d, font);
   writeZones(d, font); writeDims(d, font); writeTTZones(d, font);
   /* Tab-Texte wie Glyphs als DisplayStrings (nach .formatVersion); „Write DisplayStrings“ = 0 lässt sie weg */
-  if (font.displayStrings && font.displayStrings.length) { const o = {}; let put = false; for (const k in d) { o[k] = d[k]; if (k === '.formatVersion' || (!put && k === '.appVersion' && !('.formatVersion' in d))) { o.DisplayStrings = font.displayStrings; put = true; } } if (!put) o.DisplayStrings = font.displayStrings; return GW.stringifyPlist(o); }
+  if (font.displayStrings && font.displayStrings.length) { const o = {}; let put = false; for (const k in d) { o[k] = d[k]; if (k === '.formatVersion' || (!put && k === '.appVersion' && !('.formatVersion' in d))) { o.DisplayStrings = font.displayStrings; put = true; } } if (!put) o.DisplayStrings = font.displayStrings; return GW.stringifyPlist(+font.project.fileFormat === 4 ? exportV4(o) : o); }
+  if (+font.project.fileFormat === 4) return GW.stringifyPlist(exportV4(d)); /* File Format Version „Version 4“ */
   return GW.stringifyPlist(d);
 }
