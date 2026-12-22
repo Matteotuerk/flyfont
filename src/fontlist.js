@@ -2,7 +2,7 @@
 import { uniText, parseUniText, setUnicodes, groupNameError } from './unicodes.js';
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
-import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat, customItems, setItems, showMissing, renderInfo } from './fontview.js';
+import { CATS, COLORS, catOf, customMatchers, afterRefresh, refresh as refreshFont, visibleNames, isIncompat, customItems, setItems, showMissing, renderInfo, catExpected } from './fontview.js';
 import { applyMetricValue, applyMetricInput, shownKey } from './editview.js';
 import * as GW from '../engine/fontbuilder.js';
 import { isAutoAligned } from './compview.js';
@@ -307,7 +307,7 @@ function initFilterUI() {
   /* Rechtsklick wie Glyphs: Liste der fehlenden Glyphen (Generate); ohne fehlende Glyphen der Filter-Editor */
   const cats = $('#fontCats');
   /* Rechtsklick wie Glyphs: Liste der fehlenden Glyphen (Generate) bei Sprachen, Zeichensätzen und Listen; sonst bei eigenen Filtern der Editor */
-  cats.addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-cat]'); if (!c) return; const id = c.dataset.cat; const it = customItems.has(id) ? customItems.get(id)() : setItems(id); e.preventDefault(); e.stopPropagation(); if (it && it.some((g) => g.missing)) { showMissing(id, c); return; } if (canEdit(id)) editFilter(id); });
+  cats.addEventListener('contextmenu', (e) => { const c = e.target.closest('[data-cat]'); if (!c) return; const id = c.dataset.cat; const it = [customItems.has(id) ? customItems.get(id)() : null, setItems(id), catExpected(id)].find((x) => x && x.some((g) => g.missing)) || null; e.preventDefault(); e.stopPropagation(); if (it && it.some((g) => g.missing)) { showMissing(id, c); return; } if (canEdit(id)) editFilter(id); });
   /* Doppelklick (zweiter Klick, die Zeile ist dann schon neu gezeichnet): auf Symbol = Editor, auf Namen = umbenennen (eigene Filter) */
   cats.addEventListener('click', (e) => { if (e.detail < 2 || e.ctrlKey || e.shiftKey || e.metaKey) return; const c = e.target.closest('[data-cat]'); if (!c || e.target.closest('[data-tw], [data-missing]')) return; const id = c.dataset.cat; if (!canEdit(id)) return; e.stopImmediatePropagation(); clearTimeout(cats.rt);
     if (id.startsWith('cf:') && e.target.closest('.catL')) renameFilter(id); else editFilter(id); }, true);

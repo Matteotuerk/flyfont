@@ -8,7 +8,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
   const cat = async (id) => { await p.click('[data-cat="' + id + '"]'); await sleep(120); };
   const cnt = (id) => p.evaluate((id) => (document.querySelector('[data-cat="' + id + '"] b') || {}).textContent, id);
-  ok(await cnt('exporting') === '9/11', 'Filter „Exporting Glyphs“ mit Zähler (' + await cnt('exporting') + ')');
+  ok(await cnt('exporting') === '9', 'Filter „Exporting Glyphs“ mit einer Zahl wie Glyphs (' + await cnt('exporting') + ')');
   const mr = await cnt('cs:macroman'); ok(/^\d+\/2\d\d$/.test(mr), 'Mac Roman: vorhanden/gesamt (' + mr + ')');
   const w = await cnt('cs:win1252'); ok(/^\d+\/2\d\d$/.test(w), 'Windows 1252 (' + w + ')');
   ok(await p.evaluate(() => !!document.querySelector('[data-cat="incompat"]') && !!document.querySelector('[data-cat="metricsync"]')), 'Incompatible Masters und Metrics out of sync immer sichtbar (wie Glyphs)');

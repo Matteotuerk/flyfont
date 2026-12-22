@@ -13,8 +13,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Sprachen: Latin › Western European mit Zähler „vorhanden/gesamt“ (Latin aufklappen wie in Glyphs)
   await p.click('[data-tw="lang:Latin"]'); await sleep(150);
   const cnt = await p.evaluate(() => (document.querySelector('[data-missing="lang:Latin/western"]') || {}).textContent); ok(/^\d+\/69$/.test(cnt || ''), 'Languages › Western European mit Zähler (' + cnt + ')');
-  await p.click('[data-missing="lang:Latin/western"]'); await sleep(200);
-  ok(await p.evaluate(() => !!document.querySelector('#ffMissing')), 'Klick auf Zähler öffnet „Missing Glyphs“');
+  await p.click('[data-missing="lang:Latin/western"]', { button: 'right' }); await sleep(200);
+  ok(await p.evaluate(() => !!document.querySelector('#ffMissing')), 'Rechtsklick auf den Eintrag mit Badge öffnet „Missing Glyphs“ (Handbuch; Linksklick wählt nur)');
   ok(await p.evaluate(() => !!document.querySelector('#ffMissing input[value="Adieresis"]')), 'Liste enthält Adieresis');
   await p.screenshot({ path: '/tmp/ffshots/missing.png' });
   // nur Adieresis erzeugen
@@ -29,7 +29,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const f = window.__ff.app.font; const g = f.addGlyph('dieresiscomb.case'); for (const m of f.masters) { g.layers[m].anchors = [{ name: '_top', x: 100, y: 700 }]; g.layers[m].paths = JSON.parse(JSON.stringify(f.layer('dieresiscomb', m).paths)); } window.__ff.changed('font'); });
   await p.evaluate(() => window.__ff.app.fontSel = new Set()); await p.evaluate(() => { const fv = window.__ff; }); 
   const rc = await p.evaluate(() => { const ff = window.__ff; ff.runCmd && 0; return null; });
-  await p.click('[data-missing="lang:Latin/western"]'); await sleep(200); await p.evaluate(() => { for (const i of document.querySelectorAll('#ffMissing input')) i.checked = i.value === 'Adieresis'; }); await p.click('[data-ms="gen"]'); await sleep(200);
+  await p.click('[data-missing="lang:Latin/western"]', { button: 'right' }); await sleep(200); await p.evaluate(() => { for (const i of document.querySelectorAll('#ffMissing input')) i.checked = i.value === 'Adieresis'; }); await p.click('[data-ms="gen"]'); await sleep(200);
   const rc2 = await p.evaluate(() => window.__ff.app.font.layer('Adieresis', window.__ff.app.font.masters[0]).components.map((c) => c.ref).join('+')); ok(rc2 === 'A+dieresiscomb.case', 'Großbuchstabe nimmt .case-Akzent (' + rc2 + ')');
   // Mark-Untergruppen (aufklappen)
   await p.click('[data-tw="Mark"]'); await sleep(150);

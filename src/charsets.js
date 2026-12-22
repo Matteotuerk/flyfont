@@ -11,6 +11,9 @@ const pinyinL = 'āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü'; const piny
 const ipa = R(0x250, 0x2af) + 'ˈˌːˑ' + 'βθχ';
 const panL = 'ɓɗǝɛƒɣƙŋɔʋƴɲʃʒẹọṣɖɩƭʉẽĩõũỹɑ'; const pan = panL + 'ƁƊƎƐƑƔƘŊƆƲƳƝƩƷẸỌṢƉƖƬɄẼĨÕŨỸⱭ';
 const uniq = (s) => [...new Set([...s])].filter((c) => c.trim()).join('');
+/* Doppelbyte-Codepage auslesen: alle Zeichen aus Lead-Byte lo..hi, Trail-Byte t0..t1 (nur echte CJK-/Hangul-Zeichen) */
+function dbcs(enc, lo, hi, t0, t1) { let out = ''; try { const dec = new TextDecoder(enc); for (let a = lo; a <= hi; a++) for (let b = t0; b <= t1; b++) { if (b > 0x7e && b < 0xa1 && enc === 'big5') continue; const ch = dec.decode(new Uint8Array([a, b])); const cp = ch.codePointAt(0); if (ch.length === 1 && ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0xac00 && cp <= 0xd7a3))) out += ch; } } catch (e) { /* Codepage fehlt */ } return uniq(out); }
+const lazy = (id, label, gen) => { let c = null; return { id, label, get chars() { return c ??= gen(); } }; };
 export const LANGS = [
   { id: 'Latin', label: 'Latin', sub: [
     { id: 'basic', label: 'Basic', chars: uniq(basic) },
@@ -43,5 +46,21 @@ export const LANGS = [
   ] },
   { id: 'Devanagari', label: 'Devanagari', sample: 'क', other: true, sub: [
     { id: 'basic', label: 'Basic', chars: uniq(R(0x901, 0x903) + R(0x905, 0x914) + R(0x915, 0x939) + R(0x93c, 0x94d) + '\u0950' + R(0x966, 0x96f) + '।॥') },
+  ] },
+  /* L1: Thai, Chinese, Japanese, Korean (Handbuch: weitere Schriften über die Häkchenliste; erscheinen von selbst, sobald die Schrift solche Glyphen hat).
+     Große Sätze werden erst bei Bedarf aus den Standard-Codepages erzeugt (GB 2312, Big5, JIS X 0208, KS X 1001). */
+  { id: 'Thai', label: 'Thai', sample: 'ก', other: true, sub: [{ id: 'basic', label: 'Basic', chars: uniq(R(0xe01, 0xe3a) + R(0xe3f, 0xe5b)) }] },
+  { id: 'Chinese', label: 'Chinese', sample: '中', other: true, sub: [
+    { id: 'punct', label: 'CJK Punctuation', chars: uniq(R(0x3000, 0x3003) + R(0x3008, 0x3011) + '\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f') },
+    lazy('gb2312', 'Simplified (GB 2312 level 1)', () => dbcs('gbk', 0xb0, 0xd7, 0xa1, 0xfe)),
+    lazy('big5', 'Traditional (Big5 common)', () => dbcs('big5', 0xa4, 0xc6, 0x40, 0xfe)),
+  ] },
+  { id: 'Japanese', label: 'Japanese', sample: 'あ', other: true, sub: [
+    { id: 'kana', label: 'Kana', chars: uniq(R(0x3041, 0x3096) + R(0x309b, 0x309e) + R(0x30a1, 0x30fa) + R(0x30fc, 0x30fe) + '\u3001\u3002\u300c\u300d') },
+    lazy('jis1', 'Kanji (JIS level 1)', () => dbcs('euc-jp', 0xb0, 0xcf, 0xa1, 0xfe)),
+  ] },
+  { id: 'Korean', label: 'Korean', sample: '한', other: true, sub: [
+    { id: 'jamo', label: 'Jamo', chars: uniq(R(0x3131, 0x318e)) },
+    lazy('ksx', 'Hangul (KS X 1001)', () => dbcs('euc-kr', 0xb0, 0xc8, 0xa1, 0xfe)),
   ] },
 ];
