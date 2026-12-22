@@ -18,7 +18,7 @@ function withY(g, gy) {
   const Y = (p, q) => ({ ...p, a: [p.a[0], q.a[1]], l: p.l ? [p.l[0], q.l ? q.l[1] : p.l[1]] : p.l, r: p.r ? [p.r[0], q.r ? q.r[1] : p.r[1]] : p.r });
   return { ...g, contours: g.contours.map((c, i) => ({ ...c, pts: c.pts.map((p, k) => Y(p, gy.contours[i].pts[k])) })), anchors: (g.anchors || []).map((a) => { const b = (gy.anchors || []).find((x) => x.name === a.name); return b ? { ...a, y: b.y } : a; }) };
 }
-import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
+import { locsOf, sourceWeights, isMultiAxis, setInterpolationMode } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compositePlan as ttCompositePlan, applyComposites as applyCompositesRaw } from './ttcomposite.js';
@@ -1077,6 +1077,7 @@ const noPropagate = (project) => (project.customParams || []).some((c) => c && c
 const compAnchorsOut = (g, prop, project) => { if (g.ownAnchors === undefined) g.ownAnchors = (g.anchors || []).slice(); const own = g.ownAnchors; if (noPropagate(project)) return own.slice(); return prop.filter((a) => !own.some((b) => b.name === a.name)).concat(own); };
 export function buildFont(projectIn, rawGlyphs, opts = {}) {
   setAxisTags(((projectIn && projectIn.axes) || []).map((a) => a.tag || 'wght'));
+  setInterpolationMode(projectIn && projectIn.fontType); /* Font Type: Default (MM) oder Variable */
   GRID = projectIn && projectIn.gridSpacing !== undefined && projectIn.gridSpacing !== '' ? +projectIn.gridSpacing : 1;
   const project = { ...DEFAULT_PROJECT, ...projectIn };
   const warnings = [];
