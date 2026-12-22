@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => { const t = window.__ff.glyphsText(); return t.indexOf('glyphname = A;') < t.indexOf('glyphname = C;'); }), 'Reihenfolge wird gespeichert');
   await p.click('[data-fl="grid"]'); await sleep(100); ok(await F(() => document.querySelector('#fontList').hidden && !document.querySelector('#fontGrid').hidden), 'Zurück zur Rasteransicht');
   // Eigene Filter
-  await p.click('#cfAddBtn'); await sleep(100); ok(await F(() => document.querySelectorAll('#cfMenu [data-cfm]').length === 5), 'Seitenleisten-Menü mit 5 Einträgen'); await p.click('[data-cfm="smart"]'); await sleep(100);
+  await p.click('#cfAddBtn'); await sleep(100); ok(await F(() => document.querySelectorAll('#cfMenu [data-cfm]').length === 6), 'Seitenleisten-Menü mit 6 Einträgen (mit Import Filters…)'); await p.click('[data-cfm="smart"]'); await sleep(100);
   await F(() => { const n = document.querySelector('#cfName'); n.value = 'Ends with .sc'; n.dispatchEvent(new Event('input', { bubbles: true })); });
   await F(() => window.__ff.addGlyphsFrom('a.sc b.sc')); await F(() => { document.querySelector('[data-r="v"]').dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(60);
   ok(await F(() => /2 glyph/.test(document.querySelector('#cfCount').textContent)), 'Filter-Vorschau zählt 2 Treffer');
