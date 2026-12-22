@@ -27,6 +27,7 @@ export function commandsToPaths(cmds) {
     else if (c.type === 'L') { cur.pts.push({ a: P2([c.x, c.y]), l: P2([c.x, c.y]), r: P2([c.x, c.y]), smooth: false }); last = [c.x, c.y]; }
     else if (c.type === 'C' || c.type === 'Q') {
       let c1, c2; if (c.type === 'C') { c1 = [c.x1, c.y1]; c2 = [c.x2, c.y2]; } else { c1 = [last[0] + 2 / 3 * (c.x1 - last[0]), last[1] + 2 / 3 * (c.y1 - last[1])]; c2 = [c.x + 2 / 3 * (c.x1 - c.x), c.y + 2 / 3 * (c.y1 - c.y)]; }
+      if (c.type === 'Q') cur.quad = true; /* Handbuch: TrueType-Schrift öffnen behält quadratische Kurven (ein Off-Curve-Punkt je Segment) */
       cur.pts[cur.pts.length - 1].r = P2(c1); cur.pts.push({ a: P2([c.x, c.y]), l: P2(c2), r: P2([c.x, c.y]), smooth: false }); last = [c.x, c.y];
     } else if (c.type === 'Z') { cur.closed = true; close(); }
   }

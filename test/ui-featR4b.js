@@ -32,6 +32,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(/<integer>2<\/integer>/.test(s2.meta) && !s2.top.includes('layercontents.plist') && !s2.top.some((k) => /\.ufo$/.test(k)), 'Strg+S schreibt zurück in den UFO-Ordner, bleibt UFO 2 ' + s2.top.join(','));
   ok(/format="1"/.test(s2.a) && /width="650"/.test(s2.a) && /type="move" name="top"/.test(s2.a) && !/<anchor/.test(s2.a), 'GLIF 1 mit neuer Breite und Anker als Kontur');
   ok(s2.glyphs.join() === 'A_.glif,contents.plist' && s2.dirty, 'gelöschte Glyphe entfernt, Dokument gilt als gespeichert ' + s2.glyphs.join());
+  /* C115: TrueType öffnen behält quadratische Kurven */
+  const q = await p.evaluate(async (arr) => { await window.__ffx.IM.openFile(new File([new Uint8Array(arr)], 'Q.ttf')); await new Promise((r) => setTimeout(r, 400)); const f = window.__ff.app.font; let quad = 0, curves = 0; for (const g of f.glyphs) for (const L of Object.values(g.layers)) for (const P of L.paths || []) { if (P.pts.some((t) => t.l[0] !== t.a[0] || t.l[1] !== t.a[1])) { curves++; if (P.quad) quad++; } } return { quad, curves, txt: /,q[s)]/.test(window.__ff.glyphsText()) }; }, Array.from(require('fs').readFileSync('/tmp/GlyphsUnitTestSans-Thin.ttf')));
+  ok(q.curves > 0 && q.quad === q.curves && q.txt, 'TTF bleibt quadratisch (Pfade quad, .glyphs mit qcurve) ' + JSON.stringify(q));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();
