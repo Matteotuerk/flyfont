@@ -62,6 +62,14 @@ const py = (f, code) => execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from font
   await p.select('#giF', 'pdf'); await p.click('#dlgBtns [data-i="1"]'); await sleep(400);
   const pdf = await p.evaluate(async () => (await window.__dl[window.__dl.length - 1].text()).match(/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/)); const wN = await p.evaluate(() => window.__ff.app.font.layer('n', window.__ff.app.master).width);
   chk(pdf && Math.abs(+pdf[1] - wN / 10) < 0.01, 'PDF-Breite = Glyphenbreite / 10 pt ' + (pdf && pdf[0]));
+  // 11. styleNames (Instanz-Eigenschaft, lokalisiert) + Scale to UPM
+  await load(); f = await ex(function () {}, { otf: true, instances: [{ name: 'Bold', loc: hi[1], weightClass: 700, props: [{ key: 'styleNames', values: [{ language: 'dflt', value: 'Bold' }, { language: 'DEU', value: 'Fett' }] }] }] }, 'g2i.otf');
+  chk(py(f, "print([r.toUnicode() for r in f['name'].names if r.nameID in (2,17) and r.langID==0x407])").includes('Fett'), 'styleNames: deutscher Stilname in der name-Tabelle');
+  f = await ex(function () {}, { otf: true, instances: [{ name: 'B', loc: hi[1], weightClass: 700, customParams: [{ name: 'Scale to UPM', value: 2048 }] }] }, 'g2j.otf'); const wS = wOf(f);
+  chk(py(f, "print(f['head'].unitsPerEm)") === '2048' && Math.abs(+wS - Math.round(+w0 * 2.048)) <= 1, 'Scale to UPM: 2048 Einheiten, Breite ' + w0 + ' → ' + wS);
+  { const t = await p.evaluate(() => { const a = window.__ff.app; a.font.project.instances = [{ name: 'Bold', loc: 700, weightClass: 700, props: [{ key: 'styleNames', values: [{ language: 'dflt', value: 'Bold' }, { language: 'DEU', value: 'Fett' }] }] }]; return window.__ff.glyphsText(); });
+    chk(/key = styleNames;/.test(t) && /value = Fett;/.test(t), 'Instanz-Eigenschaft styleNames wird gespeichert');
+    await p.evaluate((t) => window.__ff.openText(t, 'S.glyphs'), t); await sleep(250); chk(await p.evaluate(() => JSON.stringify(window.__ff.app.font.project.instances[0].props || []).includes('Fett')), 'und wieder geladen'); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();

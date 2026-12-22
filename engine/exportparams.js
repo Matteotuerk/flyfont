@@ -41,7 +41,7 @@ export const hasPrefix = (code, name) => prefixRe(name).test(String(code));
 export function removePrefix(code, name, by = '') { return String(code).replace(prefixRe(name), (m, pre) => pre + by); }
 export const FEA_PARAMS = new Set(['Add Feature', 'Replace Feature', 'Remove Features', 'Add Class', 'Replace Class', 'Remove Classes', 'Add Prefix', 'Replace Prefix', 'Remove Prefixes']);
 export function instanceProject(project, inst) {
-  const own0 = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled);
+  const own0 = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled).concat(((inst && inst.props) || []).filter((q) => q && q.key && q.key !== 'familyNames').map((q) => ({ name: q.key, value: q.values !== undefined ? q.values : q.value }))); /* Instanz-Eigenschaften (styleNames …) wie Parameter */
   /* Handbuch: Add/Replace/Remove Feature, Class, Prefix gelten auch als Schrift-Parameter (vor denen der Instanz) */
   const fontFea = (project.customParams || []).filter((c) => c && !c.disabled && FEA_PARAMS.has(c.name));
   if (!own0.length && !fontFea.length) return project;
@@ -123,6 +123,8 @@ export function applyExportParams(bytes, project, opts = {}) {
     for (const r of nameRecordsOf(project.props)) { let nid = r.nid; if (nid === 1 && recs.some((q) => q.pid === 3 && q.nid === 16)) nid = 16; setNameRec(recs, nid, r.text, 3, 1, r.lid); ch = true; }
     /* lokalisierte Namenslisten (Glyphs 3): [{language, value}] oder Text */
     for (const [pn, nid] of [['styleMapFamilyNames', 1], ['styleMapStyleNames', 2], ['preferredFamilyNames', 16], ['preferredSubfamilyNames', 17]]) for (const e of locList(P(pn))) { setNameRec(recs, nid, e.value, 3, 1, e.lid); ch = true; }
+    /* styleNames (Handbuch): lokalisierte Stilnamen → name-ID 2 bzw. 17, wenn es typografische Namen gibt */
+    for (const e of locList(P('styleNames'))) { if (opts.variable) break; setNameRec(recs, recs.some((r) => r.pid === 3 && r.nid === 17) ? 17 : 2, e.value, 3, 1, e.lid); ch = true; }
     if (opts.variable) {
       const st = P('Variable Font Style Name') ?? P('variableStyleName') ?? P('Variable SubfamilyName');
       const fam1 = (recs.find((r) => r.pid === 3 && r.nid === 16) || recs.find((r) => r.pid === 3 && r.nid === 1));

@@ -452,8 +452,10 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (it.isItalic) o.isItalic = true;
     if (it.linkStyle) o.linkStyle = it.linkStyle;
     const ip = [];
-    if (it.familyName) ip.push({ key: 'familyNames', values: localized(it.familyName) });
-    if (it.postscriptFontName) ip.push({ key: 'postscriptFontName', value: it.postscriptFontName });
+    { const own = (it.props || []).filter((q) => q && q.key && q.key !== 'postscriptFontName'); const famL = own.find((q) => q.key === 'familyNames');
+      if (famL) { const v = (famL.values || []).map((x) => ({ ...x })); const d = v.find((x) => x.language === 'dflt'); if (d && it.familyName) d.value = it.familyName; ip.push({ ...famL, values: v }); } else if (it.familyName) ip.push({ key: 'familyNames', values: localized(it.familyName) });
+      if (it.postscriptFontName) ip.push({ key: 'postscriptFontName', value: it.postscriptFontName });
+      for (const q of own) if (q !== famL) ip.push(q); }
     if (ip.length) o.properties = ip;
     return o;
   });
@@ -1038,6 +1040,7 @@ export function parseGlyphsFile(text, opts = {}) {
     const ipr = (key) => { const q = (it.properties || []).find((x) => x.key === key); if (!q) return ''; if (q.value !== undefined) return String(q.value); const v = (q.values || []).find((x) => x.language === 'dflt') || (q.values || [])[0]; return v ? String(v.value) : ''; };
     const fam = ipr('familyNames') || cp(it.customParameters, 'familyName'); if (fam) o.familyName = fam;
     const psn = ipr('postscriptFontName') || cp(it.customParameters, 'postscriptFontName'); if (psn) o.postscriptFontName = psn;
+    { const rest = (it.properties || []).filter((q) => q && q.key && q.key !== 'postscriptFontName' && !(q.key === 'familyNames' && (q.values || []).every((v) => v.language === 'dflt'))); if (rest.length) o.props = JSON.parse(JSON.stringify(rest)); } /* übrige Instanz-Eigenschaften (styleNames, lokalisierte Namen …) behalten */
     // alle übrigen Instanz-Parameter unverändert mitnehmen (werden beim Speichern zurückgeschrieben und in der Schriftinfo angezeigt)
     { const used = new Set(['Remove Glyphs', 'Rename Glyphs', 'Filter', 'PreFilter', 'familyName', 'postscriptFontName', 'Axis Location', 'Style Name as STAT entry', 'Elidable STAT Axis Value Name']); const rest = (it.customParameters || []).filter((x) => x && x.name && (!used.has(x.name) || (x.disabled && x.name !== 'Filter' && x.name !== 'PreFilter'))).map((x) => (x.disabled ? { name: x.name, value: x.value, disabled: true } : { name: x.name, value: x.value })); if (rest.length) o.customParams = rest; }
     return o;
