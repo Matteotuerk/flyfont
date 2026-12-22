@@ -22,6 +22,7 @@ import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
+import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
@@ -398,13 +399,19 @@ function renderSidebar() {
   const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
   const org = app.settings.tOrigin || 'c'; const lock = app.settings.tLock !== false;
   const oy = app.settings.tOriginY || '';
-  const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + (oy && k[0] !== 'm' && k !== 'c' ? ' dim' : '') + '"></button>').join('') + '</div>';
-  const metricSel = '<div class="tRow tMetric" title="Height of the transform origin: the selection box (grid) or a metric line, like Glyphs"><select id="tOriginY">' + [['', 'Origin height: selection'], ['base', 'Baseline'], ['xh2', '½ x-Height'], ['xh', 'x-Height'], ['ch2', '½ Cap Height'], ['ch', 'Cap Height']].map(([k, l]) => '<option value="' + k + '"' + (oy === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>';
-  const numRow = (left, id, val, unit, right) => '<div class="tRow">' + left + '<span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em></span>' + right + '</div>';
+  const omode = app.settings.tOriginMode || 'box'; const cjk = isCJKGlyph(name);
+  const grid9 = '<div class="tOrigin' + (omode === 'box' ? '' : ' off') + '" title="Transform origin: selection box">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k && omode === 'box' ? 'on' : '') + (oy && k[0] !== 'm' && k !== 'c' ? ' dim' : '') + '"></button>').join('') + '</div>' +
+    /* Handbuch: Bezugspunkt aus Rotate/Scale-Werkzeug; bei CJK statt Metrikpunkt „Mitte der Ebene“ */
+    '<button class="tRef' + (omode === 'ref' ? ' on' : '') + '" data-tomode="ref" title="Reference point: the origin set with the Rotate around Point tool (click on the canvas with it)"><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 2V18M2 10H18" stroke="currentColor" stroke-width="1.2"/></svg></button>' +
+    (cjk ? '<button class="tRef' + (omode === 'layer' ? ' on' : '') + '" data-tomode="layer" title="Layer dimensions: origin in the center of the layer (half the width, between ascender and descender)"><svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="2" width="14" height="16" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/></svg></button>' : '');
+  const metricSel = cjk ? '' : '<div class="tRow tMetric" title="Height of the transform origin: the selection box (grid) or a metric line, like Glyphs"><select id="tOriginY">' + [['', 'Origin height: selection'], ['base', 'Baseline'], ['xh2', '½ x-Height'], ['xh', 'x-Height'], ['ch2', '½ Cap Height'], ['ch', 'Cap Height']].map(([k, l]) => '<option value="' + k + '"' + (oy === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>';
+  /* Handbuch-Bild: jedes Zahlenfeld hat ein Pfeilpaar (Klick ±1, Umschalt ±10) */
+  const stp = (id) => '<span class="tStep"><button data-tstep="' + id + '" data-d="1" tabindex="-1" title="Increase (Shift: 10)"></button><button data-tstep="' + id + '" data-d="-1" tabindex="-1" title="Decrease (Shift: 10)"></button></span>';
+  const numRow = (left, id, val, unit, right) => '<div class="tRow">' + left + '<span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em>' + stp(id) + '</span>' + right + '</div>';
   const transform =
     '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' + metricSel +
     numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
-    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
+    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em>' + (lock ? '' : stp('tScaleY')) + '</span><span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
     numRow(T('slantLeft', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 1, '°', T('slantRight', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant right')) +
     numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
@@ -432,7 +439,14 @@ function renderSidebar() {
     '<rect x="6" y="80" width="14" height="44"/><path d="M20 92c4-9 12-13 22-13c14 0 20 8 20 22v23h-14v-21c0-8-3-12-10-12c-8 0-12 5-18 12z"/>' +
     '<path fill-rule="evenodd" d="M96 78a23 23.5 0 1 0 0.01 0zM96 89a11 12.5 0 1 1 -0.01 0z"/>' +
     '<rect x="148" y="68" width="14" height="56"/><rect x="138" y="80" width="38" height="10"/></g></svg>';
-  const dims = '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
+  /* Handbuch: die Felder wechseln mit dem Schriftsystem der Glyphe (Arabisch: Alef-Stamm und Beh-Balken, Schlüssel arAlef/arBar wie in Glyphs-Dateien) */
+  const scr = name ? ((g && g.extra && g.extra.script) || (GW.glyphInfo(name) || {}).script || '') : '';
+  const AR = { arAlef: [52, 50], arBar: [150, 92] }; const AR_TIP = { arAlef: 'Alef: vertical stem', arBar: 'Beh: horizontal bar' };
+  const dfA = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–" title="' + AR_TIP[k] + '" style="left:' + (AR[k][0] - 17) + 'px;top:' + (AR[k][1] - 9) + 'px">';
+  const artAr = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#d9e3f6"><path d="M30 8c6-2 10-1 14 1v108c-4 2-10 2-14 0z"/>' +
+    '<path d="M96 70c2 10 4 18 10 22c10 6 44 6 72 4c10-1 16-6 18-18l10 2c-2 18-12 30-28 32c-30 3-60 3-76-2c-12-4-16-16-18-38z"/><circle cx="150" cy="118" r="6"/></g></svg>';
+  const dims = scr === 'arabic' ? '<div class="dimArt dimAr">' + artAr + Object.keys(AR).map(dfA).join('') + '</div>'
+    : '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Alt+1…8 = ⌥⌃1…8), Balance keeps the shape
   const [lo, hi] = fitRange();
@@ -441,8 +455,10 @@ function renderSidebar() {
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
+  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(CTX_PAL.has ? (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)) : pal)).join('');
 }
+/* Handbuch „Show Info“: Kontext-Regler unten in der Palette (Stroke, Farb-Attribute, Komponente, Anker-Kontext) nur bei View › Show Info */
+const CTX_PAL = new Set(['stroke', 'colors', 'component', 'anchorctx']);
 
 // =============== Vorschau unten ===============
 let pvHits = []; /* Doppelklick in der Vorschau öffnet die Glyphe (wie Glyphs) */
@@ -552,20 +568,21 @@ function selectAllEdit() { if (app.tool === 'text') { textSelectAll(); return; }
 function transformSel(label, fn) {
   if (isFont()) return transformFonts(label, fn, originOf); /* Übersicht: alle gewählten Glyphen (fontpal.js) */
   editLayer(label, (L) => {
-    const whole = !app.sel.size; const si = whole ? null : selectionInfo();
-    const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }; if (!b) return;
+    const whole = !app.sel.size && !imageSelected(L); const si = whole ? null : selectionInfo();
+    const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : (si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }) || extrasBounds(L); if (!b) return;
     const c = originOf(b);
     const nodeSel = new Set(selNodes().map((x) => x.join(':')));
     const tp = (p) => fn(p, c, b);
     L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (whole || nodeSel.has(ci + ':' + i)) { q.a = tp(q.a); q.l = tp(q.l); q.r = tp(q.r); } else { for (const s of ['l', 'r']) if (app.sel.has('h:' + ci + ':' + i + ':' + s)) q[s] = tp(q[s]); } }));
     L.anchors.forEach((a, k) => { if (whole || app.sel.has('a:' + k)) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); } });
     L.components.forEach((co, k) => { if (whole || app.sel.has('k:' + k)) transformComponent(co, tp); }); // auch Spiegeln/Drehen/Schrägstellen der Komponente selbst (pathplus.js)
+    transformExtras(L, tp); /* gewählte Hilfslinien und Bild (torigin.js) */
     for (const P of L.paths) for (const q of P.pts) for (const s of ['a', 'l', 'r']) q[s] = [Math.round(q[s][0] * 100) / 100, Math.round(q[s][1] * 100) / 100];
   });
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
 function flipDir(label, axis) { undoGroup(label, () => flipDir0(label, axis)); } /* Bedien-Abgleich P-E09: ein Spiegeln = ein Rückgängig-Schritt */
-function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : imageSelected(L) ? [] : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -771,7 +788,8 @@ function pathCmd(label, c) {
 /* wie Glyphs: statt der Rahmen-Höhe auch ein Metrikpunkt als Ursprung (Grundlinie, halbe/volle x-Höhe, halbe/volle Versalhöhe) */
 function metricOriginY() { const k = app.settings.tOriginY; if (!k) return null; const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const v = (n) => (m[n] != null ? +m[n] : +p[n] || 0);
   return k === 'base' ? 0 : k === 'xh2' ? v('xHeight') / 2 : k === 'xh' ? v('xHeight') : k === 'ch2' ? v('capHeight') / 2 : k === 'ch' ? v('capHeight') : null; }
-function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
+function originOf(b) { const om = app.settings.tOriginMode; if (om === 'ref' && isEdit()) { const r = tRefPoint(); if (r) return [r[0], r[1]]; } if (om === 'layer' && isCJKGlyph(activeGlyphName())) return layerCenter(activeGlyphName());
+  const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
@@ -1583,7 +1601,9 @@ function bind() {
   $('#sidebar').addEventListener('click', (e) => {
     const h = e.target.closest('.palH'); if (h) { const p = h.parentNode; const id = p.dataset.pal; const o = app.settings.palOpen || {}; o[id] = p.classList.contains('closed'); app.settings.palOpen = o; saveSettings(); p.classList.toggle('closed'); return; }
     const m = e.target.closest('[data-master]'); if (m) { app.master = m.dataset.master; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); return; }
-    const o = e.target.closest('[data-origin]'); if (o) { app.settings.tOrigin = o.dataset.origin; saveSettings(); renderSidebar(); return; }
+    const o = e.target.closest('[data-origin]'); if (o) { app.settings.tOrigin = o.dataset.origin; app.settings.tOriginMode = 'box'; saveSettings(); renderSidebar(); return; }
+    { const ts = e.target.closest('[data-tstep]'); if (ts) { const inp = document.getElementById(ts.dataset.tstep); if (inp && !inp.disabled) { const v = parseFloat(String(inp.value).replace(',', '.')) || 0; const nv = Math.round((v + (+ts.dataset.d) * (e.shiftKey ? 10 : 1)) * 1000) / 1000; inp.value = nv; app.settings[ts.dataset.tstep] = nv; saveSettings(); } return; } }
+    { const tm = e.target.closest('[data-tomode]'); if (tm) { const m = tm.dataset.tomode; app.settings.tOriginMode = app.settings.tOriginMode === m ? 'box' : m; if (m === 'ref' && app.settings.tOriginMode === 'ref' && !tRefPoint()) toast('Set the reference point with the Rotate around Point tool (Shift+R): click on the canvas.', 'info', 2600); saveSettings(); renderSidebar(); changed('view'); return; } }
     if (e.target.closest('[data-tlock]')) { app.settings.tScaleX = tNum('tScaleX', 110); app.settings.tLock = app.settings.tLock === false; saveSettings(); renderSidebar(); return; }
     const a = e.target.closest('[data-anchor]'); if (a) { app.sel = new Set(['a:' + a.dataset.anchor]); changed('sel'); }
   });
@@ -1610,7 +1630,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

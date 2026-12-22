@@ -217,3 +217,17 @@
 .kfCols button:hover { background: #eef3fc; } .kfCols button.on { color: #1f4fae; }
 /* Kerning-Fenster: Rechts-nach-links-Kennzeichen */
 #kernFloat .kfDir { margin-left: 6px; padding: 0 5px; border-radius: 3px; background: #e3ecfb; color: #2f6fdf; font-size: 10px; font-weight: 600; line-height: 16px; }
+/* Transformations: Bezugspunkt-/Ebenenmitte-Knopf neben dem Ursprungsraster */
+.tTop .tRef { width: 26px; height: 26px; padding: 0; margin-left: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: #5d6b82; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; align-self: center; }
+.tTop .tRef.on { background: #e3ecfb; border-color: #2f6fdf; color: #2f6fdf; }
+.tOrigin.off button { opacity: .55; }
+.dimAr .dimV { width: 40px; }
+/* Transformations: Pfeilpaar an jedem Zahlenfeld */
+.tNum { position: relative; }
+.tNum .tStep { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 11px; display: flex; flex-direction: column; }
+.tNum .tStep button { flex: 1; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative; min-height: 0; }
+.tNum .tStep button::after { content: ''; position: absolute; left: 2px; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
+.tNum .tStep button[data-d="1"]::after { bottom: 1px; border-bottom: 4px solid #7a879b; }
+.tNum .tStep button[data-d="-1"]::after { top: 1px; border-top: 4px solid #7a879b; }
+.tNum .tStep button:hover::after { border-bottom-color: #2f6fdf; border-top-color: #2f6fdf; }
+.tNum:has(.tStep) input { padding-right: 12px; }

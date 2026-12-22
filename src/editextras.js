@@ -376,7 +376,7 @@ export function initEditExtras() {
   cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
   initInfoLocks(); annoBar();
 }
-export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo };
+export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo, imageEl, imageCorners };
 
 // ---------- Messhilfslinien (wie Glyphs „Measurement Guide“): Abstände zwischen allen Schnittpunkten entlang der Hilfslinie ----------
 function guideCrossings(paths, gd) {
