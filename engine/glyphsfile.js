@@ -701,7 +701,7 @@ export function parseGlyphsFile(text, opts = {}) {
     const corners = hints.map((h) => { const o = pairOf(h.origin || [0, 0]); const pi = L.shapes ? pathIdxOfShape[o[0]] : o[0]; return { name: h.name, pathIndex: pi === undefined ? -1 : pi, nodeIndex: o[1] || 0, alignment: +h.options || 0, scale: h.scale ? pairOf(h.scale) : null }; });
     // Kappen: Zielknoten vor dem Ansetzen der Ecken festhalten (Indizes beziehen sich auf den Originalpfad)
     const caps = capHints.map((h) => { const o = pairOf(h.origin || [0, 0]); const pi = L.shapes ? pathIdxOfShape[o[0]] : o[0]; const path = ufo[pi]; const tg = h.target != null && h.target !== '' ? pairOf(h.target) : null;
-      const c = { name: h.name, pathIndex: pi === undefined ? -1 : pi, nodeIndex: o[1] || 0, scale: h.scale ? pairOf(h.scale) : null, fit: (+h.options & 2) !== 0 || (+h.options & 1) !== 0 };
+      const c = { name: h.name, pathIndex: pi === undefined ? -1 : pi, nodeIndex: o[1] || 0, scale: h.scale ? pairOf(h.scale) : null, fit: (+h.options & 2) !== 0 || (+h.options & 1) !== 0, align: h.alignment != null ? +h.alignment : 4 };
       if (path) { c.n1 = path[(c.nodeIndex + 1) % path.length]; if (tg && tg[0] === o[0]) c.n2 = path[(tg[1] + 1) % path.length]; }
       return c; });
     const getCorner = (name) => {

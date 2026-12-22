@@ -173,8 +173,8 @@ export function registerCompatCommands() {
 // Handbuch E34: in „Master übereinander“ den Verbindungspunkt (Formzentrum) einer Form auf eine andere ziehen = Formen tauschen
 let shapeDrag = null;
 const centersOnScreen = (L) => L.paths.map((P) => (P.pts.length ? screenOf(center(P)) : null));
-export function drawShapeDrag(ctx, L, T) {
-  if (!shapeDrag || !L || shapeDrag.name !== activeGlyphName()) return; const P = L.paths[shapeDrag.ci]; if (!P) return;
+export function drawShapeDrag(ctx, L, T) { /* L = aktive Ebene; beim Ziehen in einem anderen Master dessen Ebene */
+  if (!shapeDrag || !L || shapeDrag.name !== activeGlyphName()) return; { const g = app.font.glyph(shapeDrag.name); if (g && g.layers[shapeDrag.master]) L = g.layers[shapeDrag.master]; } const P = L.paths[shapeDrag.ci]; if (!P) return;
   const a = T(center(P)); const r = ctx.canvas.getBoundingClientRect(); const b = [shapeDrag.cur[0] - r.left, shapeDrag.cur[1] - r.top];
   ctx.save(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.arc(b[0], b[1], 4, 0, Math.PI * 2); ctx.fill();
@@ -189,13 +189,16 @@ export function swapShapes(name, master, i, j) {
 export function initShapeDrag() {
   const cv = document.getElementById('editCanvas'); if (!cv) return;
   cv.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || app.tool !== 'select' || !app.settings.showMasters || app.bgEdit) return; const L = activeLayer(); if (!L || L.paths.length < 2) return;
-    const cs = centersOnScreen(L); const ci = cs.findIndex((s) => s && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 6); if (ci < 0) return;
-    e.preventDefault(); e.stopImmediatePropagation(); shapeDrag = { ci, name: activeGlyphName(), cur: [e.clientX, e.clientY], target: null }; changed('sel');
+    if (e.button !== 0 || app.tool !== 'select' || !app.settings.showMasters || app.bgEdit) return; const L0 = activeLayer(); if (!L0) return;
+    /* Handbuch: auch die Enden der Verbindungslinien in den anderen Mastern lassen sich auf die richtige Form ziehen */
+    const g = app.font.glyph(activeGlyphName()); const order = [app.master].concat(app.font.masters.filter((m) => m !== app.master));
+    for (const M of order) { const L = M === app.master ? L0 : g && g.layers[M]; if (!L || L.paths.length < 2) continue;
+      const cs = centersOnScreen(L); const ci = cs.findIndex((s) => s && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 6); if (ci < 0) continue;
+      e.preventDefault(); e.stopImmediatePropagation(); shapeDrag = { ci, master: M, name: activeGlyphName(), cur: [e.clientX, e.clientY], target: null }; changed('sel'); return; }
   }, true);
-  window.addEventListener('pointermove', (e) => { if (!shapeDrag) return; shapeDrag.cur = [e.clientX, e.clientY]; const L = activeLayer(); const cs = L ? centersOnScreen(L) : [];
+  window.addEventListener('pointermove', (e) => { if (!shapeDrag) return; shapeDrag.cur = [e.clientX, e.clientY]; const g = app.font.glyph(shapeDrag.name); const L = g && g.layers[shapeDrag.master]; const cs = L ? centersOnScreen(L) : [];
     const t = cs.findIndex((s, k) => s && k !== shapeDrag.ci && Math.hypot(s[0] - e.clientX, s[1] - e.clientY) <= 12); shapeDrag.target = t >= 0 ? t : null; changed('sel'); }, true);
   window.addEventListener('pointerup', () => { if (!shapeDrag) return; const d = shapeDrag; shapeDrag = null;
-    if (d.target != null && swapShapes(d.name, app.master, d.ci, d.target)) toast('Shapes ' + (d.ci + 1) + ' and ' + (d.target + 1) + ' swapped in “' + app.master + '”.', 'ok', 2500); else changed('sel'); }, true);
+    if (d.target != null && swapShapes(d.name, d.master, d.ci, d.target)) toast('Shapes ' + (d.ci + 1) + ' and ' + (d.target + 1) + ' swapped in “' + (app.font.masterLabel ? app.font.masterLabel(d.master) : d.master) + '”.', 'ok', 2500); else changed('sel'); }, true);
   window.__ffShape = { swapShapes, centersOnScreen: () => { const L = activeLayer(); return L ? centersOnScreen(L) : []; } };
 }

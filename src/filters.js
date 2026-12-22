@@ -121,29 +121,35 @@ function thumb(P, all, key, k, sel) {
   const b = (() => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const Q of all) for (const q of Q.pts) { x0 = Math.min(x0, q.a[0]); y0 = Math.min(y0, q.a[1]); x1 = Math.max(x1, q.a[0]); y1 = Math.max(y1, q.a[1]); } return [x0, y0, x1, y1]; })();
   const w = Math.max(1, b[2] - b[0], b[3] - b[1]) * 1.1; const T = (v) => (v[0] - b[0] + w * 0.05).toFixed(1) + ' ' + (b[3] - v[1] + w * 0.05).toFixed(1);
   const d = (Q) => { let s = 'M' + T(Q.pts[0].a); const n = Q.closed ? Q.pts.length : Q.pts.length - 1; for (let i = 0; i < n; i++) { const p = Q.pts[i], q = Q.pts[(i + 1) % Q.pts.length]; s += ' C' + T(p.r || p.a) + ' ' + T(q.l || q.a) + ' ' + T(q.a); } return s + (Q.closed ? 'Z' : ''); };
-  return '<button class="soCell' + (sel ? ' on' : '') + '" data-so="' + key + '" title="Path ' + (k + 1) + ': ' + P.pts.length + ' points"><svg viewBox="0 0 ' + w.toFixed(1) + ' ' + w.toFixed(1) + '" width="44" height="44">' + all.map((Q) => '<path d="' + d(Q) + '" fill="none" stroke="#c9d6ea" stroke-width="' + (w / 60).toFixed(2) + '"/>').join('') + '<path d="' + d(P) + '" fill="#2f6fdf" fill-opacity=".35" stroke="#2f6fdf" stroke-width="' + (w / 40).toFixed(2) + '"/></svg><span>' + (k + 1) + ' · ' + P.pts.length + '</span></button>';
+  return '<button draggable="true" class="soCell' + (sel ? ' on' : '') + '" data-so="' + key + '" title="Path ' + (k + 1) + ': ' + P.pts.length + ' points"><svg viewBox="0 0 ' + w.toFixed(1) + ' ' + w.toFixed(1) + '" width="44" height="44">' + all.map((Q) => '<path d="' + d(Q) + '" fill="none" stroke="#c9d6ea" stroke-width="' + (w / 60).toFixed(2) + '"/>').join('') + '<path d="' + d(P) + '" fill="#2f6fdf" fill-opacity=".35" stroke="#2f6fdf" stroke-width="' + (w / 40).toFixed(2) + '"/></svg><span>' + (k + 1) + ' · ' + P.pts.length + '</span></button>';
 }
 async function shapeOrderDlg() {
   const name = activeGlyphName(); if (!name) return toast('Open a glyph first.', 'warn');
-  const g = app.font.glyph(name); const ms = app.font.masters; const work = {}; for (const m of ms) work[m] = clone((g.layers[m] || { paths: [] }).paths);
+  /* Handbuch: Fenster mit den Formen ALLER Ebenen der Glyphe (Master, Zwischen-, Wechsel- und Smart-Ebenen); Formen per Ziehen ordnen */
+  const g = app.font.glyph(name); const ms = app.font.masters.filter((m) => g.layers[m]).concat(Object.keys(g.layers).filter((k) => !app.font.masters.includes(k) && g.layers[k].meta && g.layers[k].meta.kind !== 'backup'));
+  const lbl = (k) => (app.font.masters.includes(k) ? (app.font.masterLabel ? app.font.masterLabel(k) : k) : k); const work = {}; for (const m of ms) work[m] = clone((g.layers[m] || { paths: [] }).paths);
   let pick = null;
   const render = () => {
     const ref = work[ms[0]]; const rows = ms.map((m) => { const ok = work[m].length === ref.length && work[m].every((P, i) => P.pts.length === ref[i].pts.length && P.closed === ref[i].closed);
-      return '<div class="soRow"><div class="soName">' + esc(m) + (ok ? '' : ' <b class="soBad" title="Point counts differ from the first master">!</b>') + '</div><div class="soCells">' + work[m].map((P, k) => thumb(P, work[m], esc(m) + '|' + k, k, pick === m + '|' + k)).join('') + '</div></div>'; }).join('');
+      return '<div class="soRow"><div class="soName">' + esc(lbl(m)) + (ok ? '' : ' <b class="soBad" title="Point counts differ from the first master">!</b>') + '</div><div class="soCells">' + work[m].map((P, k) => thumb(P, work[m], esc(m) + '|' + k, k, pick === m + '|' + k)).join('') + '</div></div>'; }).join('');
     $('#soBox').innerHTML = rows;
   };
-  const body = '<p class="ocHint" style="margin-top:0">Shapes must be in the same order in every master. Click two shapes of one master to swap them.</p><div id="soBox" class="soBox"></div>' +
+  const body = '<p class="ocHint" style="margin-top:0">Shapes must be in the same order on every layer. Drag a shape to its place (or click two shapes of one layer to swap them).</p><div id="soBox" class="soBox"></div>' +
     '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn" id="soAuto">Match First Master</button><label class="chk"><input type="checkbox" id="soStart" checked> Also fix start points and direction</label></div>';
   setTimeout(() => {
     render();
     $('#soBox').onclick = (e) => { const b = e.target.closest('[data-so]'); if (!b) return; const k = b.dataset.so; if (!pick) { pick = k; render(); return; }
       const [m1, i1] = pick.split('|'), [m2, i2] = k.split('|'); if (m1 === m2 && i1 !== i2) { const a = work[m1]; [a[+i1], a[+i2]] = [a[+i2], a[+i1]]; } pick = null; render(); };
+    let dragKey = null;
+    $('#soBox').ondragstart = (e) => { const b = e.target.closest('[data-so]'); if (!b) return; dragKey = b.dataset.so; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', dragKey); } catch (x) { /* */ } };
+    $('#soBox').ondragover = (e) => { const b = e.target.closest('[data-so]'); if (b && dragKey && b.dataset.so.split('|')[0] === dragKey.split('|')[0]) e.preventDefault(); };
+    $('#soBox').ondrop = (e) => { const b = e.target.closest('[data-so]'); if (!b || !dragKey) return; e.preventDefault(); const [m1, i1] = dragKey.split('|'), [m2, i2] = b.dataset.so.split('|'); dragKey = null; if (m1 !== m2 || i1 === i2) return; const a = work[m1]; const [x] = a.splice(+i1, 1); a.splice(+i2, 0, x); pick = null; render(); };
     $('#soAuto').onclick = () => { const ref = work[ms[0]]; for (const m of ms.slice(1)) { const ord = F.matchOrder(ref, work[m]); work[m] = ord.map((i) => work[m][i]); if ($('#soStart').checked) work[m] = work[m].map((P, i) => (ref[i] ? F.matchStart(ref[i], P) : P)); } render(); };
   }, 20);
-  const r = await dialog('Shape Order', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
+  const r = await dialog('Shape Order', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return;
   editFont('Shape Order', (f) => { const G = f.glyph(name); for (const m of ms) if (G.layers[m]) G.layers[m].paths = work[m]; });
-  app.sel.clear(); toast('Shape order applied to ' + ms.length + ' master(s).', 'ok', 1800);
+  app.sel.clear(); toast('Shape order applied to ' + ms.length + ' layer(s).', 'ok', 1800);
 }
 
 // ---------------- Glyph as Image ----------------
