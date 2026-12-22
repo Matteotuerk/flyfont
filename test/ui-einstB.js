@@ -1,0 +1,22 @@
+// Runde 3 (Zuteilung Bauteile): Preferences „Open the font view as a list“ in beide Richtungen, Plugin Manager mit Bild, Website, Spenden
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+(async () => { const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } }); const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack || String(e)));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(300);
+  const ev = (fn, ...a) => p.evaluate(fn, ...a);
+  const listShown = () => ev(() => { const l = document.querySelector('#fontList'); return !!(l && !l.hidden && l.offsetParent); });
+  const setChk = async (v) => { await ev(() => window.__ff.runCmd('preferences')); await sleep(250); const has = await ev(() => !!document.querySelector('#pfList')); if (!has) { await ev(() => { const t = document.querySelector('#sheet [data-pp="appearance"]'); if (t) t.click(); }); await sleep(200); }
+    await ev((v) => { const c = document.querySelector('#pfList'); if (c && c.checked !== v) c.click(); }, v); await sleep(250); await p.keyboard.press('Escape'); await sleep(200); };
+  ok(!(await listShown()), 'Start: Raster');
+  await setChk(true); ok(await listShown(), 'Häkchen an: Liste');
+  await setChk(false); ok(!(await listShown()), 'Häkchen aus: wieder Raster');
+  // Plugin Manager: Eintrag mit Vorschaubild, Website, Spenden
+  const cat = JSON.stringify({ packages: { plugins: [{ titles: { en: 'Demo Tool' }, url: 'https://example.org/Demo.py', descriptions: { en: 'Does demo things' }, screenshot: 'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2220%22><rect width=%2240%22 height=%2220%22 fill=%22%232f6fdf%22/></svg>', website: 'https://example.org/demo', donationURL: 'https://example.org/donate' }] } });
+  await ev((cat) => { const a = window.__ff.app; a.settings.pmDirectory = false; a.settings.pluginRepos = ['data:application/json,' + encodeURIComponent(cat)]; window.__ffus.openPluginManager('plugins'); }, cat); await sleep(800);
+  const r = await ev(() => { const row = [...document.querySelectorAll('.pmRow')].find((x) => /Demo Tool/.test(x.textContent)); if (!row) return null; return { img: !!row.querySelector('img.pmShot'), web: (row.querySelector('.pmLinks a') || {}).href || '', don: !!row.querySelector('.pmDonate') }; });
+  ok(r && r.img, 'Vorschaubild im Eintrag'); ok(r && /example\.org\/demo/.test(r.web), 'Link zur Website'); ok(r && r.don, 'Spendensymbol');
+  await ev(() => document.querySelector('img.pmShot').click()); await sleep(150);
+  ok(await ev(() => !!document.querySelector('.pmShotBig img')), 'Klick vergrößert das Bild');
+  await ev(() => document.querySelector('.pmShotBig').click()); await sleep(100); ok(await ev(() => !document.querySelector('.pmShotBig')), 'Klick schließt es wieder');
+  ok(errs.length === 0, 'keine Seitenfehler ' + errs.join('\n'));
+  console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0); })();

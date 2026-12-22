@@ -187,7 +187,7 @@ function render() {
     if (t.dataset && t.dataset.dc) { app.settings.drawColors = Object.assign({}, app.settings.drawColors, { [t.dataset.dc]: t.value }); saveSettings(); changed('view'); }
     if (t.id === 'pfNode') { app.settings.nodeSize = +t.value; root.querySelector('#pfNodeV').textContent = t.value + ' %'; saveSettings(); changed('view'); }
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
-    if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
+    if (t.id === 'pfList') { if (!!app.settings.fontListView !== t.checked) { const c = cmdById.get('toggleListView'); if (c) c.run(); else { app.settings.fontListView = t.checked; saveSettings(); } } } /* wirkt in beide Richtungen sofort (wie View › Font View as List) */
     if (t.id === 'pfUni') { app.settings.cellUnicode = t.checked; saveSettings(); if (window.__ff) window.__ff.changed('font'); }
     if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); if (t.dataset.set === 'markCloud') changed('view'); if (t.dataset.set === 'externalPreview' && window.__ffShare) window.__ffShare.toggle(t.checked).then(render); }
     if (t.id === 'pfUpdUrl') { app.settings.updateURL = t.value.trim(); saveSettings(); }
