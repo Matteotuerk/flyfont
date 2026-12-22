@@ -2,6 +2,7 @@
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
 import { drawColorGlyph } from './colorfont.js';
+import { undoDepth } from './app.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
@@ -327,7 +328,7 @@ function renderInfo() {
   if (t.vertical) { /* senkrechte Schreibrichtung (Glyphs 3): oben/unten statt links/rechts, Höhe statt Breite */ const V = vertOf(name, app.master);
     html = html.replace(/<span class="ib-mx"><input id="ib_lsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_tsb" value="' + (V.tsb == null ? '' : fmt(V.tsb)) + '" title="Top sidebearing (moves the vertical origin)"></span>').replace(/<span class="ib-mx"><input id="ib_rsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_bsb" value="' + (V.bsb == null ? '' : fmt(V.bsb)) + '" title="Bottom sidebearing (changes the vertical width)"></span>').replace('title="Left and right sidebearing">⌖', 'title="Top and bottom sidebearing">⌖'); }
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    (t.vertical ? '<span class="ib-mx"><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><span class="ib-mx wide"><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
+    (t.vertical ? '<span class="ib-mx wide ib-vpair"><span class="ib-vo"><i>O</i><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' /* HS3-151: Ursprung + Höhe in einer Zelle, damit die Zeile nicht umbricht */ : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
@@ -1070,8 +1071,8 @@ function registerCommands() {
   todo('pageSetup', 'File', 'Page Setup…', 'Ctrl+Shift+P');
   cmd('print', 'File', 'Print…', 'Ctrl+P', () => window.print());
   // Edit
-  cmd('undo', 'Edit', () => 'Undo' + (canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
-  cmd('redo', 'Edit', () => 'Redo' + (canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => redo());
+  cmd('undo', 'Edit', () => 'Undo' + (txUndoable() ? ' Typing' : canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { if (txStep(-1)) return; const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
+  cmd('redo', 'Edit', () => 'Redo' + (txRedoable() ? ' Typing' : canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => { if (txStep(1)) return; redo(); });
   cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: () => E() || (isEdit() && app.tool === 'text') });
   cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Text-Werkzeug: auch ohne aktive Glyphe Text kopieren */
   cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Bedien-Abgleich K196: auch in einen geleerten Text einfügen */
@@ -1613,6 +1614,23 @@ function onKey(e) {
 /* eigenes Symbol: zwei Stämme mit Doppelpfeil (an), durchgestrichen (aus), mit Schloss (gesperrt) */
 function kernModeIcon(km) { const st = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
   return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 4 V16 M17 4 V16" ' + st + '/><path d="M6 10 H14 M8 8 L6 10 L8 12 M12 8 L14 10 L12 12" ' + st + '/>' + (km === false ? '<path d="M4 17 L16 3" ' + st + '/>' : km === 'locked' ? '<rect x="11.5" y="12.5" width="6.5" height="5" rx="1" fill="currentColor"/><path d="M12.8 12.5 V11 a2 2 0 0 1 4 0 V12.5" ' + st + '/>' : '') + '</svg>'; }
+/* HS3-162 Handbuch (übliche Textsteuerung): im Text-Werkzeug macht Strg+Z das Tippen rückgängig. Jeder Text-Schritt merkt sich die Tiefe des
+   Modell-Rückgängig-Stapels; nur wenn seitdem nichts am Modell geändert wurde, gehört Strg+Z dem Text. */
+const txState = (t) => t.__tx || (t.__tx = { snap: { text: [...t.text], cursor: t.cursor }, undo: [], redo: [] });
+const txEq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+function txWatch() { const t = curTab(); if (!t || t.type !== 'edit' || !Array.isArray(t.text)) return; const s = txState(t); if (s.busy) return;
+  if (txEq(s.snap.text, t.text)) { s.snap.cursor = t.cursor; return; }
+  if (app.tool === 'text') { const last = s.undo[s.undo.length - 1]; const now = Date.now();
+    if (!(last && last.n === undoDepth() && now - last.at < 700 && last.merge)) s.undo.push({ ...s.snap, n: undoDepth(), at: now, merge: t.text.length === s.snap.text.length + 1 }); else last.at = now;
+    if (s.undo.length > 200) s.undo.shift(); s.redo = []; }
+  s.snap = { text: [...t.text], cursor: t.cursor }; }
+const txOk = () => isEdit() && app.tool === 'text' && !document.activeElement?.matches?.('input,textarea,[contenteditable="true"]');
+function txUndoable() { const t = curTab(); if (!txOk() || !t || !t.__tx) return false; const e = t.__tx.undo[t.__tx.undo.length - 1]; return !!(e && e.n === undoDepth()); }
+function txRedoable() { const t = curTab(); if (!txOk() || !t || !t.__tx) return false; const e = t.__tx.redo[t.__tx.redo.length - 1]; return !!(e && e.n === undoDepth()); }
+function txStep(dir) { if (!(dir < 0 ? txUndoable() : txRedoable())) return false; const t = curTab(); const s = t.__tx; const e = (dir < 0 ? s.undo : s.redo).pop();
+  (dir < 0 ? s.redo : s.undo).push({ text: [...t.text], cursor: t.cursor, n: undoDepth(), at: 0 });
+  t.text = [...e.text]; t.cursor = Math.min(e.cursor ?? e.text.length, e.text.length); t.selA = null; s.snap = { text: [...t.text], cursor: t.cursor }; changed('text'); return true; }
+onChange(() => txWatch());
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); else if ((e.key === 'Control' || e.key === 'Alt') && spaceState()) setSpace(true, e.ctrlKey ? (e.altKey ? 'out' : 'in') : null); }
 function tabNode(d) {
   { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && (cur[0][0] === 'a' || cur[0][0] === 'g')) { /* wie Glyphs: Tab/Umschalt+Tab läuft durch Anker bzw. Hilfslinien */

@@ -554,7 +554,7 @@ function onDown(e) {
   if (e.button === 1 || ui.space || app.tool === 'hand') { ui.drag = { kind: 'pan', start: sp, ox: t.view.ox, oy: t.view.oy }; ui.spaceUsed = true; return; }
   if (e.button !== 0) return;
   if (app.tool === 'text') { placeCaret(e); ui.drag = { kind: 'textsel', x: e.clientX, y: e.clientY }; return; } /* Bedien-Abgleich E161: Ziehen markiert Text */
-  { const g0 = app.font.glyph(activeGlyphName()); if (g0 && g0.extra && +g0.extra.locked && !/^(hand|zoom|measure|annotate)$/.test(app.tool)) { const it0 = itemAt(e); const a0 = activeItem(); if (!it0 || !a0 || it0.i === a0.i) { toast('This glyph is locked. Glyph › Lock Glyph unlocks it.', 'warn', 2200); return; } } }
+  { const g0 = app.font.glyph(activeGlyphName()); if (g0 && g0.extra && +g0.extra.locked && !/^(hand|zoom|measure|annotate)$/.test(app.tool)) { const it0 = itemAt(e); const a0 = activeItem(); if (!it0 || !a0 || it0.i === a0.i) { toast('This glyph is locked. Glyph › Unlock Glyph makes it editable.', 'warn', 2200); return; } } }
   // Klick auf eine andere Glyphe der Zeile → aktivieren (wie Doppelklick in Glyphs; einfacher Klick reicht bei leerer Stelle)
   const it = itemAt(e); const act = activeItem();
   if (!act) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; } /* Handbuch: eine andere Glyphe der Zeile wird per Doppelklick aktiv (onDbl), ein Einfachklick bleibt bei der aktuellen */
@@ -1065,7 +1065,7 @@ export function ensureVisible() {
 }
 
 // ---------- Leertaste: Vorschau + Hand ----------
-export function setSpace(on, zoom) { ui.spaceZoom = on ? zoom || null : null; if (ui.drag && ui.drag.kind === 'pen') { ui.drag.spaceMove = on; ui.drag.spaceLast = null; return; } if (ui.space === on) return; ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
+export function setSpace(on, zoom) { ui.spaceZoom = on ? zoom || null : null; if (ui.drag && ui.drag.kind === 'pen') { ui.drag.spaceMove = on; ui.drag.spaceLast = null; return; } if (ui.space === on) { cursorFor(null); draw(); return; } ui.space = on; ui.spaceUsed = false; cursorFor(null); draw(); }
 export function spaceState() { return ui.space; }
 export function openGlyphInTab(name, newTab) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [name], newTab } })); }
 function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Glyphs)

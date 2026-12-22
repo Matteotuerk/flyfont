@@ -745,3 +745,11 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ttzPop td button.up, .ttzPop td button.down { background: #2f6fdf; border-color: #2f6fdf; color: #fff; }
 .ttzPop.ttzFlt { width: 320px; } .ttzPop.ttzFlt input { width: 100%; box-sizing: border-box; height: 28px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 13px var(--font); }
 .ttzPop .ttzErr { color: #c0392b; margin-top: 4px; } .ttzPop .hint { margin-top: 6px; }
+
+/* HS3-151 senkrechtes Info-Feld: Ursprung O und Höhe teilen sich die mittlere Zelle */
+#infoBox .ib-vpair { display: flex; gap: 6px; align-items: center; }
+#infoBox .ib-vpair > input, #infoBox .ib-vpair .ib-vo { flex: 1 1 0; min-width: 0; }
+#infoBox .ib-vpair .ib-vo { display: flex; align-items: center; gap: 3px; }
+#infoBox .ib-vpair .ib-vo i { font-style: normal; font-size: 10px; color: #6b7a90; }
+#infoBox .ib-vpair .ib-vo input { flex: 1 1 0; min-width: 0; padding-left: 4px; }
+#infoBox .ib-f.wide .ib-vpair input, #infoBox .ib-vpair input { padding-left: 4px; }

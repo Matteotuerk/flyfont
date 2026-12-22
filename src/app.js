@@ -165,6 +165,7 @@ function apply(e, state, which) {
 }
 export function undo() { const e = undoStack.pop(); if (!e) return null; apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
 export function redo() { const e = redoStack.pop(); if (!e) return null; apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+export function undoDepth() { return undoStack.length; }
 export function canUndo() { return undoStack.length ? undoStack[undoStack.length - 1].label : null; }
 export function canRedo() { return redoStack.length ? redoStack[redoStack.length - 1].label : null; }
 /* mehrere Ebenen-Schritte eines Befehls zu einem Rückgängig-Schritt zusammenfassen (z. B. Spiegeln = Umriss + Pfadrichtung) */

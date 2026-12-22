@@ -226,7 +226,7 @@ function measureLine(ctx, S) {
   const live = app.tool === 'measure' && mouse && !(evApi.uiState().toolActive);
   if (live) app.settings.measureY = Math.round(mouse[1]);
   /* Handbuch: Messlinie im Textmodus (View › Show Measurement Line); Höhe per Strg+Alt-Klick/-Ziehen oder mit dem Messwerkzeug */
-  if (!live && !(app.settings.showMeasure !== false && app.tool === 'text')) return; /* Handbuch-Bild: standardmäßig an */
+  if (!live && !(app.settings.showMeasure === true && app.tool === 'text')) return; /* HS3-054 Handbuch: Messmodus wird über View › Show Measurement Line eingeschaltet (Standard aus) */
   if (app.settings.measureY == null) { const pj = app.font.project; const m = (pj.masters || []).find((x) => x.name === app.master) || {}; app.settings.measureY = Math.round(+(m.xHeight ?? pj.xHeight ?? 500) / 2); }
   const y = app.settings.measureY; const sy = v.oy - (y + act.y) * v.s;
   ctx.strokeStyle = 'rgba(26,158,117,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + 0.5); ctx.lineTo(S.W, Math.round(sy) + 0.5); ctx.stroke();
