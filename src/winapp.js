@@ -3,7 +3,7 @@
 // „Show in Explorer“, Kommandozeile (Dateien öffnen, --script, --no-plugins), Start ohne Plug-ins (Umschalt beim Start),
 // Plug-ins per Ziehen installieren, lokale Fehlerberichte (nichts wird gesendet), Update-Prüfung.
 import { app, cmd, toast, saveSettings, activeLayer } from './app.js';
-import { dialog } from './main.js';
+import { dialog, popMenu } from './main.js';
 import { addToMenu } from './extras.js';
 import { openText } from './io.js';
 
@@ -42,7 +42,7 @@ const baseOf = (p) => String(p).split(/[\\/]/).pop();
 /* Dateien aus der Kommandozeile öffnen, danach ein Skript ausführen */
 export async function processLaunch() {
   const info = await launchInfo(); const inv = tauri(); if (!inv) return info;
-  for (const f of info.files) { try { const t = await inv('read_text_file', { path: f }); openText(t, baseOf(f)); app.docPath = f; app.docPathName = app.fileName; } catch (e) { toast('Could not open ' + f + ': ' + e, 'err', 6000); } }
+  for (const f of info.files) { try { const t = await inv('read_text_file', { path: f }); openText(t, baseOf(f)); app.docPath = f; app.docPathName = app.fileName; rememberPath(app.fileName, f); } catch (e) { toast('Could not open ' + f + ': ' + e, 'err', 6000); } }
   if (info.script) { try { const code = await inv('read_text_file', { path: info.script }); const us = await import('./userscripts.js'); await us.runAndReport(code, baseOf(info.script), baseOf(info.script)); } catch (e) { toast('Could not run ' + info.script + ': ' + e, 'err', 6000); } }
   return info;
 }
@@ -113,7 +113,19 @@ export async function installDropped(files) {
   if (n) { await us.reloadScripts(true); toast(n + ' file(s) installed.', 'ok'); }
 }
 
+/* Pfade zuletzt geöffneter Dateien merken (für „Show in Explorer“ im Startfenster) */
+function rememberPath(name, path) { if (!name || !path) return; app.settings.recentPaths = { ...(app.settings.recentPaths || {}), [name]: path }; saveSettings(); }
+/* Startfenster: Rechtsklick auf eine zuletzt geöffnete Datei (Handbuch: im Dateimanager zeigen) */
+function recentContext(e) {
+  const b = e.target.closest && e.target.closest('#welcome [data-w="recent"]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+  const n = b.dataset.n; const p = (app.settings.recentPaths || {})[n];
+  popMenu(b, [{ label: 'Open', run: () => { b.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); } },
+    { label: 'Show in Explorer', disabled: !p || !tauri(), run: () => reveal(p) },
+    '-', { label: 'Remove from List', run: () => { app.settings.recent = (app.settings.recent || []).filter((x) => x !== n); if (app.settings.recentPaths) delete app.settings.recentPaths[n]; saveSettings(); b.remove(); } }]);
+  const m = document.getElementById('ctxMenu'); if (m) m.style.zIndex = 90;
+}
 export function initWinApp() {
+  document.addEventListener('contextmenu', recentContext, true);
   window.addEventListener('error', (e) => { if (e && e.error) logError('error', e.message, e.error && e.error.stack); });
   window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; logError('promise', r && r.message ? r.message : r, r && r.stack); });
   cmd('showInExplorer', 'File', 'Show in Explorer', '', () => { const p = docPath(); if (p) reveal(p); else toast(isWinApp() ? 'This font was not opened from a file path (open it from Explorer or the command line).' : 'Show in Explorer works in the Ductus app for Windows.', 'info', 6000); }, { enabled: () => !!docPath(), syn: 'reveal finder folder file location' });

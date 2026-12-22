@@ -73,6 +73,15 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => [...document.querySelectorAll('#dialog button')].find((x) => x.textContent === 'Close').click()); await sleep(100);
   ok(await F(() => window.__ff.commands.find((x) => x.id === 'docWindow').label().includes('GlyphsUnitTestSans')), 'Fensterliste nennt die offene Datei mit Häkchen');
 
+  // SO12: Rechtsklick auf zuletzt geöffnete Datei im Startfenster
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.recent = ['Alpha.glyphs', 'Beta.glyphs']; a.settings.recentPaths = { 'Alpha.glyphs': 'C:\\Fonts\\Alpha.glyphs' }; }); await p.evaluate(() => window.__ff.runCmd('welcome2')); await sleep(200);
+  const rb = await p.$('#welcome [data-w="recent"][data-n="Alpha.glyphs"]');
+  if (rb) { await rb.click({ button: 'right' }); await sleep(150); }
+  const cm = await p.evaluate(() => { const m = document.getElementById('ctxMenu'); return m && !m.hidden ? [...m.querySelectorAll('.mi')].map((x) => x.textContent.trim() + (x.disabled ? '(off)' : '')).join('|') : ''; });
+  ok(/Open\|Show in Explorer\(off\)\|Remove from List/.test(cm), 'Startfenster: Rechtsklick-Menü der Datei (Explorer nur in der Windows-App) ' + cm);
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((x) => /Remove/.test(x.textContent)).click()); await sleep(100);
+  ok(await p.evaluate(() => window.__ff.app.settings.recent.join() === 'Beta.glyphs' && !document.querySelector('#welcome [data-n="Alpha.glyphs"]')), 'Remove from List');
+  await p.keyboard.press('Escape'); await sleep(100);
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();
