@@ -7,6 +7,7 @@ import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
 import { applyUFODetails, ufoSources } from './ufoimport.js';
 import { rememberUFO } from './ufosave.js';
+import { rememberIncludes } from './feaincludes.js';
 import { importFeaDlg } from './feaimport.js';
 import { openPackageFiles } from './glyphspackage.js';
 import { inflate } from 'pako';
@@ -259,14 +260,14 @@ export async function openFile(file, handle) {
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); f.viewOnly = true; setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(pfb|pfa)$/.test(n)) { const f = noAlign(fontFromType1(new Uint8Array(await file.arrayBuffer()), file.name)); f.viewOnly = true; setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Opened “' + file.name + '”: ' + f.glyphs.length + ' glyphs. Save it as a source file with File › Save As…', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = noAlign(fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name)); f.viewOnly = true; setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). View-only like in Glyphs: File › Save As… makes it an editable .glyphs source.', 'ok', 6000); return; }
-    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); if (/\.ufoz$/i.test(n)) await rememberUFO(m, file.name.replace(/\.ufoz$/i, '.ufo'), null); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
+    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); if (/\.ufoz$/i.test(n)) await rememberUFO(m, file.name.replace(/\.ufoz$/i, '.ufo'), null); await rememberIncludes(m); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
     toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .pfb, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
-  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); await rememberUFO(files, label, handle); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
+  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); await rememberUFO(files, label, handle); await rememberIncludes(files); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
 export async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }

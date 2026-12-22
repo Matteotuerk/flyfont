@@ -20,11 +20,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     add('glyphs/contents.plist', pl('<dict><key>A</key><string>A_.glif</string><key>B</key><string>B_.glif</string></dict>'));
     add('glyphs/A_.glif', '<?xml version="1.0" encoding="UTF-8"?>\n<glyph name="A" format="1"><advance width="600"/><unicode hex="0041"/><outline><contour><point x="300" y="700" type="move" name="top"/></contour><contour><point x="0" y="0" type="line"/><point x="300" y="700" type="line"/><point x="600" y="0" type="line"/></contour></outline></glyph>');
     add('glyphs/B_.glif', '<?xml version="1.0" encoding="UTF-8"?>\n<glyph name="B" format="1"><advance width="500"/><unicode hex="0042"/><outline><contour><point x="0" y="0" type="line"/><point x="0" y="700" type="line"/><point x="400" y="700" type="line"/><point x="400" y="0" type="line"/></contour></outline></glyph>');
+    add('features.fea', 'include(extra.fea);'); add('extra.fea', 'feature liga { sub A B by A; } liga;');
     window.__ufoRoot = root; window.showDirectoryPicker = async () => root;
   });
   await p.evaluate(() => window.__ff.runCmd('importUFO')); await sleep(800);
   const s1 = await p.evaluate(() => { const f = window.__ff.app.font; const A = f.glyphs.find((g) => g.name === 'A'); const L = A.layers[f.masters[0].id] || A.layers[f.masters[0].name] || Object.values(A.layers)[0]; return { lk: Object.keys(A.layers), n: f.glyphs.length, anchors: (L.anchors || []).map((a) => a.name + '@' + a.x + ',' + a.y), paths: (L.paths || []).length }; });
   ok(s1.n === 2 && s1.anchors.join() === 'top@300,700' && s1.paths === 1, 'UFO 2 geöffnet, Anker aus Ein-Punkt-Kontur ' + JSON.stringify(s1));
+  const inc = await p.evaluate(() => window.__ffInc.lookupInclude('./extra.fea'));
+  ok(/feature liga/.test(inc || ''), 'include-Datei aus dem UFO-Ordner gefunden');
   /* ändern: B löschen, A-Breite 650, dann Strg+S */
   await p.evaluate(() => { const f = window.__ff.app.font; const A = f.glyphs.find((g) => g.name === 'A'); (A.layers[f.masters[0].id] || Object.values(A.layers)[0]).width = 650; f.glyphs.splice(f.glyphs.findIndex((g) => g.name === 'B'), 1); f.rev++; });
   await p.keyboard.down('Control'); await p.keyboard.press('s'); await p.keyboard.up('Control'); await sleep(800);

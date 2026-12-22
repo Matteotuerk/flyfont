@@ -136,8 +136,8 @@ fn user_folder_open(kind: String) -> Result<(), String> {
 #[tauri::command]
 fn read_text_file(path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
-    if !p.extension().map(|x| x.eq_ignore_ascii_case("glyphs") || x.eq_ignore_ascii_case("py")).unwrap_or(false) {
-        return Err("only .glyphs or .py files".into());
+    if !p.extension().map(|x| x.eq_ignore_ascii_case("glyphs") || x.eq_ignore_ascii_case("py") || x.eq_ignore_ascii_case("fea")).unwrap_or(false) {
+        return Err("only .glyphs, .py or .fea files".into());
     }
     std::fs::read_to_string(p).map_err(|e| e.to_string())
 }

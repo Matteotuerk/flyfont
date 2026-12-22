@@ -54,11 +54,12 @@ export async function importFeaDlg(file) {
   if (!file) file = await new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.fea,.txt'; inp.onchange = () => res(inp.files[0] || null); inp.click(); });
   if (!file) return;
   const code = typeof file === 'string' ? file : await file.text(); const name = typeof file === 'string' ? 'features.fea' : file.name;
+  try { const I = await import('./feaincludes.js'); I.addInclude(name, code); } catch (e) { /* */ } /* auch als Datei für include(…) verfügbar */
   const sm = summarizeFea(code); const have = feaItems(app.font.project.features || '');
   const same = sm.features.filter((t) => have.some((x) => x.key === 'feature ' + t));
   const list = (lbl, arr) => (arr.length ? '<div><b>' + lbl + '</b> ' + esc(arr.slice(0, 30).join(', ')) + (arr.length > 30 ? ' …' : '') + '</div>' : '');
   const body = '<div class="feaImp"><p>' + esc(name) + '</p>' + list(sm.features.length + ' feature(s):', sm.features) + list(sm.classes.length + ' class(es):', sm.classes) + list(sm.lookups.length + ' lookup(s):', sm.lookups) + list('Tables:', sm.tables) +
-    (sm.includes.length ? '<p class="hint">include() statements cannot be followed and are left out: ' + esc(sm.includes.join(', ')) + '. Import those files separately.</p>' : '') +
+    (sm.includes.length ? '<p class="hint">include() statements are not merged: ' + esc(sm.includes.join(', ')) + '. Import those files too – an imported file also serves include() in your own feature code.</p>' : '') +
     '<label class="chk"><input type="radio" name="feaImpM" value="merge" checked> Add to the existing code' + (same.length ? ' (replaces ' + esc(same.join(', ')) + ')' : '') + '</label>' +
     '<label class="chk"><input type="radio" name="feaImpM" value="replace"> Replace all feature code</label></div>';
   const r = await dialog('Import Features', body, [{ label: 'Cancel' }, { label: 'Import', primary: true, value: 'ok' }]);

@@ -77,7 +77,7 @@ async function saveAsDlg() {
 
 export async function openPackageFiles(files, handle) {
   const r = await packageTextFromFiles(files); if (!r) return false;
-  const f = loadFontFromText(r.text, r.name.replace(/\.glyphspackage$/i, '.glyphs')); setFont(f, r.name); app.packageDir = handle || null;
+  const f = loadFontFromText(r.text, r.name.replace(/\.glyphspackage$/i, '.glyphs')); setFont(f, r.name); app.packageDir = handle || null; try { const I = await import('./feaincludes.js'); await I.rememberIncludes(files); } catch (e) { /* */ }
   toast('Opened “' + r.name + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok');
   return true;
 }

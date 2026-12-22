@@ -74,7 +74,7 @@ export function instanceOutput(inst) {
 }
 
 // ---- name-Tabelle lesen und schreiben ----
-function readName(u8) {
+export function readName(u8) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); const count = dv.getUint16(2), strOff = dv.getUint16(4); const recs = [];
   for (let i = 0; i < count; i++) { const o = 6 + i * 12; const len = dv.getUint16(o + 8), off = dv.getUint16(o + 10); recs.push({ pid: dv.getUint16(o), eid: dv.getUint16(o + 2), lid: dv.getUint16(o + 4), nid: dv.getUint16(o + 6), bytes: u8.slice(strOff + off, strOff + off + len) }); }
   return recs;
@@ -82,7 +82,7 @@ function readName(u8) {
 function utf16(s) { const b = []; for (const ch of String(s)) { const c = ch.codePointAt(0); if (c > 0xffff) { const v = c - 0x10000; const hi = 0xd800 + (v >> 10), lo = 0xdc00 + (v & 1023); b.push(hi >> 8, hi & 255, lo >> 8, lo & 255); } else b.push(c >> 8, c & 255); } return new Uint8Array(b); }
 function macRoman(s) { return new Uint8Array([...String(s)].map((c) => { const x = c.charCodeAt(0); return x < 128 ? x : 63; })); }
 export function decodeName(r) { if (r.pid === 3 || r.pid === 0) { let s = ''; for (let i = 0; i + 1 < r.bytes.length; i += 2) s += String.fromCharCode((r.bytes[i] << 8) | r.bytes[i + 1]); return s; } return String.fromCharCode(...r.bytes); }
-function writeName(recs) {
+export function writeName(recs) {
   recs.sort((a, b) => a.pid - b.pid || a.eid - b.eid || a.lid - b.lid || a.nid - b.nid);
   const total = recs.reduce((s, r) => s + r.bytes.length, 0); const strOff = 6 + recs.length * 12;
   const out = new Uint8Array(strOff + total); const dv = new DataView(out.buffer);
@@ -91,7 +91,7 @@ function writeName(recs) {
   return out;
 }
 // Eintrag setzen (Windows Englisch; vorhandene Mac-Einträge derselben ID werden mitgeändert)
-function setNameRec(recs, nid, text, pid = 3, eid = 1, lid = 0x409) {
+export function setNameRec(recs, nid, text, pid = 3, eid = 1, lid = 0x409) {
   const put = (p, e, l, bytes) => { const r = recs.find((x) => x.pid === p && x.eid === e && x.lid === l && x.nid === nid); if (r) r.bytes = bytes; else recs.push({ pid: p, eid: e, lid: l, nid, bytes }); };
   put(pid, eid, lid, pid === 1 ? macRoman(text) : utf16(text));
   if (pid === 3) for (const r of recs) if (r.pid === 1 && r.nid === nid) r.bytes = macRoman(text);
@@ -212,6 +212,6 @@ export function buildProject(pj) {
 // „versionString“: %d.%03d bzw. {version} wird durch die Versionsnummer ersetzt
 function versionText(v, ver) { const [maj, min] = String(ver || '1.000').split('.'); const mi = +(min || 0); return String(v).replace('%d.%03d', (+maj || 0) + '.' + String(mi).padStart(3, '0')).replace(/\{version\}/g, String(ver || '1.000')); }
 // Glyphs schreibt Codepages als Nummer (1252) oder als Bit; beides wird verstanden
-const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
+export const CODEPAGE_BITS = { 1252: 0, 1250: 1, 1251: 2, 1253: 3, 1254: 4, 1255: 5, 1256: 6, 1257: 7, 1258: 8, 874: 16, 932: 17, 936: 18, 949: 19, 950: 20, 1361: 21, 869: 48, 866: 49, 865: 50, 864: 51, 863: 52, 862: 53, 861: 54, 860: 55, 857: 56, 855: 57, 852: 58, 775: 59, 737: 60, 708: 61, 850: 62, 437: 63 };
 // Parameter, die Ductus beim Export umsetzt (für die Anzeige „saved only“ in der Schriftinfo)
 export const EXPORT_PARAMS = ['vendorID', 'Export Mac Name Table Entries', 'Compatible name Table', 'Export Glyphs', 'Reencode Glyphs', 'Remove Features', 'Replace Feature', 'Add Feature', 'Remove Classes', 'Replace Class', 'Add Class', 'Replace Prefix', 'Add Prefix', 'Remove Prefixes', 'styleMapFamilyName', 'styleMapStyleName', 'uniqueID', 'postscriptFullName', 'versionString', 'preferredFamilyName', 'preferredSubfamilyName', 'compatibleFullName', 'WWSFamilyName', 'WWSSubfamilyName', 'fileName', 'Export Folder', 'Save as TrueType', 'Webfont Formats', 'openTypeNameDescription', 'openTypeNameSampleText', 'Name Table Entry', 'panose', 'unicodeRanges', 'codePageRanges', 'Remove Glyphs', 'Keep Glyphs', 'Rename Glyphs', 'Variable Font Family Name', 'Variable Font File Name', 'Default Layer Width', 'Disable Subroutines', 'Decompose Glyphs', 'Prevent Name ID', 'isFixedPitch', 'Post Table Type', 'Remove post names for webfonts', 'Export OpenType', 'meta Table', 'Has WWS Names', 'strikeoutSize', 'strikeoutPosition', 'Export PostScript Hints', 'Export TrueType Hints', 'blueFuzz', 'blueScale', 'blueShift', 'styleMapFamilyNames', 'styleMapStyleNames', 'preferredFamilyNames', 'preferredSubfamilyNames', 'Variable Font Style Name', 'variableStyleName', 'Variable SubfamilyName', 'variableStyleNames', 'variablePostscriptFontName', 'Export STAT Table', 'Disable autohinting for glyphs', 'Ignore out of bounds instances', 'Instance Preview', 'Optical Size', 'Italic Style Linking', 'Keep Kerning in one Lookup'];
