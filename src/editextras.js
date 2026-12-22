@@ -25,21 +25,21 @@ let drag = null;
 
 // ---------- background image ----------
 const imgCache = new Map();
-function imageEl(im) {
+export function imageEl(im) {
   const src = im.data || ''; if (!src) return null; let e = imgCache.get(src);
   if (!e) { e = new Image(); e.onload = () => changed('view'); e.src = src; imgCache.set(src, e); }
   return e.complete && e.naturalWidth ? e : null;
 }
 /* Zuschnitt wie Glyphs: crop = "{{x, y}, {w, h}}" in Bildpixeln, Ursprung unten links */
 export function cropOf(im) { if (!im || im.crop == null) return null; const n = String(im.crop).match(/-?\d+(\.\d+)?/g); if (!n || n.length < 4) return null; const r = n.slice(0, 4).map(Number); return r[2] > 0 && r[3] > 0 ? r : null; }
-function imageCorners(im, el) { // glyph coordinates of the 4 corners (of the crop, if any)
+export function imageCorners(im, el) { // glyph coordinates of the 4 corners (of the crop, if any)
   const w = el ? el.naturalWidth : 100, h = el ? el.naturalHeight : 100; const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const P = (u, v) => [im.x + c * u * im.sx - s * v * im.sy, im.y + s * u * im.sx + c * v * im.sy];
   const cr = el && cropOf(im); if (cr) { const x0 = Math.max(0, cr[0]), y0 = Math.max(0, cr[1]), x1 = Math.min(w, cr[0] + cr[2]), y1 = Math.min(h, cr[1] + cr[3]); return [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)]; }
   return [P(0, 0), P(w, 0), P(w, h), P(0, h)];
 }
 /* Glyph-Koordinate → Bildpixel (Umkehrung von imageCorners) */
-function toImagePx(im, g) { const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); const dx = g[0] - im.x, dy = g[1] - im.y; return [(c * dx + s * dy) / (im.sx || 1), (-s * dx + c * dy) / (im.sy || 1)]; }
+export function toImagePx(im, g) { const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); const dx = g[0] - im.x, dy = g[1] - im.y; return [(c * dx + s * dy) / (im.sx || 1), (-s * dx + c * dy) / (im.sy || 1)]; }
 function cropToLayer() {
   const L = activeLayer(); const im = L && L.image; const el = im && imageEl(im); if (!el) return toast('The image file is missing, so it cannot be cropped.', 'warn');
   const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);

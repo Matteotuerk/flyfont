@@ -257,7 +257,7 @@ export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };
 
 /* Handbuch: Strg+Alt (⌘⌥⌃) halten schaltet aus jedem Werkzeug vorübergehend auf Messen (Lineal + Koordinaten); Loslassen kehrt zurück */
-let tempPrev = null;
+let tempPrev = null; export const tempMeasureFrom = () => tempPrev;
 function tempOff() { if (tempPrev == null) return; if (app.tool === 'measure') app.tool = tempPrev; tempPrev = null; if (D && D.kind === 'measure') D = null; changed('view'); }
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', (e) => {
