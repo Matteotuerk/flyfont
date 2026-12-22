@@ -69,7 +69,7 @@ function build() {
 function syncSize() { const s = S(); el.querySelector('#tpSize').value = s.size; const n = el.querySelector('#tpSizeN'); if (document.activeElement !== n) n.value = s.size; el.querySelector('#tpSizeV').textContent = s.size + ' pt'; }
 function head() {
   const s = S(); const ms = app.font.masters; const ins = app.font.project.instances || []; const sel = el.querySelector('#tpMaster');
-  const opts = '<option value="">Current Master</option><option value="*">All Masters</option><optgroup label="Masters">' + ms.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('') + '</optgroup>' +
+  const opts = '<option value="">Current Master</option><option value="*">All Masters</option><optgroup label="Masters">' + ms.map((m) => '<option value="' + esc(m) + '">' + esc(app.font.masterLabel(m)) + '</option>').join('') + '</optgroup>' +
     (ins.length ? '<optgroup label="Instances">' + ins.map((x, i) => '<option value="i:' + i + '">' + esc(x.name || 'Instance ' + (i + 1)) + '</option>').join('') + '</optgroup>' : '');
   if (sel.dataset.o !== opts) { sel.innerHTML = opts; sel.dataset.o = opts; }
   const okI = /^i:\d+$/.test(s.master || '') && ins[+s.master.slice(2)];

@@ -1586,11 +1586,11 @@ function tips() {
 function renderStatus() {
   $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
   const n = activeGlyphName(); const L = activeLayer();
-  $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
+  $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.font.masterLabel(app.master) + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
-  if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
-  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
+  if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.font.masterLabel(app.master)) + '<span class="caret">▾</span></button>'; }
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(app.font.masterLabel(m)) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }
@@ -1618,7 +1618,7 @@ function bind() {
   $('#previewModes').addEventListener('click', (e) => { const b = e.target.closest('[data-pm]'); if (!b) return; app.settings.previewMode = b.dataset.pm; saveSettings(); drawPreview(); });
   $('#masterSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-mi]'); if (b) return setMaster(+b.dataset.mi);
     const d = e.target.closest('.msDrop'); if (!d) return; e.stopPropagation(); const gA = activeGlyphName() && app.font.glyph(activeGlyphName());
-    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
+    const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: app.font.masterLabel(m), checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
   /* Zoomfeld unten rechts wie Glyphs: Prozent eintippen */
   /* Handbuch: Zoomfeld zeigt die Schriftgröße in pt (1 Einheit = 1 Punkt bei 1000 pt), ↑/↓ zoomen schrittweise */

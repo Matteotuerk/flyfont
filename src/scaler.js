@@ -46,7 +46,7 @@ async function openScaler() {
     num('scV', 'Vertical stems', st.keep === false && st.v != null ? st.v : sA.v ?? '', 'Wanted thickness of vertical stems after scaling (default: as now)') +
     num('scHs', 'Horizontal stems', st.keep === false && st.hs != null ? st.hs : sA.h ?? '', 'Wanted thickness of horizontal stems after scaling (default: as now)') +
     num('scY', 'Shift up', st.y ?? 0, 'Move the result up (units), for superiors') +
-    '<label class="dlgRow"><span>Interpolate with</span><select id="scB">' + others.map((m) => '<option' + (m === best ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></label>' +
+    '<label class="dlgRow"><span>Interpolate with</span><select id="scB">' + others.map((m) => '<option value="' + esc(m) + '"' + (m === best ? ' selected' : '') + '>' + esc(app.font.masterLabel(m)) + '</option>').join('') + '</select></label>' +
     '<label class="dlgRow"><span>New glyph suffix</span><input id="scSuf" value="' + esc(st.suf ?? '') + '" placeholder="empty = change the glyph, e.g. .sc" style="width:140px"></label>' +
     '<label class="chk"><input type="checkbox" id="scAll"' + (st.all ? ' checked' : '') + '> In all masters (each keeps its own stems)</label>';
   const r = await dialog('Scale with Stem Compensation', body, [{ label: 'Cancel', value: null }, { label: 'Scale', primary: true, value: 'ok' }]); if (r !== 'ok') return;

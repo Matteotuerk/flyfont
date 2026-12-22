@@ -340,7 +340,7 @@ export function layersPaletteHTML(g) {
   app.font.masters.forEach((m, i) => {
     if (S.lyOnlyCur && m !== akM) return;
     const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
-    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"' + lcStyle(L) + '><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"' + lcStyle(L) + '><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(app.font.masterLabel(m)) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
     for (const k of subLayers(g, m)) {
       const X = g.layers[k]; const kind = X.meta.kind; if (S.lyHideBackup && kind === 'backup' && k !== ak) continue; const bad = isBad(g, k, st);
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
