@@ -1,0 +1,41 @@
+// Anker wie im Glyphs-4-Handbuch: „Add Anchor“ im Kontextmenü legt „new anchor“ an der Klickstelle an, Name gleich zum Umbenennen markiert;
+// Umbenennen per Doppelklick, Return oder Namensfeld (Info-Feld), direkt auf der Fläche statt im Dialog
+import { app, editLayer, cmdById, curTab, toast, activeLayer, changed } from './app.js';
+import { screenOf, ctxPoint } from './editview.js';
+let fromCtx = false;
+let ed = null;
+export function renameAnchorInline(k) {
+  const L = activeLayer(); const a = L && L.anchors[k]; if (!a) return;
+  closeEd(true);
+  const s = screenOf([a.x, a.y]); const inp = document.createElement('input'); inp.className = 'anchorEd'; inp.value = a.name; inp.spellcheck = false;
+  inp.style.left = Math.round(s[0] + 8) + 'px'; inp.style.top = Math.round(s[1] - 11) + 'px'; document.body.appendChild(inp); inp.focus(); inp.select();
+  ed = { inp, k, name: a.name };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); closeEd(true); } else if (e.key === 'Escape') { e.preventDefault(); closeEd(false); } });
+  inp.addEventListener('blur', () => closeEd(true));
+}
+function closeEd(commit) {
+  if (!ed) return; const { inp, k, name } = ed; ed = null; const nm = inp.value.trim(); inp.remove();
+  if (!commit || !nm || nm === name) return; const L = activeLayer(); if (!L || !L.anchors[k]) return;
+  if (L.anchors.some((x, i) => i !== k && x.name === nm)) { toast('There is already an anchor “' + nm + '”.', 'warn'); return; }
+  editLayer('Rename Anchor', (L2) => { L2.anchors[k].name = nm; });
+}
+export const anchorEditing = () => !!ed;
+export function initAnchorEdit() {
+  const pop = document.querySelector('#ctxMenu'); if (pop) pop.addEventListener('click', () => { fromCtx = true; setTimeout(() => { fromCtx = false; }, 60); }, true);
+  const c = cmdById.get('addAnchor');
+  if (c) c.run = () => {
+    const L = activeLayer(); if (!L) return; const name = curTab().text ? curTab().text[curTab().active] : null;
+    let p = fromCtx && ctxPoint(); fromCtx = false;
+    if (!p) { const b = app.font.bounds(name, app.master); const xh = +app.font.project.xHeight || 500; p = [b ? Math.round((b.xMin + b.xMax) / 2) : Math.round(L.width / 2), b ? Math.round(Math.max(b.yMax, xh)) : xh]; }
+    let nm = 'new anchor', i = 1; while (L.anchors.some((a) => a.name === nm)) nm = 'new anchor ' + ++i;
+    editLayer('Add Anchor', (L2) => { L2.anchors.push({ name: nm, x: Math.round(p[0]), y: Math.round(p[1]) }); });
+    const k = activeLayer().anchors.length - 1; app.sel.clear(); app.sel.add('a:' + k); changed('sel');
+    requestAnimationFrame(() => renameAnchorInline(k));
+  };
+  /* Return mit genau einem gewählten Anker = umbenennen */
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.shiftKey || ed) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (curTab().type !== 'edit' || app.tool !== 'select' || app.sel.size !== 1) return; const s = [...app.sel][0]; if (!s.startsWith('a:')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); renameAnchorInline(+s.split(':')[1]);
+  }, true);
+}

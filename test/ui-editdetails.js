@@ -16,9 +16,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let L = await LA(); chk(L.anchors.length === 2 && L.anchors[0].x === 300 && L.anchors[1].name === 'top_' && L.anchors[1].x > 300, 'Alt-Ziehen dupliziert Anker als top_ ' + JSON.stringify(L.anchors));
   // Doppelklick benennt um
   await p.mouse.click(s[0], s[1], { count: 2 }); await sleep(200);
-  const dlg = await p.evaluate(() => !!document.querySelector('#anN'));
+  const dlg = await p.evaluate(() => !!document.querySelector('.anchorEd'));
   chk(dlg, 'Doppelklick auf Anker öffnet Umbenennen');
-  if (dlg) { await p.evaluate(() => { document.querySelector('#anN').value = 'topright'; }); await p.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent === 'Rename').click()); await sleep(150); }
+  if (dlg) { await p.evaluate(() => { const i = document.querySelector('.anchorEd'); i.value = 'topright'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await sleep(150); }
   L = await LA(); chk(L.anchors[0].name === 'topright', 'Anker umbenannt');
   // Select All
   await p.evaluate(() => { window.__ff.app.sel.clear(); window.__ff.runCmd('selectAll'); }); await sleep(50);
@@ -26,9 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => window.__ff.runCmd('selectAll')); await sleep(50);
   chk(await p.evaluate(() => [...window.__ff.app.sel].some((k) => k[0] === 'a')), 'zweites Select All: auch Anker');
   // Zoomfeld
-  chk(await p.evaluate(() => /%/.test(document.querySelector('#zoomLabel').value)), 'Zoomfeld zeigt Prozent');
+  chk(await p.evaluate(() => / pt$/.test(document.querySelector('#zoomLabel').value)), 'Zoomfeld zeigt pt');
   await p.click('#zoomLabel'); await p.keyboard.type('200'); await p.keyboard.press('Enter'); await sleep(150);
-  chk(await p.evaluate(() => document.querySelector('#zoomLabel').value === '200 %'), 'Zoom 200 % eingetippt: ' + (await p.evaluate(() => document.querySelector('#zoomLabel').value)));
+  chk(await p.evaluate(() => document.querySelector('#zoomLabel').value === '200 pt'), 'Zoom 200 pt eingetippt: ' + (await p.evaluate(() => document.querySelector('#zoomLabel').value)));
   await p.evaluate(() => document.querySelector('.zoomBox [data-cmd="zoomIn"]').click()); await sleep(100);
   chk(await p.evaluate(() => parseFloat(document.querySelector('#zoomLabel').value) > 200), '+ zoomt hinein');
   // Textbreite

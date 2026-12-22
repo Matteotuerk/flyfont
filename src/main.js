@@ -2,11 +2,11 @@
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
 import { drawColorGlyph } from './colorfont.js';
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
-import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
+import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, textRange, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont, openRecent } from './io.js';
@@ -34,6 +34,9 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
+import { renameAnchorInline, initAnchorEdit } from './anchoredit.js';
+import { initMasterBar } from './masterbar.js';
+import { initPreviewPanel } from './pvpanel.js';
 import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
@@ -78,6 +81,8 @@ const ICON = {
   text: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M4 4.5 H16 M10 4.5 V16.5 M7.5 16.5 H12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
   hand: '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M6.5 10 V5.2 a1.2 1.2 0 0 1 2.4 0 V9 V3.8 a1.2 1.2 0 0 1 2.4 0 V9 V4.6 a1.2 1.2 0 0 1 2.4 0 V9.6 V7 a1.2 1.2 0 0 1 2.4 0 V12 c0 3.2-2.2 5.5-5.3 5.5 c-2.2 0-3.4-1-4.6-2.8 L3.6 11.2 a1.3 1.3 0 0 1 2.1-1.4 Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   zoom: '<svg viewBox="0 0 20 20" width="17" height="17"><circle cx="8.5" cy="8.5" r="5.3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12.5 12.5 L17 17 M6 8.5 H11 M8.5 6 V11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+  gridView: '<svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+  listView: '<svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 5.5h12M4 10h12M4 14.5h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   info: '<svg viewBox="0 0 20 20" width="16" height="16"><circle cx="10" cy="10" r="7.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 9 V14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="6.3" r="1.1" fill="currentColor"/></svg>',
   side: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12.5 4 V16" stroke="currentColor" stroke-width="1.5"/></svg>',
   preview: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11.5 H17" stroke="currentColor" stroke-width="1.5"/></svg>',
@@ -106,7 +111,7 @@ export function setTool(id) {
 function updateHint() {
   const h = { select: 'Click selects · Drag moves · Alt+click on a curve adds a point · Double-click a point: corner ↔ smooth', draw: 'Click = corner · Drag = curve · Click the start point to close · Esc finishes', text: 'Type to write · /name for glyphs · Esc back to Select', hand: 'Drag to move the view', zoom: 'Click zooms in · Alt+click zooms out',
     pivot: 'Click sets the pivot · Alt+click snaps to a corner, edge midpoint or the center · double-click: pivot back to the center · drag rotates (Shift = 15° steps)',
-    pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Annotations come in a later version', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
+    pencil: 'Draw freehand – the stroke becomes a smooth curve with few points · end near the start to close', shape: 'Drag a rectangle or oval · Shift = square/circle · Alt = from center · right-click the tool for the other shape', rotate: 'Drag around the selection (or the whole glyph) · Shift = 15° steps', scale: 'Drag away from / toward the center · Shift = proportional', knife: 'Drag a line across a path to cut it', annotate: 'Notes and correction marks · pick a type in the palette below · Shift-click selects several · arrows move (Shift 10, Ctrl 100)', measure: 'Drag to measure · shows distances between outlines · Shift = 45° steps' }[app.tool];
   $('#editHint').textContent = isEdit() ? h : '';
 }
 
@@ -143,7 +148,10 @@ function renderViewBtns() {
   const b = (id, cmdId, on, label, icon) => '<button class="vbtn' + (on ? ' on' : '') + '" data-cmd="' + cmdId + '" data-tip="' + label + '" data-key="' + keyOf(cmdId) + '">' + icon + '</button>';
   /* wie Glyphs: ⓘ oben links öffnet die Schriftinfo; Info-Feld bzw. Glyph-Info hat einen eigenen Schalter */
   const fi = '<button class="vbtn" data-cmd="fontInfo" data-tip="Font Info – font name, masters, exports" data-key="' + keyOf('fontInfo') + '">' + ICON.info + '</button>';
-  $('#viewBtns').innerHTML = isFont() ? fi + b('g', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Show glyph info (bottom left)', ICON.infoPanel) : isEdit() ? fi + b('g', 'toggleInfo', app.settings.infoBox, 'Show info box', ICON.infoPanel) + b('p', 'togglePreview', app.settings.preview, 'Preview panel', ICON.preview) + b('s', 'toggleSidebar', app.settings.sidebar, 'Sidebar', ICON.side) : fi;
+  /* Handbuch/Glyphs-Reihenfolge: ⓘ, Raster, Liste (in der Edit-Ansicht ausgegraut); eigene Schalter danach */
+  const lv = app.settings.fontListView === true, gl = (dis) => '<button class="vbtn' + (!lv && !dis ? ' on' : '') + '" data-cmd="gridView" data-tip="Grid view"' + (dis ? ' disabled' : '') + '>' + ICON.gridView + '</button><button class="vbtn' + (lv && !dis ? ' on' : '') + '" data-cmd="listView" data-tip="List view"' + (dis ? ' disabled' : '') + '>' + ICON.listView + '</button>';
+  $('#viewBtns').innerHTML = isFont() ? fi + gl(false) + b('g', 'toggleInfo', app.settings.fontInfoPanel !== false, 'Show glyph info (bottom left)', ICON.infoPanel) : isEdit() ? fi + gl(true) + b('g', 'toggleInfo', app.settings.infoBox, 'Show info box', ICON.infoPanel) : fi;
+  /* Glyphs 4: Palettenknopf oben rechts, Vorschau-Auge unten links */ $('#sideBtnBox').innerHTML = isEdit() || isFont() ? b('s', 'toggleSidebar', app.settings.sidebar, 'Palette (sidebar)', ICON.side) : ''; $('#pvEye').classList.toggle('on', !!app.settings.preview);
   { const fi = document.getElementById('fontInfo'); if (fi) fi.hidden = app.settings.fontInfoPanel === false; }
   $('#sidebar').hidden = !app.settings.sidebar; $('#sideGrip').classList.toggle('off', !app.settings.sidebar || !isEdit()); if (app.settings.sideW) $('#sidebar').style.width = app.settings.sideW + 'px'; if (app.settings.previewH) $('#previewStrip').style.height = app.settings.previewH + 'px'; $('#infoBox').hidden = !app.settings.infoBox || !isEdit(); $('#previewStrip').hidden = !app.settings.preview;
 }
@@ -245,6 +253,7 @@ export function dialog(title, bodyHTML, buttons, opts = {}) {
 }
 
 // =============== Info-Feld (wie ⓘ) ===============
+function zoomTxt(t) { return t && t.view ? Math.round(t.view.s * (app.font.project.unitsPerEm || 1000)) + ' pt' : ''; }
 function renderInfo() {
   const box = $('#infoBox'); if (box.hidden) return; const name = activeGlyphName(); const g = name && app.font.glyph(name);
   if (!g) { box.innerHTML = '<div class="muted" style="padding:4px">No active glyph. Double-click a glyph in the line or in the font overview.</div>'; return; }
@@ -259,7 +268,8 @@ function renderInfo() {
   const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
   const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || (auto && val !== '' ? 'auto' : val);
-  const stl = staleSides(app.font, name, app.master); const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (stl.includes(k) ? ' stale' : '');
+  const stl = staleSides(app.font, name, app.master); const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
+  const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (orph(k) ? ' orphan' : stl.includes(k) ? ' stale' : '');
   const sub2 = (k, val) => ((shownKey(app.font, name, app.master, k) || auto) && val !== '' ? '<em class="ib-res">' + val + '</em>' : '') + (stl.includes(k) ? '<button class="ib-upd" data-cmd="updateMetrics" title="The metrics key gives a different value – click to update (like Glyphs)">⟳</button>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
@@ -275,6 +285,15 @@ function renderInfo() {
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
+  { const gk = nSel === 1 && [...app.sel][0].startsWith('g:') ? +[...app.sel][0].split(':')[1] : null; const gd = gk != null && L.guides ? L.guides[gk] : null;
+    if (!sp && gd) { /* Handbuch: gewählte Hilfslinie im Info-Feld – Position, Winkel mit Schloss, Ausrichtung, Messen, Name */
+      const ab = (v, lbl, tip) => '<button class="ib-gal' + ((gd.align || '') === v ? ' on' : '') + '" data-gal="' + v + '" title="' + tip + '">' + lbl + '</button>';
+      sp = '<div class="ib-head"><span>Guide</span></div><div class="ib-row c2">' + f('ib_gx', 'X', fmt(+gd.x || 0), { title: 'Position of the guide knob' }) + f('ib_gy', 'Y', fmt(+gd.y || 0), { title: 'Position of the guide knob' }) +
+        f('ib_gang', '∠', fmt(+gd.angle || 0) + '°', { title: 'Angle in degrees' }) + '<button class="ib-glk' + (gd.lockAngle ? ' on' : '') + '" id="ib_glk" title="Lock the angle">' + (gd.lockAngle ? '🔒︎' : '🔓︎') + '</button>' +
+        '<span class="ib-gals">' + ab('', '⇤', 'Relative to the left sidebearing') + ab('center', '⇹', 'Relative to the center of the width') + ab('right', '⇥', 'Relative to the right sidebearing') + '</span>' +
+        '<button class="ib-gms' + (gd.measure ? ' on' : '') + '" id="ib_gms" title="Show measurements along the guide">📏︎</button>' +
+        '<label class="ib-f wide" title="Name of the guide"><span>Name</span><input id="ib_gname" value="' + esc(gd.name || '') + '" spellcheck="false"></label></div>';
+    } }
   if (!sp && si) {
     const sgl = si.single; const ro = (lbl, val, tip) => '<label class="ib-f ro" title="' + esc(tip) + '"><span>' + lbl + '</span><input value="' + esc(val) + '" readonly tabindex="-1"></label>';
     const kk = nSel === 1 && [...app.sel][0].startsWith('k:') ? +[...app.sel][0].split(':')[1] : null; const cc = kk != null && activeLayer() ? activeLayer().components[kk] : null;
@@ -289,7 +308,7 @@ function renderInfo() {
     if (!cc) {
     const ro9 = refPoint(si); const nN = selNodes().length, nAll = (activeLayer() ? activeLayer().paths.reduce((t, P) => t + P.pts.length, 0) : 0);
     const pick = sgl ? '' : '<span class="ib-ref" title="Reference point for X/Y and for scaling with W/H">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === (app.settings.ibOrigin ?? 6) ? 'on' : '') + '"></button>').join('') + '</span>';
-    sp += '<div class="ib-head"><span>' + (nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="Selected points / all points">' + (nN ? nN + ' / ' + nAll + ' ◇' : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
+    sp += '<div class="ib-head"><span>' + (nSel === 1 && ([...app.sel][0] || '')[0] === 'a' ? 'Anchor <input id="ib_an" class="ib-an" spellcheck="false" value="' + esc((activeLayer().anchors[+[...app.sel][0].split(':')[1]] || {}).name || '') + '">' : nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="Selected points / all points">' + (nN ? nN + ' / ' + nAll + ' ◇' : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
       f('ib_x', 'X', fmt(sgl ? sgl[0] : ro9[0]), { title: sgl ? 'X position' : 'X position of the reference point' }) + f('ib_y', 'Y', fmt(sgl ? sgl[1] : ro9[1]), { title: sgl ? 'Y position' : 'Y position of the reference point' });
     const hk = nSel === 1 && [...app.sel][0].startsWith('h:') ? [...app.sel][0].split(':') : null;
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
@@ -324,8 +343,11 @@ function glyphInfoPop(anchor) {
 }
 function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'Handle', a: 'Anchor ' + (activeLayer().anchors[+k.split(':')[1]] || {}).name, k: 'Component ' + (activeLayer().components[+k.split(':')[1]] || {}).ref }[k[0]] || ''; }
 function infoChange(e) {
+  if (e.target.id === 'ib_an') { const k = +([...app.sel][0] || 'a:-1').split(':')[1]; const L = activeLayer(); const nm = e.target.value.trim(); if (L && L.anchors[k] && nm && nm !== L.anchors[k].name) { if (L.anchors.some((x, i) => i !== k && x.name === nm)) toast('There is already an anchor “' + nm + '”.', 'warn'); else editLayer('Rename Anchor', (L2) => { L2.anchors[k].name = nm; }); } return; } /* Handbuch: Ankername im Info-Feld */
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
+  if (/^ib_g(x|y|ang|name)$/.test(id)) { const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; const n = parseFloat(v.replace('°', '').replace(',', '.'));
+      if (id === 'ib_gname') { if (v) gd.name = v; else delete gd.name; } else if (!isNaN(n)) { if (id === 'ib_gx') gd.x = n; else if (id === 'ib_gy') gd.y = n; else if (!gd.lockAngle) gd.angle = ((n % 180) + 180) % 180; } }); renderInfo(); return; }
   if (compInfoChange(id, v)) return; // Schrägstellung, Bezugspunkt-Position/-Größe (compattr.js)
   if (/^ib_c(ref|x|y|sx|sy|ang)$/.test(id)) { // component part
     const k = +[...app.sel][0].split(':')[1]; const key = id.slice(4);
@@ -381,7 +403,7 @@ function renderSidebar() {
     numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
     '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
-    numRow(T('slantLeft', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 10, '°', T('slantRight', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant right')) +
+    numRow(T('slantLeft', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 1, '°', T('slantRight', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant right')) +
     numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
     '<div class="tIcons">' + T('alignLeft', sv('<path d="M4 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="5" width="9" height="3" fill="currentColor"/><rect x="6" y="11" width="6" height="3" fill="currentColor"/>'), 'Align left') +
     T('alignCenterX', sv('<path d="M10 3V17" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="5" width="10" height="3" fill="currentColor"/><rect x="7" y="11" width="6" height="3" fill="currentColor"/>'), 'Align horizontal centers') +
@@ -409,7 +431,7 @@ function renderSidebar() {
     '<rect x="148" y="68" width="14" height="56"/><rect x="138" y="80" width="38" height="10"/></g></svg>';
   const dims = '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
-  // Fit Curve: 8 steps between two tension values (Ctrl+Alt+1…8), Balance keeps the shape
+  // Fit Curve: 8 steps between two tension values (Alt+1…8 = ⌥⌃1…8), Balance keeps the shape
   const [lo, hi] = fitRange();
   const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
@@ -450,20 +472,24 @@ function drawPreview() {
     ctx.save(); previewMirror(ctx, ox + tw * s0 / 2, h / 2); let x = 0; ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center';
     for (const r of rs) { ctx.beginPath(); for (const P of r.g.paths) tracePath(ctx, P, (q) => [ox + (q[0] + x) * s0, oy - q[1] * s0]); ctx.fillStyle = r.g.incompatible ? '#d23c3c' : PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero'); ctx.fillStyle = PO.invert ? '#9fb6dc' : '#6c7a92'; ctx.fillText(r.name, ox + (x + r.g.width / 2) * s0, h - 8); x += r.g.width + gap; }
     ctx.restore(); return; } }
-  const lineNames = layout(t).filter((it) => !it.nl && it.y === 0 && !it.missing).map((it) => it.name);
+  /* Glyphs 4: ganzer Text des Reiters in einer Zeile (Zeilenumbrüche werden Abstände), die aktive Glyphe in der Mitte */
+  const LT = layout(t).filter((it) => it.nl || !it.missing); const lineNames = []; let actPos = -1;
+  for (const it of LT) { if (it.nl) { if (lineNames.length && lineNames[lineNames.length - 1] !== '|') lineNames.push('|'); continue; } if (it.i === t.active) actPos = lineNames.filter((n) => n !== '|').length; lineNames.push(it.name); }
   const names = proofNames(app.font, act, app.master, mode, lineNames);
   const items = proofLayout(app.font, names, app.master);
   // Variable-Vorschau: Breiten und Umrisse an der gewählten Stelle des Designraums (Kerning vom aktiven Master)
   renderVfBar($('#previewStrip'), drawPreview); const vl = vfLoc();
   const pathsOf = (n) => { if (!vl) return app.font.flatPaths(n, app.master); const r = glyphAt(n, vl); return r ? r.paths : []; };
   if (vl) { let dx = 0; items.forEach((it, k) => { const r = glyphAt(it.name, vl); const nw = r ? r.width : it.w; it.x += dx; dx += nw - it.w; it.w = nw; }); }
-  const s = (PO.px || h * 0.5) / (p.ascender - p.descender); const left = 110, room = w - left - 16; renderPreviewOpts($('#previewStrip'), drawPreview, PO.px || h * 0.5); // Größe, Weiß auf Schwarz, Spiegeln (previewopts.js)
-  // nur ganze Wörter zeigen, die in die Zeile passen
-  let cut = items.length; for (let k = 0; k < items.length; k++) if ((items[k].x + items[k].w) * s > room) { const wd = items[k].word; cut = items.findIndex((it) => it.word === wd); if (cut <= 0) cut = k; break; }
-  items.splice(cut); const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
-  const ox = left + Math.max(0, (room - total) / 2), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
-  pvHits = PO.flipH ? [] : items.map((it) => ({ x0: ox + it.x * s, x1: ox + (it.x + it.w) * s, name: it.name }));
-  ctx.save(); previewMirror(ctx, ox + total / 2, h / 2);
+  const s = (PO.px || h * 0.5) / (p.ascender - p.descender); renderPreviewOpts($('#previewStrip'), drawPreview, PO.px || h * 0.5); // Größe, Weiß auf Schwarz, Spiegeln (previewopts.js)
+  const total = items.length ? (items[items.length - 1].x + items[items.length - 1].w) * s : 0;
+  /* Ausrichtung: aktive Glyphe mittig („Always Center Active Glyph“, Rechtsklick); waagrecht ziehen verschiebt (t.pvPan) */
+  const center = app.settings.pvCenter !== false; const key = t.active + '|' + names.length; if (center && t.pvKey !== key) { t.pvPan = 0; } t.pvKey = key;
+  const ai = mode === 'line' ? (actPos >= 0 && items[actPos] && items[actPos].name === act ? items[actPos] : items.find((it) => it.name === act)) : items.find((it) => it.name === act);
+  const base = ai ? w / 2 - (ai.x + ai.w / 2) * s : (total < w - 32 ? (w - total) / 2 : 16);
+  const ox = base + (t.pvPan || 0), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
+  pvHits = items.map((it) => { const a = ox + it.x * s, b = ox + (it.x + it.w) * s; return PO.flipH ? { x0: w - b, x1: w - a, name: it.name } : { x0: a, x1: b, name: it.name }; });
+  ctx.save(); previewMirror(ctx, w / 2, h / 2);
   const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
   ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
@@ -481,7 +507,7 @@ function deleteSel() {
     const removePaths = [];
     for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
     // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
-    for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { const q = L.paths[+s[1]].pts[+s[2]]; q[s[3]] = q.a.slice(); q.smooth = false; } }
+    for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { /* Handbuch: Griff löschen macht das Segment zur Geraden (beide Griffe weg) */ const P = L.paths[+s[1]], i = +s[2], n = P.pts.length, q = P.pts[i]; const j = s[3] === 'r' ? (i + 1) % n : (i - 1 + n) % n, o = P.pts[j]; q[s[3]] = q.a.slice(); if (o && (P.closed || (s[3] === 'r' ? i < n - 1 : i > 0))) { o[s[3] === 'r' ? 'l' : 'r'] = o.a.slice(); o.smooth = false; } q.smooth = false; } }
     removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
     const an = [...app.sel].filter((k) => k[0] === 'a').map((k) => +k.split(':')[1]).sort((a, b) => b - a); an.forEach((k) => L.anchors.splice(k, 1));
     const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
@@ -491,14 +517,21 @@ function deleteSel() {
 }
 let clip = null;
 function copySel(cut, silent) {
+  if (isEdit() && app.tool === 'text') { textClip(cut); return; } /* Handbuch: im Textmodus wirken Kopieren/Einfügen auf den Text */
   const L = activeLayer(); if (!L) return;
+  if (cut && !app.sel.size) { toast('Nothing selected to cut.', 'info', 1500); return; } /* wie Glyphs: ohne Auswahl nichts ausschneiden */
   const paths = selPathIdx().filter((ci) => L.paths[ci].pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))).map((ci) => clone(L.paths[ci]));
   const all = !app.sel.size; const data = { paths: all ? clone(L.paths) : paths, components: all ? clone(L.components) : [...app.sel].filter((k) => k[0] === 'k').map((k) => clone(L.components[+k.split(':')[1]])), anchors: all ? clone(L.anchors) : [...app.sel].filter((k) => k[0] === 'a').map((k) => clone(L.anchors[+k.split(':')[1]])) };
   clip = data; try { navigator.clipboard && navigator.clipboard.writeText(JSON.stringify({ flyfont: 1, ...data })); } catch (e) { /* */ }
   if (!silent) toast((data.paths.length + data.components.length + data.anchors.length) + ' Element(e) kopiert.', 'ok', 1500);
   if (cut) { if (all) editLayer('Cut', (L2) => { L2.paths = []; L2.components = []; L2.anchors = []; }); else deleteSel(); }
 }
+let textClipBuf = '';
+function namesToText(ns) { return ns.map((n) => { if (n === '\n') return '\n'; const g = app.font.glyph(n); return g && g.unicode != null ? String.fromCodePoint(g.unicode) : '/' + n + ' '; }).join(''); }
+function textToNames(str) { const out = []; const re = /\/([A-Za-z0-9_.\-]+) ?|([\s\S])/gu; let m; while ((m = re.exec(str))) { if (m[1] && app.font.glyph(m[1])) { out.push(m[1]); continue; } const ch = m[2] != null ? m[2] : m[0]; if (ch === '\r') continue; if (ch === '\n') { out.push('\n'); continue; } for (const c of ch) { const cp = c.codePointAt(0); const g = app.font.glyphs.find((x) => x.unicode === cp || (x.moreUnicodes || []).includes(cp)); if (g) out.push(g.name); } } return out; }
+function textClip(cut) { const t = curTab(); const rg = textRange(t); if (!rg) { toast('Select text first (Shift+Arrow keys).', 'info', 1500); return; } const s2 = namesToText(t.text.slice(rg[0], rg[1])); textClipBuf = s2; try { navigator.clipboard && navigator.clipboard.writeText(s2); } catch (e) { /* */ } if (cut) { t.text.splice(rg[0], rg[1] - rg[0]); t.cursor = rg[0]; t.selA = null; changed('text'); } }
 async function paste() {
+  if (isEdit() && app.tool === 'text') { let t = ''; try { t = navigator.clipboard ? await navigator.clipboard.readText() : ''; } catch (e) { /* */ } if (!t) t = textClipBuf; if (t && !/^\{"flyfont"/.test(t)) { insertText(textToNames(t)); return; } }
   let data = clip; try { const t = navigator.clipboard && await navigator.clipboard.readText(); const j = t && JSON.parse(t); if (j && j.flyfont) data = j; } catch (e) { /* */ }
   if (!data || !hasGlyph()) { toast('Nothing to paste.', 'warn'); return; }
   editLayer('Paste', (L) => {
@@ -528,7 +561,8 @@ function transformSel(label, fn) {
   });
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
-function flipDir(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir(label, axis) { undoGroup(label, () => flipDir0(label, axis)); } /* Bedien-Abgleich P-E09: ein Spiegeln = ein Rückgängig-Schritt */
+function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -639,7 +673,7 @@ window.addEventListener('ff-guide-edit', async (e) => {
   if (r !== 'ok') return; const x = +$('#gdX').value, y = +$('#gdY').value, a = +$('#gdA').value, nm = $('#gdN').value.trim(), lk = $('#gdL').checked, ms = $('#gdM').checked, la = $('#gdLA').checked, al = $('#gdO').value;
   editLayer('Edit Guide', (L2) => { const g2 = L2.guides[e.detail.k]; if (!isNaN(x)) g2.x = x; if (!isNaN(y)) g2.y = y; if (!isNaN(a)) g2.angle = ((a % 180) + 180) % 180; if (la) g2.lockAngle = true; else delete g2.lockAngle; if (al) g2.align = al; else delete g2.align; if (nm) g2.name = nm; else delete g2.name; if (lk) g2.locked = true; else delete g2.locked; if (ms) g2.measure = true; else delete g2.measure; }); if (lk) { app.sel.delete('g:' + e.detail.k); changed('sel'); }
 });
-window.addEventListener('ff-anchor-rename', async (e) => {
+window.addEventListener('ff-anchor-rename', async (e) => { renameAnchorInline(e.detail.k); return; /* Glyphs 4: Name direkt auf der Fläche */
   const L = activeLayer(); const a = L && L.anchors[e.detail.k]; if (!a) return;
   const r = await dialog('Rename Anchor', '<label>Name <input type="text" id="anN" value="' + esc(a.name) + '" spellcheck="false"></label>', [{ label: 'Cancel' }, { label: 'Rename', primary: true, value: 'ok' }]);
   const nm = r === 'ok' ? $('#anN').value.trim() : ''; if (!nm || nm === a.name) return;
@@ -664,7 +698,7 @@ function arrowKey(e) {
   const name = activeGlyphName(); if (!name) return false;
   if (e.ctrlKey && e.altKey && app.tool === 'text' && curTab().kern === false) { toast('Kerning is off in this tab (button at the bottom).', 'info', 1800); return true; }
   if (!(e.ctrlKey && e.altKey) && (e.altKey || e.ctrlKey) && curTab().kern === 'locked') { toast('Kerning is locked in this tab: spacing shortcuts are off (button at the bottom).', 'info', 2000); return true; }
-  if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; }
+  if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, -dir * step); return true; } /* Handbuch: ← erhöht, → verringert (linke Seite) */
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
   if (!bb) { if (e.ctrlKey) { editLayer('Width', (L2) => { L2.width = Math.max(0, L2.width + dir * step); }); return true; } return false; }
@@ -692,6 +726,23 @@ function nudgeSel(dx, dy, mode) {
 function allM(fn) { const k = app.settings.allMasters; app.settings.allMasters = true; try { fn(); } finally { app.settings.allMasters = k; } }
 // Umschalt+Entf wie Glyphs: Punkte samt angrenzenden Segmenten entfernen, Pfad wird geöffnet/geteilt
 function breakSel() {
+  { /* Handbuch: sind Segmente gewählt (je zwei benachbarte Punkte), löscht Umschalt+Entf nur die Segmente, die Punkte bleiben */
+    const L0 = activeLayer(); const by = new Map(); for (const [ci, i] of selNodes()) { if (!by.has(ci)) by.set(ci, new Set()); by.get(ci).add(i); }
+    const segs = new Map(); let onlySegs = by.size > 0;
+    for (const [ci, set] of by) { const P = L0 && L0.paths[ci]; if (!P) { onlySegs = false; break; } const n = P.pts.length; const sg = new Set();
+      for (const i of set) { const j = (i + 1) % n; if (set.has(j) && (P.closed || i < n - 1)) sg.add(i); }
+      for (const i of set) { const pv = (i - 1 + n) % n; if (!sg.has(i) && !(sg.has(pv) && (P.closed || i > 0))) onlySegs = false; }
+      if (sg.size === n && P.closed) onlySegs = false; /* ganzer Pfad: normales Löschen */
+      segs.set(ci, sg); }
+    if (onlySegs && [...segs.values()].some((x) => x.size)) {
+      editLayer('Delete Segment', (L) => { const out = [];
+        L.paths.forEach((P, ci) => { const sg = segs.get(ci); if (!sg || !sg.size) { out.push(P); return; } const n = P.pts.length;
+          const start = P.closed ? ([...sg][0] + 1) % n : 0; const runs = []; let cur = [];
+          for (let k = 0; k < n; k++) { const i = (start + k) % n; cur.push(i); const last = !P.closed && i === n - 1; if (sg.has(i) || last) { runs.push(cur); cur = []; } }
+          if (cur.length) runs.push(cur);
+          for (const r of runs) { if (r.length < 2) continue; const pts = r.map((i) => clone(P.pts[i])); pts[0].l = pts[0].a.slice(); pts[pts.length - 1].r = pts[pts.length - 1].a.slice(); out.push({ closed: false, pts }); } });
+        L.paths = out; app.sel.clear(); });
+      return; } }
   editLayer('Break Path', (L) => {
     const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, new Set()); byPath.get(ci).add(i); }
     const out = [];
@@ -721,7 +772,7 @@ function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWi
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
-function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
+function slantBy(axis, dir) { const id = axis === 'x' ? 'tSlantX' : 'tSlantY'; const v = tNum(id, axis === 'x' ? 1 : 5); app.settings[id] = v; saveSettings(); const k = Math.tan(dir * v * Math.PI / 180); transformSel('Slant', (p, c) => (axis === 'x' ? [p[0] + (p[1] - c[1]) * k, p[1]] : [p[0], p[1] + (p[0] - c[0]) * k])); }
 function pathOp(kind) {
   const L = activeLayer(); if (!L) return; let sel = selPathIdx().filter((i) => L.paths[i] && L.paths[i].closed);
   if (kind !== 'union' && !sel.length) { /* wie Glyphs: ohne Auswahl gilt der vorderste (letzte) geschlossene Pfad */ for (let i = L.paths.length - 1; i >= 0; i--) if (L.paths[i].closed) { sel = [i]; break; } }
@@ -884,7 +935,7 @@ async function exportDlg() {
     catch (e) { console.error(e); toast('Export fehlgeschlagen: ' + e.message, 'err'); }
   }, 30);
 }
-function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; for (const t of app.tabs) if (t.keys) { t.keys = null; t.allMasters = false; } if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
+export function setMaster(i) { const m = app.font.masters[i]; if (!m) return; app.master = m; for (const t of app.tabs) if (t.keys) { t.keys = null; t.allMasters = false; } if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); }
 
 // =============== Commands ===============
 // Menus follow the order and grouping of the classic font editor layout; own additions sit in a last group.
@@ -981,9 +1032,9 @@ function registerCommands() {
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
   cmd('bgCopy', 'Path', 'Selection to Background', 'Ctrl+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : L.paths; L.background = { paths: clone(src).concat(app.sel.size ? [] : app.font.flatPaths(activeGlyphName(), app.master).slice(L.paths.length)), components: [], anchors: [] }; }); app.bgEdit = was; toast('Copied to background.', 'ok', 1500); }, { enabled: E });
   /* Glyphs: ⌥⌘J = Auswahl zum Hintergrund HINZUFÜGEN (ersetzt nicht); ⌃⌘J ist bei uns schon Strg+Alt+J (Swap) → Strg+Umschalt+J */
-  cmd('bgAdd', 'Path', 'Add Selection to Background', 'Ctrl+Shift+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Add Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : app.font.flatPaths(activeGlyphName(), app.master); const b = L.background || { paths: [], components: [], anchors: [] }; L.background = { ...b, paths: (b.paths || []).concat(clone(src)) }; }); app.bgEdit = was; toast('Added to background.', 'ok', 1500); }, { enabled: E });
+  cmd('bgAdd', 'Path', 'Add Selection to Background', 'Ctrl+Alt+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Add Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : app.font.flatPaths(activeGlyphName(), app.master); const b = L.background || { paths: [], components: [], anchors: [] }; L.background = { ...b, paths: (b.paths || []).concat(clone(src)) }; }); app.bgEdit = was; toast('Added to background.', 'ok', 1500); }, { enabled: E });
   todo('assignBg', 'Path', 'Assign Background…');
-  cmd('bgSwap', 'Path', 'Swap with Background', 'Ctrl+Alt+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Swap with Background', (L) => { const b = L.background || { paths: [], components: [], anchors: [] }; L.background = { paths: L.paths, components: L.components, anchors: [] }; L.paths = b.paths; L.components = b.components || []; }); app.bgEdit = was; app.sel.clear(); }, { enabled: E });
+  cmd('bgSwap', 'Path', 'Swap with Background', 'Ctrl+Alt+Shift+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Swap with Background', (L) => { const b = L.background || { paths: [], components: [], anchors: [] }; L.background = { paths: L.paths, components: L.components, anchors: [] }; L.paths = b.paths; L.components = b.components || []; }); app.bgEdit = was; app.sel.clear(); }, { enabled: E });
   todo('interpolateBg', 'Path', 'Interpolate with Background');
   const fg = () => app.font.layer(activeGlyphName(), app.master);
   cmd('bgClear', 'Path', 'Clear Background', '', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Clear Background', (L) => { delete L.background; }); app.bgEdit = was; app.sel.clear(); }, { enabled: () => E() && !!(fg() && fg().background) });
@@ -1015,7 +1066,7 @@ function registerCommands() {
   cmd('guideUnlockAll', 'Path', 'Unlock All Guides', '', () => editLayer('Unlock Guides', (L2) => { for (const g of L2.guides || []) delete g.locked; }), { enabled: () => !!(activeLayer() && (activeLayer().guides || []).some((g) => g.locked)) });
   cmd('guideMeasure', 'Path', () => { const L0 = activeLayer(); const g = L0 && L0.guides && L0.guides[selGuide()]; return g && g.measure ? 'Hide Measurements' : 'Show Measurements'; }, '', () => guideFlag('measure', 'Measurement Guide'), { enabled: () => selGuide() >= 0, syn: 'measurement guide distances' });
   cmd('guideRotate', 'Path', 'Rotate Guide 90°', '', () => { const k = selGuide(); if (k >= 0) window.dispatchEvent(new CustomEvent('ff-guide-rot', { detail: { k } })); }, { enabled: () => selGuide() >= 0 });
-  hooks.ctx.push((d, ids) => { if (d.where === 'font' || !isEdit()) return ids; const L0 = activeLayer(); if (selGuide() >= 0) return ids.concat(['-', 'guideLock', 'guideMeasure', 'guideRotate']); if (L0 && (L0.guides || []).some((g) => g.locked)) return ids.concat(['-', 'guideUnlockAll']); return ids; });
+  hooks.ctx.push((d, ids) => { if (d.where === 'font' || !isEdit()) return ids; const L0 = activeLayer(); if (selGuide() >= 0) return ids.concat(['-', 'guideLock', 'guideMeasure', 'guideRotate', 'guideGlobal']); if (L0 && (L0.guides || []).some((g) => g.locked)) return ids.concat(['-', 'guideUnlockAll']); return ids; });
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
@@ -1059,11 +1110,11 @@ function registerCommands() {
   // Fit Curve palette + Balance + Dimensions
   const curveSel = (L) => { const by = new Map(); for (const [ci, i] of selNodes()) { if (!by.has(ci)) by.set(ci, []); by.get(ci).push(i); } if (!by.size) L.paths.forEach((P, ci) => by.set(ci, null)); return by; };
   const applyCurve = (label, fn) => { let n = 0; editLayer(label, (L) => { for (const [ci, idx] of curveSel(L)) { const P = L.paths[ci]; if (!P) continue; const r = fn(P.pts, P.closed, idx); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } }); if (!n) toast('Select curve segments (both of their nodes) first.', 'info', 2500); };
-  for (let i = 1; i <= 8; i++) cmd('fitCurve' + i, 'Path', 'Fit Curve ' + i, 'Ctrl+Alt+' + i, () => { const [lo, hi] = fitRange(); const pc = lo + (hi - lo) * (i - 1) / 7; applyCurve('Fit Curve', (pts, cl, sel) => fitCurve(pts, cl, sel, pc)); }, { enabled: E, syn: 'tension handles curve' });
+  for (let i = 1; i <= 8; i++) cmd('fitCurve' + i, 'Path', 'Fit Curve ' + i, 'Alt+' + i, () => { const [lo, hi] = fitRange(); const pc = lo + (hi - lo) * (i - 1) / 7; applyCurve('Fit Curve', (pts, cl, sel) => fitCurve(pts, cl, sel, pc)); }, { enabled: E, syn: 'tension handles curve' });
   cmd('balanceHandles', 'Path', 'Balance Handles', '', () => applyCurve('Balance Handles', (pts, cl, sel) => balanceHandles(pts, cl, sel)), { enabled: E, syn: 'tunni harmonize equalize' });
   cmd('measureDims', 'Glyph', 'Measure Dimensions', '', () => { const r = measureDimensions((n) => app.font.glyph(n) ? app.font.flatPaths(n, app.master).filter((P) => P.closed !== false) : null, Object.assign({}, app.font.project, app.font.project.masters.find((x) => x.name === app.master))); if (!Object.keys(r).length) { toast('Draw H, O, n, o or t first – the values are measured from them.', 'info', 3000); return; } editFont('Measure Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); M.dims = Object.assign(M.dims || {}, r); }); changed('font'); renderSidebar(); toast('Measured: ' + Object.entries(r).map(([k, v]) => k + ' ' + v).join(', '), 'ok', 3000); }, { enabled: isEdit, syn: 'stems stem width dimensions' });
   cmd('zoomFit', 'View', 'Zoom to Active Layer', 'Ctrl+0', () => { fitView(curTab()); drawEdit(); }, { enabled: isEdit });
-  cmd('zoomActual', 'View', 'Zoom to Actual Size', 'Ctrl+Alt+0', () => { const t = curTab(); if (t.view) { zoomBy(app.font.project.unitsPerEm / 1000 / t.view.s * 0.1); } }, { enabled: isEdit });
+  cmd('zoomActual', 'View', 'Zoom to Actual Size', 'Ctrl+Alt+0', () => { const t = curTab(); if (t.view) { zoomBy(1 / t.view.s); /* Handbuch: eine Font-Einheit = ein Bildpunkt */ } }, { enabled: isEdit });
   cmd('newTab', 'View', 'New Tab', 'Ctrl+T', () => { const n = isFont() && app.fontSel.size ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; openEdit(n, true); setTool('text'); });
   const selPaths = () => { const L = activeLayer(); const out = new Set(); if (!L) return out; for (const k of app.sel) { const t = k.split(':'); if ((t[0] === 'n' || t[0] === 'h') && L.paths[+t[1]]) out.add(+t[1]); } return out; };
   cmd('lockPath', 'Path', 'Lock Path', '', () => { const ps = selPaths(); editLayer('Lock Path', (L) => { for (const ci of ps) L.paths[ci].locked = true; }); app.sel.clear(); changed('sel'); toast(ps.size + ' path(s) locked. Path › Unlock All Paths makes them editable again.', 'ok', 2200); }, { enabled: () => isEdit() && selPaths().size > 0, syn: 'sperren lock schloss' });
@@ -1077,7 +1128,9 @@ function registerCommands() {
   cmd('reopenTab', '', 'Reopen Closed Tab', 'Ctrl+Alt+Shift+W', () => { const t = closedTabs.pop(); if (!t) return; app.tabs.push(t); showTab(app.tabs.length - 1); }, { enabled: () => closedTabs.length > 0, syn: 'tab wiederherstellen restore' });
   cmd('nextTab', 'View', 'Next Tab', 'Ctrl+Tab', () => showTab((app.tab + 1) % app.tabs.length), { enabled: () => app.tabs.length > 1 });
   cmd('prevTab', 'View', 'Previous Tab', 'Ctrl+Shift+Tab', () => showTab((app.tab - 1 + app.tabs.length) % app.tabs.length), { enabled: () => app.tabs.length > 1 });
-  cmd('fontTab', 'View', 'Show Font Overview', '', () => showTab(0));
+  for (const [id, lb, v] of [['gridView', 'Grid View', 'grid'], ['listView', 'List View', 'list']]) cmd(id, '', lb, '', () => { const bt = document.querySelector('.flSeg [data-fl="' + v + '"]'); if (bt) bt.click(); else { app.settings.fontListView = v === 'list'; saveSettings(); } renderViewBtns(); }, { enabled: () => isFont() });
+  cmd('fontTab', 'View', 'Show Font Overview', 'Ctrl+Alt+1', () => showTab(0));
+  for (let i = 2; i <= 9; i++) cmd('gotoTab' + i, '', 'Go to Tab ' + i, 'Ctrl+Alt+' + i, () => { if (app.tabs[i - 1]) showTab(i - 1); }); /* Handbuch: ⌘⌥2…9 wechselt zum Reiter */
   cmd('nextGlyph', 'View', 'Show Next Glyph', 'End,PageDown', () => stepGlyph(1), { enabled: isEdit });
   cmd('prevGlyph', 'View', 'Show Previous Glyph', 'Home,PageUp', () => stepGlyph(-1), { enabled: isEdit });
   cmd('nextGlyphF', '', 'Show Next Glyph in Font View Selection', 'Shift+End', () => stepGlyph(1, true), { enabled: isEdit });
@@ -1096,7 +1149,7 @@ function registerCommands() {
   toggle('showGuides', 'View', 'Show Guides', 'Ctrl+Shift+L', 'showGuides');
   todo('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L');
   todo('showAnnotations', 'View', 'Show Annotations');
-  toggle('showBBox', 'View', 'Show Bounding Box', 'Ctrl+Alt+Shift+B', 'showBBox');
+  cmd('showBBox', 'View', 'Show Bounding Box', 'Ctrl+Alt+Shift+B', () => { app.settings.selBox = app.settings.selBox === false; saveSettings(); changed('view'); }, { checked: () => app.settings.selBox !== false, syn: 'transform knobs scale rotate frame rahmen' }); /* Handbuch: schaltet den Auswahlrahmen mit den Griffen */
   cmd('shapeOrder', 'View', 'Show Shape Order', '', () => { app.settings.shapeOrder = app.settings.shapeOrder === false; saveSettings(); changed('view'); }, { checked: () => app.settings.shapeOrder !== false, syn: 'path order compatibility colors numbers' });
   toggle('fillPreview', 'View', 'Fill Preview', '', 'fillPreview');
   toggle('showGrid', 'View', 'Show Grid (when zoomed in)', '', 'showGrid', null, { syn: 'raster grid spacing' });
@@ -1119,15 +1172,18 @@ function registerCommands() {
   cmd('welcome2', 'Window', 'Start Window', '', showWelcome);
   todo('glyphPanel', 'Window', 'Glyph Panel');
   todo('pluginManager', 'Window', 'Plugin Manager');
-  toggle('togglePreview', 'Window', 'Preview Panel', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
+  toggle('togglePreview', 'View', 'Show Preview', '', 'preview', () => { renderViewBtns(); requestAnimationFrame(drawPreview); });
   cmd('textPreview', 'Window', 'Text Preview', '', () => toggleTextPreview(), { enabled: () => !!app.font, syn: 'preview window sample text proof waterfall' }); registerTextPreviewCmds();
   // Kerning at the text cursor (no menu, but shortcuts + command search)
   const kernPair = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
   const kernOK = () => isEdit() && app.tool === 'text' && !!kernPair() && curTab().kern !== false;
   const KM = { true: 'On', false: 'Off', locked: 'Locked' };
   cmd('kernMode', 'View', () => 'Kerning: ' + KM[String(isEdit() ? curTab().kern ?? true : true)], '', () => { const t = curTab(); const cur = t.kern ?? true; t.kern = cur === true ? false : cur === false ? 'locked' : true; changed('text'); toast(t.kern === false ? 'Kerning off in this tab: no kerning shown, kerning shortcuts are off.' : t.kern === 'locked' ? 'Kerning locked: kerning is shown, spacing shortcuts are off so you only change kerning.' : 'Kerning on.', 'info', 2600); }, { enabled: isEdit, syn: 'kerning modus aus an gesperrt locked' });
-  for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowLeft', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowRight', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowLeft', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowRight', 10]])
+  for (const [id, lbl, keys, d] of [['kernMinus1', 'Kerning −1', 'Ctrl+Alt+ArrowRight', -1], ['kernPlus1', 'Kerning +1', 'Ctrl+Alt+ArrowLeft', 1], ['kernMinus', 'Kerning −10', 'Ctrl+Alt+Shift+ArrowRight', -10], ['kernPlus', 'Kerning +10', 'Ctrl+Alt+Shift+ArrowLeft', 10]])
     cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
+  const kernPairR = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c), b = nameAt(t, c + 1); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
+  for (const [id, lbl, d] of [['kernRPlus1', 'Kerning right side +1', 1], ['kernRMinus1', 'Kerning right side −1', -1], ['kernRPlus', 'Kerning right side +10', 10], ['kernRMinus', 'Kerning right side −10', -10]])
+    cmd(id, 'Kerning', lbl + ' (current and right glyph)', '', () => { const pr = kernPairR(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: () => isEdit() && app.tool === 'text' && !!kernPairR(), disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor before a glyph that has a right neighbour.' });
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('openGlyphNewTab', 'Glyph', 'Open in New Tab', 'Ctrl+Enter,Ctrl+ArrowDown', () => openSelected(true), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('tool_lasso', 'Tool', 'Lasso Select (Shift+V switches between rectangle and lasso)', 'Shift+V', () => { app.settings.lasso = app.tool === 'select' ? !app.settings.lasso : true; setTool('select'); toast(app.settings.lasso ? 'Lasso selection' : 'Rectangle selection'); }, { enabled: () => isEdit(), tool: true });
@@ -1146,7 +1202,7 @@ export const MENU_SPEC = {
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'guideSnap', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
-  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'togglePreview', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
+  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => openRecent(n) })).concat(['-', { label: 'Clear Menu', run: () => { app.settings.recent = []; saveSettings(); } }]) : [{ label: 'No recent files', disabled: true }]; }
@@ -1245,8 +1301,8 @@ function validateFont() {
 }
 // ---- Glyph ----
 async function newGlyphDlg() {
-  const r = await dialog('New Glyph', '<input type="text" id="dlgNG" value="newGlyph" spellcheck="false">', [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]); if (r !== 'ok') return;
-  let n = $('#dlgNG').value.trim() || 'newGlyph'; while (app.font.glyph(n)) n += '.001';
+  /* Handbuch: New Glyph bzw. „+“ unten links legt sofort eine leere Glyphe „newGlyph“ an (ohne Dialog) */
+  let n = 'newGlyph'; for (let i = 1; app.font.glyph(n); i++) n = 'newGlyph.' + String(i).padStart(3, '0');
   editFont('New Glyph', (f) => { f.addGlyph(n); }); app.fontSel = new Set([n]); if (isFont()) refreshFont(); else openEdit([n], false);
 }
 function duplicateGlyphs() {
@@ -1384,7 +1440,7 @@ function onKey(e) {
   if (!$('#palette').hidden) return palKey(e);
   if (!$('#welcome').hidden) { if (e.key === 'Escape') hideWelcome(); return; }
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key))))) return; }
+  if (inField) { if (e.key === 'Escape') document.activeElement.blur(); const inInput = document.activeElement.tagName === 'INPUT' && !document.activeElement.closest('#dialog,#sheet,#palette'); /* Handbuch: Menü-Kürzel wirken auch im Zahlenfeld, außer den Textkürzeln */ if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key)) || (inInput && !/^(a|c|v|x|z|y|Arrow\w+|Backspace|Delete|Home|End|Control|Alt|Shift)$/i.test(e.key))))) return; }
   if (!$('#menuPop').hidden || !$('#ctxMenu').hidden) { if (e.key === 'Escape') { closePops(); e.preventDefault(); return; } }
   const combo = comboOf(e);
   if (isEdit() && /^Arrow/.test(e.key) && (e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph') && !e.ctrlKey) && arrowKey(e)) { e.preventDefault(); return; }
@@ -1394,6 +1450,7 @@ function onKey(e) {
     if (e.key === 'Escape') { setTool('select'); e.preventDefault(); return; }
     if (textKey(e)) { e.preventDefault(); return; }
   }
+  if (isEdit() && e.key === 'Escape' && app.tool === 'select' && !app.sel.size && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); const t = curTab(); if (t.active != null) { t.cursor = t.active; t.selA = null; } setTool('text'); return; } /* Handbuch: Escape wechselt zwischen Bearbeiten und Text (Schreibmarke vor der aktuellen Glyphe) */
   if (isEdit() && e.key === ' ' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) setSpace(true, e.altKey ? 'out' : 'in'); return; } /* Strg+Leertaste = Zoom, mit Alt verkleinern (wie Glyphs) */
   if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
@@ -1469,7 +1526,7 @@ function renderStatus() {
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
-  const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = t.view ? Math.round(t.view.s * 100 * 1000 / app.font.project.unitsPerEm) / 1 + ' %' : ''; }
+  const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }
 }
 
 // =============== Start ===============
@@ -1497,8 +1554,18 @@ function bind() {
     const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(app.font.masters.map((m, i) => ({ label: m, checked: m === app.master, run: () => setMaster(i) })));
     pop.hidden = false; const r = d.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 6) + 'px'; });
   /* Zoomfeld unten rechts wie Glyphs: Prozent eintippen */
-  $('#zoomLabel').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.target.blur(); renderStatus(); } if (e.key !== 'Enter') return; const t = curTab(); const v = parseFloat(e.target.value); if (t && t.view && v > 0) { const cur = t.view.s * 100 * 1000 / app.font.project.unitsPerEm; zoomBy(Math.min(6400, Math.max(1, v)) / cur); } e.target.blur(); renderStatus(); });
+  /* Handbuch: Zoomfeld zeigt die Schriftgröße in pt (1 Einheit = 1 Punkt bei 1000 pt), ↑/↓ zoomen schrittweise */
+  $('#zoomLabel').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.target.blur(); renderStatus(); return; }
+    const t = curTab(); if (!t || !t.view) return; const upm = app.font.project.unitsPerEm || 1000; const cur = t.view.s * upm;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const f = e.shiftKey ? 2 : 1.25; zoomBy(e.key === 'ArrowUp' ? f : 1 / f); e.target.value = zoomTxt(t); e.target.select(); return; }
+    if (e.key !== 'Enter') return; const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) zoomBy(Math.min(64000, Math.max(5, v)) / cur); e.target.blur(); renderStatus(); });
+  setInterval(() => { const zl = $('#zoomLabel'); const t = curTab(); if (zl && zl !== document.activeElement && t && t.view) { const v = zoomTxt(t); if (zl.value !== v) zl.value = v; } }, 300); /* bleibt nach Mausrad/Strg+0 aktuell */
   $('#zoomLabel').addEventListener('focus', (e) => e.target.select());
+  { const cv = $('#previewCanvas'); let pd = null; /* Glyphs 4: Vorschau-Text waagrecht ziehen; Rechtsklick „Always Center Active Glyph“ */
+    cv.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const t = curTab(); if (!t) return; pd = { x: e.clientX, p0: t.pvPan || 0, moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', (e) => { if (!pd) return; const dx = e.clientX - pd.x; if (Math.abs(dx) > 2) pd.moved = true; const t = curTab(); if (!t) return; t.pvPan = pd.p0 + (previewOpts().flipH ? -dx : dx); cv.style.cursor = 'grabbing'; drawPreview(); });
+    cv.addEventListener('pointerup', () => { pd = null; cv.style.cursor = ''; });
+    cv.addEventListener('contextmenu', (e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, items: [{ label: 'Always Center Active Glyph', checked: app.settings.pvCenter !== false, run: () => { app.settings.pvCenter = app.settings.pvCenter === false; const t = curTab(); if (t) t.pvPan = 0; saveSettings(); drawPreview(); } }] } })); }); }
   $('#previewCanvas').addEventListener('dblclick', (e) => { const r = e.currentTarget.getBoundingClientRect(); const x = e.clientX - r.left; const hit = pvHits.find((q) => x >= q.x0 && x <= q.x1); if (!hit) return; const t = curTab(); const i = t.text.indexOf(hit.name); if (i >= 0) { t.active = i; app.sel.clear(); changed('active'); } else openEdit([hit.name], true); });
   { const g = $('#pvGrip'); let d = null; /* Vorschau-Leiste höher/niedriger ziehen, Text wächst mit (wie Glyphs) */
     g.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); g.setPointerCapture(e.pointerId); d = { y: e.clientY, h: $('#previewStrip').getBoundingClientRect().height }; g.classList.add('on'); });
@@ -1524,7 +1591,7 @@ function bind() {
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
@@ -1540,7 +1607,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initMasterBar(); initPreviewPanel(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

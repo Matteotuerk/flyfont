@@ -29,7 +29,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Spiegeln waagrecht: gleiche Ausdehnung, Schwerpunkt-Lage gespiegelt (h a m: Masse links/rechts verschieden)
   const mid = (s) => (s.minX + s.maxX) / 2;
   await p.click('.pvOpts button[data-pv="flipH"]'); await sleep(150);
-  const s4 = await scan(); ok(Math.abs(s4.minX - s0.minX) <= 2 && Math.abs(s4.maxX - s0.maxX) <= 2, 'Spiegeln waagrecht: bleibt an derselben Stelle');
+  const s4 = await scan(); ok(Math.abs((s4.maxX - s4.minX) - (s0.maxX - s0.minX)) <= 2, 'Spiegeln waagrecht: gleiche Ausdehnung (um die Mitte der Vorschau gespiegelt)');
   ok(Math.abs((s4.cx - mid(s4)) + (s0.cx - mid(s0))) < 1.5 && Math.abs(s0.cx - mid(s0)) > 1, 'Spiegeln waagrecht: Schwerpunkt seitenverkehrt (' + (s0.cx - mid(s0)).toFixed(1) + ' → ' + (s4.cx - mid(s4)).toFixed(1) + ')');
   await p.click('.pvOpts button[data-pv="flipH"]'); await p.click('.pvOpts button[data-pv="flipV"]'); await sleep(150);
   const s5 = await scan(); const H = await p.evaluate(() => document.getElementById('previewCanvas').height);

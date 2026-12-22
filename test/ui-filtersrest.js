@@ -25,10 +25,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ro = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); return L.paths.map((P) => (P.closed ? 'c' : 'o') + P.pts.length).join(' '); });
   chk(ro === 'c4 o2', 'Remove Overlap: Streupunkt weg, offene Linie bleibt (' + ro + ')');
   // Extrapolierte Instanz → Hinweis
-  const w = await p.evaluate(() => { const pj = window.__ff.app.font.project; const hi = Math.max(...pj.masters.map((m) => +m.loc)); return window.__ff.exportFonts({ otf: true, instances: [{ name: 'Ultra', loc: hi + 50, weightClass: 900 }] }).warnings; });
+  const w = await p.evaluate(() => { const pj = window.__ff.app.font.project; window.__ff.app.font.glyph('A').export = false; /* A ist nach den Filtern absichtlich inkompatibel (Export-Sperre E26) */ const hi = Math.max(...pj.masters.map((m) => +m.loc)); return window.__ff.exportFonts({ otf: true, instances: [{ name: 'Ultra', loc: hi + 50, weightClass: 900 }] }).warnings; });
   chk(w.some((x) => /outside the masters/.test(x)), 'extrapolierte Instanz: Hinweis ' + JSON.stringify(w.filter((x) => /outside/.test(x))));
   // Enforce Compatibility Check: inkompatible Glyphe stoppt den Export von Instanzen
-  const ec = await p.evaluate(() => { const f = window.__ff.app.font; const pj = f.project; const L = f.layer('A', f.masters[1]); L.paths = L.paths.slice(0, 0); window.__ff.changed('layer');
+  const ec = await p.evaluate(() => { const f = window.__ff.app.font; const pj = f.project; delete f.glyph('A').export; const L = f.layer('A', f.masters[1]); L.paths = L.paths.slice(0, 0); window.__ff.changed('layer');
     const one = () => { try { window.__ff.exportFonts({ otf: true, instances: [pj.instances[0] || { name: 'X', loc: pj.masters[0].loc }] }); return 'ok'; } catch (e) { return e.message; } };
     const before = one(); pj.customParams = (pj.customParams || []).concat([{ name: 'Enforce Compatibility Check', value: 1 }]); const after = one(); return { before, after }; });
   chk(ec.before === 'ok' && /Enforce Compatibility Check: \d+ glyph/.test(ec.after) && /\bA\b/.test(ec.after), 'Enforce Compatibility Check stoppt den Export: ' + ec.after.slice(0, 120));
@@ -39,7 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(/\(40\)/.test(rh) && rf.n === 1 && rf.pts > 4, 'Rounded Font Radius 0 → 40 aus den Stämmen ' + JSON.stringify(rf));
   // Master Icon Glyph Name: Symbol im Master-Schalter
   await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters[0]; m.customParams = (m.customParams || []).concat([{ name: 'Master Icon Glyph Name', value: 'n' }]); window.__ff.changed('font'); }); await sleep(200);
-  const ic = await p.evaluate(() => { const s = document.querySelector('#masterSwitch [data-mi="0"] svg.mIcon path'); return s ? s.getAttribute('d').length : 0; });
+  const ic = await p.evaluate(() => { const s = document.querySelector('#masterIcons [data-mbi="0"] svg.mIcon:not(.nIcon) path'); return s ? s.getAttribute('d').length : 0; });
   chk(ic > 20, 'Master Icon Glyph Name: Symbol im Master-Schalter (' + ic + ' Zeichen Pfad)');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);

@@ -56,6 +56,10 @@ const isEdit = () => { const t = curTab(); return t && t.type !== 'font'; };
 export function drawPathExtras(ctx, L, T) {
   if (app.settings.showCurvature) drawCurvature(ctx, L, T);
   drawVisibleLayers(ctx, L, T); drawAngled(ctx, L, T); drawSmartHandles(ctx, L, T); drawCompSnap(ctx, T); drawShapeDrag(ctx, L, T);
+  { /* Handbuch: doppelte Punkte (zwei aufeinanderfolgende Punkte an derselben Stelle) bekommen immer einen roten Kreis */
+    ctx.save(); ctx.strokeStyle = '#e0352b'; ctx.lineWidth = 1.5;
+    for (const P of L.paths || []) { const n = P.pts.length; for (let i = 0; i < n; i++) { if (!P.closed && i === n - 1) break; const a = P.pts[i].a, b = P.pts[(i + 1) % n].a; if (n > 1 && Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01) { const S = T(a); ctx.beginPath(); ctx.arc(S[0], S[1], 9, 0, Math.PI * 2); ctx.stroke(); } } }
+    ctx.restore(); }
   if (!app.settings.showPathErrors) return;
   const errs = pathErrors(L); if (!errs.length) return;
   ctx.save(); ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';

@@ -345,8 +345,10 @@ export function showMissing(cat, anchorEl) {
     if (a === 'gen') { const names = [...d.querySelectorAll('input:checked')].map((x) => x.value); close(); generateGlyphs(names); } };
   d.querySelector('[data-ms="gen"]').focus();
 }
+/* Bedien-Abgleich AG03: „uni00E4“ bekommt beim Anlegen den lesbaren Namen (adieresis), außer die Schrift nutzt Produktionsnamen */
+const niceOf = (n) => { if (app.font.project.productionNames) return n; const m = /^uni([0-9A-F]{4,6})$/.exec(n) || /^u([0-9A-F]{5,6})$/.exec(n); if (!m) return n; const ch = String.fromCodePoint(parseInt(m[1], 16)); return GW.normalizeName(ch) || GW.glyphNameFor(ch) || n; };
 export function generateGlyphs(names) {
-  const n2 = names.filter((n) => !app.font.glyph(n)); if (!n2.length) return; let comp = 0;
+  const n2 = [...new Set(names.map(niceOf))].filter((n) => !app.font.glyph(n)); if (!n2.length) return; let comp = 0;
   editFont('Generate Glyphs', (f) => { for (const n of n2) f.addGlyph(n); for (let pass = 0; pass < 2; pass++) for (const n of n2) { const L = f.layer(n, f.masters[0]); if (L.components.length || L.paths.length) continue; const r = buildComposite(f, n); if (r && !r.length) comp++; } });
   app.fontSel = new Set(n2); toast(n2.length + ' glyphs generated' + (comp ? ', ' + comp + ' built from components' : '') + '.', 'ok', 3500); refresh();
 }
