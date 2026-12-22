@@ -7,7 +7,7 @@ import { selNodes } from './main.js';
 import { readTables, writeTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
 import { niceNameResolver } from '../engine/prodnames.js';
-import { ttContext, zoneFor, zoneThr } from './ttzones.js';
+import { ttContext, zoneFor, zoneThr, forGlyph } from './ttzones.js';
 import { compMatrix, transformPath } from './model.js';
 
 // Punkte für TrueType-Hints: eigene Pfade, dahinter die Pfade der Komponenten (aufgelöst, an ihrer Stelle).
@@ -231,9 +231,9 @@ export function instructTTF(bytes, master) {
         let mx = Infinity; for (const P of TP) for (const q of P.pts) mx = Math.min(mx, q.a[0]); const tx = Math.min(...g.pts.filter((p) => p[2]).map((p) => p[0])); const dx = isFinite(mx) ? tx - mx : 0; const tol = upm * 0.004 + 0.6;
         const smap = structMapAny(L, entry, gi, master);
         const idxOf = (k) => { const a = nodes(k); if (!a) return null; const sk = smap && smap.get(k[0] + ':' + k[1]); let best = null, bd = Infinity; for (const [p, i] of on) { const dd = Math.hypot(p[0] - a[0] - dx, p[1] - a[1]); if (dd < bd) { bd = dd; best = i; } } return bd <= tol ? best : sk != null ? sk : null; }; /* gleiche Koordinate (Master) zuerst, sonst Punktreihenfolge (Instanz) */
-        for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sv = h.stem != null && h.stem >= 0 ? stemVal(h.stem) : 0; h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
+        for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sd = h.stem != null && h.stem >= 0 ? ctx.stems[h.stem] : null; const sv = sd && forGlyph(sd, name) ? stemVal(h.stem) : 0; /* Stamm mit Glyphenfilter gilt nur für passende Glyphen, sonst Auto */ h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
-        const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1]); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
+        const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1], name); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
         const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs); for (const h of hs) delete h._d;
         if (c.code.length && gp.composite) { const cm = gp.composite; const nd = new Uint8Array(cm.end + 2 + c.code.length); nd.set(d.slice(0, cm.end), 0); const ndv = new DataView(nd.buffer); /* WE_HAVE_INSTRUCTIONS an der letzten Komponente, Bytecode dahinter */
           ndv.setUint16(cm.lastFlagAt, ndv.getUint16(cm.lastFlagAt) | 0x100); ndv.setUint16(cm.end, c.code.length); nd.set(c.code, cm.end + 2); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); }
@@ -252,7 +252,11 @@ export function instructTTF(bytes, master) {
   const cv = new Uint8Array(2 * cvt.length); const cdv = new DataView(cv.buffer); cvt.forEach((v, i) => cdv.setInt16(2 * i, v)); if (cv.length) tables['cvt '] = cv; else delete tables['cvt ']; // leere cvt lehnt OTS ab
   if (tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); if (m.getUint16(14) < 1) m.setUint16(14, 1); /* maxZones */ m.setUint16(24, Math.max(m.getUint16(24), maxStack + 4)); m.setUint16(26, Math.max(m.getUint16(26), maxIns)); }
   // prep: Mindestabstand (TTMinimumDistance) und Rundungsschwelle der Zonen (TTZoneRoundingThreshold, xHeight doppelt)
-  { const pr = [...push([Math.max(0, Math.round(ctx.minDist * 64))]), 0x1a]; zc.forEach((k, name) => { const z = zcv.find((x) => x.name === name); const t = Math.round(zoneThr(ctx, z) * 64); if (t > 0) pr.push(...push([k, k]), 0x45, ...push([t]), 0x60, 0x44); }); const ext = cpRaw('prep Table Assembly'); if (ext) pr.push(...assemble(ext)); tables.prep = new Uint8Array(pr); }
+  { const pr = [...push([Math.max(0, Math.round(ctx.minDist * 64))]), 0x1a]; zc.forEach((k, name) => { const z = zcv.find((x) => x.name === name); const t = Math.round(zoneThr(ctx, z) * 64); if (t > 0) pr.push(...push([k, k]), 0x45, ...push([t]), 0x60, 0x44); });
+    /* Deltas der Zonen und Stämme (Font Info, FT3-176): bei genau dieser Pixelgröße den cvt-Wert auf- bzw. abrunden; Stamm-Deltas wie in Glyphs nur für ClearType (GETINFO Bit 6) */
+    const dl = (k, D, ct) => { for (const [v, r] of Object.entries(D || {})) { if (!+r || !(+v > 0)) continue; pr.push(...push([+v]), 0x4b, 0x54, 0x58); if (ct) pr.push(...push([64]), 0x88, 0x58); /* GETINFO 64 → Bit 13 = ClearType */ pr.push(...push([k, k]), 0x45, +r > 0 ? 0x7c : 0x7d, 0x68, 0x18, 0x44); if (ct) pr.push(0x59); pr.push(0x59); } };
+    zc.forEach((k, nm) => { const z = zcv.find((x) => x.name === nm); if (z && z.deltas) dl(k, z.deltas, false); });
+    for (const sd of ctx.stems || []) if (sd.deltas) { const k = stemCvt.get(Math.round(+sd.width || 0)); if (k != null) dl(k, sd.deltas, true); } const ext = cpRaw('prep Table Assembly'); if (ext) pr.push(...assemble(ext)); tables.prep = new Uint8Array(pr); }
   tables.gasp = gaspTable(ctx.gasp);
   return { bytes: writeTables(flavor, tables), n, warnings: warn };
 }

@@ -8,6 +8,7 @@ import { kernValue } from './model.js';
 import { tracePath } from './geom.js';
 import { guideShown } from './guidescope.js';
 import { predicateError } from '../engine/predicate.js';
+import { decodeImage, kindOf as imgKind, ACCEPT as IMG_ACCEPT } from './imgdecode.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const UI = '11px system-ui, "Segoe UI", sans-serif';
@@ -56,7 +57,7 @@ function cropToLayer() {
 }
 /* Kontextmenü auf dem Bild (Handbuch: Unlock Image, Set Crop to Layer Bounds, Reset Crop) */
 function imageCtx(d, ids) {
-  if (d.items || d.where !== 'edit' || d.hit || app.sel.size) return ids; const L = activeLayer(); const im = L && L.image; if (!im || app.settings.showImage === false) return ids;
+  if (d.items || d.where !== 'edit' || d.hit || app.sel.size) return ids; const L = activeLayer(); const im = L && L.image; if (!im || !imgShown(L)) return ids;
   const p = ctxPoint(); if (!p || !inPoly(p, imageCorners(im, imageEl(im)))) return ids;
   const items = [im.locked ? { label: 'Unlock Image', run: () => editLayer('Unlock Image', (L2) => { if (L2.image) L2.image.locked = false; }) } : { label: 'Lock Image', run: () => { editLayer('Lock Image', (L2) => { if (L2.image) L2.image.locked = true; }); clearSel(); } },
     { label: 'Set Crop to Layer Bounds', run: cropToLayer }, { label: 'Reset Crop', disabled: !im.crop, run: () => editLayer('Reset Crop', (L2) => { if (L2.image) delete L2.image.crop; }) }];
@@ -64,7 +65,7 @@ function imageCtx(d, ids) {
 }
 function inPoly(p, poly) { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; }
 evHooks.activeUnder.push((ctx, it, T, L) => {
-  const im = L.image; if (!im || app.settings.showImage === false) return;
+  const im = L.image; if (!im || !imgShown(L)) return;
   const el = imageEl(im); const cs = imageCorners(im, el);
   if (el) { const O = T([im.x, im.y]), X = T([im.x + Math.cos((im.angle || 0) * Math.PI / 180), im.y + Math.sin((im.angle || 0) * Math.PI / 180)]);
     const s = Math.hypot(X[0] - O[0], X[1] - O[1]); const ang = Math.atan2(X[1] - O[1], X[0] - O[0]);
@@ -75,15 +76,22 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
     ctx.fillStyle = '#b06d00'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', cx, cy + 3); ctx.restore(); }
   if (sel.kind === 'img') { ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); }
 });
+/* Handbuch (FT3-200): View › Show Image aus blendet das Bild nur aus, wenn die Glyphe schon Umrisse oder Komponenten hat – in leeren Glyphen bleibt es zum Nachzeichnen sichtbar */
+export const imgShown = (L) => app.settings.showImage !== false || !L || (!(L.paths || []).length && !(L.components || []).length);
 async function pickImage(multi) {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'; if (multi) inp.multiple = true;
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = IMG_ACCEPT; if (multi) inp.multiple = true;
   return new Promise((res) => { inp.onchange = () => res(multi ? [...inp.files] : inp.files[0] || null); inp.click(); });
 }
 const readURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 const imgSize = (url) => new Promise((res) => { const e = new Image(); e.onload = () => res([e.naturalWidth, e.naturalHeight]); e.onerror = () => res([100, 100]); e.src = url; });
+/* Daten-URL + Größe; PDF/TIFF/PSD über imgdecode.js (FT3-199). Bei Fehlern Meldung und null */
+export async function imageData(file) {
+  if (imgKind(file)) { toast('Reading ' + file.name + '…', 'info', 1500); try { return await decodeImage(file); } catch (e) { toast('Could not read ' + file.name + ': ' + ((e && e.message) || e), 'warn', 6000); return null; } }
+  const data = await readURL(file); const [w, h] = await imgSize(data); return { data, w, h };
+}
 export async function addImageFile(file) {
   if (!activeLayer()) return toast('Open a glyph first.', 'info');
-  const data = await readURL(file); const [w, h] = await imgSize(data); const p = app.font.project;
+  const r = await imageData(file); if (!r) return; const { data, h } = r; const p = app.font.project;
   const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / h * 1000) / 1000;
   editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
   app.settings.showImage = true; clearSel(); sel.kind = 'img'; changed('layer');
@@ -95,7 +103,7 @@ export async function imageSettings() {
   const body = '<div class="ocGrid">' + n('imX', 'X', fmt(im.x)) + n('imY', 'Y', fmt(im.y)) + n('imSX', 'Scale X %', fmt(im.sx * 100), 0.5) + n('imSY', 'Scale Y %', fmt(im.sy * 100), 0.5) + n('imA', 'Angle °', fmt(im.angle || 0), 0.5) + n('imO', 'Opacity %', Math.round((im.alpha ?? 0.5) * 100), 5) + '</div>' +
     '<label class="chk"><input type="checkbox" id="imL"' + (im.locked ? ' checked' : '') + '> Locked (cannot be moved by accident)</label><div class="hint">' + esc(im.path || '') + (im.data ? '' : ' – the picture file is not embedded and cannot be shown') + '</div>';
   const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Relink…', value: 'relink' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
-  if (r === 'relink') { const f = await pickImage(); if (!f) return; const data = await readURL(f); editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { path: f.name, data }); }); toast('Image linked: ' + f.name + ' (saved next to the file name, like Glyphs; Ductus also keeps it inside the file).', 'ok', 3500); return; }
+  if (r === 'relink') { const f = await pickImage(); if (!f) return; const rd = await imageData(f); if (!rd) return; const data = rd.data; editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { path: f.name, data }); }); toast('Image linked: ' + f.name + ' (saved next to the file name, like Glyphs; Ductus also keeps it inside the file).', 'ok', 3500); return; }
   if (r === 'del') { editLayer('Remove Image', (L2) => { delete L2.image; }); clearSel(); return; }
   if (r === 'fit') { const el = imageEl(im); const p = app.font.project; const h = el ? el.naturalHeight : 100; const s = (p.ascender - p.descender) / h; editLayer('Fit Image', (L2) => Object.assign(L2.image, { x: 0, y: p.descender, sx: s, sy: s, angle: 0 })); return; }
   if (r !== 'ok') return; const v = (id) => +document.getElementById(id).value;
@@ -270,7 +278,7 @@ function onDown(e) {
   const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && !g.locked && guideDist(g, p) < tol) /* Handbuch: gesperrte Hilfslinien sind nicht wählbar */ : -1;
   if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
   const im = L.image; const el = im && imageEl(im);
-  if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, el))) {
+  if (im && imgShown(L) && inPoly(p, imageCorners(im, el))) {
     if (im.locked) { if (sel.kind) { clearSel(); changed('view'); } return; }
     stop(e); app.sel.clear(); sel.kind = 'img'; drag = { kind: 'img', start: p, orig: { x: im.x, y: im.y }, before: snapshotLayer(activeGlyphName(), app.master), name: activeGlyphName(), master: app.master }; changed('sel'); return; }
   if (sel.kind) { clearSel(); changed('view'); }
@@ -307,7 +315,7 @@ function onDbl(e) {
   if (app.tool === 'annotate' || app.tool === 'select') { const k = annoHit(L, p, s); if (k >= 0 && L.annotations[k].type === 'text') { e.stopImmediatePropagation(); editAnnoText(k); return; } }
   if (app.tool !== 'select' || evApi.hitAt(e)) return;
   if (sel.kind === 'mg') { e.stopImmediatePropagation(); if (e.altKey) { editGlobalGuide(sel.k); return; } /* Handbuch: Doppelklick dreht um 90°, Alt+Doppelklick = Werte-Dialog (wie lokale Linien) */ const k = sel.k; editFont('Rotate Global Guide', () => { const g = app.font.project.masterGuides[app.master][k]; if (g && !g.lockAngle) g.angle = (((+g.angle || 0) + 90) % 180 + 180) % 180; }); return; }
-  const im = L.image; if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
+  const im = L.image; if (im && imgShown(L) && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
 }
 async function editGlobalGuide(k) {
   const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g) return;
@@ -418,11 +426,14 @@ export function initEditExtras() {
     cv.addEventListener('pointermove', (e) => { if (mdrag) { e.stopImmediatePropagation(); setY(e); } }, true);
     window.addEventListener('pointerup', () => { if (mdrag) { mdrag = false; saveSettings(); } }, true); }
   window.addEventListener('keydown', onKey, true);
-  cv.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.type.startsWith('image/'))) { e.preventDefault(); e.stopPropagation(); } }, true);
-  cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
+  /* FT3-199: auch PDF, TIFF und PSD (Dateityp ist beim Ziehen oft leer – dann zählt die Endung) */
+  const isImg = (x) => (x.type || '').startsWith('image/') || x.type === 'application/pdf' || !!imgKind(x);
+  cv.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.kind === 'file' && ((i.type || '').startsWith('image/') || i.type === 'application/pdf' || !i.type))) { e.preventDefault(); e.stopPropagation(); } }, true);
+  cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find(isImg); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
   initInfoLocks(); annoBar();
 }
 export { readURL, imgSize };
+if (typeof window !== 'undefined') window.__ffImgShown = imgShown;
 export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo, imageEl, imageCorners };
 
 // ---------- Messhilfslinien (wie Glyphs „Measurement Guide“): Abstände zwischen allen Schnittpunkten entlang der Hilfslinie ----------

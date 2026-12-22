@@ -222,7 +222,7 @@ window.addEventListener('ff-context', (e) => {
   else if (!app.sel.size && d.where !== 'font' && !d.items) ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
-  const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
+  const gn = d.items || d.noGlyph ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids); pop.classList.toggle('alt', !!(d.alt || altDown));
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */

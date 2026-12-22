@@ -733,3 +733,15 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ttHint .thR button + button { border-left: 0; } .ttHint .thR button:first-child { border-radius: 4px 0 0 4px; } .ttHint .thR button:last-child { border-radius: 0 4px 4px 0; }
 .ttHint .thR button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
 .ttWater { width: 230px; touch-action: none; user-select: none; } .ttwR { gap: 3px; white-space: nowrap; } .ttwR canvas.act { outline: 1px solid rgba(47,111,223,.35); }
+/* TrueType-Zonen/-Stämme: Delta- und Filter-Knöpfe, Popover (FT3-176) */
+.fiTable.ttz .fiTh, .fiTable.ttz .fiTr { grid-template-columns: 1fr 80px 70px 110px 28px 28px 30px; }
+.fiTable.tts .fiTr { grid-template-columns: 30px 1fr 80px 28px 28px 30px; }
+.pbtn.ttzIco { padding: 0; width: 28px; height: 26px; display: inline-flex; align-items: center; justify-content: center; color: #5b6b88; }
+.pbtn.ttzIco.on { color: #2f6fdf; }
+.ttzPop { position: fixed; z-index: 3000; background: #fff; border: 1px solid #d6e2f5; border-radius: 8px; box-shadow: 0 6px 20px rgba(30,60,120,.14); padding: 8px; max-height: 60vh; overflow: auto; font-size: 12px; }
+.ttzPopH { font-weight: 600; color: #2c3a55; margin-bottom: 6px; }
+.ttzPop table { border-collapse: collapse; } .ttzPop th { font-weight: 500; color: #5b6b88; padding: 2px 6px; position: sticky; top: -8px; background: #fff; } .ttzPop td { padding: 1px 4px; text-align: center; color: #5b6b88; }
+.ttzPop td button { width: 26px; height: 20px; border: 1px solid #dde6f5; border-radius: 4px; background: #fff; color: #9aa6bd; cursor: pointer; font-size: 10px; }
+.ttzPop td button.up, .ttzPop td button.down { background: #2f6fdf; border-color: #2f6fdf; color: #fff; }
+.ttzPop.ttzFlt { width: 320px; } .ttzPop.ttzFlt input { width: 100%; box-sizing: border-box; height: 28px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 13px var(--font); }
+.ttzPop .ttzErr { color: #c0392b; margin-top: 4px; } .ttzPop .hint { margin-top: 6px; }

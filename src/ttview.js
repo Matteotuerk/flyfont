@@ -83,7 +83,7 @@ export function hintedPaths(name, ppem, depth = 0) {
   comps.forEach((c, i) => { const t = compMatrix(c); const plain = Math.abs(t[0] - 1) < 1e-6 && Math.abs(t[3] - 1) < 1e-6 && !t[1] && !t[2]; if (plain) { t[4] = Math.round(t[4] / px) * px; t[5] = Math.round(t[5] / px) * px; }
     const sub = subH[i] || app.font.flatPaths(c.ref, app.master); for (const P of sub) TP.push(transformPath(P, t)); });
   if (!has) return TP;
-  const ctx = ttContext(app.master); const own = simulateHints(TP, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
+  const ctx = ttContext(app.master); ctx.gname = name; const own = simulateHints(TP, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
   return comps.length ? own : own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus

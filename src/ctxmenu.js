@@ -56,6 +56,7 @@ const G2 = ['setStart', 'reverse'];
 const G3 = ['addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'psAutohint'];
 const DROP = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'showInFontView', 'copyNames', 'selectAll']);
 const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus', 'addPenPoint', 'removePenPoint']);
+const BG_DROP = /^(addAnchor|addComponent|addComponentAll|addGhostHint|addComponentAllMasters|addHHint|addVHint|psAutohint|addCorner|addCap|addBrush|addSegment|ttAutohint|lockGlyph|toggleExport)$/;
 function glyphsOrder(d, ids) {
   if (d.items || d.where !== 'edit' || app.tool === 'ttinstr' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids; /* TT-Instructor hat ein eigenes Menü (ttinstrtool.js) */
   if (app.sel.size && [...app.sel].every((k) => k[0] === 'a')) { d.tail = ['showInFontView', COPY]; const lk = activeLayer() && activeLayer().paths.some((P) => P.locked); return lk && !ids.includes('unlockPaths') ? ids.concat(['-', 'unlockPaths']) : ids; } /* nur Anker: eigenes Anker-Menü (anchoredit.js) */
@@ -88,6 +89,13 @@ export function registerCtxMenu() {
   setTimeout(guideCtx, 0);
   /* E258: „Show Glyph in Font View“ nur einmal (Schluss-Teil und Liste können ihn beide bringen) */
   setTimeout(() => hooks.ctx.push((d, ids) => { if (!d.tail || !d.tail.includes('showInFontView')) return ids; return ids.filter((x) => x !== 'showInFontView' && !(x && x.label === 'Show Glyph in Font View')); }), 30);
+  /* FT3-182: im Hintergrund nur, was dort Sinn hat – keine Anker/Komponenten/Hints, kein Export-Schalter und keine Glyphenfarbe */
+  setTimeout(() => hooks.ctx.push((d, ids) => { if (d.items || d.where !== 'edit' || !app.bgEdit) return ids; d.noGlyph = true;
+    const out = []; for (const x of ids) { if (typeof x === 'string' && BG_DROP.test(x)) continue; if (x === '-' && (!out.length || out[out.length - 1] === '-')) continue; out.push(x); } while (out[out.length - 1] === '-') out.pop(); return out; }), 40);
+  /* FT3-185: Untermenüs bleiben im Fenster (nach oben bzw. nach links ausweichen) */
+  document.addEventListener('mouseover', (e) => { const mi = e.target.closest && e.target.closest('.mi.sub'); if (!mi) return; const sp = mi.querySelector(':scope > .subPop'); if (!sp) return;
+    sp.style.top = ''; sp.style.left = ''; sp.style.right = ''; requestAnimationFrame(() => { const r = sp.getBoundingClientRect(); if (!r.height) return; const over = r.bottom - (window.innerHeight - 6); if (over > 0) sp.style.top = (-5 - Math.min(over, r.top - 6)) + 'px';
+      if (r.right > window.innerWidth - 6) { sp.style.left = 'auto'; sp.style.right = 'calc(100% - 4px)'; } }); });
   window.__ffCtx = { glyphsOrder };
 }
 
