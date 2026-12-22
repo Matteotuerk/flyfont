@@ -31,9 +31,14 @@ export function strokeOutline(P) {
 // Masken-Pfade (attr mask = 1, Glyphs 3) schneiden die übrigen Formen der Ebene aus
 export function withStrokes(paths) {
   if (!paths.some((P) => hasStroke(P) || isMask(P))) return paths;
-  const out = [], masks = []; for (const P of paths) { if (isMask(P)) masks.push(P); else if (hasStroke(P)) out.push(...strokeOutline(P)); else out.push(P); }
-  if (!masks.length) return out;
-  const closed = out.filter((P) => P.closed !== false); let cut = closed;
-  try { cut = subtractContours(closed.map((P) => ({ pts: P.pts })), masks.filter((P) => P.closed).map((P) => ({ pts: P.pts }))).map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: false })), stroked: true })); } catch (e) { /* ungeschnitten */ }
-  return cut.concat(out.filter((P) => P.closed === false));
+  if (!paths.some(isMask)) return paths.flatMap((P) => (hasStroke(P) ? strokeOutline(P) : [P]));
+  /* wie Glyphs: eine Maske schneidet nur die Formen UNTER ihr aus (Reihenfolge der Formen) */
+  let out = []; const open = [];
+  for (const P of paths) {
+    if (isMask(P)) { if (!P.closed) continue; const closed = out; if (!closed.length) continue;
+      try { out = subtractContours(closed.map((Q) => ({ pts: Q.pts })), [{ pts: P.pts }]).map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: false })), stroked: true })); } catch (e) { /* ungeschnitten */ }
+      continue; }
+    const add = hasStroke(P) ? strokeOutline(P) : [P]; for (const Q of add) (Q.closed === false ? open : out).push(Q);
+  }
+  return out.concat(open);
 }

@@ -62,7 +62,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(!m0.includes('toggleSmooth') && !m0.includes('connectNodes'), 'leer: keine Punkt-Befehle ' + m0.join(','));
   chk(!m0.includes('closePaths'), 'ohne offene Pfade: kein Close Open Paths');
   const n1 = await p.evaluate(() => window.__ff.screenOf([400, 600])); const m1 = await menu(n1[0], n1[1]);
-  chk(m1.includes('toggleSmooth') && m1.includes('setStart') && !m1.includes('addHHint') && !m1.includes('connectNodes'), 'ein Punkt: Smooth/Start ja, Hint/Connect nein ' + m1.join(','));
+  chk(m1.includes('toggleSmooth') && m1.includes('addHHint') && !m1.includes('connectNodes'), 'ein Punkt: Smooth ja, Hint ja (Handbuch: Ghost Hint), Connect nein ' + m1.join(','));
   const html = await p.evaluate(() => document.getElementById('ctxMenu').innerHTML); chk(!/sep[^>]*>\s*<[^>]*sep/.test(html), 'keine doppelten Trennlinien');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

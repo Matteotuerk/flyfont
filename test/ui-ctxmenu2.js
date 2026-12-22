@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(!m.includes('Cut') && !m.includes('Copy') && !m.includes('Paste'), 'kein Cut/Copy/Paste (wie Glyphs)');
   const before = (a, b2) => pos(a) < 0 || pos(b2) < 0 || pos(a) < pos(b2);
   chk(pos('Lock Path') >= 0 && before('Add Corner Component…', 'Lock Path') && before('Open Corners', 'Lock Path') && before('Sharpen Corner', 'Lock Path') && pos('Reverse Selected Contours') > pos('Lock Path') && pos('Component from Selection') > pos('Reverse Selected Contours'), 'Gruppe 1: Ecken, Lock Path, Reverse Selected, Component from Selection');
-  chk(pos('Set Start Point') > pos('Component from Selection') && pos('Reverse Contours') > pos('Set Start Point'), 'Gruppe 2: Make Node First, Reverse Contour');
+  chk(pos('Make Node First') > pos('Component from Selection') && pos('Reverse Contours') > pos('Make Node First'), 'Gruppe 2: Make Node First, Reverse Contour');
   chk(pos('Add Component') > pos('Reverse Contours') && pos('Add Anchor') > pos('Add Component') && before('Add Anchor', 'Add Horizontal Hint') && before('Add Horizontal Hint', 'Add Guide') && pos('Autohint') > pos('Add Guide'), 'Gruppe 3: Add Component … Autohint');
   chk(pos('Locked') > pos('Export') && pos('Set Glyph Color') > pos('Locked') && pos('Show Glyph in Font View') > pos('Set Glyph Color') && pos('Copy Glyph Names') > pos('Show Glyph in Font View'), 'Export, Locked | Set Glyph Color | Show Glyph in Font View, Copy Glyph Names ›');
   await p.keyboard.press('Escape'); await sleep(50);

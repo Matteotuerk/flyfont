@@ -70,5 +70,5 @@ export function registerHinting() {
   cmd('addGhostHint', 'Path', 'Add Ghost Hint', '', addGhostHint, { enabled: () => isEdit() && selNodes().length === 1, syn: 'hint hinting ghost edge top bottom' });
   cmd('flipGhostHint', 'Path', 'Flip Ghost Hints (top ↔ bottom)', '', flipGhost, { enabled: () => isEdit() && !!activeLayer() && (activeLayer().hints || []).some((h) => h.ghost) });
   cmd('hintingPreview', 'Window', 'Hinting Preview', '', hintingPreview, { syn: 'hinting pixel small sizes rasterize waterfall cleartype' });
-  hooks.ctx.push((d, ids) => (isEdit() && selNodes().length === 1 && !ids.includes('addGhostHint') ? ids.concat(['-', 'addGhostHint']) : ids));
+  /* Kontextmenü: kein eigener Eintrag mehr – wie Glyphs macht „Add Horizontal Hint“ bei einem Punkt einen Ghost Hint */
 }

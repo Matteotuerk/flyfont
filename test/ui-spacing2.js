@@ -39,11 +39,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => !window.__ff.commands.find((c) => c.id === 'transformMetrics').todo), 'Transform Metrics ist kein „soon“ mehr');
   const before = await p.evaluate(() => { const a = window.__ff.app; return ['n', 'a'].map((n) => { const bb = a.font.bounds(n, a.master); return [Math.round(bb.xMin), Math.round(a.font.layer(n, a.master).width - bb.xMax)]; }); });
   await p.evaluate(() => { const a = window.__ff.app; a.tab = 0; a.fontSel = new Set(['n', 'a']); window.__ff.runCmd('transformMetrics'); }); await sleep(200);
-  await p.evaluate(() => { document.getElementById('tmL').value = '-10'; document.getElementById('tmR').value = '5*2'; document.getElementById('tmRel').checked = true; }); await p.keyboard.press('Enter'); await sleep(150);
+  await p.evaluate(() => { document.getElementById('tmUseW').checked = false; document.getElementById('tmUseL').checked = true; document.getElementById('tmUseR').checked = true; document.getElementById('tmL').value = '-10'; document.getElementById('tmR').value = '5*2'; document.getElementById('tmRel').checked = true; }); await p.keyboard.press('Enter'); await sleep(150);
   const after = await p.evaluate(() => { const a = window.__ff.app; return ['n', 'a'].map((n) => { const bb = a.font.bounds(n, a.master); return [Math.round(bb.xMin), Math.round(a.font.layer(n, a.master).width - bb.xMax)]; }); });
   ok(after.every((x, i) => x[0] === before[i][0] - 10 && x[1] === before[i][1] + 10), 'Relativ: LSB −10, RSB +10 bei n und o (' + JSON.stringify(before) + ' → ' + JSON.stringify(after) + ')');
   await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(['a']); window.__ff.runCmd('transformMetrics'); }); await sleep(200);
-  await p.evaluate(() => { document.getElementById('tmW').value = '700'; document.getElementById('tmRel').checked = false; document.getElementById('tmCen').checked = true; }); await p.keyboard.press('Enter'); await sleep(150);
+  await p.evaluate(() => { document.getElementById('tmUseW').checked = true; document.getElementById('tmW').value = '700'; document.getElementById('tmRel').checked = false; document.getElementById('tmCen').checked = true; }); await p.keyboard.press('Enter'); await sleep(150);
   const c = await p.evaluate(() => { const a = window.__ff.app; const bb = a.font.bounds('a', a.master); const L = a.font.layer('a', a.master); return [L.width, Math.round(bb.xMin), Math.round(L.width - bb.xMax)]; });
   ok(c[0] === 700 && Math.abs(c[1] - c[2]) <= 1, 'Breite 700, Glyphe zentriert (' + c.join(', ') + ')');
   await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(80);

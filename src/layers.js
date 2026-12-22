@@ -320,7 +320,7 @@ export function layerFilterMenu(x, y) {
     { label: 'Only Show Layers from Current Master', checked: !!S.lyOnlyCur, run: () => tog('lyOnlyCur') },
     { label: 'Hide Backup Layers', checked: !!S.lyHideBackup, run: () => tog('lyHideBackup') },
   ];
-  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
+  window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y, noColor: true } }));
 }
 function initLayerGrip(sb) {
   sb.addEventListener('pointerdown', (e) => {
@@ -346,6 +346,7 @@ export function layersPaletteHTML(g) {
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
       h += '<div class="layerRow lySub ' + kind + (k === ak ? ' on' : '') + (bad ? ' bad' : '') + (lySelHas(g, k) ? ' msel' : '') + '" data-lkey="' + esc(k) + '" draggable="true"' + lcStyle(X) + ' title="' + tip + (bad ? ' – not compatible with the master!' : '') + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '◆', backup: '' }[kind]) + '</span>' + eye(X, k) + '<span class="lyN">' + esc(layerLabel(g, k)) + '</span><span class="k">' + (bad ? '<b class="lyBad">!</b>' : '') + '</span></div>';
     }
+    if (hooks.layerRows) h += hooks.layerRows(g, m); /* Farbebenen (colorui.js) eingerückt unter dem Master, wie Glyphs */
   });
   h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><span class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button></div>'; /* Glyphs 4: Griff mittig, Filter links vom Aktionsmenü ganz rechts */
   return h;
@@ -371,6 +372,7 @@ function layerMenu(key, x, y) {
     { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },
     { label: 'Delete Layer', disabled: m, run: () => deleteLayer(key) },
   ];
+  if (hooks.layerMenuExtra) items.push(...hooks.layerMenuExtra(key, m)); /* Color Palette / Color / iColor / svg (colorui.js) */
   window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x, y } }));
 }
 export function initLayers() {

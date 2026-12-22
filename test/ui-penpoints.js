@@ -26,9 +26,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => { const a = window.__ff.app; const q = a.font.layer('pen', a.master).paths[0].pts[2]; return !!(q.nd && q.nd.userData && q.nd.userData['com.ductus.pen'] && q.nd.userData['com.ductus.pen'].width === 80); }), 'Pen Point gespeichert und wieder gelesen');
   // Offset in Prozent und Join
   await p.evaluate(() => { window.__ff.openEdit(['pen'], false); const a = window.__ff.app; a.sel = new Set(['n:0:0']); window.__ff.changed('sel'); }); await sleep(300);
-  const pc = await p.$('[data-pal="stroke"] [data-stk="posPct"]'); await pc.click({ clickCount: 3 }); await pc.type('100'); await p.keyboard.press('Tab'); await sleep(200);
-  chk(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('pen', a.master).paths[0].attr.strokePos; }) === 1, 'Offset 100 % → strokePos 1');
-  chk(await p.evaluate(() => !!document.querySelector('[data-pal="stroke"] select[data-stk="lineJoin"]')), 'Join-Auswahl in der Palette');
+  const pc = await p.$('[data-pal="stroke"] [data-stk="pctIn"]'); await pc.evaluate((e) => { e.focus(); e.select(); }); await pc.type('-100'); await p.keyboard.press('Tab'); await sleep(200);
+  chk(await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('pen', a.master).paths[0].attr.strokePos; }) === 1, 'Position −100 % (links) → strokePos 1 ' + await p.evaluate(() => { const a = window.__ff.app; return JSON.stringify(a.font.layer('pen', a.master).paths[0].attr) + document.querySelector('[data-stk="pctIn"]')?.value; }));
+  chk(await p.evaluate(() => document.querySelectorAll('[data-pal="stroke"] button[data-stk="lineJoin"]').length === 3), 'Join-Symbolknöpfe in der Palette');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

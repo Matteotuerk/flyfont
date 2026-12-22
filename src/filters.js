@@ -2,6 +2,9 @@
 // und eigene Pfad-Befehle am Ende des Menüs „Path“ (Harmonize, Cursivy).
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
+import { registerAttributes } from './attrpal.js';
+import { drawColorGlyph } from './colorfont.js';
+import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
 import { hasStroke, strokeOutline, penOf, setPen } from './monoline.js';
 import { registerColor } from './colorui.js';
@@ -56,12 +59,14 @@ function formHTML(fields, st) {
   return '<div class="ocGrid">' + fields.map((f) => {
     const v = st[f.id] ?? f.def;
     if (f.type === 'sel') return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><select id="ff_' + f.id + '">' + f.opts.map(([k, t]) => '<option value="' + k + '"' + (String(k) === String(v) ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
+    if (f.type === 'xy') return '<label>' + esc(f.label) + '</label><div class="ocXY">' + f.ids.map((k, i) => '<input type="number" id="ff_' + k + '" value="' + esc(st[k] ?? f.def[i]) + '" title="' + 'XY'[i] + '">').join('') + '</div>';
+    if (f.type === 'chknum') return '<label class="ocChk"><input type="checkbox" id="ff_' + f.chk + '"' + ((st[f.chk] ?? f.chkDef) ? ' checked' : '') + '> ' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '">';
     if (f.type === 'chk') return '<span></span><label class="ocChk"><input type="checkbox" id="ff_' + f.id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
     if (f.type === 'pct') return '<label>' + esc(f.label) + '</label><div class="ocPos"><input type="range" id="ff_' + f.id + '" min="0" max="100" value="' + v + '"><output>' + v + ' %</output></div>';
     return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '"' + (f.step ? ' step="' + f.step + '"' : '') + '>';
   }).join('') + '</div>';
 }
-function readForm(fields) { const o = {}; for (const f of fields) { const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
+function readForm(fields) { const o = {}; for (const f of fields) { if (f.type === 'xy') { for (const k of f.ids) { const e = $('#ff_' + k); if (e) o[k] = +e.value || 0; } continue; } if (f.type === 'chknum') { const c = $('#ff_' + f.chk); if (c) o[f.chk] = c.checked; } const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
 
 // Allgemeiner Filter-Ablauf: Dialog, Vorschau, Anwenden, Rerun merken
 async function filterDialog(id, title, fields, apply, hint) {
@@ -72,7 +77,7 @@ async function filterDialog(id, title, fields, apply, hint) {
   const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
-  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview });
+  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview, side: !!L0 });
   const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); }
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
@@ -91,7 +96,8 @@ function roughenDlg() {
     (L, o, on) => { let seed = 7; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
 }
 function hatchDlg() {
-  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', label: 'Origin X', type: 'num', def: 0 }, { id: 'oy', label: 'Origin Y', type: 'num', def: 0 }, { id: 'width', label: 'Stroke Width', type: 'num', def: 20 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }, { id: 'offsetPath', label: 'Offset Path', type: 'chk', def: true }],
+  /* Handbuch: Origin, Step Width, Angle, Offset Path (Dicke, abschaltbar → offene Linien); Keep Outline ist Ductus-Zusatz */
+  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', type: 'xy', ids: ['ox', 'oy'], label: 'Origin', def: [0, 0] }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'width', chk: 'offsetPath', chkDef: true, label: 'Offset Path', type: 'chknum', def: 20 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }],
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width. Without Offset Path the hatch stays as open lines (e.g. for a stroke or a plotter).');
 }
 function extrudeDlg() {
@@ -158,6 +164,11 @@ async function glyphImageDlg() {
   for (const n of names) {
     const { svg } = glyphSVG(n, o);
     if (o.fmt === 'svg') { download(n + '.svg', svg, 'image/svg+xml'); continue; }
+    /* Farbglyphen (volle Farbe, Farbebenen) mit Verlauf und Schatten als Bild (Handbuch: Shadow nur für PNG) */
+    { const g = app.font.glyph(n); const L = app.font.layer(n, app.master); const pr = app.font.project; const m = (pr.masters || []).find((x) => x.name === app.master) || {};
+      const asc = +(m.ascender ?? pr.ascender ?? 800), desc = +(m.descender ?? pr.descender ?? -200), pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = o.size / H;
+      const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(o.size); const ctx = c.getContext('2d'); if (o.bg) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+      if (g && drawColorGlyph(ctx, app.font, n, app.master, (v) => [(v[0] + pad) * k, (asc + pad - v[1]) * k], tracePath)) { await new Promise((res) => c.toBlob((bl) => { if (bl) download(n + '.png', bl, 'image/png'); res(); }, 'image/png')); continue; } }
     const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     await new Promise((res) => { img.onload = res; img.onerror = res; img.src = url; });
     const c = document.createElement('canvas'); c.width = img.naturalWidth || o.size; c.height = img.naturalHeight || o.size; c.getContext('2d').drawImage(img, 0, 0); URL.revokeObjectURL(url);
@@ -221,8 +232,8 @@ export function registerFilters() {
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
-  registerColor();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg;
+  registerColor(); registerAttributes();
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange;
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
@@ -236,31 +247,54 @@ function penSect(L) {
   if (!P0) return '<div class="prow" style="margin-top:6px"><button class="pbtn" data-stk="penAdd" title="Give the selected point(s) their own pen: width, height, angle and position change gradually to the next pen point">Add Pen Point</button></div>';
   const f = (k, l, ph, tip) => '<label>' + l + '</label><input data-stk="pen:' + k + '" value="' + (P0[k] ?? '') + '" placeholder="' + ph + '" title="' + tip + '">';
   return '<div class="stkPen"><div class="muted" style="font-size:11px;margin:8px 0 4px">Pen Point (' + pp.filter(Boolean).length + ' of ' + sn.length + ' selected point(s))</div><div class="stkGrid">' +
-    f('width', 'Width', 'path', 'Stroke width at this point') + f('height', 'Height', 'path', 'Stroke height at this point') + f('angle', 'Angle', '0', 'Angle of the pen in degrees') + f('pos', 'Position', 'path', 'Position at this point: -1 right, 0 center, 1 left') +
+    f('width', 'Width', 'path', 'Stroke width at this point') + f('height', 'Height', 'path', 'Stroke height at this point') + f('angle', 'Angle', '0', 'Angle of the pen in degrees') + f('pos', 'Position', 'path', 'Position at this point: -1 right, 0 center, 1 left') + f('progIn', 'Progr. in', '0', 'Stroke progression into the pen point: −1 close to the point … 2 spread across the segment') + f('progOut', 'Progr. out', '0', 'Stroke progression out of the pen point') +
     '</div><div class="prow"><button class="pbtn" data-stk="penDel">Remove Pen Point</button></div></div>';
+}
+/* Info-Feld (Handbuch E313): Punkt eines gestrichenen Pfads → Pen-Point-Felder Breite, Höhe, Winkel, Lage, Verlauf ein/aus */
+const PEN_F = [['width', 'W', 'Stroke width at this point (empty = path value)'], ['height', 'H', 'Stroke height at this point'], ['angle', '∠', 'Pen angle in degrees'], ['pos', '⇹', 'Position: −1 right, 0 center, 1 left'], ['progIn', '↘', 'Stroke progression into the pen point (−1 … 2)'], ['progOut', '↗', 'Stroke progression out of the pen point (−1 … 2)']];
+function penInfo() {
+  if (!isEdit()) return ''; const L = activeLayer(); if (!L) return ''; const sn = penNodesSel(L); if (!sn.length) return '';
+  const pp = sn.map(([ci, i]) => penOf(L.paths[ci].pts[i]) || {}); const P0 = pp[0]; const same = (k) => pp.every((x) => String(x[k] ?? '') === String(P0[k] ?? ''));
+  const has = pp.some((x) => Object.keys(x).length);
+  return '<div class="ib-head"><span>Pen Point</span><span class="ib-sc">' + (has ? '' : 'path values') + '</span></div><div class="ib-row c3">' + PEN_F.map(([k, l, t]) => '<label class="ib-f" title="' + esc(t) + '"><span>' + l + '</span><input id="ibpen_' + k + '" value="' + (same(k) ? esc(P0[k] ?? '') : '') + '" placeholder="' + (same(k) ? '–' : 'mixed') + '"></label>').join('') + '</div>';
+}
+function penInfoChange(id, v) {
+  const m = /^ibpen_(\w+)$/.exec(id); if (!m) return false; const f = m[1];
+  editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = f === 'progIn' || f === 'progOut' ? Math.max(-1, Math.min(2, +v)) : +v; setPen(q, Object.keys(o).length ? o : null); }); return true;
 }
 function editPens(label, fn) { const L0 = activeLayer(); const sn = penNodesSel(L0); if (!sn.length) return false; editLayer(label, (L) => { for (const [ci, i] of sn) { const q = L.paths[ci] && L.paths[ci].pts[i]; if (q) fn(q, L.paths[ci]); } }); return true; }
 const addPen = () => editPens('Add Pen Point', (q, P) => { if (!penOf(q)) setPen(q, { width: +P.attr.strokeWidth }); });
 const delPen = () => editPens('Remove Pen Point', (q) => setPen(q, null));
 function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
+/* Symbole (eigene Zeichnungen) für Ecken und Enden */
+const IC = (d) => '<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">' + d + '</svg>';
+const JOIN_IC = { 0: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="miter"/>'), 1: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>'), 2: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="bevel"/>') };
+const CAP_IC = { 0: IC('<path d="M2 7 H12" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M12 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 1: IC('<path d="M2 7 H11" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M11 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 2: IC('<path d="M2 7 H11" stroke="currentColor" stroke-width="6" stroke-linecap="square"/><path d="M11 1 V13" stroke="#9fb3d6" stroke-width="1"/>'),
+  3: IC('<path d="M2 4 H12 A3 3 0 0 0 12 10 H2 Z" fill="currentColor"/><path d="M12 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 4: IC('<path d="M2 4 H14 L10 10 H2 Z" fill="currentColor"/><path d="M15 1 L9 13" stroke="#9fb3d6" stroke-width="1"/>') };
+const CAPS5 = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset'], [4, 'Aligned to axis (hold for X or Y)']];
 function strokePalette(pal) {
   if (!isEdit() || !activeLayer()) return '';
   const { L, idx } = strokeTargets(); if (!idx.length) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px">Draw a path first. Open paths get a stroke here (monoline).</div>');
   const P = idx.map((i) => L.paths[i]).find(hasStroke); const at = (P && P.attr) || {};
   const scope = selPaths() ? idx.length + ' selected path(s)' : 'all ' + idx.length + ' path(s)';
-  if (!P) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px;margin-bottom:6px">No stroke on ' + scope + '.</div><div class="prow"><button class="pbtn" data-stk="add">Add Stroke</button></div>');
-  const pos = at.strokePos === undefined || at.strokePos === '' ? 0.5 : +at.strokePos;
-  const seg = (v, l, tip) => '<button class="stkSeg' + (Math.abs(pos - v) < 0.01 ? ' on' : '') + '" data-stk="pos" data-v="' + v + '" title="' + tip + '">' + l + '</button>';
-  const sel = (id, v) => '<select data-stk="' + id + '">' + CAPS.map(([k, l]) => '<option value="' + k + '"' + ((+v || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
-  const body = '<div class="stkGrid"><label>Width</label><input data-stk="strokeWidth" value="' + (at.strokeWidth ?? '') + '"><label>Height</label><input data-stk="strokeHeight" value="' + (at.strokeHeight ?? '') + '" placeholder="same">' +
-    '<label>Position</label><div class="stkSegs">' + seg(1, 'Left', 'Stroke on the left side of the path direction') + seg(0.5, 'Center', 'Centered on the path') + seg(0, 'Right', 'Stroke on the right side of the path direction') + '</div>' +
-    '<label>Offset</label><input data-stk="posPct" value="' + Math.round(pos * 100) + '" title="Position of the stroke in percent: 0 = right, 50 = center, 100 = left">' +
-    '<label>Start</label>' + sel('lineCapStart', at.lineCapStart) + '<label>End</label>' + sel('lineCapEnd', at.lineCapEnd) +
-    '<label>Join</label><select data-stk="lineJoin">' + JOINS.map(([k, l]) => '<option value="' + k + '"' + ((+at.lineJoin || 0) === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-    (P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill inside</label>' : '') + '</div>' +
-    penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (real points). Alt-click: on all masters">Expand</button><button class="pbtn" data-stk="remove">Remove</button></div>';
-  return pal('stroke', 'Stroke', body);
+  /* Handbuch (Masking): gewählter Pfad mit „Mask“ schneidet alle Formen darunter aus */
+  const mk = selPaths() ? idx.map((i) => L.paths[i]).filter((Q) => Q && Q.closed) : []; const mOn = mk.length && mk.every((Q) => Q.attr && +Q.attr.mask === 1);
+  const maskRow = mk.length ? '<div class="prow"><label class="chk" title="Subtract this path from all shapes below it (Filter › Shape Order sets the order)"><input type="checkbox" data-stk="mask"' + (mOn ? ' checked' : '') + '> Mask</label></div>' : '';
+  /* Glyphs 4: W und H stehen immer da (leer = nicht gesetzt); eine Breite eintippen legt die Kontur an */
+  const pos = at.strokePos === undefined || at.strokePos === '' ? 0.5 : +at.strokePos; const pct = Math.round((0.5 - pos) * 200);
+  const seg = (v, l, tip) => '<button class="stkSeg' + (P && pct === v ? ' on' : '') + '" data-stk="pct" data-v="' + v + '" title="' + tip + '"' + (P ? '' : ' disabled') + '>' + l + '</button>';
+  const icons = (id, list, cur, icon) => '<div class="stkSegs stkIco">' + list.map(([k, l]) => '<button class="stkSeg' + (P && (+cur || 0) === k || (k === 4 && +cur >= 4) ? ' on' : '') + '" data-stk="' + id + '" data-v="' + k + '" title="' + l + (k === 4 && +cur === 5 ? ' – X' : k === 4 && +cur === 6 ? ' – Y' : '') + '"' + (P ? '' : ' disabled') + '>' + icon[k] + '</button>').join('') + '</div>';
+  const body = '<div class="stkGrid"><label title="Stroke width">W</label><input data-stk="strokeWidth" value="' + (at.strokeWidth ?? '') + '" placeholder="not set"><label title="Stroke height">H</label><input data-stk="strokeHeight" value="' + (at.strokeHeight ?? '') + '" placeholder="not set"' + (P ? '' : ' disabled') + '>' +
+    '<label>Position</label><div class="stkPosRow"><div class="stkSegs">' + seg(-100, '◧', 'Left of the path (−100 %)') + seg(0, '▣', 'Center (0 %)') + seg(100, '◨', 'Right of the path (100 %)') + '</div><input data-stk="pctIn" value="' + (P ? pct : '') + '" title="Position in percent: −100 left, 0 center, 100 right"' + (P ? '' : ' disabled') + '><span class="muted">%</span></div>' +
+    '<label>Join</label>' + icons('lineJoin', JOINS, at.lineJoin, JOIN_IC) +
+    (P && P.closed ? '' : '<label>Start</label>' + icons('lineCapStart', CAPS5, at.lineCapStart, CAP_IC) + '<label>End</label>' + icons('lineCapEnd', CAPS5, at.lineCapEnd, CAP_IC)) +
+    (P && P.closed ? '<span></span><label class="chk"><input type="checkbox" data-stk="fill"' + (+at.fill === 1 ? ' checked' : '') + '> Fill</label>' : '') + '</div>' +
+    (P ? penSect(L) + '<div class="muted" style="font-size:11px;margin:6px 0">For ' + esc(scope) + '.</div><div class="prow"><button class="pbtn" data-stk="expand" title="Replace the stroke by its outline (Expand Outline). Alt-click: on all masters">Expand Outline</button><button class="pbtn" data-stk="remove">Remove</button></div>' : '<div class="muted" style="font-size:11px;margin:6px 0">Type a width to stroke ' + esc(scope) + '.</div>');
+  return pal('stroke', 'Stroke', maskRow + body);
 }
+/* Expand Outline (Stroke-Palette und Kontextmenü); all = Alt gedrückt = alle Master */
+let altHeld = false; for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key === 'Alt') altHeld = t === 'keydown'; }, true); window.addEventListener('blur', () => { altHeld = false; });
+function expandOutline(all) { const { idx } = strokeTargets(); const am0 = app.settings.allMasters; if (all) app.settings.allMasters = true; /* wie Glyphs: Alt = auf allen Mastern */ try { editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); } finally { app.settings.allMasters = am0; } app.sel.clear(); }
 function setStroke(label, fn) { const { idx } = strokeTargets(); if (!idx.length) return; editLayer(label, (L) => { for (const i of idx) if (L.paths[i]) fn(L.paths[i], L); }); }
 function strokeEvent(e) {
   const el = e.target.closest('[data-stk]'); if (!el || !el.closest('[data-pal="stroke"]')) return; const k = el.dataset.stk;
@@ -268,19 +302,24 @@ function strokeEvent(e) {
     if (k === 'add') { const w = (app.settings.lastStroke || 40); setStroke('Add Stroke', (P) => { P.attr = { ...(P.attr || {}), strokeWidth: w }; }); }
     else if (k === 'remove') setStroke('Remove Stroke', (P) => { if (P.attr) { for (const x of ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill']) delete P.attr[x]; if (!Object.keys(P.attr).length) delete P.attr; } });
     else if (k === 'pos') setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = +el.dataset.v; });
+    else if (k === 'pct') { const v = +el.dataset.v; setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = 0.5 - v / 200; }); }
+    else if (k === 'lineJoin') { const v = +el.dataset.v; setStroke('Line Join', (P) => { if (hasStroke(P)) { if (v) P.attr.lineJoin = v; else delete P.attr.lineJoin; } }); }
+    else if (k === 'lineCapStart' || k === 'lineCapEnd') { const v = +el.dataset.v; setStroke('Line Cap', (P) => { if (hasStroke(P)) { if (v) P.attr[k] = v; else delete P.attr[k]; } }); }
     else if (k === 'penAdd') addPen();
     else if (k === 'penDel') delPen();
-    else if (k === 'expand') { const { idx } = strokeTargets(); const am0 = app.settings.allMasters; if (e.altKey) app.settings.allMasters = true; /* wie Glyphs: Alt = auf allen Mastern */ try { editLayer('Expand Outline', (L) => { const out = []; L.paths.forEach((P, i) => { if (idx.includes(i) && hasStroke(P)) out.push(...strokeOutline(P).map((c) => F.smoothen({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r1), l: q.l.map(r1), r: q.r.map(r1) })) }))); else out.push(P); }); L.paths = out; }); } finally { app.settings.allMasters = am0; } app.sel.clear(); }
+    else if (k === 'expand') expandOutline(e.altKey);
     return;
   }
   if (e.type !== 'change') return;
+  if (k === 'mask') return setStroke('Mask', (P) => { if (!P.closed) return; if (el.checked) P.attr = { ...(P.attr || {}), mask: 1 }; else if (P.attr) { delete P.attr.mask; if (!Object.keys(P.attr).length) delete P.attr; } });
   if (k === 'fill') return setStroke('Stroke Fill', (P) => { if (hasStroke(P)) { if (el.checked) P.attr.fill = 1; else delete P.attr.fill; } });
   if (k === 'lineCapStart' || k === 'lineCapEnd') return setStroke('Line Cap', (P) => { if (hasStroke(P)) { if (+el.value) P.attr[k] = +el.value; else delete P.attr[k]; } });
   const v = el.value.trim();
   if (k === 'lineJoin') return setStroke('Line Join', (P) => { if (hasStroke(P)) { if (+el.value) P.attr.lineJoin = +el.value; else delete P.attr.lineJoin; } });
+  if (k === 'pctIn') { const x = +v; if (isNaN(x) || v === '') return; return setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = 0.5 - Math.max(-100, Math.min(100, x)) / 200; }); }
   if (k === 'posPct') { const x = +v; if (isNaN(x)) return; return setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = Math.max(0, Math.min(100, x)) / 100; }); }
   if (k.startsWith('pen:')) { const f = k.slice(4); return editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = +v; setPen(q, o); }); }
-  if (k === 'strokeWidth') { const w = +v; if (!(w > 0)) return toast('Width must be above 0. Use Remove to take the stroke away.', 'warn'); app.settings.lastStroke = w; saveSettings(); setStroke('Stroke Width', (P) => { if (hasStroke(P)) P.attr.strokeWidth = w; }); }
+  if (k === 'strokeWidth') { const w = +v; if (v === '') return setStroke('Remove Stroke', (P) => { if (P.attr) { for (const x of ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill']) delete P.attr[x]; if (!Object.keys(P.attr).length) delete P.attr; } }); if (!(w > 0)) return toast('Width must be above 0. Leave it empty to remove the stroke.', 'warn'); app.settings.lastStroke = w; saveSettings(); setStroke('Stroke Width', (P) => { P.attr = { ...(P.attr || {}), strokeWidth: w }; }); } /* Glyphs 4: Breite eintippen legt die Kontur an */
   if (k === 'strokeHeight') setStroke('Stroke Height', (P) => { if (!hasStroke(P)) return; if (v === '' || !(+v > 0)) delete P.attr.strokeHeight; else P.attr.strokeHeight = +v; });
 }
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -288,8 +327,15 @@ let strokeInit = false;
 export function registerStrokes() {
   hooks.palettes.push(strokePalette);
   const hasSel = () => penNodesSel(activeLayer()).length > 0;
+  cmd('expandOutline', 'Path', 'Expand Outline', '', () => expandOutline(altHeld), { enabled: () => strokeTargets().idx.some((i) => hasStroke(activeLayer().paths[i])), hideDisabled: true, syn: 'stroke outline expand monoline' });
   cmd('addPenPoint', 'Path', 'Add Pen Point', '', addPen, { enabled: () => hasSel() && penNodesSel(activeLayer()).some(([ci, i]) => !penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point width monoline' });
   cmd('removePenPoint', 'Path', 'Remove Pen Point', '', delPen, { enabled: () => penNodesSel(activeLayer()).some(([ci, i]) => !!penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point' });
   hooks.ctx.push((d, ids) => (d.where === 'edit' && !d.items && ids && penNodesSel(activeLayer()).length ? [...ids, '-', 'addPenPoint', 'removePenPoint'] : ids));
-  if (!strokeInit) { strokeInit = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', strokeEvent); sb.addEventListener('change', strokeEvent); } }
+  if (!strokeInit) { strokeInit = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', strokeEvent); sb.addEventListener('change', strokeEvent);
+    /* Handbuch: Knopf „an Achse ausgerichtet“ gedrückt halten → Achse wählen (X oder Y) */
+    let hold = null; sb.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-stk^="lineCap"][data-v="4"]'); if (!b || b.disabled) return; const k = b.dataset.stk; clearTimeout(hold);
+      hold = setTimeout(() => { hold = 'done'; const r = b.getBoundingClientRect(); const set = (v) => setStroke('Line Cap', (P) => { if (hasStroke(P)) P.attr[k] = v; });
+        window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'stroke', items: [{ label: 'Automatic (closest axis)', run: () => set(4) }, { label: 'X Axis', run: () => set(5) }, { label: 'Y Axis', run: () => set(6) }], x: r.left, y: r.bottom + 2 } })); }, 450); });
+    sb.addEventListener('pointerup', () => { if (hold !== 'done') clearTimeout(hold); }, true);
+    sb.addEventListener('click', (e) => { if (hold === 'done' && e.target.closest('[data-stk^="lineCap"][data-v="4"]')) { hold = null; e.stopImmediatePropagation(); } }, true); } }
 }

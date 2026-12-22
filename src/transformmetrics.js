@@ -27,22 +27,28 @@ export function transformMetrics(names, o) {
   return n;
 }
 
+/* Handbuch: Width (+ on both sides) ODER LSB/RSB mit je einem Häkchen; Relative gilt für LSB/RSB. All masters ist Ductus-Zusatz. */
 async function transformMetricsDlg() {
   const names = targets(); if (!names.length) { toast('Select glyphs first.', 'info'); return; }
-  const st = Object.assign({ relative: true, center: true, all: false }, app.settings.transformMetrics || {});
-  const body = '<p class="dlgHint">' + (names.length === 1 ? '“' + names[0] + '”' : names.length + ' glyphs') + '. Empty fields stay as they are. Arithmetic like 10*2 is allowed.</p>' +
-    '<div class="dlgGrid"><label>LSB <input id="tmL" spellcheck="false"></label><label>RSB <input id="tmR" spellcheck="false"></label><label>Width <input id="tmW" spellcheck="false"></label></div>' +
-    '<label class="chk"><input type="checkbox" id="tmRel"' + (st.relative ? ' checked' : '') + '> Relative (add to the current values, e.g. -10)</label>' +
-    '<label class="chk"><input type="checkbox" id="tmCen"' + (st.center ? ' checked' : '') + '> Center the glyph when only the width changes</label>' +
-    '<label class="chk"><input type="checkbox" id="tmAll"' + (st.all ? ' checked' : '') + '> All masters</label>';
-  const r = await dialog('Transform Metrics', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const st = Object.assign({ useW: false, both: true, useL: true, useR: true, relative: true, all: false }, app.settings.transformMetrics || {});
+  const ck = (id, on) => '<input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>';
+  const body = '<p class="dlgHint">' + (names.length === 1 ? '“' + names[0] + '”' : names.length + ' glyphs') + '. Arithmetic like 10*2 is allowed.</p>' +
+    '<div class="tmGrid"><label class="chk">' + ck('tmUseW', st.useW) + ' Width</label><input id="tmW" spellcheck="false"><label class="chk">' + ck('tmCen', st.both) + ' on both sides</label>' +
+    '<label class="chk">' + ck('tmUseL', st.useL) + ' LSB</label><input id="tmL" spellcheck="false"><span></span>' +
+    '<label class="chk">' + ck('tmUseR', st.useR) + ' RSB</label><input id="tmR" spellcheck="false"><span></span></div>' +
+    '<label class="chk">' + ck('tmRel', st.relative) + ' Relative (add to the current sidebearings, e.g. -10)</label>' +
+    '<label class="chk">' + ck('tmAll', st.all) + ' All masters</label>';
   const $ = (id) => document.getElementById(id);
-  const o = { lsb: num($('tmL').value), rsb: num($('tmR').value), width: num($('tmW').value), relative: $('tmRel').checked, center: $('tmCen').checked, all: $('tmAll').checked };
-  app.settings.transformMetrics = { relative: o.relative, center: o.center, all: o.all };
+  const sync = () => { const w = $('tmUseW'); if (!w) return; const on = w.checked; $('tmW').disabled = !on; $('tmCen').disabled = !on; for (const k of ['L', 'R']) { $('tmUse' + k).disabled = on; $('tm' + k).disabled = on || !$('tmUse' + k).checked; } $('tmRel').disabled = on; };
+  setTimeout(() => { sync(); for (const k of ['tmUseW', 'tmUseL', 'tmUseR']) $(k).addEventListener('change', sync); for (const [f, c] of [['tmW', 'tmUseW'], ['tmL', 'tmUseL'], ['tmR', 'tmUseR']]) $(f).addEventListener('input', () => { if (!$(c).checked && !$(c).disabled) { $(c).checked = true; sync(); } }); }, 0);
+  const r = await dialog('Transform Metrics', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+  const useW = $('tmUseW').checked;
+  const o = { lsb: !useW && $('tmUseL').checked ? num($('tmL').value) : null, rsb: !useW && $('tmUseR').checked ? num($('tmR').value) : null, width: useW ? num($('tmW').value) : null, relative: !useW && $('tmRel').checked, center: $('tmCen').checked, all: $('tmAll').checked };
+  app.settings.transformMetrics = { useW, both: o.center, useL: $('tmUseL').checked, useR: $('tmUseR').checked, relative: $('tmRel').checked, all: o.all };
   if ([o.lsb, o.rsb, o.width].some((x) => Number.isNaN(x))) { toast('Please enter numbers (e.g. 40, -10 or 10*2).', 'warn'); return; }
-  if (o.lsb == null && o.rsb == null && o.width == null) { toast('Nothing to change: all fields are empty.', 'info'); return; }
+  if (o.lsb == null && o.rsb == null && o.width == null) { toast('Nothing to change: the checked fields are empty.', 'info'); return; }
   const n = transformMetrics(names, o);
-  toast('Metrics changed in ' + n + ' layer(s)' + (o.width != null && (o.lsb != null || o.rsb != null) ? ' (width ignored because LSB/RSB were set)' : '') + '.', 'ok');
+  toast('Metrics changed in ' + n + ' layer(s).', 'ok');
 }
 
 export function initTransformMetrics() {

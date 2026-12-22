@@ -177,7 +177,7 @@ function menuHTML(items) {
     let h = '';
     if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
     else if (it.sub) { const list = typeof it.items === 'function' ? it.items() : it.items; h = '<div class="mi sub"><span class="ck"></span><span class="lb">' + esc(it.sub) + '</span><span class="k">›</span><div class="subPop">' + menuHTML(list) + '</div></div>'; }
-    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked ? '✓' : '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
+    else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked === true ? '✓' : it.checked || '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
     if (pendingSep) { html += '<div class="msep"></div>'; pendingSep = false; } html += h;
   }
   return html;
@@ -208,7 +208,7 @@ window.addEventListener('ff-context', (e) => {
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
   /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
-  const layerOnly = d.where === 'layers'; const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
+  const layerOnly = d.where === 'layers' && !d.noColor; /* Filtermenü der Layers-Palette: nur die Optionen (Handbuch) */ const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
   if (LC && (layerOnly || gn.length)) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="ctxLayerCol"' + (layerOnly || d.alt ? '' : ' hidden') + '><div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
     const setL = (idx) => (d.where === 'font' ? editFont('Layer Color', (f) => { for (const n of gn) { const L = f.layer(n, app.master); if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
     [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => setL(idx));
@@ -250,9 +250,9 @@ function palRun(id) { $('#palette').hidden = true; const r = (app.settings.recen
 // =============== Dialog ===============
 export function dialog(title, bodyHTML, buttons, opts = {}) {
   return new Promise((res) => {
-    $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false;
+    $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false; $('#dialog').classList.toggle('side', !!opts.side); /* side: ohne Abdunkeln neben der Glyphe (Filter-Vorschau) */
     $('#dlgBtns').innerHTML = buttons.map((b, i) => '<button class="btn' + (b.primary ? ' primary' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('');
-    const done = (i) => { $('#dialog').hidden = true; document.removeEventListener('keydown', key, true); res(i == null ? null : buttons[i].value !== undefined ? buttons[i].value : i); };
+    const done = (i) => { $('#dialog').hidden = true; $('#dialog').classList.remove('side'); document.removeEventListener('keydown', key, true); res(i == null ? null : buttons[i].value !== undefined ? buttons[i].value : i); };
     const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA' && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); const p = buttons.findIndex((b) => b.primary); done(p >= 0 ? p : 0); } };
     document.addEventListener('keydown', key, true);
     $('#dlgBtns').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) done(+b.dataset.i); };
@@ -332,6 +332,7 @@ function renderInfo() {
     sp += '</div>';
     }
   }
+  { const ex = hooks.infoSel ? hooks.infoSel() : ''; if (ex) sp += ex; } /* z. B. Pen-Point-Felder (filters.js) */
   html = '<div class="ib-glyph">' + html + '</div>' + (sp ? '<div class="ib-selp">' + sp + '</div>' : '');
   box.classList.toggle('withSel', !!sp);
   box.innerHTML = html;
@@ -355,6 +356,7 @@ function selKind() { const k = [...app.sel][0] || ''; return { n: 'Point', h: 'H
 function infoChange(e) {
   if (e.target.id === 'ib_an') { const k = +([...app.sel][0] || 'a:-1').split(':')[1]; const L = activeLayer(); const nm = e.target.value.trim(); if (L && L.anchors[k] && nm && nm !== L.anchors[k].name) { if (L.anchors.some((x, i) => i !== k && x.name === nm)) toast('There is already an anchor “' + nm + '”.', 'warn'); else editLayer('Rename Anchor', (L2) => { L2.anchors[k].name = nm; }); } return; } /* Handbuch: Ankername im Info-Feld */
   const id = e.target.id, v = e.target.value.trim(); const name = activeGlyphName(); if (!name) return;
+  if (hooks.infoSelChange && hooks.infoSelChange(id, v)) return;
   if (id === 'ib_name') { if (v && v !== name) renameGlyph(name, v); return; }
   if (/^ib_g(x|y|ang|name)$/.test(id)) { const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; const n = parseFloat(v.replace('°', '').replace(',', '.'));
       if (id === 'ib_gname') { if (v) gd.name = v; else delete gd.name; } else if (!isNaN(n)) { if (id === 'ib_gx') gd.x = n; else if (id === 'ib_gy') gd.y = n; else if (!gd.lockAngle) gd.angle = ((n % 180) + 180) % 180; } }); renderInfo(); return; }
@@ -475,7 +477,7 @@ function renderSidebar() {
     '';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
-  sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + hooks.palettes.map((f) => f(CTX_PAL.has ? (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)) : pal)).join('');
+  sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + (() => { /* Handbuch: Regler, die von der Auswahl abhängen (Stroke, Component, Color), sitzen fest am unteren Rand */ const ctx = ['stroke', 'component', 'attributes']; const h = hooks.palettes.map((f) => f(CTX_PAL.has ? (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)) : pal)); const fix = h.filter((x) => ctx.some((c) => x.includes('data-pal="' + c + '"'))); return h.filter((x) => !fix.includes(x)).join('') + (fix.length ? '<div class="palCtx">' + fix.join('') + '</div>' : ''); })();
 }
 /* Handbuch „Show Info“: Kontext-Regler unten in der Palette (Stroke, Farb-Attribute, Komponente, Anker-Kontext) nur bei View › Show Info */
 const CTX_PAL = new Set(['stroke', 'colors', 'component', 'anchorctx']);
@@ -1071,6 +1073,7 @@ function registerCommands() {
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
   cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
+  cmd('removeOverlapAll', 'Path', 'Remove Overlap for all Masters', 'Ctrl+Alt+Shift+O', () => { const k = app.settings.allMasters; app.settings.allMasters = true; try { removeOverlap(); } finally { app.settings.allMasters = k; } }, { enabled: E, syn: 'union merge all masters' }); /* Handbuch: ⌘⌥⇧O */
   cmd('transformations', 'Path', 'Transformations', '', () => hooks.transformDlg ? hooks.transformDlg() : null, { enabled: E, syn: 'scale rotate flip translate slant cursivy' }); /* Handbuch: eigener Dialog (filters.js) */
   cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
@@ -1114,8 +1117,12 @@ function registerCommands() {
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
-  cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => reconnectNodes('Sharpen Corner'), { enabled: () => S() && selNodes().length >= 2 });
-  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && selNodes().length >= 2, syn: 'stem hint hinting' });
+  cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => { /* ein Punkt: mit dem Nachbarn der runden (bei zwei: kürzeren) Ecken-Kurve zusammenführen */
+    const sn = selNodes(); if (sn.length === 1) { const [ci, i] = sn[0]; const P = activeLayer().paths[ci]; const n = P.pts.length; const cand = [];
+      for (const j of [(i - 1 + n) % n, (i + 1) % n]) { if (!P.closed && (j === i - 1 + n || (i === 0 && j === n - 1) || (i === n - 1 && j === 0))) continue; const [A, B] = j === (i + 1) % n ? [P.pts[i], P.pts[j]] : [P.pts[j], P.pts[i]]; const curve = !near(A.r, A.a) || !near(B.l, B.a); cand.push({ j, curve, d: Math.hypot(A.a[0] - B.a[0], A.a[1] - B.a[1]) }); }
+      const c = cand.filter((x) => x.curve).sort((a, b) => a.d - b.d)[0] || cand.sort((a, b) => a.d - b.d)[0]; if (c) app.sel.add('n:' + ci + ':' + c.j); }
+    reconnectNodes('Sharpen Corner'); }, { enabled: () => S() && selNodes().length >= 1 });
+  todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' });
   cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
   cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
   cmd('rotL', 'Path', 'Rotate 90° Left', '', () => rotate(90), { enabled: E });
@@ -1449,7 +1456,15 @@ async function compFromSelDlg() {
 }
 // Stamm-Hint zwischen zwei gewählten Punkten (wie Glyphs: Kontextmenü › Add Horizontal/Vertical Hint), je Ebene
 function addStemHint(horiz) {
-  const sn = selNodes(); if (sn.length < 2) return toast('Select two points (both edges of a stem), or several pairs.', 'warn');
+  let sn = selNodes();
+  /* Kontextmenü der leeren Fläche (wie Glyphs): ohne Auswahl wird der Stamm an der Klickstelle genommen – nächster Punkt darunter und darüber (waagrecht) bzw. links und rechts (senkrecht) */
+  if (!sn.length && ctxPoint() && activeLayer()) { const p = ctxPoint(), L = activeLayer(); const ax = horiz ? 1 : 0, o = 1 - ax; const c = []; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => c.push({ k: [ci, i], v: q.a[ax], d: Math.abs(q.a[o] - p[o]) })));
+    const pick = (side) => c.filter((x) => (side < 0 ? x.v <= p[ax] : x.v > p[ax])).sort((a, b) => Math.abs(a.v - p[ax]) + a.d * 0.5 - (Math.abs(b.v - p[ax]) + b.d * 0.5))[0];
+    let lo = pick(-1), hi = pick(1); if (!lo || !hi) { /* außerhalb der Form: die zwei nächsten Kanten */ const srt = c.slice().sort((x, y) => Math.abs(x.v - p[ax]) + x.d * 0.5 - (Math.abs(y.v - p[ax]) + y.d * 0.5)); lo = srt[0]; hi = lo && srt.find((x) => Math.abs(x.v - lo.v) > 0.5); }
+    if (lo && hi) sn = [lo.k, hi.k]; }
+  /* Handbuch: ein Punkt + Add Horizontal Hint = Ghost Hint; Add Vertical Hint = Stamm zum nächsten Punkt waagrecht daneben */
+  if (sn.length === 1) { if (horiz) return runCmd('addGhostHint'); const L = activeLayer(); const q0 = L && L.paths[sn[0][0]] && L.paths[sn[0][0]].pts[sn[0][1]]; if (q0) { let best = null, bd = Infinity; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const dx = Math.abs(q.a[0] - q0.a[0]); if (dx < 0.5) return; const d = dx + Math.abs(q.a[1] - q0.a[1]) * 2; if (d < bd) { bd = d; best = [ci, i]; } })); if (best) sn = [sn[0], best]; } }
+  if (sn.length < 2) return toast('Select two points (both edges of a stem), or several pairs.', 'warn');
   const prs = sn.length === 2 ? [[sn[0], sn[1]]] : pairStems(activeLayer(), sn, horiz); /* mehrere Punktpaare wie Glyphs */
   editLayer(horiz ? 'Add Horizontal Hint' : 'Add Vertical Hint', (L) => { L.hints = (L.hints || []).concat(prs.map(([o, t]) => ({ h: horiz, o: o.slice(0, 2), t: t.slice(0, 2) }))); });
   toast((horiz ? 'Horizontal' : 'Vertical') + ' hint added. It is used for PostScript (CFF) hinting on export.', 'ok', 2500);

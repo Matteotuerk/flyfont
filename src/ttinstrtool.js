@@ -3,7 +3,7 @@
 // X wechselt die Richtung (vertikal = y ↔ horizontal = x); Hints der anderen Richtung sind blass und nicht wählbar.
 // Klick auf ein Abzeichen wählt den Hint (Entf löscht ihn); . / + und , / - ändern die Pixelgröße.
 // Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
-import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab, editFont } from './app.js';
+import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab, editFont, runCmd } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { ttUI, TT_COL, addTT, addInterpolate, addDelta, ttPaths, ttPt } from './ttinstruct.js';
 import { evApi } from './editview.js';
@@ -175,6 +175,10 @@ function onKey(e) {
 export function initTTTool() {
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
+  /* Glyphs 4: Taste I = TrueType Instructor; HOI-Werkzeug hat dieselbe Taste → nochmal I wechselt zwischen beiden (wie Werkzeuggruppen) */
+  window.addEventListener('keydown', (e) => { if (e.key !== 'i' && e.key !== 'I') return; if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
+    if (app.tool === 'text' || document.querySelector('.dlg, .modal') || !(curTab() && curTab().type === 'edit')) return; const ids = cmdById.get('tool_hoi') ? ['ttinstr', 'hoi'] : ['ttinstr'];
+    const next = ids[(ids.indexOf(app.tool) + 1) % ids.length]; e.preventDefault(); e.stopImmediatePropagation(); runCmd('tool_' + next); }, true);
   const T = () => ttToolOn() && !!activeGlyphName();
   cmd('ttAutohintGlyphs', 'Path', 'TrueType Autohint Selected Glyphs', '', autohintMany, { enabled: () => targets().length > 0, syn: 'truetype autohint several glyphs instructor alle' });
   cmd('ttAutohint', 'Path', 'TrueType Autohint (Snap + Stem)', '', autohint, { enabled: T, hideDisabled: true, syn: 'truetype instructor autohint' });
@@ -188,5 +192,5 @@ export function initTTTool() {
   });
   window.__ffTT = { ttUI, ttDir, autohint, scr: (q) => evApi.toScreen(q, evApi.activeItem()) };
 }
-export const TT_TOOL = { id: 'ttinstr', label: 'TrueType Instructor (select points, then A: Snap · S: Stem · F: Shift · G: Interpolate · E: Delta · X: direction · . / , pixel size)', key: 'Shift+I' };
+export const TT_TOOL = { id: 'ttinstr', label: 'TrueType Instructor (select points, then A: Snap · S: Stem · F: Shift · G: Interpolate · E: Delta · X: direction · . / , pixel size)', key: 'I' };
 export const TT_ICON = '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3 3.5 H17 M3 8.5 H17 M3 13.5 H17 M5.5 3 V17 M10.5 3 V17 M15.5 3 V17" stroke="currentColor" stroke-width="0.8" opacity="0.55"/><path d="M6.5 15.5 V6.5 H10 M6.5 6.5 H3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14.5" cy="14.5" r="2.2" fill="currentColor"/></svg>';

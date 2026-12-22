@@ -6,7 +6,7 @@ import { clone } from './model.js';
 import { dialog } from './main.js';
 import { getPalettes, setPalettes, colorIndexOf, isColorLayer, newColorLayer, colorLayers, newExtraLayer, extraKind, glyphsRGBA } from './colorfont.js';
 import { pickImage, addImageFile } from './editextras.js';
-import { gradientRows, initGradientUI } from './gradientui.js';
+import { initGradientUI } from './gradientui.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -40,22 +40,15 @@ function colorPalette(pal) {
 // Werkzeuge der aktiven Zusatz-Ebene: Füllfarbe (volle Farbe) bzw. Bild (SVG/iColor)
 function extraTools(S) {
   const k = S && S.editable ? extraKind(S) : null; if (!k) return '';
-  if (k === 'full') { const sel = selPaths(S); const P = (S.paths || [])[sel[0]]; const c = (P && glyphsRGBA((P.attr || {}).fillColor)) || { hex: '#000000', a: 1 };
-    return '<div class="prow clFill"><span>Fill' + (sel.length ? ' (' + sel.length + ' selected)' : ' (all shapes)') + '</span><input type="color" data-cl="fill" value="' + c.hex + '" title="Fill color of the selected shapes"><input type="number" min="0" max="100" data-cl="fillA" value="' + Math.round(c.a * 100) + '" title="Opacity %"></div>' + gradientRows(S); }
+  if (k === 'full') return '<div class="muted" style="font-size:11px;margin:4px 0">Stroke, fill, gradient and shadows of the selected paths: Attributes at the bottom of the palette.</div>';
   const im = S.image; return '<div class="prow clFill"><span>' + (im ? esc(im.path || 'picture') : 'No picture yet') + '</span><button class="pbtn" data-cl="img" title="Place a picture in this layer (' + (k === 'svg' ? 'SVG' : 'PNG') + ')">Picture…</button></div>';
 }
 function selPaths(S) { const out = new Set(); for (const key of app.sel) { const x = key.split(':'); if (x[0] === 'n' && S.paths[+x[1]]) out.add(+x[1]); } return [...out]; }
-function setFill(hex, alpha) {
-  const n = activeGlyphName(); const FL = masterLayer(); const si = subIdx(); const S = FL && si != null && FL.assoc[si]; if (!S || extraKind(S) !== 'full') return;
-  const sel = selPaths(S); const idx = sel.length ? sel : S.paths.map((_, i) => i); const h = hex.replace('#', ''); const rgba = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * alpha)];
-  editLayer('Fill Color', (L) => { for (const i of idx) { const P = L.paths[i]; if (!P) continue; P.attr = { ...(P.attr || {}), fillColor: rgba }; delete P.attr.gradient; } });
-}
 function editMaster(label, fn) { // Änderung an der Master-Ebene (inkl. Zusatz-Ebenen) mit Rückgängig
   const keep = app.subLayer; app.subLayer = null; try { editLayer(label, fn); } finally { app.subLayer = keep; }
 }
 function onEvent(e) {
   const el = e.target.closest('[data-cl]'); if (!el || !el.closest('[data-pal="colors"]')) return; const k = el.dataset.cl, i = +el.dataset.i;
-  if (e.type === 'change' && (k === 'fill' || k === 'fillA')) { const box = el.closest('.clFill'); setFill(box.querySelector('[data-cl="fill"]').value, Math.max(0, Math.min(100, +box.querySelector('[data-cl="fillA"]').value)) / 100); return; }
   if (e.type === 'change') { if (k === 'idx') { const v = el.value === '*' ? '*' : +el.value; editMaster('Color Layer Color', (L) => { const S = L.assoc && L.assoc[i]; if (!S) return; S.attr = { ...(S.attr || {}), colorPalette: v }; S.name = 'Color ' + v; }); } return; }
   if (e.type !== 'click' || el.tagName === 'SELECT' || e.target.tagName === 'SELECT') return;
   const n = activeGlyphName(); const FL = masterLayer(); if (!FL) return;
@@ -108,7 +101,47 @@ async function paletteDialog() {
 }
 
 let init = false;
+/* ---- Farbebenen in der Layers-Palette (Handbuch: eingerückt unter dem Master, Kontextmenü Color Palette / Color / iColor / svg) ---- */
+const KINDS = [['cpal', 'Color Palette'], ['full', 'Color'], ['sbix', 'iColor'], ['svg', 'svg']];
+function layerRows(g, m) {
+  const FL = g.layers[m]; const list = (FL && FL.assoc) || []; if (!list.length) return ''; const pals = getPalettes(app.font.project); const s = app.subLayer;
+  return list.map((e, i) => { const on = s && s.name === g.name && s.master === m && s.i === i && app.master === m; const idx = colorIndexOf(e);
+    return '<div class="layerRow lySub lyColor' + (on ? ' on' : '') + (e.editable ? '' : ' ro') + '" data-cmaster="' + esc(m) + '" data-ci="' + i + '" title="' + esc(kindOf(e)) + ' layer of master ' + esc(m) + '"><span class="lyIcon">◐</span><span class="lyN">' + esc(e.name || kindOf(e)) + '</span><span class="k">' + (isColorLayer(e) ? swatch(idx, pals) : '') + '</span></div>'; }).join('');
+}
+/* Ebene in eine Farbebene der Art kind wandeln: aus einer Zusatz-Ebene (g.layers[key]) oder einer vorhandenen Farbebene (assoc) */
+function toColorKind(kind, from) {
+  const name = activeGlyphName(); if (!name) return; let pick = null;
+  editFont(kind === 'cpal' ? 'Color Palette Layer' : kind === 'full' ? 'Color Layer' : kind === 'sbix' ? 'iColor Layer' : 'SVG Layer', (f) => {
+    const g = f.glyph(name); if (!g) return; let src, m;
+    if (from.key) { const X = g.layers[from.key]; if (!X) return; m = (X.meta && X.meta.master) || app.master; src = X; delete g.layers[from.key]; }
+    else { m = from.master; src = ((g.layers[m] || {}).assoc || [])[from.i]; if (!src) return; }
+    const FL = g.layers[m]; if (!FL) return; const base = { ...FL, paths: src.paths || [], components: src.components || [], width: src.width ?? FL.width };
+    const used = (FL.assoc || []).map((x) => +((x.attr || {}).sbixSize)).filter(Boolean);
+    const N = kind === 'cpal' ? newColorLayer(base, 0, true) : newExtraLayer(base, kind, kind === 'sbix' ? [128, 64, 32, 160].find((v) => !used.includes(v)) || 256 : 0);
+    if (kind === 'svg' || kind === 'sbix') { N.paths = clone(src.paths || []); N.components = clone(src.components || []); }
+    FL.assoc = FL.assoc || []; if (from.key) { FL.assoc.push(N); pick = { name, master: m, i: FL.assoc.length - 1 }; } else { FL.assoc[from.i] = N; pick = { name, master: m, i: from.i }; }
+  });
+  if (pick) { app.master = pick.master; app.subLayer = pick; app.sel.clear(); changed('master'); changed('layer'); }
+}
+function layerMenuExtra(key, isMaster) { return isMaster ? [] : ['-', ...KINDS.map(([k, l]) => ({ label: l, run: () => toColorKind(k, { key }) }))]; }
+function onLayerRow(e) {
+  const r = e.target.closest('[data-ci]'); const lr = e.target.closest('[data-lkey]');
+  if (!r) { if (lr && e.type === 'click' && app.subLayer) { app.subLayer = null; changed('layer'); } return; }
+  e.preventDefault(); e.stopPropagation(); const m = r.dataset.cmaster, i = +r.dataset.ci; const n = activeGlyphName(); const FL = n && app.font.layer(n, m); const S = FL && (FL.assoc || [])[i]; if (!S) return;
+  if (e.type === 'contextmenu') { const items = [...KINDS.map(([k, l]) => ({ label: l, checked: (k === 'cpal' && isColorLayer(S)) || (k === 'full' && +((S.attr || {}).color) === 1) || (k === 'svg' && /^SVG/.test(kindOf(S))) || (k === 'sbix' && /^iColor/.test(kindOf(S))), run: () => toColorKind(k, { master: m, i }) })), '-',
+      { label: 'Delete Layer', run: () => { editFont('Delete Layer', (f) => { const L = f.layer(n, m); if (L && L.assoc) { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; } }); app.subLayer = null; changed('layer'); } }];
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: e.clientX, y: e.clientY, noColor: true } })); return; }
+  /* Handbuch: Farbfeld rechts vom Ebenennamen → Farbe aus der Palette wählen (oder * = Textfarbe) */
+  if (e.type === 'click' && e.target.closest('.clSw') && isColorLayer(S)) { const pals = getPalettes(app.font.project); const cur = colorIndexOf(S); const r = e.target.getBoundingClientRect();
+    const items = (pals[0] || []).map((c, k) => ({ label: k + '  ' + c.hex, checked: cur === k, run: () => setIdx(k) })).concat(['-', { label: '* (text color)', checked: cur === '*', run: () => setIdx('*') }]);
+    function setIdx(v) { editFont('Color Layer Color', (f) => { const L = f.layer(n, m); const X = L && (L.assoc || [])[i]; if (!X) return; X.attr = { ...(X.attr || {}), colorPalette: v }; X.name = 'Color ' + v; }); changed('layer'); }
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: r.left, y: r.bottom + 2, noColor: true } })); return; }
+  if (!S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info');
+  if (app.master !== m) { app.master = m; changed('master'); } app.subLayer = { name: n, master: m, i }; app.sel.clear(); changed('layer');
+}
 export function registerColor() {
+  hooks.layerRows = layerRows; hooks.layerMenuExtra = layerMenuExtra;
+  { const sb = document.getElementById('sidebar'); if (sb && !sb.__clRows) { sb.__clRows = true; sb.addEventListener('click', onLayerRow, true); sb.addEventListener('contextmenu', onLayerRow, true); } }
   hooks.palettes.push(colorPalette);
   cmd('colorPalettes', 'Window', 'Color Palettes…', '', paletteDialog, { syn: 'colr cpal color font palette colour' });
   if (!init) { init = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', onEvent); sb.addEventListener('change', onEvent); } initGradientUI(); }
