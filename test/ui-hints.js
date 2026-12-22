@@ -26,7 +26,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const el = document.querySelector('#ib_y'); el.value = '600'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
   const top = await p.evaluate(() => Math.round(window.__ff.app.font.bounds('a', window.__ff.app.master).yMax)); ok(top === 600, 'Y eintippen verschiebt die Oberkante auf 600 (' + top + ')');
   await p.click('[data-ibo="6"]');
-  ok(await p.evaluate(() => { window.__ff.runCmd('shapeOrder'); const a = window.__ff.app.settings.shapeOrder === false; window.__ff.runCmd('shapeOrder'); return a && window.__ff.app.settings.shapeOrder !== false; }), 'View › Show Shape Order schaltbar');
+  ok(await p.evaluate(() => { window.__ff.runCmd('shapeOrder'); const a = window.__ff.app.settings.shapeOrder === true; window.__ff.runCmd('shapeOrder'); return a && window.__ff.app.settings.shapeOrder !== true; }), 'View › Show Shape Order schaltbar');
   ok(!errs.length, 'Keine Skriptfehler ' + errs.join('\n'));
   await b.close(); console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();
