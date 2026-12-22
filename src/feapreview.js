@@ -77,6 +77,17 @@ export function initFeatureButton() {
   const sw = document.getElementById('masterSwitch'); if (!sw || document.getElementById('btnFeatures')) return;
   const b = document.createElement('button'); b.className = 'chip'; b.id = 'btnFeatures'; b.textContent = 'Features'; b.dataset.tip = 'Show the text with OpenType features (stylistic sets, small caps, figures …)';
   sw.after(b); b.onclick = (e) => { e.stopPropagation(); togglePop(); };
+  /* offenes Menü: getippte Buchstaben wählen einen Eintrag (wie Glyphs), Pfeile, Enter/Leertaste schaltet, Esc schließt; nichts geht an Text oder Werkzeuge */
+  let typed = '', typedT = 0;
+  document.addEventListener('keydown', (e) => { const p = document.getElementById('feaPop'); if (!p || p.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    const labs = [...p.querySelectorAll('label.chk')]; if (!labs.length) return; let cur = labs.findIndex((l) => l.classList.contains('kbd'));
+    const mark = (i) => { labs.forEach((l, k) => l.classList.toggle('kbd', k === i)); if (labs[i]) labs[i].scrollIntoView({ block: 'nearest' }); };
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (e.key === 'Escape') { p.hidden = true; return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { mark(Math.max(0, Math.min(labs.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && cur >= 0) { const i = labs[cur].querySelector('input'); i.checked = !i.checked; i.dispatchEvent(new Event('change', { bubbles: true })); const L2 = [...p.querySelectorAll('label.chk')]; if (L2[cur]) L2[cur].classList.add('kbd'); return; }
+    if (e.key.length === 1) { const now = Date.now(); typed = (now - typedT < 1000 ? typed : '') + e.key.toLowerCase(); typedT = now; const i = labs.findIndex((l) => l.textContent.trim().toLowerCase().startsWith(typed) || (l.querySelector('input').dataset.fea || '').startsWith(typed)); if (i >= 0) mark(i); }
+  }, true);
   document.addEventListener('pointerdown', (e) => { const p = document.getElementById('feaPop'); if (p && !p.hidden && !p.contains(e.target) && e.target !== b) p.hidden = true; });
 }
 export function updateFeatureButton() { const b = document.getElementById('btnFeatures'); if (!b) return; const t = curTab(); const n = t && t.type === 'edit' ? (t.fea || []).length : 0; b.classList.toggle('on', n > 0); b.textContent = n ? 'Features (' + n + ')' : 'Features'; }

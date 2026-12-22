@@ -1,23 +1,26 @@
 // Ductus – Kerning: Paare mit Gruppen (@Gruppe) oder als Ausnahme, Werte je Master
-import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.js';
+import { app, changed, editFont, toast, snapshotFont, recordFont, curTab } from './app.js';
 import { kernValue } from './model.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Welcher Eintrag gilt für das Paar? (Ausnahme vor Gruppe, wie Glyphs)
-export function pairKeys(left, right, exception) {
-  const L = app.font.glyph(left), R = app.font.glyph(right);
-  const lk = !exception && L && L.rightGroup ? '@' + L.rightGroup : left, rk = !exception && R && R.leftGroup ? '@' + R.leftGroup : right;
+/* Rechts-nach-links-Kerning wie Glyphs: gilt im Tab mit Schreibrichtung RTL; eigene Paare (k.rtl), logische Reihenfolge, erste Glyphe über ihre linke Gruppe */
+export function kernRTL() { const t = curTab(); return !!(t && t.type === 'edit' && t.rtl && !t.vertical); }
+const sideGroups = (left, right, rtl) => { const L = app.font.glyph(left), R = app.font.glyph(right); return [L ? (rtl ? L.leftGroup : L.rightGroup) : null, R ? (rtl ? R.rightGroup : R.leftGroup) : null]; };
+export function pairKeys(left, right, exception, rtl = kernRTL()) {
+  const [gl, gr] = sideGroups(left, right, rtl);
+  const lk = !exception && gl ? '@' + gl : left, rk = !exception && gr ? '@' + gr : right;
   return [lk, rk];
 }
-export function findEntry(left, right) {
-  const L = app.font.glyph(left), R = app.font.glyph(right); const lks = [left, L && L.rightGroup ? '@' + L.rightGroup : null], rks = [right, R && R.leftGroup ? '@' + R.leftGroup : null];
-  for (const a of lks) for (const b of rks) { if (!a || !b) continue; const k = (app.font.project.kerning || []).find((x) => x.left === a && x.right === b); if (k) return k; }
+export function findEntry(left, right, rtl = kernRTL()) {
+  const [gl, gr] = sideGroups(left, right, rtl); const lks = [left, gl ? '@' + gl : null], rks = [right, gr ? '@' + gr : null];
+  for (const a of lks) for (const b of rks) { if (!a || !b) continue; const k = (app.font.project.kerning || []).find((x) => x.left === a && x.right === b && !!x.rtl === rtl); if (k) return k; }
   return null;
 }
 export function setKern(left, right, value, opts = {}) {
-  const master = app.master; const p = app.font.project; p.kerning = p.kerning || [];
-  let e = opts.exception ? p.kerning.find((x) => x.left === left && x.right === right) : findEntry(left, right);
-  if (!e) { const [a, b] = pairKeys(left, right, opts.exception); e = { left: a, right: b, mv: {}, value: 0 }; p.kerning.push(e); }
+  const master = app.master; const p = app.font.project; p.kerning = p.kerning || []; const rtl = opts.rtl ?? kernRTL();
+  let e = opts.exception ? p.kerning.find((x) => x.left === left && x.right === right && !!x.rtl === rtl) : findEntry(left, right, rtl);
+  if (!e) { const [a, b] = pairKeys(left, right, opts.exception, rtl); e = { left: a, right: b, mv: {}, value: 0 }; if (rtl) e.rtl = true; p.kerning.push(e); }
   e.mv = e.mv || {}; e.mv[master] = Math.round(value); if (master === app.font.masters[0]) e.value = Math.round(value);
   // Paar ohne Werte entfernen
   if (!opts.keepZero && Object.values(e.mv).every((v) => !v) && !e.value) p.kerning.splice(p.kerning.indexOf(e), 1);
@@ -32,7 +35,8 @@ export function delKern(left, right) {
 }
 export function adjustKern(left, right, delta, exception) {
   if (!app.font.glyph(left) || !app.font.glyph(right)) return;
-  editFont('Kerning', () => { const cur = exception ? (() => { const e = app.font.project.kerning.find((x) => x.left === left && x.right === right); return e ? (e.mv && e.mv[app.master] != null ? +e.mv[app.master] : +e.value || 0) : kernValue(app.font, left, right, app.master); })() : kernValue(app.font, left, right, app.master); setKern(left, right, cur + delta, { exception }); });
+  const rtl = kernRTL();
+  editFont('Kerning', () => { const cur = exception ? (() => { const e = app.font.project.kerning.find((x) => x.left === left && x.right === right && !!x.rtl === rtl); return e ? (e.mv && e.mv[app.master] != null ? +e.mv[app.master] : +e.value || 0) : kernValue(app.font, left, right, app.master, rtl); })() : kernValue(app.font, left, right, app.master, rtl); setKern(left, right, cur + delta, { exception, rtl }); });
 }
 
 // ---- Kerning-Fenster ----

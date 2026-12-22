@@ -10,7 +10,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const f = window.__ff.app.font; window.__ff.renameGlyph('dieresis', 'dieresiscomb'); f.removeGlyph('Adieresis'); f.removeGlyph('adieresis');
     for (const m of f.masters) { const L = f.layer('dieresiscomb', m); if (!L.anchors.find((a) => a.name === '_top')) L.anchors.push({ name: '_top', x: 100, y: 500 }); const A = f.layer('A', m); if (!A.anchors.find((a) => a.name === 'top')) A.anchors.push({ name: 'top', x: 300, y: 700 }); }
     window.__ff.changed('font'); }); await sleep(150);
-  // Sprachen: Latin › Western European mit Zähler „vorhanden/gesamt“
+  // Sprachen: Latin › Western European mit Zähler „vorhanden/gesamt“ (Latin aufklappen wie in Glyphs)
+  await p.click('[data-tw="lang:Latin"]'); await sleep(150);
   const cnt = await p.evaluate(() => (document.querySelector('[data-missing="lang:Latin/western"]') || {}).textContent); ok(/^\d+\/69$/.test(cnt || ''), 'Languages › Western European mit Zähler (' + cnt + ')');
   await p.click('[data-missing="lang:Latin/western"]'); await sleep(200);
   ok(await p.evaluate(() => !!document.querySelector('#ffMissing')), 'Klick auf Zähler öffnet „Missing Glyphs“');
@@ -30,7 +31,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const rc = await p.evaluate(() => { const ff = window.__ff; ff.runCmd && 0; return null; });
   await p.click('[data-missing="lang:Latin/western"]'); await sleep(200); await p.evaluate(() => { for (const i of document.querySelectorAll('#ffMissing input')) i.checked = i.value === 'Adieresis'; }); await p.click('[data-ms="gen"]'); await sleep(200);
   const rc2 = await p.evaluate(() => window.__ff.app.font.layer('Adieresis', window.__ff.app.font.masters[0]).components.map((c) => c.ref).join('+')); ok(rc2 === 'A+dieresiscomb.case', 'Großbuchstabe nimmt .case-Akzent (' + rc2 + ')');
-  // Mark-Untergruppen
+  // Mark-Untergruppen (aufklappen)
+  await p.click('[data-tw="Mark"]'); await sleep(150);
   const marks = await p.evaluate(() => ["Mark/combining"].map((id) => !!document.querySelector('[data-cat="' + id + '"]'))); ok(marks.every(Boolean), 'Marks: Untergruppe Combining (dieresiscomb) (' + marks + ')');
   // Find and Replace im Namen
   await p.evaluate(() => { window.__ff.app.fontSel = new Set(['a.sc']); window.__ff.changed('sel'); window.__ff.runCmd('findReplace'); }); await sleep(150);

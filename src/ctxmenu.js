@@ -57,6 +57,7 @@ const DROP = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'showInFont
 const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus', 'addPenPoint', 'removePenPoint']);
 function glyphsOrder(d, ids) {
   if (d.items || d.where !== 'edit' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids;
+  if (app.sel.size && [...app.sel].every((k) => k[0] === 'a')) { d.tail = ['showInFontView', COPY]; const lk = activeLayer() && activeLayer().paths.some((P) => P.locked); return lk && !ids.includes('unlockPaths') ? ids.concat(['-', 'unlockPaths']) : ids; } /* nur Anker: eigenes Anker-Menü (anchoredit.js) */
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
   const nodes = app.sel.size > 0; const L = activeLayer(); const any = L && L.paths.some((P) => P.locked);

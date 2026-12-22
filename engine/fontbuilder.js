@@ -543,9 +543,10 @@ export function compositePlan(have, exists, set = 'latein') {
 }
 
 // ---------- Kerning ----------
-export function expandKerning(project, glyphNames, settingsOf) {
-  const res = new Map();
-  const resolve = (token, side) => {
+export function expandKerning(project, glyphNames, settingsOf, dir) {
+  const res = new Map(); const rtl = dir === 'rtl';
+  /* Rechts-nach-links-Paare (pair.rtl) nur mit dir 'rtl': erste Glyphe über ihre linke Gruppe, zweite über ihre rechte (wie Glyphs) */
+  const resolve = (token, side0) => { const side = rtl ? (side0 === 'left' ? 'right' : 'left') : side0;
     token = String(token || '').trim();
     if (!token) return [];
     if (token[0] === '@') {
@@ -557,6 +558,7 @@ export function expandKerning(project, glyphNames, settingsOf) {
     return glyphNames.includes(norm) ? [norm] : [];
   };
   for (const pair of project.kerning || []) {
+    if (!!pair.rtl !== rtl) continue;
     const v = Math.round(+pair.value);
     if (isNaN(v)) continue;
     const prio = (String(pair.left).trim()[0] === '@' ? 0 : 1) + (String(pair.right).trim()[0] === '@' ? 0 : 1);
@@ -641,12 +643,12 @@ function makeVarStore(regions /* [{start, peak, end}] */) {
   };
 }
 const varDevice = (inner) => { const w = new W(); w.u16(0); w.u16(inner); w.u16(0x8000); return w.bytes(); };
-function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */) {
+function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */, rtl) { /* rtl: Wert als <v 0 v 0> (XPlacement + XAdvance, wie ufo2ft) */
   const byLeft = new Map();
   for (const [l, r, v] of pairs) { if (!byLeft.has(l)) byLeft.set(l, []); byLeft.get(l).push([r, v]); }
   const lefts = [...byLeft.keys()].sort((a, b) => a - b);
   for (const l of lefts) byLeft.get(l).sort((a, b) => a[0] - b[0]);
-  const recSz = devOf ? 6 : 4;
+  const recSz = rtl ? (devOf ? 10 : 6) : (devOf ? 6 : 4);
   const chunks = []; let cur = [], size = 0;
   for (const l of lefts) { const sz = 6 + byLeft.get(l).length * (recSz + (devOf ? 6 : 0)); if (size + sz > 40000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += sz; }
   if (cur.length) chunks.push(cur);
@@ -658,10 +660,10 @@ function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */) {
     const devs = [], devAt = new Map();
     const devOff = (l, r, v) => { const ix = devOf(l, r, v); if (ix == null) return 0; if (!devAt.has(ix)) { devAt.set(ix, off); devs.push(varDevice(ix)); off += 6; } return devAt.get(ix); };
     // Geräte-Offsets zählen ab Beginn des PairSets (OpenType-Spezifikation, ValueRecord in PairPosFormat1)
-    const pairSets = ls.map((l, k) => { const b = new W(); const list = byLeft.get(l); b.u16(list.length); for (const [r, v] of list) { b.u16(r); b.i16(v); if (devOf) { const o = devOff(l, r, v); b.u16(o ? o - psOffs[k] : 0); } } return b.bytes(); });
+    const pairSets = ls.map((l, k) => { const b = new W(); const list = byLeft.get(l); b.u16(list.length); for (const [r, v] of list) { b.u16(r); if (rtl) b.i16(v); b.i16(v); if (devOf) { const o = devOff(l, r, v); if (rtl) b.u16(o ? o - psOffs[k] : 0); b.u16(o ? o - psOffs[k] : 0); } } return b.bytes(); });
     if (off > 65535) throw new Error('Kerning-Tabelle zu groß');
     const w = new W();
-    w.u16(1); w.u16(covOff); w.u16(devOf ? 0x0044 : 0x0004); w.u16(0); w.u16(ls.length);
+    w.u16(1); w.u16(covOff); w.u16(rtl ? (devOf ? 0x0055 : 0x0005) : (devOf ? 0x0044 : 0x0004)); w.u16(0); w.u16(ls.length);
     psOffs.forEach((o) => w.u16(o)); pairSets.forEach((p) => w.raw(p)); w.raw(cov); devs.forEach((d) => w.raw(d));
     return w.bytes();
   });
@@ -1515,6 +1517,16 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const locObj = (arr) => { const o = {}; axTags.forEach((t, i) => { if (arr && arr[i] != null) o[t] = +arr[i]; }); return o; };
   const originM = masters.find((m) => m.name === project.variableOrigin) || masters[0];
   const featLocation = instLocs ? locObj(instLocs) : instLoc != null ? locObj([instLoc]) : null; const featDefault = originM ? locObj(locsOf(originM)) : null;
+  /* Kontext-Anker wie Glyphs: „*bottom“ mit Anchor Context ersetzt „bottom“ nur in diesem Zusammenhang (* = diese Glyphe, & = das Zeichen) */
+  { let code = '', n = 0; const fn = (x) => String(Math.round(x));
+    for (const g of exported) { const cx = (g.settings && g.settings.anchorContexts) || {}; for (const a of g.anchors || []) { const ctx = cx[a.name]; if (!a.name.startsWith('*') || !ctx) continue;
+      const an = a.name.slice(1).split('.')[0]; const marks = exported.filter((m) => (m.anchors || []).some((q) => q.name === '_' + an)); if (!marks.length) continue; n++;
+      const mc = '@CTXMC' + n, cls = '@CTXM' + n, dx = metrics[g.name] ? metrics[g.name].dx : 0;
+      code += marks.map((m) => { const q = m.anchors.find((z) => z.name === '_' + an); return 'markClass ' + m.name + ' <anchor ' + fn(q.x + (metrics[m.name] ? metrics[m.name].dx : 0)) + ' ' + fn(q.y) + '> ' + mc + ';'; }).join('\n') + '\n';
+      code += cls + ' = [' + marks.map((m) => m.name).join(' ') + '];\nlookup CTXMB' + n + ' { pos base ' + g.name + ' <anchor ' + fn(a.x + dx) + ' ' + fn(a.y) + '> mark ' + mc + '; } CTXMB' + n + ';\n';
+      const lines = String(ctx).split(/;\s*/).map((x) => x.trim()).filter(Boolean); const flags = lines.filter((x) => /^lookupflag\b/.test(x)); const pats = lines.filter((x) => !/^lookupflag\b/.test(x));
+      code += 'feature mark { lookup CTXR' + n + ' { ' + flags.map((x) => x + '; ').join('') + pats.map((x) => 'pos ' + (x.includes('&') ? x.replace(/\*/g, g.name).replace(/&/g, cls + "' lookup CTXMB" + n) : x.replace(/\*/g, g.name) + ' ' + cls + "' lookup CTXMB" + n) + '; ').join('') + '} CTXR' + n + '; } mark;\n'; } }
+    if (code) userBody += '\n' + code; }
   const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};
@@ -1535,13 +1547,16 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const kern = expandKerning({ ...project, kerning: [...kernList, ...compiled.kernPairs] }, names, (n) => (map[n] ? map[n].settings : {}));
   const kernPairs = []; font.kerningPairs = {};
   for (const [k, { value }] of kern) { const [l, r] = k.split('|'); kernPairs.push([gid(l), gid(r), value]); font.kerningPairs[gid(l) + ',' + gid(r)] = value; }
+  const kernR = expandKerning({ ...project, kerning: kernList }, names, (n) => (map[n] ? map[n].settings : {}), 'rtl'); const kernPairsR = [];
+  for (const [k, { value }] of kernR) { const [l, r] = k.split('|'); kernPairsR.push([gid(l), gid(r), value]); font.kerningPairs['R' + gid(l) + ',' + gid(r)] = value; }
   const lookups = [];
   // Variabler Font: Kerning- und Ankerwerte der anderen Master als Variationen (GDEF ItemVariationStore)
   const GV = opts.gposVar && opts.gposVar.masters && opts.gposVar.masters.length ? opts.gposVar : null;
   const VS = GV ? makeVarStore(GV.regions) : null;
-  if (GV) { const seen = new Set(kernPairs.map((p) => p[0] + ',' + p[1])); for (const m of GV.masters) for (const k in m.kern) if (!seen.has(k)) { seen.add(k); const [l, r] = k.split(',').map(Number); kernPairs.push([l, r, 0]); } }
+  if (GV) { const seen = new Set(kernPairs.map((p) => p[0] + ',' + p[1]).concat(kernPairsR.map((p) => 'R' + p[0] + ',' + p[1]))); for (const m of GV.masters) for (const k in m.kern) if (!seen.has(k)) { seen.add(k); const R = k[0] === 'R'; const [l, r] = k.replace(/^R/, '').split(',').map(Number); (R ? kernPairsR : kernPairs).push([l, r, 0]); } }
   const gvD = (v, vs) => (GV.deltasOf ? GV.deltasOf(v, vs) : vs.map((x) => x - v));
   const kernDev = GV ? (l, r, v) => VS.idx(gvD(v, GV.masters.map((m) => m.kern[l + ',' + r] || 0))) : null;
+  const kernDevR = GV ? (l, r, v) => VS.idx(gvD(v, GV.masters.map((m) => m.kern['R' + l + ',' + r] || 0))) : null;
   const anchorVar = (i, name, x, y) => { if (!GV) return undefined; const ps = GV.masters.map((m) => m.anchors[i + '|' + name] || [x, y]); return [VS.idx(gvD(Math.round(x), ps.map((p) => Math.round(p[0])))), VS.idx(gvD(Math.round(y), ps.map((p) => Math.round(p[1]))))]; };
   // Wie fontmake/ufo2ft: Paare ohne Marken mit „IgnoreMarks“ (Kerning wirkt über Akzente hinweg), Paare mit Marken getrennt
   const nameOfGid = []; names.forEach((n) => { nameOfGid[gid(n)] = n; });
@@ -1555,6 +1570,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   else {
   if (kpBase.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kpBase, kernDev), ext: kExt });
   if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev), ext: kExt }); }
+  /* Rechts-nach-links-Kerning: eigenes Lookup mit <v 0 v 0> (wie ufo2ft), Marken wie oben übersprungen */
+  if (kernPairsR.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kernPairsR, kernDevR, true), ext: kExt });
   const anchorNames = new Set();
   for (const g of exported) for (const a of g.anchors) if (a.name.startsWith('_')) anchorNames.add(a.name.slice(1));
   const markGids = new Set();
@@ -1690,7 +1707,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   patchVerticalMetrics(otf, vmet);
 
   const anchorPos = {}; for (const g of exported) for (const a of g.anchors) anchorPos[gid(g.name) + '|' + a.name] = [a.x + metrics[g.name].dx, a.y];
-  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length, kernByGid: font.kerningPairs, feaVarVals: compiled.varVals, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
+  const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length + kernPairsR.length, kernByGid: font.kerningPairs, feaVarVals: compiled.varVals, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
     features: [...new Set(featLog)].sort(), styleName, familyName: project.familyName,
     compatibility: checkCompatibility(rawGlyphs, masters) };
   if (opts.ttf || opts.woff) {

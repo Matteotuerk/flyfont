@@ -12,6 +12,9 @@ export const PROP_KEYS = [
   ['uniqueID', 'Unique ID', false], ['postscriptFontName', 'PostScript Font Name', false], ['WWSFamilyName', 'WWS Family Name', false],
   ['variationsPostScriptNamePrefix', 'Variations PostScript Name Prefix', false],
 ];
+/* feste General-Felder, die erst über „+“ erscheinen (wenn leer) */
+const GEN = [['designer', 'Designer'], ['designerURL', 'Designer URL'], ['manufacturer', 'Manufacturer'], ['copyright', 'Copyright'], ['license', 'License']];
+let FI = null;
 const single = (k) => { const e = PROP_KEYS.find((x) => x[0] === k); return e ? !e[2] : /URL$|ID$|Name$|Prefix$|String$/.test(k); };
 const label = (k) => (PROP_KEYS.find((x) => x[0] === k) || [k, k])[1];
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -27,21 +30,25 @@ function rows(p) {
   return out;
 }
 let menu = null; // offenes „+“-Menü
-function sect(p) {
-  const R = rows(p); const langSel = (pi, vi, cur) => '<select data-fpp-lang="' + pi + ':' + vi + '">' + [['dflt', 'Default']].concat(LANGS).map(([t, n]) => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
-  const head = '<div class="fiMenuWrap"><button class="pbtn add" data-fpp="menu" title="Add a property or a translation">+</button>' + (menu ? '<div class="fiMenu ppMenu">' +
+/* „+“ rechts neben General (wie Glyphs 4): leere Standardfelder und weitere Eigenschaften/Übersetzungen */
+function generalBtn(p) {
+  const shown = (k) => (p[k] != null && p[k] !== '') || (FI && FI.fiHooks.gShown.has(k));
+  return '<div class="fiMenuWrap"><button class="pbtn add" data-fpp="menu" title="Add a field, property or translation">+</button>' + (menu ? '<div class="fiMenu ppMenu">' +
+    GEN.map(([k, n]) => '<button data-fpp="gen:' + k + '"' + (shown(k) ? ' disabled' : '') + '>' + esc(n) + '</button>').join('') + '<hr>' +
     PROP_KEYS.map(([k, n, loc]) => { const has = (p.props || []).some((x) => x.key === k); const fixedSet = FIXED[k] && p[FIXED[k]]; const dis = !loc && has; return '<button data-fpp="add:' + k + '"' + (dis ? ' disabled' : '') + '>' + esc(n) + (loc && (has || fixedSet) ? ' <em>+ language</em>' : '') + '</button>'; }).join('') + '</div>' : '') + '</div>';
-  return '<div class="fiSec"><h3>Other Names and Translations</h3>' + head + '</div>' +
-    (R.length ? '<div class="fiTable props"><div class="fiTh"><span>Property</span><span>Language</span><span>Value</span><span></span></div>' +
+}
+function sect(p) {
+  const R = rows(p); if (!R.length) return ''; const langSel = (pi, vi, cur) => '<select data-fpp-lang="' + pi + ':' + vi + '">' + [['dflt', 'Default']].concat(LANGS).map(([t, n]) => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  return '<div class="fiSec"><h3>Other Names and Translations</h3></div>' +    (R.length ? '<div class="fiTable props"><div class="fiTh"><span>Property</span><span>Language</span><span>Value</span><span></span></div>' +
       R.map(([pi, vi, k, lang, v]) => '<div class="fiTr"><span class="pill" title="' + esc(k) + '">' + esc(label(k)) + '</span>' + (vi < 0 ? '<span class="ppNo">–</span>' : langSel(pi, vi, lang)) +
         '<input data-fpp-val="' + pi + ':' + vi + '" value="' + esc(v) + '" spellcheck="false"><button class="pbtn" data-fpp="del:' + pi + ':' + vi + '" title="Remove">−</button></div>').join('') + '</div>'
-      : '<div class="hint">Translated family names, copyrights and more name-table entries (trademark, description, sample text …). The fields above are the default language.</div>');
+      : '<div class="hint">Use + next to General for more fields: designer, copyright, translated names, trademark, description, sample text …</div>');
 }
 let rerender = () => {};
 function onClick(e) {
   const b = e.target.closest('[data-fpp]'); if (!b || !app.font) return; e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.fpp.split(':');
   if (a === 'menu') { menu = !menu; rerender(); return; }
-  menu = false; p.props = p.props || [];
+  menu = false; if (a === 'gen') { if (FI) FI.fiHooks.gShown.add(k); rerender(); setTimeout(() => { const i = document.querySelector('[data-k="' + k + '"]'); if (i) i.focus(); }, 0); return; } p.props = p.props || [];
   if (a === 'add') {
     let x = p.props.find((q) => q.key === k);
     if (single(k)) { if (!x) p.props.push({ key: k, value: '' }); }
@@ -64,6 +71,6 @@ function onInput(e) {
   changed('font');
 }
 export function initFontProps() {
-  import('./fontinfo.js').then((F) => { (F.fiHooks.fontSects = F.fiHooks.fontSects || []).push(sect); rerender = F.fiRender; });
+  import('./fontinfo.js').then((F) => { FI = F; (F.fiHooks.fontSects = F.fiHooks.fontSects || []).push(sect); F.fiHooks.generalBtn = generalBtn; rerender = F.fiRender; });
   document.addEventListener('click', onClick, true); document.addEventListener('input', onInput, true); document.addEventListener('change', onInput, true);
 }

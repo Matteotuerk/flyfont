@@ -6,6 +6,8 @@ import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
 import { tracePath } from './geom.js';
+import { guideShown } from './guidescope.js';
+import { predicateError } from '../engine/predicate.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const UI = '11px system-ui, "Segoe UI", sans-serif';
@@ -25,14 +27,14 @@ let drag = null;
 
 // ---------- background image ----------
 const imgCache = new Map();
-export function imageEl(im) {
+function imageEl(im) {
   const src = im.data || ''; if (!src) return null; let e = imgCache.get(src);
   if (!e) { e = new Image(); e.onload = () => changed('view'); e.src = src; imgCache.set(src, e); }
   return e.complete && e.naturalWidth ? e : null;
 }
 /* Zuschnitt wie Glyphs: crop = "{{x, y}, {w, h}}" in Bildpixeln, Ursprung unten links */
 export function cropOf(im) { if (!im || im.crop == null) return null; const n = String(im.crop).match(/-?\d+(\.\d+)?/g); if (!n || n.length < 4) return null; const r = n.slice(0, 4).map(Number); return r[2] > 0 && r[3] > 0 ? r : null; }
-export function imageCorners(im, el) { // glyph coordinates of the 4 corners (of the crop, if any)
+function imageCorners(im, el) { // glyph coordinates of the 4 corners (of the crop, if any)
   const w = el ? el.naturalWidth : 100, h = el ? el.naturalHeight : 100; const a = (im.angle || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const P = (u, v) => [im.x + c * u * im.sx - s * v * im.sy, im.y + s * u * im.sx + c * v * im.sy];
   const cr = el && cropOf(im); if (cr) { const x0 = Math.max(0, cr[0]), y0 = Math.max(0, cr[1]), x1 = Math.min(w, cr[0] + cr[2]), y1 = Math.min(h, cr[1] + cr[3]); return [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)]; }
@@ -114,6 +116,7 @@ function annoHit(L, p, s) { const tol = 8 / s; const as = L.annotations || [];
 evHooks.activeOver.push((ctx, it, T, L) => {
   // global guides (per master), red like Glyphs
   if (app.settings.showGuides !== false) (((app.font.project.masterGuides || {})[app.master]) || []).forEach((gd, k) => {
+    if (!guideShown(gd)) return; /* Bereich der globalen Hilfslinie (Info for Selection) */
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)]; const A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
     const on = sel.kind === 'mg' && sel.k === k, hot = (evApi.uiState().drag || {}).gSnap === 'm' + k; ctx.strokeStyle = on || hot ? '#2f6fdf' : COL.guideG; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
     ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.stroke();
@@ -141,12 +144,16 @@ async function editAnnoText(k) {
   const r = await dialog('Annotation', '<input type="text" id="anTxt" value="' + esc(an.text || '') + '" spellcheck="true" placeholder="Note">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const v = document.getElementById('anTxt').value; editLayer('Edit Annotation', (L2) => { L2.annotations[k].text = v; });
 }
+/* Bedien-Abgleich P-K01: die Anmerkungs-Palette sitzt dort, wo sonst das Info-Feld steht (unter der aktiven Glyphe) */
+function syncAnnoBar(bar) { const ib = document.getElementById('infoBox'); if (!bar || bar.hidden || !ib || !ib.style.top || ib.parentElement !== bar.parentElement) return; bar.style.left = ib.style.left; bar.style.top = ib.style.top; bar.classList.add('atInfo'); }
+evHooks.top.push(() => { const bar = document.getElementById('annoBar'); if (bar && !bar.hidden) requestAnimationFrame(() => syncAnnoBar(bar)); });
 function annoBar() {
   let bar = document.getElementById('annoBar'); const show = isEdit() && app.tool === 'annotate';
   if (!bar) { const wrap = evApi.canvas() && evApi.canvas().parentElement; if (!wrap || !show) return; bar = document.createElement('div'); bar.id = 'annoBar'; bar.className = 'annoBar'; wrap.appendChild(bar);
     bar.onclick = (e) => { const b = e.target.closest('[data-anno]'); if (!b) return; app.settings.annoType = b.dataset.anno; annoBar(); }; }
   bar.hidden = !show; { const ib = document.getElementById('infoBox'); if (ib) ib.classList.toggle('annoHide', show); } if (!show) return; const cur = app.settings.annoType || 'text';
   /* Handbuch: mit dem Annotation-Werkzeug wird das Info-Feld zur kleinen Anmerkungs-Palette; erstes Symbol = Auswahl */
+  syncAnnoBar(bar);
   bar.innerHTML = ANNO.map(([id, lbl, sym]) => '<button data-anno="' + id + '" class="' + (id === cur ? 'on' : '') + '" title="' + lbl + (id === 'select' ? ' (click, Shift-click; Ctrl+A selects all)' : ' annotation') + '">' + sym + '</button>').join('');
 }
 
@@ -256,7 +263,7 @@ function onDown(e) {
   if (app.tool !== 'select') { clearSel(); return; }
   const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
   const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
-  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideDist(g, p) < tol) : -1;
+  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && guideDist(g, p) < tol) : -1;
   if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
   const im = L.image; const el = im && imageEl(im);
   if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, el))) {
@@ -301,12 +308,13 @@ function onDbl(e) {
 async function editGlobalGuide(k) {
   const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g) return;
   const n = (id, lbl, v) => '<label>' + lbl + '</label><input type="number" id="' + id + '" value="' + fmt(v) + '">';
-  const r = await dialog('Global Guide', '<div class="ocGrid">' + n('ggX', 'X', g.x) + n('ggY', 'Y', g.y) + n('ggA', 'Angle °', g.angle || 0) + '<label>Name</label><input type="text" id="ggN" value="' + esc(g.name || '') + '"></div><label class="chk"><input type="checkbox" id="ggL"' + (g.locked ? ' checked' : '') + '> Locked</label><div class="hint">Global guides show in every glyph of this master.</div>',
+  const r = await dialog('Global Guide', '<div class="ocGrid">' + n('ggX', 'X', g.x) + n('ggY', 'Y', g.y) + n('ggA', 'Angle °', g.angle || 0) + '<label>Name</label><input type="text" id="ggN" value="' + esc(g.name || '') + '"><label>Glyphs</label><input type="text" id="ggF" spellcheck="false" placeholder="all glyphs" title="Show this guide only in glyphs that match, like a Smart Filter, e.g. case == &quot;upper&quot; or name BEGINSWITH &quot;a&quot;" value="' + esc(g.filter || '') + '"></div><label class="chk"><input type="checkbox" id="ggL"' + (g.locked ? ' checked' : '') + '> Locked</label><div class="hint">Global guides show in every glyph of this master, or only in the glyphs that match the rule.</div>',
     [{ label: 'Make Local', value: 'local' }, { label: 'Delete', value: 'del' }, { label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r === 'del') { editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1)); clearSel(); return; }
   if (r === 'local') { toLocal(k); return; }
   if (r !== 'ok') return; const v = (id) => document.getElementById(id).value;
-  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; });
+  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
+  { const fl = v('ggF').trim(); if (fl && predicateError(fl)) toast('Glyph rule not understood: ' + predicateError(fl), 'warn'); }
 }
 function toLocal(k) {
   const name = activeGlyphName(); const g = ((app.font.project.masterGuides || {})[app.master] || [])[k]; if (!g || !name) return;
@@ -400,7 +408,7 @@ export function initEditExtras() {
   cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
   initInfoLocks(); annoBar();
 }
-export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo };
+export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo, imageEl, imageCorners };
 
 // ---------- Messhilfslinien (wie Glyphs „Measurement Guide“): Abstände zwischen allen Schnittpunkten entlang der Hilfslinie ----------
 function guideCrossings(paths, gd) {
@@ -418,6 +426,6 @@ export function drawMeasureGuide(ctx, gd, paths, T) {
 evHooks.activeOver.push((ctx, it, T, L) => {
   if (app.settings.showGuides === false || !L) return; const paths = app.font.flatPaths(it.name, app.master);
   for (const gd of (L.guides || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
-  for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure) drawMeasureGuide(ctx, gd, paths, T);
+  for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure && guideShown(gd)) drawMeasureGuide(ctx, gd, paths, T);
 });
 if (typeof window !== 'undefined') window.__ffMeasure = { crossings, splitOverlap };

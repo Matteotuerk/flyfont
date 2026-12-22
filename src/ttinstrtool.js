@@ -175,10 +175,11 @@ function onKey(e) {
 export function initTTTool() {
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
-  /* Glyphs 4: Taste I = TrueType Instructor; HOI-Werkzeug hat dieselbe Taste → nochmal I wechselt zwischen beiden (wie Werkzeuggruppen) */
-  window.addEventListener('keydown', (e) => { if (e.key !== 'i' && e.key !== 'I') return; if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return; const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
-    if (app.tool === 'text' || document.querySelector('.dlg, .modal') || !(curTab() && curTab().type === 'edit')) return; const ids = cmdById.get('tool_hoi') ? ['ttinstr', 'hoi'] : ['ttinstr'];
-    const next = ids[(ids.indexOf(app.tool) + 1) % ids.length]; e.preventDefault(); e.stopImmediatePropagation(); runCmd('tool_' + next); }, true);
+  /* Glyphs 4: TrueType Instructor und HOI teilen sich Taste I und einen Knopf; I wählt das sichtbare, Umschalt+I wechselt (wie Knife/Erase) */
+  window.addEventListener('keydown', (e) => { if (e.key !== 'i' && e.key !== 'I') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
+    if (app.tool === 'text' || document.querySelector('.dlg, .modal') || !(curTab() && curTab().type === 'edit')) return; const hasHoi = !!cmdById.get('tool_hoi');
+    let k = app.settings.iKind === 'hoi' && hasHoi ? 'hoi' : 'ttinstr'; if (e.shiftKey && hasHoi) { k = app.tool === 'hoi' || (app.tool !== 'ttinstr' && k === 'hoi') ? 'ttinstr' : 'hoi'; app.settings.iKind = k; }
+    e.preventDefault(); e.stopImmediatePropagation(); runCmd('tool_' + k); }, true);
   const T = () => ttToolOn() && !!activeGlyphName();
   cmd('ttAutohintGlyphs', 'Path', 'TrueType Autohint Selected Glyphs', '', autohintMany, { enabled: () => targets().length > 0, syn: 'truetype autohint several glyphs instructor alle' });
   cmd('ttAutohint', 'Path', 'TrueType Autohint (Snap + Stem)', '', autohint, { enabled: T, hideDisabled: true, syn: 'truetype instructor autohint' });

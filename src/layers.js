@@ -24,7 +24,7 @@ export const axShort = (tag) => { const t = String(tag || '').trim(); return AX_
 export function layerLabel(g, k) {
   if (isMasterKey(k)) return k; const L = g.layers[k]; const m = (L && L.meta) || {};
   if (m.kind === 'brace') { const b = GW.braceLocs(k) || []; return '{' + b.map(fmtN).join(', ') + '}'; }
-  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length >= 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; { const c = axShort((axesOf()[0] || {}).tag || 'wght'); return '[' + (i.min !== -Infinity ? fmtN(i.min) + '‹' : '') + c + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; } /* E47: Kürzel auch bei einer Achse */ return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
+  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length >= 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; { const ax = axesOf(); const c = ax.length ? axShort(ax[0].tag) : ''; /* alte Form [300] gilt für die erste Achse */ if (c) return '[' + (i.min !== -Infinity ? fmtN(i.min) + '‹' : '') + c + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; } /* Kürzel wie [300‹wg] (Handbuch) */ return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
   if (m.kind === 'smart') { const i = GW.smartPoleInfo(k); return i ? Object.keys(i.poles).map((a) => a + ' ' + (i.poles[a] === 'top' ? 'max' : 'min')).join(', ') : k; }
   return m.name || 'Backup';
 }
@@ -172,6 +172,18 @@ export async function addAlternateLayer(range) {
   change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
   selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added. Draw the other shape here; it must stay compatible with the other alternate layers.', 'ok', 5000);
 }
+/* Glyphs: auch eine Master-Ebene kann Alternate sein (Kontextmenü › Alternate). Für den Export ist es gleich, ob der Master oder eine
+   andere Ebene die Wechselform trägt: der Master behält die Grundform, seine bisherige Zeichnung wird die Wechsel-Ebene mit dem Bereich;
+   gibt es schon eine „[]“-Ebene (Grundform), wird diese zur Master-Zeichnung. */
+export async function masterAsAlternate(m) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); selectLayer(m); const before = new Set(Object.keys(g.layers));
+  await addAlternateLayer(); const g2 = app.font.glyph(name); const nk = Object.keys(g2.layers).find((k) => !before.has(k)); if (!nk) return;
+  const empty = Object.keys(g2.layers).find((k) => k !== nk && g2.layers[k].meta && g2.layers[k].meta.kind === 'bracket' && g2.layers[k].meta.master === m && /\[\s*\]$/.test(k));
+  if (empty) { change('Master as Alternate', name, (gg) => { const E = clone(gg.layers[empty]); delete E.meta; E.anchors = E.anchors || []; gg.layers[m] = Object.assign(gg.layers[m], { paths: E.paths, components: E.components, anchors: E.anchors, width: E.width }); delete gg.layers[empty]; });
+    toast('“' + m + '” is now the alternate ' + layerLabel(g2, nk) + '; the “[]” drawing became the normal master drawing.', 'ok', 5000); }
+  else toast('The drawing of “' + m + '” is now the alternate ' + layerLabel(g2, nk) + '. Draw the normal shape on the master layer.', 'ok', 5000);
+  selectLayer(nk);
+}
 export function reinterpolateLayer(key) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); key = key || activeKey();
   if (isMasterKey(key)) { toast('Re-Interpolate works on intermediate, alternate and backup layers, not on masters.', 'info', 4000); return; }
@@ -192,14 +204,26 @@ export function deleteLayer(key) {
   app.master = m; changed('master'); toast('Layer ' + lbl + ' deleted.', 'ok');
 }
 // Umbenennen: bei Zwischen-/Wechsel-Ebenen ändert der Name den Ort (wie Glyphs), Sicherungen bekommen einen neuen Namen
-export async function renameLayer(key) {
+/* Glyphs: Doppelklick auf eine Sicherungs-Ebene = Name direkt in der Zeile ändern (Enter übernimmt, Esc bricht ab) */
+let edBusyHooked = false;
+function inlineRename(row, key) {
+  if (!edBusyHooked) { edBusyHooked = true; const prev = hooks.sidebarBusy; hooks.sidebarBusy = () => { const a = document.activeElement; return !!(a && a.classList && a.classList.contains('lyNameEd')) || (prev ? prev() : false); }; }
+  const nEl = row.querySelector('.lyN'); if (!nEl || row.querySelector('.lyNameEd')) return; const g = app.font.glyph(activeGlyphName()); const L = g && g.layers[key]; if (!L) return;
+  const inp = document.createElement('input'); inp.className = 'lyNameEd'; inp.value = L.meta.name || ''; inp.spellcheck = false; nEl.replaceWith(inp); inp.focus(); inp.select(); let done = false;
+  const fin = (ok) => { if (done) return; done = true; const v = inp.value; if (ok && v.trim() && v.trim() !== (L.meta.name || '')) renameLayer(key, v); else changed('layers'); };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.preventDefault(); fin(false); } });
+  inp.addEventListener('blur', () => fin(true)); inp.addEventListener('click', (e) => e.stopPropagation()); inp.addEventListener('mousedown', (e) => e.stopPropagation());
+}
+export async function renameLayer(key, preset) {
   const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
   const kind = L.meta.kind;
   if (kind === 'brace') { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
   if (kind === 'bracket') { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
     const r = await dialog('Alternate Layer Range', body, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; return rekey(name, key, bracketKey(L.meta.master, document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim())); }
-  const r = await dialog('Rename Layer', '<label class="dlgRow"><span>Name</span><input id="lyName" value="' + esc(L.meta.name || '') + '"></label>', [{ label: 'Cancel', value: null }, { label: 'Rename', primary: true, value: 'ok' }]); if (r !== 'ok') return;
-  const nn = document.getElementById('lyName').value.trim(); if (!nn) return;
+  let nn = preset;
+  if (nn == null) { const r = await dialog('Rename Layer', '<label class="dlgRow"><span>Name</span><input id="lyName" value="' + esc(L.meta.name || '') + '"></label>', [{ label: 'Cancel', value: null }, { label: 'Rename', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+    nn = document.getElementById('lyName').value; }
+  nn = String(nn).trim(); if (!nn) return;
   // Glyphs-Schreibweise im Namen wandelt die Art: „{500}“ → Zwischen-Ebene, „[600]“ → Wechsel-Ebene
   if (GW.braceLocs(nn)) return convertLayer(key, 'brace', GW.braceLocs(nn));
   const bm = /^(?:.*?\s)?\[\s*(-?[\d.]*)\s*(?:[‹<-]\s*(-?[\d.]*))?\s*\]$/.exec(nn); if (bm) return convertLayer(key, 'bracket', [bm[1] || '', bm[2] || '']);
@@ -302,7 +326,7 @@ function initLayerGrip(sb) {
   sb.addEventListener('pointerdown', (e) => {
     const gp = e.target.closest('[data-lygrip]'); if (!gp) return; const list = sb.querySelector('.lyList'); if (!list) return;
     e.preventDefault(); e.stopPropagation(); const y0 = e.clientY; const h0 = list.getBoundingClientRect().height;
-    const mv = (ev) => { const h = Math.max(40, Math.min(900, h0 + ev.clientY - y0)); app.settings.lyH = h; list.style.maxHeight = h + 'px'; list.style.overflowY = 'auto'; };
+    const mv = (ev) => { const h = Math.max(40, Math.min(900, h0 + ev.clientY - y0)); app.settings.lyH = h; list.style.maxHeight = 'none'; list.style.height = h + 'px'; list.style.overflowY = 'auto'; };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); saveSettings(); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   }, true);
@@ -310,7 +334,7 @@ function initLayerGrip(sb) {
 }
 export function layersPaletteHTML(g) {
   if (!g) return '<div class="lyEmpty">Select a glyph.</div>';
-  const ak = activeKey(); const S = app.settings || {}; const lh = +S.lyH > 0 ? ' style="max-height:' + Math.round(+S.lyH) + 'px;overflow-y:auto"' : '';
+  const ak = activeKey(); const S = app.settings || {}; const lh = +S.lyH > 0 ? ' style="height:' + Math.round(+S.lyH) + 'px;max-height:none;overflow-y:auto"' : ''; /* auch größer ziehbar */
   let h = '<div class="lyList" role="listbox"' + lh + '>';
   const akM = isMasterKey(ak) ? ak : (g.layers[ak] && g.layers[ak].meta && g.layers[ak].meta.master) || app.master;
   app.font.masters.forEach((m, i) => {
@@ -324,7 +348,7 @@ export function layersPaletteHTML(g) {
     }
     if (hooks.layerRows) h += hooks.layerRows(g, m); /* Farbebenen (colorui.js) eingerückt unter dem Master, wie Glyphs */
   });
-  h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button><span class="lyFill"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button></div><div class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></div>';
+  h += '</div><div class="prow lyBtns"><button class="pbtn" data-lyact="add" title="Add a copy of the active layer (backup)">+</button><button class="pbtn" data-lyact="del" title="Delete the selected layer"' + (isMasterKey(ak) ? ' disabled' : '') + '>−</button><span class="lyGrip" data-lygrip title="Drag to change the height of the layer list"></span><button class="pbtn lyFilt' + (S.lyOnlyCur || S.lyHideBackup ? ' on' : '') + '" data-lyact="filter" title="Filter the layer list">' + FUNNEL + '</button><button class="pbtn" data-lyact="menu" title="More: intermediate and alternate layers, re-interpolate …">⋯</button></div>'; /* Glyphs 4: Griff mittig, Filter links vom Aktionsmenü ganz rechts */
   return h;
 }
 /* Ebenenfarbe (Set Layer Color): farbiger Streifen links in der Zeile */
@@ -342,7 +366,7 @@ function layerMenu(key, x, y) {
     { label: 'Duplicate', run: () => duplicateLayer(key) },
     '-',
     { label: 'Intermediate', checked: kind === 'brace', disabled: m || kind === 'brace' || kind === 'smart', run: () => convertLayer(key, 'brace') },
-    { label: 'Alternate', checked: kind === 'bracket', disabled: m || kind === 'bracket' || kind === 'smart', run: () => convertLayer(key, 'bracket') },
+    { label: 'Alternate', checked: kind === 'bracket', disabled: kind === 'bracket' || kind === 'smart', run: () => (m ? masterAsAlternate(key) : convertLayer(key, 'bracket')) },
     { label: 'Backup', checked: kind === 'backup', disabled: m || kind === 'backup' || kind === 'smart', run: () => convertLayer(key, 'backup') },
     '-',
     { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },
@@ -360,7 +384,12 @@ export function initLayers() {
     const r = e.target.closest('[data-lkey]'); if (r) { e.stopPropagation(); clickLayer(r.dataset.lkey, e); }
   }, true);
   initLayerDrag(sb); initLayerGrip(sb);
-  sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { e.stopPropagation(); renameLayer(r.dataset.lkey); } }, true);
+  /* Doppelklick robust erkennen: der erste Klick zeichnet die Liste neu, der Browser meldet dann oft kein dblclick */
+  { let last = { k: null, t: 0 }; sb.addEventListener('pointerup', (e) => { const r = e.target.closest('[data-lkey]'); if (!r || e.button !== 0 || e.target.closest('.lyEye, .lyNameEd')) return; const now = performance.now(); const k = r.dataset.lkey;
+      if (last.k === k && now - last.t < 450) { last = { k: null, t: 0 }; setTimeout(() => { const row = sb.querySelector('[data-lkey="' + CSS.escape(k) + '"]'); if (row) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }, 0); } else last = { k, t: now }; }, true); }
+  let dblGuard = 0;
+  sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { if (performance.now() - dblGuard < 300) return; dblGuard = performance.now(); e.stopPropagation(); const k = r.dataset.lkey; const g = app.font.glyph(activeGlyphName()); const kind = g && g.layers[k] && g.layers[k].meta.kind;
+    if (kind === 'backup') { inlineRename(r, k); return; } renameLayer(k); } }, true);
   sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
   // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
   onChange((what) => {

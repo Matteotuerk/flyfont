@@ -79,7 +79,13 @@ export function enhanceFeaEditor(ta, ctx) {
   }, true);
   ta.addEventListener('blur', () => setTimeout(acHide, 150)); ta.addEventListener('click', acHide);
   /* Alt-Klick auf ein Token: Wert bzw. passende Glyphen zeigen (wie Option-Klick in Glyphs) */
-  ta.addEventListener('click', (e) => { if (!e.altKey) return; const t = tokenAt(ta.value, ta.selectionStart); if (!t) return; e.preventDefault(); showToken(t.text, e.clientX, e.clientY); });
+  ta.addEventListener('click', (e) => { if (!e.altKey) return; const t = tokenAt(ta.value, ta.selectionStart); if (t) { e.preventDefault(); showToken(t.text, e.clientX, e.clientY); return; }
+    /* Alt-Klick auf Glyphen- oder Klassennamen: Vorschau der Glyphe(n) */
+    const v = ta.value, i = ta.selectionStart; let a = i, z = i; while (a > 0 && /[\w.\-@]/.test(v[a - 1])) a--; while (z < v.length && /[\w.\-]/.test(v[z])) z++; const w = v.slice(a, z); if (!w) return;
+    let names = null; if (w.startsWith('@')) { const m = new RegExp('(^|\\n)\\s*' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*=\\s*\\[([^\\]]*)\\]').exec(v); names = m ? m[2].split(/\s+/).filter(Boolean).flatMap((n) => (n.startsWith('@') ? [] : [n])) : null; } else if (app.font.glyph(w)) names = [w];
+    if (names) { e.preventDefault(); showGlyphs(w, names, e.clientX, e.clientY); } });
+  /* Strg+F: Suchleiste über dem Code */
+  ta.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); openFind(ta); } });
   pop.addEventListener('mousedown', (e) => { const d = e.target.closest('[data-ac]'); if (d) { e.preventDefault(); acTake(+d.dataset.ac); } });
   // ---- Bausteine ----
   const acts = wrap.parentNode.parentNode && wrap.parentNode.parentNode.querySelector('.fiActs');
@@ -127,4 +133,31 @@ export function showToken(text, x, y) {
   m.innerHTML = '<div class="feaHead">' + esc(text) + '</div>' + body; document.body.appendChild(m);
   setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
   return m;
+}
+
+/* Vorschau von Glyphen (Alt-Klick auf Namen/Klassen) */
+export async function showGlyphs(title, names, x, y) {
+  let m = document.getElementById('feaTokPop'); if (m) m.remove(); m = document.createElement('div'); m.id = 'feaTokPop'; m.className = 'feaPop'; m.style.left = x + 8 + 'px'; m.style.top = y + 12 + 'px';
+  const ok = names.filter((n) => app.font.glyph(n)); const miss = names.filter((n) => !app.font.glyph(n));
+  m.innerHTML = '<div class="feaHead">' + esc(title) + '</div><div class="hint">' + ok.length + ' glyph' + (ok.length === 1 ? '' : 's') + (miss.length ? ', missing: ' + esc(miss.slice(0, 6).join(' ')) : '') + '</div><canvas class="feaGlyphCv" width="10" height="10"></canvas>';
+  document.body.appendChild(m);
+  const { glyphAt } = await import('./vfpreview.js'); const { masterLocs } = await import('./layers.js'); const { tracePath } = await import('./geom.js');
+  const cv = m.querySelector('canvas'); const upm = +app.font.project.unitsPerEm || 1000; const H = 64, sc = (H * 0.7) / upm, base = H * 0.8; const mo = app.font.project.masters.find((q) => q.name === app.master) || app.font.project.masters[0];
+  const gl = ok.slice(0, 40).map((n) => glyphAt(n, masterLocs(mo))).filter(Boolean); const W = Math.min(420, Math.max(60, gl.reduce((s2, g) => s2 + (g.width || upm * 0.5) * sc + 6, 8)));
+  const dpr = window.devicePixelRatio || 1; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#1d2a44';
+  let px = 4; const path = new Path2D(); for (const g of gl) { const ox = px; for (const P2 of g.paths) tracePath(path, P2, (q) => [ox + q[0] * sc, base - q[1] * sc]); px += (g.width || upm * 0.5) * sc + 6; if (px > W) break; } ctx.fill(path, 'nonzero');
+  setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+  return m;
+}
+/* Suchleiste im Feature-Code */
+function openFind(ta) {
+  const wrap = ta.parentNode; let bar = wrap.parentNode.querySelector('.feaFind');
+  if (!bar) { bar = document.createElement('div'); bar.className = 'feaFind'; bar.innerHTML = '<input class="feaFindQ" placeholder="Find in code" spellcheck="false"><span class="feaFindN muted"></span><button class="pbtn" data-ff="-1" title="Previous (Shift+Enter)">‹</button><button class="pbtn" data-ff="1" title="Next (Enter)">›</button><button class="pbtn" data-ff="x" title="Close (Esc)">×</button>'; wrap.parentNode.insertBefore(bar, wrap); }
+  const q = bar.querySelector('.feaFindQ'); const n = bar.querySelector('.feaFindN'); if (ta.selectionEnd > ta.selectionStart && ta.selectionEnd - ta.selectionStart < 60) q.value = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+  const hits = () => { const s = q.value; if (!s) return []; const out = []; const low = ta.value.toLowerCase(), ls = s.toLowerCase(); let i = low.indexOf(ls); while (i >= 0) { out.push(i); i = low.indexOf(ls, i + 1); } return out; };
+  const go = (d) => { const h = hits(); n.textContent = h.length ? '' : q.value ? 'not found' : ''; if (!h.length) return; const cur = ta.selectionStart; let k = d > 0 ? h.findIndex((x) => x > cur) : h.map((x, j) => [x, j]).filter(([x]) => x < cur).map(([, j]) => j).pop(); if (k == null || k < 0) k = d > 0 ? 0 : h.length - 1; ta.focus(); ta.setSelectionRange(h[k], h[k] + q.value.length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; const ln = (ta.value.slice(0, h[k]).match(/\n/g) || []).length; ta.scrollTop = Math.max(0, (ln - 4) * lh); n.textContent = (k + 1) + ' of ' + h.length; q.focus(); };
+  q.oninput = () => { const h = hits(); n.textContent = q.value ? (h.length ? h.length + ' found' : 'not found') : ''; };
+  q.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') { e.preventDefault(); bar.remove(); ta.focus(); } };
+  bar.onclick = (e) => { const b = e.target.closest('[data-ff]'); if (!b) return; if (b.dataset.ff === 'x') { bar.remove(); ta.focus(); } else go(+b.dataset.ff); };
+  q.focus(); q.select(); q.oninput();
 }

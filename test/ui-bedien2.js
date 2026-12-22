@@ -57,6 +57,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Font Info: Symbolwahl
   await p.keyboard.down('Control'); await p.keyboard.press('i'); await p.keyboard.up('Control'); await sleep(150); await p.click('[data-page="masters"]'); await sleep(100);
   ok(await p.evaluate(() => !!document.querySelector('.fiMIcon svg')), 'Font Info › Masters: Symbol links vom Namen');
+  ok(await p.evaluate(() => document.querySelectorAll('.fiSideList [data-sel-m] .fiLIcon svg').length === 3), 'Masterliste links mit Symbol je Master');
+  await p.focus('.fiSideList [data-sel-m="0"]'); await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await sleep(120);
+  ok(await p.evaluate(() => document.querySelectorAll('.fiSideList [data-sel-m].on').length === 3), 'Strg+A in der Masterliste wählt alle');
+  await p.click('.fiSideList [data-sel-m="0"]'); await sleep(100);
   await p.click('.fiMIcon'); await sleep(100); ok(await p.evaluate(() => document.querySelectorAll('.mIconPop [data-icn]').length === 25), 'Auswahl mit 25 n-Symbolen');
   await p.click('.mIconPop [data-icn="Bold_Condensed"]'); await sleep(150);
   const it = await p.evaluate(() => window.__ff.glyphsText()); ok(/iconName = Bold_Condensed;/.test(it), '.glyphs: iconName = Bold_Condensed geschrieben');

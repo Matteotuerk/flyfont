@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => !!window.__ff.app.settings.preview), 'Preview Panel an');
   const a = await colored('#previewCanvas'); chk(a > 200, 'Preview Panel farbig (' + a + ' farbige px)');
   await p.evaluate(() => { window.__ff.runCmd('textPreview'); const s = window.__ff.app.settings.textPreview; s.text = 'AAA'; s.invert = false; s.vertical = false; s.master = ''; window.__ff.changed('settings'); }); await sleep(300);
-  const t = await colored('#tpCanvas'); chk(t > 200, 'Text Preview farbig (' + t + ' farbige px)');
+  const { inkOf } = require('./_inkB.js'); await sleep(900); const t = (await inkOf(p, '#textPreviewWin .tpBody')).col; /* Textfeld in der eigenen Schrift (COLR) */ chk(t > 200, 'Text Preview farbig (' + t + ' farbige px)');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

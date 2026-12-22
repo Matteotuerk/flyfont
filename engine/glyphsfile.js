@@ -396,6 +396,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   masters.forEach((m, mi) => {
     const tab = {};
     for (const k of project.kerning || []) {
+      if (k.rtl) continue; /* Rechts-nach-links-Paare: eigene Tabelle kerningRTL (unten) */
       const L = String(k.left).trim(), R = String(k.right).trim();
       if (!L || !R) continue;
       let v = k.mv && k.mv[m.name] !== undefined && k.mv[m.name] !== '' ? +k.mv[m.name] : +k.value;
@@ -406,6 +407,13 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (Object.keys(tab).length) kern[masterId(mi)] = tab;
   });
   if (Object.keys(kern).length) doc.kerningLTR = kern;
+  /* Rechts-nach-links-Kerning wie Glyphs 3: erste (logische) Glyphe mit @MMK_R_ (ihre linke Gruppe), zweite mit @MMK_L_ (ihre rechte Gruppe) */
+  { const kr = {}; masters.forEach((m, mi) => { const tab = {};
+      for (const k of project.kerning || []) { if (!k.rtl) continue; const L = String(k.left).trim(), R = String(k.right).trim(); if (!L || !R) continue;
+        const v = k.mv && k.mv[m.name] !== undefined && k.mv[m.name] !== '' ? +k.mv[m.name] : +k.value; if (isNaN(v)) continue;
+        const lk = L[0] === '@' ? '@MMK_R_' + L.slice(1) : L, rk = R[0] === '@' ? '@MMK_L_' + R.slice(1) : R; (tab[lk] = tab[lk] || {})[rk] = v; }
+      if (Object.keys(tab).length) kr[masterId(mi)] = tab; });
+    if (Object.keys(kr).length) doc.kerningRTL = kr; }
 
   // Feature-Code aufteilen: Klassen, Präfix, Features
   const fea = splitFea(project.features || '');
@@ -974,7 +982,12 @@ export function parseGlyphsFile(text, opts = {}) {
     if (masters.length < 2) delete p.mv; else for (const m of masters) if (p.mv[m.name] === undefined) p.mv[m.name] = 0;
     project.kerning.push(p);
   }
-  if (d.kerningRTL && Object.keys(d.kerningRTL).length) warnings.push('Rechts-nach-links-Kerning wird nicht übernommen.');
+  { const kr = d.kerningRTL || {}; const rp = {}; /* Rechts-nach-links-Kerning: logische Reihenfolge, Gruppen @MMK_R_ (erste) / @MMK_L_ (zweite) */
+    masters.forEach((m) => { const tab = kr[m.id] || {}; for (const L in tab) for (const R in tab[L]) { const l = L.replace(/^@MMK_[LR]_/, '@'), r = R.replace(/^@MMK_[LR]_/, '@'); const key = l + '|' + r;
+      (rp[key] = rp[key] || { left: l, right: r, rtl: true, mv: {} }).mv[m.name] = +tab[L][R]; } });
+    for (const k in rp) for (const m in linkOf) { const p = rp[k]; if (p.mv[linkOf[m]] !== undefined) p.mv[m] = p.mv[linkOf[m]]; else delete p.mv[m]; }
+    for (const k in rp) { const p = rp[k]; const vals = masters.map((m) => p.mv[m.name]); p.value = vals.find((v) => v !== undefined) || 0;
+      if (masters.length < 2) delete p.mv; else for (const m of masters) if (p.mv[m.name] === undefined) p.mv[m.name] = 0; project.kerning.push(p); } }
 
   // Feature-Code
   const parts = [];

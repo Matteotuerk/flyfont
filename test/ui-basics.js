@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => { const t = window.__ff.glyphsText(); return t.indexOf('glyphname = A;') < t.indexOf('glyphname = C;'); }), 'Reihenfolge wird gespeichert');
   await p.click('[data-fl="grid"]'); await sleep(100); ok(await F(() => document.querySelector('#fontList').hidden && !document.querySelector('#fontGrid').hidden), 'Zurück zur Rasteransicht');
   // Eigene Filter
-  await p.click('#cfAddBtn'); await sleep(100); ok(await F(() => document.querySelectorAll('#cfMenu [data-cfm]').length === 4), 'Seitenleisten-Menü mit 4 Einträgen'); await p.click('[data-cfm="smart"]'); await sleep(100);
+  await p.click('#cfAddBtn'); await sleep(100); ok(await F(() => document.querySelectorAll('#cfMenu [data-cfm]').length === 5), 'Seitenleisten-Menü mit 5 Einträgen'); await p.click('[data-cfm="smart"]'); await sleep(100);
   await F(() => { const n = document.querySelector('#cfName'); n.value = 'Ends with .sc'; n.dispatchEvent(new Event('input', { bubbles: true })); });
   await F(() => window.__ff.addGlyphsFrom('a.sc b.sc')); await F(() => { document.querySelector('[data-r="v"]').dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(60);
   ok(await F(() => /2 glyph/.test(document.querySelector('#cfCount').textContent)), 'Filter-Vorschau zählt 2 Treffer');
@@ -69,7 +69,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => { window.__ff.app.fontSel = new Set(['a', 'e', 'o']); window.__ffx.FL.filterDlg(null, { name: 'Vowels', type: 'list', names: ['a', 'e', 'o'] }); }); await sleep(100); await p.click('#dlgBtns .primary'); await sleep(150);
   ok(await F(() => document.querySelector('#fontCount').textContent.startsWith('3 of')), 'Glyphen-Liste als Filter');
   // Bearbeiten/Löschen per Doppelklick
-  await F(() => { document.querySelector('[data-cat="cf:1"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }); await sleep(100);
+  await F(() => { document.querySelector('[data-cat="cf:1"] .catIc').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })); }); await sleep(100);
   ok(await F(() => document.querySelector('#dlgTitle').textContent === 'Edit Filter'), 'Doppelklick öffnet Edit Filter');
   await F(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Delete').click()); await sleep(120);
   ok(await F(() => (window.__ff.app.settings.customFilters || []).length === 1 && !document.querySelector('[data-cat="cf:1"]')), 'Filter gelöscht');

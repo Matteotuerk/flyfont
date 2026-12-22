@@ -1,6 +1,6 @@
 // Anker wie im Glyphs-4-Handbuch: „Add Anchor“ im Kontextmenü legt „new anchor“ an der Klickstelle an, Name gleich zum Umbenennen markiert;
 // Umbenennen per Doppelklick, Return oder Namensfeld (Info-Feld), direkt auf der Fläche statt im Dialog
-import { app, editLayer, cmdById, curTab, toast, activeLayer, changed } from './app.js';
+import { app, editLayer, cmdById, curTab, toast, activeLayer, changed, hooks } from './app.js';
 import { screenOf, ctxPoint } from './editview.js';
 let fromCtx = false;
 let ed = null;
@@ -23,6 +23,7 @@ export const anchorEditing = () => !!ed;
 export function initAnchorEdit() {
   const pop = document.querySelector('#ctxMenu'); if (pop) pop.addEventListener('click', () => { fromCtx = true; setTimeout(() => { fromCtx = false; }, 60); }, true);
   const c = cmdById.get('addAnchor');
+  if (c) c.label = 'Add Anchor'; /* kein Dialog mehr: Name direkt auf der Fläche */
   if (c) c.run = () => {
     const L = activeLayer(); if (!L) return; const name = curTab().text ? curTab().text[curTab().active] : null;
     let p = fromCtx && ctxPoint(); fromCtx = false;
@@ -39,3 +40,27 @@ export function initAnchorEdit() {
     e.preventDefault(); e.stopImmediatePropagation(); renameAnchorInline(+s.split(':')[1]);
   }, true);
 }
+
+/* Glyphs: Kontext-Anker „*name“ – Feld „Anchor Context“ unten in der Palette (sichtbar mit View › Show Info).
+   Feature-Code, * = diese Glyphe, & = das Zeichen (optional), lookupflag …; davor erlaubt. .glyphs: userData GPOS_Context */
+const escA = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function selAnchorIdx() { const ks = [...app.sel]; if (ks.length !== 1 || ks[0][0] !== 'a') return -1; return +ks[0].split(':')[1]; }
+function contextPalette(pal) {
+  const t = curTab(); if (!t || t.type !== 'edit' || !app.settings.infoBox) return ''; const L = activeLayer(); const k = selAnchorIdx(); const a = L && k >= 0 ? L.anchors[k] : null;
+  if (!a || !String(a.name).startsWith('*')) return '';
+  return pal('anchorctx', 'Anchor Context', '<textarea class="ancCtx" data-ancctx="' + k + '" rows="3" spellcheck="false" placeholder="e.g. reh-ar *" title="Feature code for the context: * = this glyph, & = the mark (optional); lookupflag … ; may come first">' + escA(a.context || '') + '</textarea>');
+}
+export function initAnchorContext() {
+  hooks.palettes.push(contextPalette);
+  const sb = document.getElementById('sidebar'); if (!sb) return;
+  sb.addEventListener('change', (e) => { const ta = e.target.closest && e.target.closest('[data-ancctx]'); if (!ta) return; const k = +ta.dataset.ancctx; const v = ta.value.trim();
+    editLayer('Anchor Context', (L) => { const a = L.anchors[k]; if (!a) return; if (v) a.context = v; else delete a.context; }); });
+  sb.addEventListener('keydown', (e) => { if (e.target.closest && e.target.closest('[data-ancctx]')) e.stopPropagation(); });
+}
+/* Rechtsklick auf gewählte Anker: nur Anker-Befehle (keine Pfad-Befehle wie Reverse Contours) */
+hooks.ctx.push((d, ids) => {
+  if (d.where === 'font' || d.items || !app.sel.size || ![...app.sel].every((k) => k[0] === 'a')) return ids; const k = [...app.sel][0].split(':')[1];
+  const keep = ['cut', 'copy', 'paste', 'duplicate', 'delete'];
+  const base = ids.filter((x) => typeof x === 'string' && keep.includes(x));
+  return base.concat(['-', ...(app.sel.size === 1 ? [{ label: 'Rename Anchor', run: () => renameAnchorInline(+k) }] : []), 'addAnchor', '-', 'flipH', 'flipV'].filter((x) => typeof x !== 'string' || x === '-' || cmdById.has(x)));
+});

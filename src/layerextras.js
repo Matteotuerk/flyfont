@@ -8,8 +8,8 @@ const r3 = (v) => Math.round(v * 1000) / 1000;
 const TYPES = ['', 'text', 'arrow', 'circle', 'plus', 'minus'];
 const posOf = (o) => { const p = o.pos || (typeof o.position === 'string' ? o.position.replace(/[{}]/g, '').split(',') : [0, 0]); return [+p[0] || 0, +p[1] || 0]; };
 const typeOf = (t) => (typeof t === 'number' || /^\d+$/.test(String(t)) ? TYPES[+t] : String(t || '').toLowerCase()) || 'text';
-export function guideIn(g) { const [x, y] = posOf(g); const o = { x, y, angle: +g.angle || 0 }; if (g.name) o.name = String(g.name); if (+g.locked) o.locked = true; return o; }
-function guideOut(g, v3) { const o = {}; if (g.angle) o.angle = r3(+g.angle); if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }
+export function guideIn(g) { const [x, y] = posOf(g); const o = { x, y, angle: +g.angle || 0 }; if (g.name) o.name = String(g.name); if (+g.locked) o.locked = true; if (g.filter) o.filter = String(g.filter); return o; }
+function guideOut(g, v3) { const o = {}; if (g.angle) o.angle = r3(+g.angle); if (g.locked) o.locked = 1; if (g.name) o.name = g.name; if (g.filter) o.filter = g.filter; if (v3) o.pos = T(r3(g.x), r3(g.y)); else o.position = '{' + r3(g.x) + ', ' + r3(g.y) + '}'; return o; }
 // transform "{a, b, c, d, tx, ty}" (v2) or angle/pos/scale (v3) → x, y, sx, sy, angle
 export function imageIn(bi) {
   const im = { path: String(bi.imagePath || ''), x: 0, y: 0, sx: 1, sy: 1, angle: 0, locked: !!+bi.locked, alpha: bi.alpha != null ? +bi.alpha / 100 : 0.5 };

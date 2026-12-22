@@ -23,6 +23,7 @@ import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
+import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { DIM_KEYS } from './glyphsio.js';
@@ -35,9 +36,11 @@ import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
 import { initPathErrors } from './patherrors.js';
 import { initTransformMetrics } from './transformmetrics.js';
-import { renameAnchorInline, initAnchorEdit } from './anchoredit.js';
+import { renameAnchorInline, initAnchorEdit, initAnchorContext } from './anchoredit.js';
 import { initMasterBar } from './masterbar.js';
 import { initPreviewPanel } from './pvpanel.js';
+import { initSelectionInfo } from './selinfo.js';
+import { openComponentInLine } from './compnav.js';
 import { fontPaletteHTML, transformFonts, initFontPal, takeMenuAlt } from './fontpal.js';
 import { initPathPlus, transformComponent, decomposeRefs } from './pathplus.js';
 import { initG2 } from './g2.js';
@@ -102,9 +105,11 @@ const TOOLS = [
 TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr = TT_ICON; TOOLS.push(HOI_TOOL); ICON.hoi = HOI_ICON; // eigenes Werkzeug am Ende (hinttool.js)
 function renderTools() {
   /* Werkzeuggruppen (Handbuch): ein Knopf, Symbol und Tipp zeigen die aktive Variante; Eck-Dreieck = Menü (halten oder Rechtsklick) */
-  const vIcon = (t) => (t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
-  const isOn = (t) => app.tool === t.id || (t.id === 'erase' && app.tool === 'knife');
-  $('#tools').innerHTML = TOOLS.map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || t.id === 'erase' ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' ? ' · right-click or hold: Erase / Knife' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
+  if (app.tool === 'hoi' || app.tool === 'ttinstr') app.settings.iKind = app.tool; if (app.tool === 'knife' || app.tool === 'erase') app.settings.cutKind = app.tool; /* Gruppen merken die zuletzt benutzte Variante */
+  const vIcon = (t) => (t.id === 'ttinstr' && app.settings.iKind === 'hoi' && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
+  const isOn = (t) => app.tool === t.id || (t.id === 'erase' && app.tool === 'knife') || (t.id === 'ttinstr' && app.tool === 'hoi');
+  const hasHoi = TOOLS.some((x) => x.id === 'hoi');
+  $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || t.id === 'erase' || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
   $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
 }
 export function setTool(id) {
@@ -282,8 +287,9 @@ function renderInfo() {
   // Layout like the classic glyph info panel: name on top, kerning | LSB ⌖ RSB | kerning, group | width | group
   const t = curTab(); const ai = t.active; const prevN = nameAt(t, ai - 1), nextN = nameAt(t, ai + 1);
   const okN = (n) => n && n !== '\n' && app.font.glyph(n);
-  const kL = okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
-  const kLe = kL != null && !!findEntry(prevN, name), kRe = kR != null && !!findEntry(name, nextN);
+  const rtlK = !!t.rtl && !t.vertical; /* RTL: links sitzt die logisch nächste Glyphe, Paare sind Rechts-nach-links-Paare */
+  const kL = rtlK ? (okN(nextN) ? kernValue(app.font, name, nextN, app.master, true) : null) : okN(prevN) ? kernValue(app.font, prevN, name, app.master) : null, kR = rtlK ? (okN(prevN) ? kernValue(app.font, prevN, name, app.master, true) : null) : okN(nextN) ? kernValue(app.font, name, nextN, app.master) : null;
+  const kLe = kL != null && !!(rtlK ? findEntry(name, nextN, true) : findEntry(prevN, name)), kRe = kR != null && !!(rtlK ? findEntry(prevN, name, true) : findEntry(name, nextN));
   const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
   const mv = (k, val) => shownKey(app.font, name, app.master, k) || (auto && val !== '' ? 'auto' : val);
   const stl = staleSides(app.font, name, app.master); const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
@@ -332,10 +338,10 @@ function renderInfo() {
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
     if (q) { // a single handle: offset from its node, length and angle (snaps to the grid, real values shown afterwards)
       const d = sub(q[hk[3]], q.a); const ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-      sp += ro('ΔX', fmt(d[0]), 'Horizontal distance from its node') + ro('ΔY', fmt(d[1]), 'Vertical distance from its node') +
+      sp += f('ib_hdx', 'ΔX', fmt(d[0]), { title: 'Horizontal distance from its node – type a value to move the handle' }) + f('ib_hdy', 'ΔY', fmt(d[1]), { title: 'Vertical distance from its node – type a value to move the handle' }) + /* Handbuch: ΔX/ΔY eines Griffs sind bearbeitbar */
         f('ib_len', 'L', fmt(Math.round(len(d) * 10) / 10), { title: 'Handle length in units. Snaps to the grid.' }) + f('ib_ang', '∠', fmt(Math.round(ang * 10) / 10) + '°', { title: 'Handle angle in degrees (0 = right, 90 = up). Snaps to the grid, so the result may differ slightly.' });
     } else if (!sgl) {
-      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
+      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + '<button class="ib-glk' + (app.settings.whLock ? ' on' : '') + '" id="ib_whlk" title="Keep proportions when changing W or H">' + (app.settings.whLock ? '🔒︎' : '🔓︎') + '</button>' + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
     }
     sp += '</div>';
     }
@@ -382,9 +388,12 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { if (/^auto$/i.test(v)) return renderInfo(); setMetric(id.slice(3), v); return; }
-  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_kl' ? -1 : 1)); const num = +v || 0; const [L0, R0] = id === 'ib_kl' ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
+  if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
+  if (id === 'ib_hdx' || id === 'ib_hdy') { const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
+    editLayer('Move Handle', (L) => { const q = L.paths[+hk[1]] && L.paths[+hk[1]].pts[+hk[2]]; if (!q) return; const s0 = hk[3], o = s0 === 'l' ? 'r' : 'l'; const nv = id === 'ib_hdx' ? [q.a[0] + num, q[s0][1]] : [q[s0][0], q.a[1] + num]; q[s0] = nv;
+      if (q.smooth && !same(q[o], q.a)) { const d = sub(q.a, nv), ln = len(d), lo = len(sub(q[o], q.a)); if (ln > 1e-6) q[o] = [q.a[0] + d[0] / ln * lo, q.a[1] + d[1] / ln * lo]; } }); renderInfo(); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
     const g = gridStep(); const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
@@ -400,7 +409,7 @@ function infoChange(e) {
       const orig = clone(L);
       const rp = refPoint(si);
       if (id === 'ib_x' || id === 'ib_y') { const cur = si.single ? (id === 'ib_x' ? si.single[0] : si.single[1]) : (id === 'ib_x' ? rp[0] : rp[1]); moveSelection(L, orig, id === 'ib_x' ? [num - cur, 0] : [0, num - cur], false); }
-      else { const sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; scaleSelection(L, sx, sy, rp); }
+      else { let sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; if (app.settings.whLock) { if (id === 'ib_w') sy = sx; else sx = sy; } /* Handbuch: Schloss zwischen W und H koppelt proportional */ scaleSelection(L, sx, sy, rp); }
     });
   }
 }
@@ -409,6 +418,8 @@ function infoChange(e) {
 function renderSidebar() {
   const sb = $('#sidebar'); if (sb.hidden || !(isEdit() || isFont())) return; /* Palette auch in der Übersicht (fontpal.js) */ if (hooks.sidebarBusy && hooks.sidebarBusy()) return; // Regler wird gerade gezogen
   const open = app.settings.palOpen || { layers: true, transform: true, anchors: true };
+  const fae = document.activeElement; const fSel = fae && sb.contains(fae) && fae.tagName === 'INPUT' ? (fae.id ? '#' + CSS.escape(fae.id) : fae.dataset.dim ? '[data-dim="' + fae.dataset.dim + '"]' : null) : null; /* P-B07: Fokus übersteht das Neuzeichnen */
+  if (fSel) queueMicrotask(() => { const n = sb.querySelector(fSel); if (n && document.activeElement !== n) { n.focus({ preventScroll: true }); try { n.select(); } catch (er) { /* kein Textfeld */ } } });
   const pal = (id, title, body) => '<section class="pal' + (open[id] === false ? ' closed' : '') + '" data-pal="' + id + '"><button class="palH">' + title + '</button><div class="palB">' + body + '</div></section>';
   const name = activeGlyphName(); const g = name && app.font.glyph(name);
   const layers = layersPaletteHTML(g);
@@ -417,13 +428,22 @@ function renderSidebar() {
   const st = 'fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"';
   const org = app.settings.tOrigin || 'c'; const lock = app.settings.tLock !== false;
   const oy = app.settings.tOriginY || '';
-  const grid9 = '<div class="tOrigin" title="Transform origin">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k ? 'on' : '') + (oy && k[0] !== 'm' && k !== 'c' ? ' dim' : '') + '"></button>').join('') + '</div>';
-  const metricSel = '<div class="tRow tMetric" title="Height of the transform origin: the selection box (grid) or a metric line, like Glyphs"><select id="tOriginY">' + [['', 'Origin height: selection'], ['base', 'Baseline'], ['xh2', '½ x-Height'], ['xh', 'x-Height'], ['ch2', '½ Cap Height'], ['ch', 'Cap Height']].map(([k, l]) => '<option value="' + k + '"' + (oy === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>';
-  const numRow = (left, id, val, unit, right) => '<div class="tRow">' + left + '<span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em></span>' + right + '</div>';
+  const omode = app.settings.tOriginMode || 'box'; const cjk = isCJKGlyph(name);
+  const grid9 = '<div class="tOrigin' + (omode === 'box' ? '' : ' off') + '" title="Transform origin: selection box">' + ['tl', 'tc', 'tr', 'ml', 'c', 'mr', 'bl', 'bc', 'br'].map((k) => '<button data-origin="' + k + '" class="' + (org === k && omode === 'box' ? 'on' : '') + (oy && k[0] !== 'm' && k !== 'c' ? ' dim' : '') + '"></button>').join('') + '</div>' +
+    /* Handbuch: Bezugspunkt aus Rotate/Scale-Werkzeug; bei CJK statt Metrikpunkt „Mitte der Ebene“ */
+    '<button class="tRef' + (omode === 'ref' ? ' on' : '') + '" data-tomode="ref" title="Reference point: the origin set with the Rotate around Point tool (click on the canvas with it)"><svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 2V18M2 10H18" stroke="currentColor" stroke-width="1.2"/></svg></button>' +
+    (cjk ? '<button class="tRef' + (omode === 'layer' ? ' on' : '') + '" data-tomode="layer" title="Layer dimensions: origin in the center of the layer (half the width, between ascender and descender)"><svg viewBox="0 0 20 20" width="18" height="18"><rect x="3" y="2" width="14" height="16" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/></svg></button>' : '');
+  /* Handbuch/Bild: dritter Knopf oben = Metrikpunkt als Grafik „C x“ mit Punkten an Grundlinie, halber/voller Versalhöhe (links) und halber/voller x-Höhe (rechts); ein Klick */
+  const mDot = (k, cx, cy, tip) => '<circle class="tmDot' + (oy === k ? ' on' : '') + '" data-my="' + k + '" cx="' + cx + '" cy="' + cy + '" r="2.6"><title>' + tip + '</title></circle>';
+  const metricSel = cjk ? '' : '<span class="tMetricPick" title="Metrics point: origin at a metric line (click again to switch off)"><svg viewBox="0 0 64 28" width="64" height="28"><text x="9" y="23" font-size="25" font-family="system-ui, Segoe UI, sans-serif" fill="currentColor">C</text><text x="32" y="23" font-size="25" font-family="system-ui, Segoe UI, sans-serif" fill="currentColor">x</text>' +
+    mDot('ch', 4, 5, 'Cap Height') + mDot('ch2', 4, 14, 'Half Cap Height') + mDot('base', 4, 23, 'Baseline') + mDot('xh', 52, 10, 'x-Height') + mDot('xh2', 52, 16.5, 'Half x-Height') + '</svg></span>';
+  /* Handbuch-Bild: jedes Zahlenfeld hat ein Pfeilpaar (Klick ±1, Umschalt ±10) */
+  const stp = (id) => '<span class="tStep"><button data-tstep="' + id + '" data-d="1" tabindex="-1" title="Increase (Shift: 10)"></button><button data-tstep="' + id + '" data-d="-1" tabindex="-1" title="Decrease (Shift: 10)"></button></span>';
+  const numRow = (left, id, val, unit, right, mid) => '<div class="tRow">' + left + '<span class="tMid">' + (mid || '') + '</span><span class="tNum"><input id="' + id + '" value="' + val + '"><em>' + unit + '</em></span>' + stp(id) + right + '</div>';
   const transform =
-    '<div class="tTop">' + grid9 + '<div class="tFlip">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div></div>' + metricSel +
-    numRow(T('scaleDown', sv('<rect x="3" y="3" width="14" height="14" ' + st + '/><rect x="3" y="9" width="8" height="8" fill="currentColor" opacity=".35"/><path d="M15 5 L10 10" ' + st + '/>'), 'Scale down'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="3" y="9" width="8" height="8" ' + st + '/><path d="M9 3 H17 V11 M11 9 L17 3" ' + st + '/>'), 'Scale up')) +
-    '<div class="tRow sub"><button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="currentColor"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" stroke-width="1.6"/>' : '<rect x="5" y="9" width="10" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.6"/>') + '</button><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? '' : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled placeholder="' + (app.settings.tScaleX ?? 110) + '"' : '') + ' title="Vertical scale"><em>%</em></span><span></span></div>' +
+    '<div class="tTop">' + grid9 + metricSel + '</div><div class="tFlip tFlipRow">' + T('flipH', sv('<path d="M10 3V17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M8 5 L3 15 H8 Z" fill="currentColor"/><path d="M12 5 L17 15 H12 Z" ' + st + '/>'), 'Flip horizontally') + T('flipV', sv('<path d="M3 10H17" stroke="currentColor" stroke-dasharray="2 2"/><path d="M5 8 L15 3 V8 Z" fill="currentColor"/><path d="M5 12 L15 17 V12 Z" ' + st + '/>'), 'Flip vertically') + '</div>' +
+    numRow(T('scaleDown', sv('<rect x="2.5" y="7.5" width="9" height="9" rx="1" ' + st + '/><rect x="7.5" y="3" width="9" height="9" rx="1" ' + st + ' opacity=".55"/><path d="M14 14.5a4 4 0 0 1-4 2.5" ' + st + '/><path d="M11.5 15.5 9.6 17l1.7 1.4" ' + st + '/>'), 'Reverse scale (undo a scaling by this percentage)'), 'tScaleX', app.settings.tScaleX ?? 110, '%', T('scaleUp', sv('<rect x="2.5" y="7.5" width="9" height="9" rx="1" ' + st + ' opacity=".55"/><rect x="7.5" y="3" width="9" height="9" rx="1" ' + st + '/><path d="M5 12 L13 5 M9.5 5H13V8.5" ' + st + '/>'), 'Scale'), '<button class="tLock' + (lock ? ' on' : '') + '" data-tlock title="' + (lock ? 'Proportional (click to scale width and height separately)' : 'Separate width and height (click to lock)') + '">' + sv(lock ? '<rect x="6" y="9" width="8" height="7" rx="1.2" fill="currentColor"/><path d="M7.8 9V7a2.2 2.2 0 0 1 4.4 0V9" fill="none" stroke="currentColor" stroke-width="1.4"/>' : '<rect x="6" y="9" width="8" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.8 9V7a2.2 2.2 0 0 1 4.4 0" fill="none" stroke="currentColor" stroke-width="1.4"/>') + '</button>') +
+    '<div class="tRow sub"><span></span><span class="tMid"></span><span class="tNum' + (lock ? ' off' : '') + '"><input id="tScaleY" value="' + (lock ? (app.settings.tScaleX ?? 110) : (app.settings.tScaleY ?? 110)) + '"' + (lock ? ' disabled' : '') + ' title="Vertical scale"><em>%</em></span>' + (lock ? '<span class="tStep off"><button disabled></button><button disabled></button></span>' : stp('tScaleY')) + '<span></span></div>' +
     numRow(T('rotCcw', sv('<path d="M5.5 9 A5.5 5.5 0 1 1 7 14.5" ' + st + '/><path d="M3 5.5 V9.5 H7" ' + st + '/>'), 'Rotate counterclockwise'), 'tRot', app.settings.tRot ?? 90, '°', T('rotCw', sv('<path d="M14.5 9 A5.5 5.5 0 1 0 13 14.5" ' + st + '/><path d="M17 5.5 V9.5 H13" ' + st + '/>'), 'Rotate clockwise')) +
     numRow(T('slantLeft', sv('<path d="M6 4 H12 L15 16 H9 Z" ' + st + '/>'), 'Slant left'), 'tSlantX', app.settings.tSlantX ?? 1, '°', T('slantRight', sv('<path d="M5 16 L8 4 H14 L11 16 Z" ' + st + '/>'), 'Slant right')) +
     numRow(T('slantDown', sv('<path d="M4 6 L16 9 V15 L4 12 Z" ' + st + '/>'), 'Slant vertically down'), 'tSlantY', app.settings.tSlantY ?? 5, '°', T('slantUp', sv('<path d="M4 9 L16 6 V12 L4 15 Z" ' + st + '/>'), 'Slant vertically up')) +
@@ -444,24 +464,39 @@ function renderSidebar() {
   const DIM_TIP = { HV: 'H: vertical stem', HH: 'H: crossbar', OV: 'O: thickest vertical part (sides)', OH: 'O: horizontal part (top/bottom)', nV: 'n: vertical stem', nd: 'Diagonal stem (v, w)', oV: 'o: sides', oH: 'o: top/bottom', tH: 't: crossbar' };
   // like Glyphs: large light letters “HO / no t”, the values sit right on the stems they describe
   const POS = { HV: [13, 47], HH: [38, 33], OV: [92, 33], OH: [118, 9], nV: [14, 108], nd: [44, 91], oV: [76, 103], oH: [96, 79], tH: [170, 86] };
-  const df = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="–" title="' + DIM_TIP[k] + '" style="left:' + (POS[k][0] - 17) + 'px;top:' + (POS[k][1] - 9) + 'px">';
+  /* Bild: jedes Feld zeigt mit einer dünnen Maßlinie auf die gemessene Stelle (senkrechte Stämme: waagrechte Linie über die Stammbreite, Balken: senkrechte Linie); leer = „--“ */
+  const MLINE = { HV: [4, 47, 20, 47], HH: [38, 28, 38, 38], OV: [88, 33, 101, 33], OH: [118, 4, 118, 15], nV: [6, 108, 20, 108], nd: [42, 84, 50, 96], oV: [73, 103, 85, 103], oH: [96, 78, 96, 89], tH: [170, 80, 170, 90] };
+  const FOFF = { HV: [0, -12], HH: [19, 0], OV: [0, -12], OH: [19, 0], nV: [0, -12], nd: [0, -12], oV: [0, -12], oH: [19, 0], tH: [19, 0] };
+  const df = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="--" title="' + DIM_TIP[k] + '" style="left:' + (POS[k][0] - 17 + FOFF[k][0]) + 'px;top:' + (POS[k][1] - 9 + FOFF[k][1]) + 'px">';
+  const mline = (L4) => { const [x1, y1, x2, y2] = L4; const v = x1 === x2; const t = (x, y) => (v ? 'M' + (x - 3) + ' ' + y + 'H' + (x + 3) : 'M' + x + ' ' + (y - 3) + 'V' + (y + 3)); return '<path d="M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2 + t(x1, y1) + t(x2, y2) + '"/>'; };
   const art = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#d9e3f6">' +
     '<rect x="4" y="6" width="16" height="56"/><rect x="54" y="6" width="16" height="56"/><rect x="20" y="28" width="34" height="10"/>' +
     '<path fill-rule="evenodd" d="M118 4a30 30 0 1 0 0.01 0zM118 15a17 19 0 1 1 -0.01 0z"/>' +
     '<rect x="6" y="80" width="14" height="44"/><path d="M20 92c4-9 12-13 22-13c14 0 20 8 20 22v23h-14v-21c0-8-3-12-10-12c-8 0-12 5-18 12z"/>' +
     '<path fill-rule="evenodd" d="M96 78a23 23.5 0 1 0 0.01 0zM96 89a11 12.5 0 1 1 -0.01 0z"/>' +
-    '<rect x="148" y="68" width="14" height="56"/><rect x="138" y="80" width="38" height="10"/></g></svg>';
-  const dims = '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
+    '<rect x="148" y="68" width="14" height="56"/><rect x="138" y="80" width="38" height="10"/></g><g class="dimLines" fill="none" stroke="#7d8ba3" stroke-width="0.8">' + Object.keys(MLINE).map((k) => mline(MLINE[k])).join('') + '</g></svg>';
+  /* Handbuch: die Felder wechseln mit dem Schriftsystem der Glyphe (Arabisch: Alef-Stamm und Beh-Balken, Schlüssel arAlef/arBar wie in Glyphs-Dateien) */
+  const scr = name ? ((g && g.extra && g.extra.script) || (GW.glyphInfo(name) || {}).script || '') : '';
+  const AR = { arAlef: [62, 64], arBar: [112, 84] }; const AR_TIP = { arAlef: 'Alef: vertical stem', arBar: 'Beh: horizontal bar' };
+  const dfA = (k) => '<input class="dimV" data-dim="' + k + '" value="' + (dm[k] ?? '') + '" placeholder="--" title="' + AR_TIP[k] + '" style="left:' + (AR[k][0] - 17) + 'px;top:' + (AR[k][1] - 9) + 'px">';
+  const artAr = '<svg class="dimSvg" viewBox="0 0 216 130" width="216" height="130"><g fill="#d9e3f6"><path d="M30 8c6-2 10-1 14 1v108c-4 2-10 2-14 0z"/>' +
+    '<path d="M96 70c2 10 4 18 10 22c10 6 44 6 72 4c10-1 16-6 18-18l10 2c-2 18-12 30-28 32c-30 3-60 3-76-2c-12-4-16-16-18-38z"/><circle cx="150" cy="118" r="6"/></g><g fill="none" stroke="#7d8ba3" stroke-width="0.8"><path d="M30 64H44M30 61V67M44 61V67"/><path d="M128 92V102M125 92H131M125 102H131"/></g></svg>';
+  const dims = scr === 'arabic' ? '<div class="dimArt dimAr">' + artAr + Object.keys(AR).map(dfA).join('') + '</div>'
+    : '<div class="dimArt">' + art + Object.keys(POS).map(df).join('') + '</div>' +
     '<div class="prow"><button class="pbtn" data-cmd="measureDims" title="Measure H, O, n, o and t of this master and fill in the values">Measure</button></div>';
   // Fit Curve: 8 steps between two tension values (Alt+1…8 = ⌥⌃1…8), Balance keeps the shape
   const [lo, hi] = fitRange();
-  const fit = '<div class="fitRow"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><span class="fitDots"><span class="fitPm" title="flatter">−</span>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<span class="fitPm" title="rounder">+</span>' + '</span><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+  /* Bild/Handbuch: die zwei Prozentfelder oben links und rechts, darunter −, acht Knöpfe, +; Ausgleichen als Skalier-Symbol */
+  const fit = '<div class="fitTop"><span class="tNum sm"><input id="fitLo" value="' + lo + '"><em>%</em></span><button class="fitBal" data-cmd="balanceHandles" title="Balance: make both handles of each selected curve equally tense while keeping the overall curvature"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M3 15C6 5 14 5 17 15" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 15 7 9M17 15 13 9" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.6"/><circle cx="7" cy="9" r="1.6" fill="currentColor"/><circle cx="13" cy="9" r="1.6" fill="currentColor"/></svg></button><span class="tNum sm"><input id="fitHi" value="' + hi + '"><em>%</em></span></div>' +
+    '<div class="fitRow"><span class="fitDots"><button class="fitPm" title="Shorter handles (flatter)">−</button>' + [1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-cmd="fitCurve' + i + '" title="' + Math.round(lo + (hi - lo) * (i - 1) / 7) + ' % · Ctrl+Alt+' + i + '"></button>').join('') + '<button class="fitPm" title="Longer handles (rounder)">+</button>' + '</span></div>' +
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
-    '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
+    '';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
-  sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + (() => { /* Handbuch: Regler, die von der Auswahl abhängen (Stroke, Component, Color), sitzen fest am unteren Rand */ const ctx = ['stroke', 'component', 'attributes']; const h = hooks.palettes.map((f) => f(pal)); const fix = h.filter((x) => ctx.some((c) => x.includes('data-pal="' + c + '"'))); return h.filter((x) => !fix.includes(x)).join('') + (fix.length ? '<div class="palCtx">' + fix.join('') + '</div>' : ''); })();
+  sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + (() => { /* Kontext-Regler (CTX_PAL) sitzen fest am unteren Rand der Palette und erscheinen nur mit View › Show Info */ const pf = (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)); const h = hooks.palettes.map((f) => f(pf)); const fix = h.filter((x) => [...CTX_PAL].some((c) => x.includes('data-pal="' + c + '"'))); return h.filter((x) => !fix.includes(x)).join('') + (fix.length ? '<div class="palCtx">' + fix.join('') + '</div>' : ''); })();
 }
+/* Handbuch „Show Info“: Kontext-Regler unten in der Palette (Stroke, Farb-Attribute, Komponente, Anker-Kontext) nur bei View › Show Info */
+const CTX_PAL = new Set(['stroke', 'colors', 'component', 'anchorctx', 'attributes']);
 
 // =============== Vorschau unten ===============
 let pvHits = []; /* Doppelklick in der Vorschau öffnet die Glyphe (wie Glyphs) */
@@ -526,9 +561,9 @@ function selPathIdx() { const set = new Set(); for (const k of app.sel) { const 
 function nudge(dx, dy) { editLayer('Move', (L) => { moveSelection(L, clone(L), [dx, dy], false); }); }
 function deleteSel() {
   editLayer('Delete', (L) => {
-    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
+    let drawCont = null; const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
     const removePaths = [];
-    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
+    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2 && !(app.tool === 'draw' && !P.closed && P.pts.length === 1)) removePaths.push(ci); else if (app.tool === 'draw' && !P.closed) drawCont = [ci, P.pts.length - 1]; } /* Handbuch: Entf beim Zeichnen nimmt den letzten Punkt weg, man zeichnet weiter */
     // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
     for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { /* Handbuch: Griff löschen macht das Segment zur Geraden (beide Griffe weg) */ const P = L.paths[+s[1]], i = +s[2], n = P.pts.length, q = P.pts[i]; const j = s[3] === 'r' ? (i + 1) % n : (i - 1 + n) % n, o = P.pts[j]; q[s[3]] = q.a.slice(); if (o && (P.closed || (s[3] === 'r' ? i < n - 1 : i > 0))) { o[s[3] === 'r' ? 'l' : 'r'] = o.a.slice(); o.smooth = false; } q.smooth = false; } }
     removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
@@ -536,6 +571,7 @@ function deleteSel() {
     const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
     const gu = [...app.sel].filter((k) => k[0] === 'g').map((k) => +k.split(':')[1]).sort((a, b) => b - a); gu.forEach((k) => L.guides.splice(k, 1)); if (L.guides && !L.guides.length) delete L.guides;
     app.sel.clear();
+    if (drawCont) { const ci = drawCont[0] - removePaths.filter((r) => r < drawCont[0]).length; app.sel.add('n:' + ci + ':' + drawCont[1]); }
   });
 }
 let clip = null;
@@ -572,20 +608,21 @@ function selectAllEdit() { if (app.tool === 'text') { textSelectAll(); return; }
 function transformSel(label, fn) {
   if (isFont()) return transformFonts(label, fn, originOf); /* Übersicht: alle gewählten Glyphen (fontpal.js) */
   editLayer(label, (L) => {
-    const whole = !app.sel.size; const si = whole ? null : selectionInfo();
-    const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }; if (!b) return;
+    const whole = !app.sel.size && !imageSelected(L); const si = whole ? null : selectionInfo();
+    const b = whole ? pathsBounds(app.font.flatPaths(activeGlyphName(), app.master)) : (si && { xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }) || extrasBounds(L); if (!b) return;
     const c = originOf(b);
     const nodeSel = new Set(selNodes().map((x) => x.join(':')));
     const tp = (p) => fn(p, c, b);
     L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (whole || nodeSel.has(ci + ':' + i)) { q.a = tp(q.a); q.l = tp(q.l); q.r = tp(q.r); } else { for (const s of ['l', 'r']) if (app.sel.has('h:' + ci + ':' + i + ':' + s)) q[s] = tp(q[s]); } }));
     L.anchors.forEach((a, k) => { if (whole || app.sel.has('a:' + k)) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); } });
     L.components.forEach((co, k) => { if (whole || app.sel.has('k:' + k)) transformComponent(co, tp); }); // auch Spiegeln/Drehen/Schrägstellen der Komponente selbst (pathplus.js)
+    transformExtras(L, tp); /* gewählte Hilfslinien und Bild (torigin.js) */
     for (const P of L.paths) for (const q of P.pts) for (const s of ['a', 'l', 'r']) q[s] = [Math.round(q[s][0] * 100) / 100, Math.round(q[s][1] * 100) / 100];
   });
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
 function flipDir(label, axis) { undoGroup(label, () => flipDir0(label, axis)); } /* Bedien-Abgleich P-E09: ein Spiegeln = ein Rückgängig-Schritt */
-function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : imageSelected(L) ? [] : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -791,7 +828,8 @@ function pathCmd(label, c) {
 /* wie Glyphs: statt der Rahmen-Höhe auch ein Metrikpunkt als Ursprung (Grundlinie, halbe/volle x-Höhe, halbe/volle Versalhöhe) */
 function metricOriginY() { const k = app.settings.tOriginY; if (!k) return null; const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const v = (n) => (m[n] != null ? +m[n] : +p[n] || 0);
   return k === 'base' ? 0 : k === 'xh2' ? v('xHeight') / 2 : k === 'xh' ? v('xHeight') : k === 'ch2' ? v('capHeight') / 2 : k === 'ch' ? v('capHeight') : null; }
-function originOf(b) { const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
+function originOf(b) { const om = app.settings.tOriginMode; if (om === 'ref' && isEdit()) { const r = tRefPoint(); if (r) return [r[0], r[1]]; } if (om === 'layer' && isCJKGlyph(activeGlyphName())) return layerCenter(activeGlyphName());
+  const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
@@ -869,6 +907,7 @@ async function deleteGlyphs() {
   const refRe = new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.])');
   const keyHit = (K) => K && Object.values(K).some((v) => typeof v === 'string' && refRe.test(v.replace(/^=+\|?/, ' ')));
   const keyUsers = app.font.glyphs.filter((g) => !names.includes(g.name) && (keyHit(g.keys) || Object.values(g.layers).some((L) => keyHit(L.keys)))).map((g) => g.name);
+  if (!used.length && !keyUsers.length) { const r = await dialog(names.length === 1 ? 'Remove “' + esc(names[0]) + '”?' : 'Remove ' + names.length + ' glyphs?', '<p>' + (names.length === 1 ? 'The glyph' : 'The glyphs') + ' will be removed from the font.</p>', [{ label: 'Cancel' }, { label: 'Remove', primary: true, value: 'rm' }]); if (r !== 'rm') return; } /* Rückfrage wie Glyphs */
   let resolve = false; if (keyUsers.length) { const r = await dialog('Linked metrics keys', '<p>' + keyUsers.length + ' glyph(s) use the removed glyph(s) in a metrics key: <b>' + esc(keyUsers.slice(0, 8).join(', ')) + '</b>. “Resolve Keys” keeps their current values and removes those keys.</p>', [{ label: 'Cancel' }, { label: 'Keep Keys', value: 'keep' }, { label: 'Resolve Keys', primary: true, value: 'res' }]); if (r !== 'keep' && r !== 'res') return; resolve = r === 'res'; }
   const dropKeys = (K) => { if (!K) return; for (const k of Object.keys(K)) if (typeof K[k] === 'string' && refRe.test(K[k].replace(/^=+\|?/, ' '))) delete K[k]; };
   editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); if (resolve) for (const n of keyUsers) { const g = f.glyph(n); if (!g) continue; dropKeys(g.keys); for (const L of Object.values(g.layers)) dropKeys(L.keys); } for (const n of names) f.removeGlyph(n); });
@@ -1031,6 +1070,7 @@ function registerCommands() {
   todo('transformMetrics', 'Glyph', 'Transform Metrics');
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
+  cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
   cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
@@ -1314,7 +1354,9 @@ function stepSample(dir) { const t = isEdit() ? curTab() : null; let i = app.sam
 function findCmd() { if (isEdit()) { openFindInsert(); return; } if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
-  const r = await dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  const pr = dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  { const inp = $('#dlgSmp'); const rs = () => [...document.querySelectorAll('[name="smp"]')]; if (inp) inp.addEventListener('keydown', (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); e.stopPropagation(); const l = rs(); if (!l.length) return; const k = l.findIndex((x) => x.checked); const n = Math.max(0, Math.min(l.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); l[n].checked = true; l[n].closest('label').scrollIntoView({ block: 'nearest' }); }); } /* Handbuch: Pfeiltasten wählen in der Liste */
+  const r = await pr;
   if (r !== 'ok') return; const own = $('#dlgSmp').value; const txt = own || SAMPLES[+(document.querySelector('[name="smp"]:checked') || { value: 0 }).value];
   const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
   if (isEdit()) { const t = curTab(); t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true);
@@ -1347,8 +1389,8 @@ function updateGlyphInfo() {
   toast(n ? n + ' glyph(s) updated.' : 'Glyph info is already up to date.', 'ok', 1800);
 }
 /* Handbuch D55: aktueller Master; Alt beim Menüklick oder „Edit All Masters at Once“ = alle Master (neue Glyphen immer alle Master) */
-function createComposite() {
-  const allM = takeMenuAlt() || !!app.settings.allMasters;
+function createComposite(all) {
+  const allM = all === true || takeMenuAlt() || !!app.settings.allMasters;
   const names = isFont() ? [...app.fontSel] : [activeGlyphName()]; let n = 0; const miss = new Set(); let none = 0;
   editFont('Create Composite', (f) => { for (const nm of names) { const g0 = f.glyph(nm); const fresh = !g0 || f.masters.every((m) => !g0.layers[m] || (!g0.layers[m].paths.length && !g0.layers[m].components.length)); const r = buildComposite(f, nm, allM || fresh ? null : [app.master]); if (r === null) { none++; continue; } if (r.length) { r.forEach((x) => miss.add(x)); continue; } n++; } });
   toast(n ? n + ' composite(s) built.' + (miss.size ? ' Missing parts: ' + [...miss].join(' ') : '') : miss.size ? 'Missing parts: ' + [...miss].join(' ') : 'No recipe known for this glyph.', n ? 'ok' : 'warn', 4000);
@@ -1582,7 +1624,8 @@ function bind() {
   $('#tools').addEventListener('click', (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); });
   { let lp = null; $('#tools').addEventListener('mousedown', (e) => { const b = e.target.closest('.tool.hasMenu'); if (!b || e.button !== 0) return; lp = setTimeout(() => { lp = null; b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY })); }, 450); });
     for (const ev of ['mouseup', 'mouseleave']) $('#tools').addEventListener(ev, () => { if (lp) { clearTimeout(lp); lp = null; } }); }
-  $('#tools').addEventListener('contextmenu', (e) => { const g = e.target.closest('[data-tool="select"], [data-tool="erase"]'); if (!g) return; e.preventDefault(); e.stopImmediatePropagation();
+  $('#tools').addEventListener('contextmenu', (e) => { const g = e.target.closest('[data-tool="select"], [data-tool="erase"], [data-tool="ttinstr"]'); if (!g) return; e.preventDefault(); e.stopImmediatePropagation();
+    if (g.dataset.tool === 'ttinstr') { if (!TOOLS.some((x) => x.id === 'hoi')) return; popMenu(g, [{ label: 'TrueType Instructor', checked: app.settings.iKind !== 'hoi', run: () => { app.settings.iKind = 'ttinstr'; saveSettings(); setTool('ttinstr'); } }, { label: 'Higher-Order Interpolation', checked: app.settings.iKind === 'hoi', run: () => { app.settings.iKind = 'hoi'; saveSettings(); setTool('hoi'); } }]); return; }
     const sel = g.dataset.tool === 'select'; const items = sel ? [{ label: 'Select', checked: !app.settings.lasso, run: () => { app.settings.lasso = false; saveSettings(); setTool('select'); } }, { label: 'Lasso Select', checked: !!app.settings.lasso, run: () => { app.settings.lasso = true; saveSettings(); setTool('select'); } }]
       : [{ label: 'Erase', checked: app.settings.cutKind !== 'knife', run: () => { app.settings.cutKind = 'erase'; saveSettings(); setTool('erase'); } }, { label: 'Knife', checked: app.settings.cutKind === 'knife', run: () => { app.settings.cutKind = 'knife'; saveSettings(); setTool('knife'); } }];
     popMenu(g, items); }, true);
@@ -1623,18 +1666,32 @@ function bind() {
   $('#sidebar').addEventListener('click', (e) => {
     const h = e.target.closest('.palH'); if (h) { const p = h.parentNode; const id = p.dataset.pal; const o = app.settings.palOpen || {}; o[id] = p.classList.contains('closed'); app.settings.palOpen = o; saveSettings(); p.classList.toggle('closed'); return; }
     const m = e.target.closest('[data-master]'); if (m) { app.master = m.dataset.master; if (!app.settings.keepSelSync) app.sel.clear(); changed('master'); return; }
-    const o = e.target.closest('[data-origin]'); if (o) { app.settings.tOrigin = o.dataset.origin; saveSettings(); renderSidebar(); return; }
+    const o = e.target.closest('[data-origin]'); if (o) { app.settings.tOrigin = o.dataset.origin; app.settings.tOriginMode = 'box'; saveSettings(); renderSidebar(); return; }
+    { const ts = e.target.closest('[data-tstep]'); if (ts) { const inp = document.getElementById(ts.dataset.tstep); if (inp && !inp.disabled) { const v = parseFloat(String(inp.value).replace(',', '.')) || 0; const nv = Math.round((v + (+ts.dataset.d) * (e.shiftKey ? 10 : 1)) * 1000) / 1000; inp.value = nv; app.settings[ts.dataset.tstep] = nv; saveSettings(); } return; } }
+    { const md = e.target.closest('[data-my]'); if (md) { const k = md.getAttribute('data-my'); if (app.settings.tOriginY === k) delete app.settings.tOriginY; else { app.settings.tOriginY = k; if (app.settings.tOriginMode !== 'box') app.settings.tOriginMode = 'box'; } saveSettings(); renderSidebar(); return; } }
+    { const tm = e.target.closest('[data-tomode]'); if (tm) { const m = tm.dataset.tomode; app.settings.tOriginMode = app.settings.tOriginMode === m ? 'box' : m; if (m === 'ref' && app.settings.tOriginMode === 'ref' && !tRefPoint()) toast('Set the reference point with the Rotate around Point tool (Shift+R): click on the canvas.', 'info', 2600); saveSettings(); renderSidebar(); changed('view'); return; } }
     if (e.target.closest('[data-tlock]')) { app.settings.tScaleX = tNum('tScaleX', 110); app.settings.tLock = app.settings.tLock === false; saveSettings(); renderSidebar(); return; }
     const a = e.target.closest('[data-anchor]'); if (a) { app.sel = new Set(['a:' + a.dataset.anchor]); changed('sel'); }
   });
   $('#sidebar').addEventListener('change', (e) => {
     const d = e.target.dataset && e.target.dataset.dim;
-    if (d) { const v = e.target.value.trim(); editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v); }); changed('font'); renderSidebar(); return; }
+    if (d) { const v = e.target.value.trim().replace(',', '.'); /* Bedien-Abgleich P-B08: Dezimalkomma und Nachkommastellen */ editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v * 100) / 100; }); changed('font'); renderSidebar(); return; }
     if (e.target.id === 'tOriginY') { app.settings.tOriginY = e.target.value || ''; if (!app.settings.tOriginY) delete app.settings.tOriginY; saveSettings(); renderSidebar(); return; }
     if (e.target.id === 'fitLo' || e.target.id === 'fitHi') { const v = +e.target.value; if (!isNaN(v)) { const c = Math.max(1, Math.min(100, v)) /* wie Glyphs: 1–100 % */; if (!setFitParam(e.target.id === 'fitLo' ? 0 : 1, c)) { app.settings[e.target.id] = c; saveSettings(); } } renderSidebar(); }
   });
+  /* Bedien-Abgleich P-B07: Tab springt ins nächste Feld, auch wenn die Palette nach dem Übernehmen neu gezeichnet wird */
+  const fieldSel = (n) => (n.id ? '#' + CSS.escape(n.id) : n.dataset.dim ? '[data-dim="' + n.dataset.dim + '"]' : null);
+  $('#sidebar').addEventListener('keydown', (e) => { if (e.key !== 'Tab' || e.target.tagName !== 'INPUT') return; const sb = $('#sidebar');
+    const list = [...sb.querySelectorAll('input:not([disabled]):not([type="checkbox"]), textarea')].filter((n) => n.offsetParent && fieldSel(n)); const i = list.indexOf(e.target); if (i < 0) return;
+    const nx = list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length]; const sel = fieldSel(nx); e.preventDefault(); e.target.blur();
+    const n2 = sb.querySelector(sel); if (n2) { n2.focus(); try { n2.select(); } catch (er) { /* */ } } }, true);
+  /* Bedien-Abgleich P-F08: Pfeil hoch/runter in allen Zahlenfeldern der Palette (Umschalt 10) */
+  $('#sidebar').addEventListener('keydown', (e) => { const t = e.target; if (!(t.tagName === 'INPUT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) || t.disabled || t.type === 'checkbox') return;
+    const raw = String(t.value).replace(',', '.').trim(); if (raw !== '' && isNaN(+raw)) return; e.preventDefault(); e.stopPropagation();
+    const nv = Math.round(((+raw || (t.dataset.dim ? 0 : +t.placeholder || 0)) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)) * 1000) / 1000; t.value = nv;
+    if (t.dataset.dim || t.id === 'fitLo' || t.id === 'fitHi') t.dispatchEvent(new Event('change', { bubbles: true })); else if (t.id) { app.settings[t.id] = nv; saveSettings(); } }, true);
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
@@ -1650,7 +1707,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initMasterBar(); initPreviewPanel(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

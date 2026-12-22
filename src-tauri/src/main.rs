@@ -276,10 +276,67 @@ fn launch_args() -> (Vec<String>, bool) {
     (std::env::args().skip(1).collect(), SHIFT_AT_START.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+// ---- Settings › Sharing › External Preview: kleiner Vorschau-Server im eigenen Netz (Telefon/Tablet im Browser) ----
+// Zeigt das aktuelle Edit-Bild (SVG, von Ductus geschickt). Zugang nur mit dem 4-stelligen Code aus den Einstellungen.
+use std::io::{Read as IoRead, Write as IoWrite};
+use std::sync::{Mutex, OnceLock};
+
+struct Share { svg: String, pin: String, port: u16, run: bool, devices: Vec<String> }
+static SHARE: OnceLock<Mutex<Share>> = OnceLock::new();
+fn share() -> &'static Mutex<Share> { SHARE.get_or_init(|| Mutex::new(Share { svg: String::new(), pin: String::new(), port: 0, run: false, devices: vec![] })) }
+
+fn lan_ip() -> String {
+    // kein Paket wird gesendet: connect() auf UDP wählt nur die Schnittstelle aus
+    std::net::UdpSocket::bind("0.0.0.0:0").and_then(|u| { u.connect("8.8.8.8:80")?; u.local_addr() }).map(|a| a.ip().to_string()).unwrap_or_else(|_| "127.0.0.1".into())
+}
+const PREVIEW_PAGE: &str = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Ductus Preview</title>
+<style>html,body{margin:0;height:100%;background:#f4f8fe;font:16px system-ui,sans-serif;color:#1d2a44;overflow:hidden;touch-action:none}#v{position:absolute;inset:0;transform-origin:0 0}#v svg{width:100%;height:100%}#c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}input{font-size:28px;width:5em;text-align:center;border:1px solid #9fb6dc;border-radius:8px;padding:6px}button{font-size:18px;border:0;background:#2f6fdf;color:#fff;border-radius:8px;padding:8px 18px}</style></head>
+<body><div id="v"></div><div id="c"><b>Ductus Preview</b><input id="k" inputmode="numeric" maxlength="4" placeholder="Code"><button id="go">Connect</button><span id="m"></span></div>
+<script>
+var dev=localStorage.dk||(localStorage.dk=Math.random().toString(36).slice(2,10)),code=localStorage.dc||'',last='',s=1,x=0,y=0,v=document.getElementById('v'),c=document.getElementById('c');
+function ap(){v.style.transform='translate('+x+'px,'+y+'px) scale('+s+')'}
+function poll(){fetch('/frame?code='+encodeURIComponent(code)+'&dev='+dev,{cache:'no-store'}).then(function(r){if(r.status==403){c.style.display='flex';document.getElementById('m').textContent=code?'Wrong code':'';return null}return r.text()}).then(function(t){if(t==null)return;c.style.display='none';if(t!==last){last=t;v.innerHTML=t}}).catch(function(){}).then(function(){setTimeout(poll,400)})}
+document.getElementById('go').onclick=function(){code=document.getElementById('k').value.trim();localStorage.dc=code};
+var t0=null,d0=0,s0=1,p0=null;document.addEventListener('touchstart',function(e){if(e.touches.length==2){d0=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);s0=s}else{p0=[e.touches[0].clientX-x,e.touches[0].clientY-y]}},{passive:true});
+document.addEventListener('touchmove',function(e){if(e.touches.length==2&&d0){s=Math.max(.3,Math.min(12,s0*Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)/d0));ap()}else if(p0){x=e.touches[0].clientX-p0[0];y=e.touches[0].clientY-p0[1];ap()}},{passive:true});
+document.addEventListener('touchend',function(){d0=0;p0=null});poll();
+</script></body></html>"#;
+fn serve(mut st: std::net::TcpStream) {
+    let _ = st.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+    let mut buf = [0u8; 4096]; let n = st.read(&mut buf).unwrap_or(0); let req = String::from_utf8_lossy(&buf[..n]);
+    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+    let (status, ctype, body): (&str, &str, String) = if path == "/" || path.starts_with("/?") { ("200 OK", "text/html; charset=utf-8", PREVIEW_PAGE.to_string()) }
+    else if path.starts_with("/frame") {
+        let q = path.splitn(2, '?').nth(1).unwrap_or("");
+        let get = |k: &str| q.split('&').find_map(|kv| { let mut it = kv.splitn(2, '='); if it.next() == Some(k) { it.next().map(|v| v.to_string()) } else { None } }).unwrap_or_default();
+        let mut s = share().lock().unwrap();
+        if !s.pin.is_empty() && get("code") == s.pin { let d = get("dev"); if !d.is_empty() && !s.devices.contains(&d) { s.devices.push(d); } ("200 OK", "image/svg+xml; charset=utf-8", s.svg.clone()) } else { ("403 Forbidden", "text/plain", "code".into()) }
+    } else { ("404 Not Found", "text/plain", "not found".into()) };
+    let head = format!("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", status, ctype, body.len());
+    let _ = st.write_all(head.as_bytes()); let _ = st.write_all(body.as_bytes());
+}
+#[tauri::command]
+fn preview_start(pin: String) -> Result<String, String> {
+    let mut s = share().lock().unwrap(); s.pin = pin;
+    if s.run { return Ok(format!("http://{}:{}/", lan_ip(), s.port)); }
+    let l = std::net::TcpListener::bind("0.0.0.0:8765").or_else(|_| std::net::TcpListener::bind("0.0.0.0:0")).map_err(|e| e.to_string())?;
+    s.port = l.local_addr().map_err(|e| e.to_string())?.port(); s.run = true;
+    std::thread::spawn(move || { for st in l.incoming() { if !share().lock().unwrap().run { break; } if let Ok(st) = st { std::thread::spawn(move || serve(st)); } } });
+    Ok(format!("http://{}:{}/", lan_ip(), s.port))
+}
+#[tauri::command]
+fn preview_stop() { let port = { let mut s = share().lock().unwrap(); if !s.run { return; } s.run = false; s.port }; let _ = std::net::TcpStream::connect(("127.0.0.1", port)); }
+#[tauri::command]
+fn preview_push(svg: String) { share().lock().unwrap().svg = svg; }
+#[tauri::command]
+fn preview_reset(pin: String) -> usize { let mut s = share().lock().unwrap(); s.pin = pin; s.devices.clear(); 0 }
+#[tauri::command]
+fn preview_devices() -> usize { share().lock().unwrap().devices.len() }
+
 fn main() {
     SHIFT_AT_START.store(shift_down(), std::sync::atomic::Ordering::Relaxed);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, window_minimize, window_toggle_maximize, app_quit])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }

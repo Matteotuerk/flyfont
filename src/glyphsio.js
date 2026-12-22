@@ -77,7 +77,7 @@ export function compToShape(c) {
   return sh;
 }
 export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
-export function anchorsOf(L) { return L.anchors.map((a) => ({ name: a.name, pos: T(r3(a.x), r3(a.y)) })); }
+export function anchorsOf(L) { return L.anchors.map((a) => { const o = { name: a.name }; if (a.orientation) o.orientation = a.orientation; o.pos = T(r3(a.x), r3(a.y)); const ud = { ...(a.ud || {}) }; if (a.context) ud.GPOS_Context = a.context; else delete ud.GPOS_Context; if (Object.keys(ud).length) o.userData = ud; return o; }); } /* Anchor Context (userData GPOS_Context), Ausrichtung */
 
 // Umrisse, Anker und Breite der Master-Ebenen genau so übernehmen, wie sie in der Datei stehen
 // (die Engine überspringt offene Pfade und rechnet Breiten nach; Konturen mit Strich-Attributen bleiben von der Engine)
@@ -99,7 +99,7 @@ export function readLayers(d, font) {
       FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath);
       const comps = (L.shapes ? L.shapes.filter((sh) => sh.ref) : (L.components || [])).map(shapeToComp);
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
-      if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); return { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; });
+      if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; if (a.orientation) o.orientation = a.orientation; if (a.userData) { const ud = { ...a.userData }; if (ud.GPOS_Context) { o.context = String(ud.GPOS_Context); delete ud.GPOS_Context; } if (Object.keys(ud).length) o.ud = ud; } return o; });
       if (L.width != null && !isNaN(+L.width)) FL.width = +L.width;
       if (L.userData && L.userData[TTPROG]) FL.ttProgram = L.userData[TTPROG]; else delete FL.ttProgram;
       // Stamm-Hints (Add Horizontal/Vertical Hint): Glyphs zählt (Form, Knoten inkl. Off-Curve); Ductus (Pfad, Punkt)
@@ -206,7 +206,7 @@ export function readZones(d, font) {
   });
 }
 // Dimensions palette (stem widths per master), stored like Glyphs: userData › GSDimensionPlugin.Dimensions › masterId › {HV, HH, …}
-export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH'];
+export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH', 'arAlef', 'arBar']; /* arAlef/arBar: arabische Felder (Glyphs-Dateien) */
 export function readDims(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && fm.iconName) m.iconName = String(fm.iconName); }); /* Master-Symbol (Font Info › Masters) */
   const all = (d.userData || {})['GSDimensionPlugin.Dimensions']; if (!all) return;

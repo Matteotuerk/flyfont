@@ -25,7 +25,7 @@ export function initSearchMenu(refresh) {
     m = document.createElement('div'); m.id = 'searchMenu'; m.className = 'feaPop searchMenu'; const r = ico.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = (r.bottom + 6) + 'px';
     const o = searchOpts(); const c = (k, l) => '<label class="chk"><input type="checkbox" data-so="' + k + '"' + (o[k] ? ' checked' : '') + '> ' + l + '</label>';
     m.innerHTML = c('matchCase', 'Match Case') + c('regex', 'Regular Expression') + '<div class="feaHead">Search in</div>' + c('name', 'Name') + c('unicode', 'Unicode') + c('note', 'Note') + c('tags', 'Tags');
-    document.body.appendChild(m);
+    document.body.appendChild(m); { const mr = m.getBoundingClientRect(); if (mr.bottom > innerHeight - 6) m.style.top = Math.max(6, r.top - 6 - mr.height) + 'px'; if (mr.right > innerWidth - 6) m.style.left = Math.max(6, innerWidth - 6 - mr.width) + 'px'; } /* am Feld, nie unter dem Fensterrand */
     m.onchange = (ev) => { const k = ev.target.dataset.so; if (!k) return; const s = searchOpts(); s[k] = ev.target.checked; app.settings.searchOpts = s; saveSettings(); mark(); refresh(); };
     setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target) && ev.target !== ico) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
   });

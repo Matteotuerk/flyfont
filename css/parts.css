@@ -162,7 +162,7 @@
 /* Font Info: mehrere Master gewählt, unterschiedliche Werte */
 .fiMulti::placeholder { color: #9aa3b2; font-style: normal; }
 /* Annotation (Glyphs 4): Palette statt Info-Feld, unten mittig; Text direkt auf der Fläche */
-.annoBar { top: auto !important; bottom: 14px; }
+.annoBar:not(.atInfo) { top: auto !important; bottom: 14px; }
 #infoBox.annoHide { display: none !important; }
 .annoBar button { color: #b42323 !important; }
 .annoBar button.on { background: #fde3e3 !important; border-color: #eea0a0 !important; }
@@ -198,3 +198,75 @@
 .mIconGrid button { height: 36px; border: 1px solid transparent; border-radius: 6px; background: none; color: #33415a; cursor: pointer; display: grid; place-items: center; }
 .mIconGrid button:hover { background: #eef3fc; } .mIconGrid button.on { background: #e3ecfb; border-color: #b9cff3; color: #1f4fae; }
 .mIconGl { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: #4b5463; } .mIconGl input { flex: 1; height: 24px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 6px; }
+/* Edit › Info for Selection in der Übersicht: Fenster „Selection Info“ */
+.siWin { width: 300px; left: auto; right: 280px; top: 120px; max-height: 80vh; }
+.siWin .siBody { display: flex; flex-direction: column; gap: 6px; overflow: auto; padding: 8px 10px 10px; position: static; box-shadow: none; border: 0; width: auto; }
+.fiSideList button .fiLIcon { float: left; width: 34px; height: 30px; display: grid; place-items: center; margin-right: 6px; color: #33415a; }
+.fiSideList button.on .fiLIcon { color: #1f4fae; }
+#sidebar .ancCtx { width: 100%; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 6px; padding: 4px 6px; font: 12px ui-monospace, Consolas, monospace; resize: vertical; }
+/* Glyphs 4 Layers-Palette: Auge immer sichtbar, Sicherungen normal gesetzt, Griff mittig in der Knopfzeile */
+.layerRow .lyEye { opacity: 0.38; }
+.layerRow:hover .lyEye { opacity: 0.7; }
+.layerRow .lyEye.on { opacity: 1; }
+.layerRow.lySub.backup .lyN { color: inherit; font-style: normal; }
+.lyBtns .lyGrip { flex: 1; align-self: stretch; height: auto; margin: 0 6px; min-height: 22px; }
+.layerRow .lyNameEd { flex: 1; min-width: 0; height: 20px; border: 1px solid var(--acc); border-radius: 4px; padding: 0 4px; font: 12px var(--font); outline: 0; box-shadow: 0 0 0 2px var(--accSoft); }
+.aofList { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; margin-top: 6px; }
+.kfCols { display: grid; grid-template-columns: 1fr 1fr 56px 20px; gap: 4px; padding: 0 6px 2px 24px; border-bottom: 1px solid #e6edf8; }
+.kfCols button { border: 0; background: none; text-align: left; font: 600 10px var(--font); color: var(--mut2); text-transform: uppercase; letter-spacing: .03em; cursor: pointer; padding: 3px 2px; border-radius: 4px; }
+.kfCols button:hover { background: #eef3fc; } .kfCols button.on { color: #1f4fae; }
+/* Kerning-Fenster: Rechts-nach-links-Kennzeichen */
+#kernFloat .kfDir { margin-left: 6px; padding: 0 5px; border-radius: 3px; background: #e3ecfb; color: #2f6fdf; font-size: 10px; font-weight: 600; line-height: 16px; }
+/* Transformations: Bezugspunkt-/Ebenenmitte-Knopf neben dem Ursprungsraster */
+.tTop .tRef { width: 26px; height: 26px; padding: 0; margin-left: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: #5d6b82; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; align-self: center; }
+.tTop .tRef.on { background: #e3ecfb; border-color: #2f6fdf; color: #2f6fdf; }
+.tOrigin.off button { opacity: .55; }
+.dimAr .dimV { width: 40px; }
+/* Palette wie Glyphs-Bild: Chevron links vor dem Titel */
+.palH { justify-content: flex-start; gap: 7px; }
+.palH::after { display: none; }
+.palH::before { content: ''; width: 5px; height: 5px; border-right: 1.4px solid var(--mut2); border-bottom: 1.4px solid var(--mut2); transform: rotate(45deg); margin: -3px 1px 0 1px; flex: none; }
+.pal.closed .palH::before { transform: rotate(-45deg); margin-top: 0; }
+/* Transformations: Kopfzeile Raster | Bezugspunkt | Metrikpunkt, Spiegeln eigene Zeile mittig */
+.tTop { justify-content: center; gap: 10px; margin-bottom: 4px; }
+.tTop .tRef { margin-left: 0; }
+.tMetricPick svg { display: block; color: #5d6b82; }
+.tMetricPick .tmDot { fill: #fff; stroke: #7a879b; stroke-width: 1; cursor: pointer; }
+.tMetricPick .tmDot:hover { stroke: #2f6fdf; }
+.tMetricPick .tmDot.on { fill: #2f6fdf; stroke: #2f6fdf; }
+.tFlipRow { justify-content: center; margin: 0 0 8px; }
+.tFlip.tFlipRow button { width: 34px !important; height: 30px !important; }
+.tFlip.tFlipRow button svg { width: 22px; height: 22px; }
+/* Zeilen: Knopf | Schloss | Feld | Pfeilpaar | Knopf */
+.tRow { grid-template-columns: 30px 16px 1fr 12px 30px; gap: 4px; }
+.tRow > button { width: 30px !important; height: 28px !important; }
+.tRow .tMid { position: relative; height: 26px; }
+.tRow .tMid .tLock { position: absolute; left: -8px; top: 13px; width: 30px; height: 26px; z-index: 1; }
+.tRow.sub { margin-top: 0; }
+.tStep { display: flex; flex-direction: column; height: 22px; width: 12px; }
+.tStep button { flex: 1; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative; min-height: 0; }
+.tStep button::after { content: ''; position: absolute; left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent; }
+.tStep button[data-d="1"]::after, .tStep.off button:first-child::after { bottom: 1px; border-bottom: 4.5px solid #7a879b; }
+.tStep button[data-d="-1"]::after, .tStep.off button:last-child::after { top: 1px; border-top: 4.5px solid #7a879b; }
+.tStep button:hover::after { border-bottom-color: #2f6fdf; border-top-color: #2f6fdf; }
+.tStep.off { opacity: .4; pointer-events: none; }
+.tNum input { padding-right: 20px; }
+/* Ausrichten: alle sechs in einer Zeile, zentriert */
+.tIcons { justify-content: center; flex-wrap: nowrap; gap: 1px; }
+.tIcons button { width: 30px !important; height: 28px !important; }
+/* Fit Curve: Felder oben links/rechts, darunter − Knöpfe + */
+.fitTop { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
+.fitTop .fitBal { width: 30px; height: 26px; border: 1px solid transparent; border-radius: 6px; background: none; color: #333942; cursor: pointer; display: grid; place-items: center; }
+.fitTop .fitBal:hover { background: #e3ebf8; border-color: var(--line); }
+.fitRow { padding: 6px 0 6px; }
+.fitDots::before { pointer-events: none; z-index: 0; left: 22px; right: 22px; }
+.fitDots button.fitPm { width: 20px; height: 20px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 18px; color: var(--mut); z-index: 1; }
+.fitDots button.fitPm:hover { background: #e6efff; color: #2f6fdf; }
+.dimAr .dimV { width: 40px; }
+/* Anmerkungs-Palette an der Stelle des Info-Felds (Handbuch: das Info-Feld wird zur Palette) */
+.annoBar.atInfo { transform: translateX(-50%); bottom: auto; }
+/* Text Preview: großes Textfeld, in der Schrift selbst gesetzt (TP02) */
+.tpBody { display: flex; flex-direction: column; }
+.tpBody .tpArea { flex: 1; width: 100%; min-height: 60px; border: 0; outline: 0; resize: none; padding: 10px 12px; background: #fff; color: #17171a; font-kerning: normal; font-feature-settings: "kern" 1, "liga" 1, "calt" 1; }
+.tpBody .tpArea.inv { background: #17171a; color: #fff; caret-color: #9fc0ff; }
+.tpWin.tpAll .tpBody .tpArea { flex: none; height: 54px; font: 13px system-ui, "Segoe UI", sans-serif; border-bottom: 1px solid #e6edf8; }

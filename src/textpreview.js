@@ -9,6 +9,7 @@ import { masterLocs } from './layers.js';
 import { glyphAt } from './vfpreview.js';
 import { vertMetrics } from './scripts.js';
 import { drawColorGlyph } from './colorfont.js';
+import * as GW from '../engine/fontbuilder.js';
 
 let el = null;
 const S = () => { const s = (app.settings.textPreview = app.settings.textPreview || { text: 'Hamburgefonstiv', size: 48, master: '', invert: false });
@@ -32,11 +33,11 @@ function build() {
   const P = app.settings.tpPos; if (P) { el.style.left = Math.min(P.x, innerWidth - 160) + 'px'; el.style.top = Math.min(P.y, innerHeight - 80) + 'px'; el.style.right = 'auto'; }
   el.innerHTML = '<div class="kfHead"><select id="tpMaster" title="Font style"></select><input id="tpSizeN" type="number" min="4" max="999" title="Font size (pt)"><span class="spacer"></span><b>Text Preview</b><span class="spacer"></span>' +
     '<button class="tpIcon" id="tpFindBtn" title="Find and Replace (Ctrl+F)">' + LENS + '</button><button class="tpIcon" id="tpPin" title="Pin: keep the preview in front while editing">' + PIN + '</button><button class="kfX" title="Close">×</button></div>' +
-    '<div class="tpBar"><input id="tpText" spellcheck="false" placeholder="Text, /glyphname"><input id="tpSize" type="range" min="8" max="300"><span id="tpSizeV" class="muted"></span><label title="White on black"><input type="checkbox" id="tpInv"> Invert</label></div>' +
+    '<div class="tpBar"><input id="tpSize" type="range" min="8" max="300"><span id="tpSizeV" class="muted"></span><label title="White on black"><input type="checkbox" id="tpInv"> Invert</label></div>' +
     '<div class="tpFind" hidden><input id="tpQ" spellcheck="false" placeholder="Find"><button class="chip" id="tpPat" title="Insert Pattern (Ctrl+Alt+Shift+P)">Insert Pattern ▾</button><input id="tpR" spellcheck="false" placeholder="Replace">' +
     '<label title="Regular expression"><input type="checkbox" id="tpRe"> Regex</label><label><input type="checkbox" id="tpCi"> Ignore Case</label>' +
     '<button class="chip" id="tpNext">Next</button><button class="chip" id="tpRep">Replace</button><button class="chip" id="tpAll">All</button><span id="tpHits" class="muted"></span></div>' +
-    '<div class="tpBody"><canvas id="tpCanvas"></canvas></div><div class="tpGrip" title="Drag to resize"></div>';
+    '<div class="tpBody"><textarea id="tpText" class="tpArea" spellcheck="false" placeholder="Type or paste text – also whole books"></textarea><canvas id="tpCanvas"></canvas></div><div class="tpGrip" title="Drag to resize"></div>';
   el.addEventListener('mousedown', (e) => { front(); const h = e.target.closest('.kfHead'); const g = e.target.closest('.tpGrip'); if ((!h && !g) || e.target.closest('button,input,select')) return; e.preventDefault(); const r = el.getBoundingClientRect(); const x0 = e.clientX, y0 = e.clientY;
     const mv = (ev) => { if (g) { el.style.width = Math.max(300, r.width + ev.clientX - x0) + 'px'; el.style.height = Math.max(140, r.height + ev.clientY - y0) + 'px'; draw(); return; } el.style.left = Math.max(0, Math.min(innerWidth - 80, r.left + ev.clientX - x0)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 40, r.top + ev.clientY - y0)) + 'px'; el.style.right = 'auto'; };
     const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); const rr = el.getBoundingClientRect(); app.settings.tpPos = { x: Math.round(rr.left), y: Math.round(rr.top), w: Math.round(rr.width), h: Math.round(rr.height) }; saveSettings(); };
@@ -129,8 +130,23 @@ function lines(src, names, room, sc, measure) {
   for (const wd of words) { if (wd === '\n') { flush(); continue; } const test = cur.concat(wd); if (cur.length && measure(test) * sc > room) flush(); cur = cur.concat(wd); }
   flush(); return out;
 }
+/* Handbuch TP02: großes, mehrzeiliges Textfeld; der Text wird darin in der Schrift selbst gesetzt (Webfont aus dem gewählten Master/der Instanz, mit Features und Kerning). „All Masters“ zeigt die Masters untereinander auf der Zeichenfläche. */
+let face = { key: '', fam: '', busy: false, timer: 0 }; let faceSeq = 0;
+function faceSource(m) { const ms = app.font.masters; const ins = app.font.project.instances || [];
+  if (/^i:\d+$/.test(m) && ins[+m.slice(2)]) return { key: m, inst: ins[+m.slice(2)] };
+  const mn = m && ms.includes(m) ? m : app.master; const M = (app.font.project.masters || []).find((x) => x.name === mn) || {}; return { key: 'm:' + mn, inst: { name: mn, loc: M.loc, ...(M.locs ? { locs: M.locs } : {}) } }; }
+function ensureFace(m) {
+  const src = faceSource(m); const key = src.key + '|' + app.font.rev; if (face.key === key || face.busy) return; clearTimeout(face.timer);
+  face.timer = setTimeout(async () => { face.busy = true; try { const { project, raws } = app.font.toEngine(); const r = GW.buildFont({ ...project, psHinting: false, psStemHints: false }, raws, { instance: src.inst });
+      const fam = 'ductusTP' + (++faceSeq); const b = r.otf; const ff = new FontFace(fam, b.buffer ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : b); await ff.load(); document.fonts.add(ff);
+      const old = face.fam; face = { ...face, key, fam }; if (old) for (const f of document.fonts) if (f.family === old) document.fonts.delete(f); } catch (e) { console.warn('Text Preview font', e); face.key = key; } face.busy = false; draw(); }, face.fam ? 350 : 0);
+}
 export function draw() {
   if (!el || el.hidden || !app.font) return;
+  { const s0 = S(); const ta = el.querySelector('#tpText'); const cv0 = el.querySelector('#tpCanvas'); const all = s0.master === '*'; el.classList.toggle('tpAll', all);
+    if (!all) { ensureFace(s0.master); cv0.style.display = 'none'; ta.style.fontFamily = face.fam ? '"' + face.fam + '", "Adobe Blank"' : 'system-ui'; ta.style.fontSize = s0.size + 'px';
+      ta.style.lineHeight = '1.2'; ta.dir = s0.dir === 'rtl' ? 'rtl' : 'ltr'; ta.style.writingMode = s0.vertical ? 'vertical-rl' : ''; ta.classList.toggle('inv', !!s0.invert); return; }
+    cv0.style.display = ''; ta.style.fontFamily = ''; ta.style.fontSize = ''; ta.style.writingMode = ''; ta.dir = 'ltr'; ta.classList.remove('inv'); }
   const s = S(); const font = app.font; const p = font.project; const cv = el.querySelector('#tpCanvas'); const body = el.querySelector('.tpBody');
   const W = body.clientWidth, H0 = body.clientHeight; const dpr = window.devicePixelRatio || 1;
   const ms = s.master === '*' ? font.masters : [s.master && (font.masters.includes(s.master) || /^i:\d+$/.test(s.master)) ? s.master : app.master];
