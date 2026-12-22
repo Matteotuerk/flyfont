@@ -258,6 +258,8 @@ export function fontKey(e) {
   return false;
 }
 function scrollTo(i) { const r = cellRect(i); const y = r.y + scroller.scrollTop; if (y - headH < scroller.scrollTop) scroller.scrollTop = y - headH; else if (y + cell + labelH > scroller.scrollTop + H) scroller.scrollTop = y + cell + labelH - H; }
+export function glyphAtPoint(e) { const g = at(e); return g && !g.missing ? g.name : null; } /* Ablegen auf eine Zelle */
+if (typeof window !== 'undefined') window.__ffGlyphAt = glyphAtPoint;
 export function visibleNames() { return list.map((g) => g.name); }
 export function selectAll() { app.fontSel = new Set(list.map((g) => g.name)); computeList(); draw(); }
 

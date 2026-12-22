@@ -28,6 +28,12 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   ok(await p.evaluate(() => !(window.__ff.app.font.glyph('a').extra || {}).direction), 'Strg+Z');
   await p.focus('#selInfoWin'); await p.keyboard.press('Escape'); await sleep(100);
   ok(await p.evaluate(() => document.getElementById('selInfoWin').hidden), 'Esc schließt');
+  // R16: Bild aus dem Dateimanager auf eine Zelle ziehen
+  const dr = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 20; c.height = 40; c.getContext('2d').fillRect(0, 0, 10, 10); const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const dt = new DataTransfer(); dt.items.add(new File([blob], 'scan.png', { type: 'image/png' })); const cv = document.getElementById('fontCanvas'); const R = cv.getBoundingClientRect(); const pt = { clientX: R.left + 40, clientY: R.top + 60 };
+    const n = window.__ffGlyphAt(pt); cv.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ...pt })); await new Promise((r) => setTimeout(r, 500));
+    const a = window.__ff.app; const im = a.font.layer(n, a.master).image; return [n, im && im.path, im && im.sx]; });
+  ok(dr[1] === 'scan.png' && dr[2] > 1, 'Bild landet in der Ebene der Glyphe unter dem Zeiger ' + JSON.stringify(dr));
   // Glyph Info sortieren
   p.evaluate(() => { window.__ff.runCmd('glyphInfoWin'); }).catch(() => {}); await sleep(300);
   await p.evaluate(() => { const i = document.getElementById('gwQ'); i.value = 'alpha'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(200);
