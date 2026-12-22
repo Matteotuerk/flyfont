@@ -3,6 +3,7 @@
 import { LANGS as PROP_LANGS } from '../engine/propnames.js';
 import { app } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
+import { feaGeo } from './decomp.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const fea = { sel: null, pick: null, multi: new Set(), errs: new Map() }; // sel: gewähltes automatisches Feature; pick: offenes Zusatzfeld (tokens | ckern)
@@ -20,7 +21,7 @@ export function userFeatures(code) {
 const isAutoBody = (b) => /^\s*#\s*Automatic Code[^\n]*\s*$/i.test(b);
 export function autoInfo(p) {
   const names = app.font.glyphs.filter((g) => g.export !== false).map((g) => g.name);
-  try { return GW.autoFeaCode(names, '') || { tags: [], rules: {} }; } catch (e) { return { tags: [], rules: {}, err: e.message }; }
+  try { return GW.autoFeaCode(names, '', null, feaGeo(app.font)) || { tags: [], rules: {} }; } catch (e) { return { tags: [], rules: {}, err: e.message }; }
 }
 // Sprachsysteme wie beim Export (engine/fontbuilder.js): DFLT + latn, dazu die Schriften der automatischen Regeln
 export function autoLangsys(a) {

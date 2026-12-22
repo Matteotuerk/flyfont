@@ -934,7 +934,7 @@ export function autoFeaOpts(project) {
   const keep = !!c && !(c.value === false || c.value === 0 || c.value === '0');
   return keep ? { indic: { keepUIBox: true, rule: (t, l, suf) => (t === 'cjct' && suf === '-oriya' ? null : l) } } : {};
 }
-export function autoFeaCode(names, userCode, skipTags, opts = {}) {
+export function autoFeaCode(names, userCode, skipTags, opts = {}) { if (typeof opts === 'function' || opts == null) opts = { geo: opts || null }; /* opts: indic (Custom Parameter), geo (Breite/Anker für iMatra) */
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
   for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
@@ -953,6 +953,27 @@ export function autoFeaCode(names, userCode, skipTags, opts = {}) {
   const tops = TOP_MARKS.filter((m) => has.has(m));
   const soft = [['i', has.has('dotlessi') ? 'dotlessi' : 'idotless'], ['j', has.has('dotlessj') ? 'dotlessj' : 'jdotless']].filter(([a, b]) => has.has(a) && has.has(b)); // Glyphs 3 nennt sie idotless/jdotless
   if (tops.length && soft.length) add('ccmp', 'lookup ccmp_softdotted {\n  @CombiningTopAccents = [' + tops.join(' ') + '];\n  sub [' + soft.map((x) => x[0]).join(' ') + "]' @CombiningTopAccents by [" + soft.map((x) => x[1]).join(' ') + '];\n} ccmp_softdotted;');
+  /* Handbuch: „eine Vielzahl von Konstellationen in verschiedenen Schriften“ löst ccmp aus – weitere Fälle neben i/j: */
+  { const dl = soft.filter((x) => has.has(x[0])).map((x) => x[1]); /* schmale Akzente (.i/.narrow) über dotlessi/dotlessj */
+    const nar = names.filter((m) => !m.includes('.') && glyphInfo(m).category === 'Mark').map((m) => [m, has.has(m + '.i') ? m + '.i' : has.has(m + '.narrow') ? m + '.narrow' : null]).filter((x) => x[1]);
+    if (dl.length && nar.length) add('ccmp', 'lookup ccmp_narrow {\n  sub [' + dl.join(' ') + "] [" + nar.map((x) => x[0]).join(' ') + "]' by [" + nar.map((x) => x[1]).join(' ') + '];\n} ccmp_narrow;');
+    /* .case-Akzente nach Großbuchstaben (auch gestapelt) */
+    const cm = names.filter((m) => !m.includes('.') && has.has(m + '.case') && glyphInfo(m).category === 'Mark');
+    const up = names.filter((n) => { const i = glyphInfo(n); return i.case === 'upper' && i.category === 'Letter'; });
+    if (cm.length && up.length) { const A = cm.join(' '), B = cm.map((m) => m + '.case').join(' ');
+      add('ccmp', 'lookup ccmp_case {\n  @Uppercase = [' + up.join(' ') + '];\n  sub @Uppercase [' + A + "]' by [" + B + '];\n  sub [' + B + '] [' + A + "]' by [" + B + '];\n} ccmp_case;'); }
+    /* Thai: Sara Am zerlegen; Yo Ying/Tho Than ohne Unterlänge vor Zeichen unten (.less) */
+    if (has.has('saraAm-thai') && has.has('nikhahit-thai') && has.has('saraAa-thai')) add('ccmp', 'sub saraAm-thai by nikhahit-thai saraAa-thai;');
+    const below = ['saraU-thai', 'saraUu-thai', 'phinthu-thai'].filter((m) => has.has(m));
+    const less = ['yoYing-thai', 'thoThan-thai'].filter((b) => has.has(b) && has.has(b + '.less'));
+    if (below.length && less.length) add('ccmp', 'lookup ccmp_thai_less {\n  sub [' + less.join(' ') + "]' [" + below.join(' ') + '] by [' + less.map((b) => b + '.less').join(' ') + '];\n} ccmp_thai_less;');
+    /* Hebräisch: Buchstabe + Dagesch/Punkte → vorkomponierte Glyphe (betdagesh-hb, shinshindot-hb, kafdageshFinal-hb …) */
+    const HM = ['dagesh', 'shindot', 'sindot', 'rafe', 'patah', 'qamats', 'holam', 'varika'];
+    const heb = [];
+    for (const n of names) { const m = /^([a-z]+?)((?:dagesh|shindot|sindot|rafe|patah|qamats|holam|varika)+)(Final)?-hb$/.exec(n); if (!m) continue;
+      const marks = m[2].match(new RegExp(HM.join('|'), 'g')); const b = m[1] + (m[3] || '') + '-hb';
+      if (!has.has(b) || !marks.every((k) => has.has(k + '-hb'))) continue; heb.push([marks.length, 'sub ' + b + ' ' + marks.map((k) => k + '-hb').join(' ') + ' by ' + n + ';']); }
+    if (heb.length) add('ccmp', heb.sort((a, b) => b[0] - a[0]).map((x) => x[1]).join('\n')); }
   // frac: Ziffern mit .numr/.dnom
   const DIG = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'].filter((d) => has.has(d) && has.has(d + '.numr') && has.has(d + '.dnom'));
   if (DIG.length && has.has('fraction')) {
@@ -982,7 +1003,7 @@ export function autoFeaCode(names, userCode, skipTags, opts = {}) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const ir = indicRules(names, opts.indic || {}); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  const ir = indicRules(names, { ...(opts.indic || {}), geo: opts.geo }); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
   if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
@@ -1523,7 +1544,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   // #ifdef VARIABLE / condition (Glyphs 3): passenden Zweig wählen, Bedingungen gegen die Instanz prüfen
   const userCode = (() => { const axT = (project.axes || []).map((a) => (a.tag || 'wght').trim()); const loc = {}; if (instLocs) axT.forEach((t, i) => { loc[t] = instLocs[i]; }); else if (instLoc != null) loc[axT[0] || 'wght'] = instLoc;
     const pre = preprocessFea(project.features || '', { variable: !!opts.variable }); return /\bcondition\b/.test(pre) ? applyConditions(pre, { variable: !!opts.variable, loc }).code : pre; })();
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures, autoFeaOpts(project)) : { code: '', inserts: {} };
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures, { ...autoFeaOpts(project), geo: (n) => { const g = glyphs.find((x) => x.name === n); const m = metrics[n]; if (!g || !m) return null; const a = {}; for (const an of g.anchors || []) a[an.name] = an.x + (m.dx || 0); return { width: m.advance, anchors: a }; } }) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });

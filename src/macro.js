@@ -3,8 +3,11 @@
 // geholt (window.__ductusPy). Alle Änderungen eines Laufs werden danach in EINEM Rückgängig-Schritt übernommen.
 import { app, changed, editFont, toast, saveSettings, activeGlyphName, curTab } from './app.js';
 import { PY_GLYPHSAPP, PY_PLUGINS } from './pyapi.js';
+import { zonesOf } from './glyphsio.js';
 import * as GW from '../engine/fontbuilder.js';
-import { correctDirection } from '../engine/pathops.js';
+import { correctDirection, addExtremesPath } from '../engine/pathops.js';
+import { evalMetric, keyFor } from './metrics.js';
+import { applyMetricValue } from './editview.js';
 
 export const PYODIDE_VERSION = '314.0.8';
 export const PYODIDE_CDN = 'https://cdn.jsdelivr.net/pyodide/v' + PYODIDE_VERSION + '/full/';
@@ -47,6 +50,7 @@ const cleanLayer = (L) => { const o = {}; for (const k in L) if (k !== 'assoc') 
 window.__ductusPy = {
   glyph: (name) => { const g = app.font.glyph(name); if (!g) return '{}'; const layers = {}; for (const k in g.layers) layers[k] = cleanLayer(g.layers[k]); return JSON.stringify({ layers }); },
   bounds: (name, master) => { const b = app.font.bounds(name, master || app.master); return JSON.stringify(b ? [b.xMin, b.yMin, b.xMax, b.yMax] : null); },
+  addExtremes: (json, force) => { const c = JSON.parse(json); const P = addExtremesPath({ closed: c.closed !== false, pts: c.pts.map((q) => ({ a: q.a, l: q.l || q.a, r: q.r || q.a, smooth: !!q.smooth })) }, !!force); return JSON.stringify({ closed: P.closed, pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r, smooth: !!q.smooth })) }); },
   flatPaths: (name, master) => JSON.stringify(app.font.flatPaths(name, master || app.master) || []),
   glyphInfo: (name) => JSON.stringify(GW.glyphInfo(name) || {}),
   removeOverlap: (json) => { const cs = JSON.parse(json); const res = GW.removeOverlap(cs.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) }))); return JSON.stringify(res.map((c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a, l: q.l || q.a, r: q.r || q.a, smooth: false })) }))); },
@@ -61,8 +65,8 @@ function snapshot() {
   const tabText = t && t.type === 'edit' ? (t.text || []).map((n) => { const g = app.font.glyph(n); return g && g.unicode != null ? String.fromCodePoint(g.unicode) : '/' + n + ' '; }).join('') : null;
   return {
     font: { familyName: p.familyName, designer: p.designer, designerURL: p.designerURL, manufacturer: p.manufacturer, manufacturerURL: p.manufacturerURL, copyright: p.copyright, license: p.license, versionMajor: +ver[0] || 1, versionMinor: +(ver[1] || 0), unitsPerEm: +p.unitsPerEm || 1000, note: p.note, customParams: p.customParams || [], fileName: app.fileName },
-    masters: p.masters.map((m) => ({ ascender: +p.ascender, descender: +p.descender, capHeight: +p.capHeight, xHeight: +p.xHeight, italicAngle: +p.italicAngle || 0, ...m })),
-    instances: p.instances || [], axes: p.axes || [], kerning: p.kerning || [], selection: sel, master: app.master, tabText,
+    masters: p.masters.map((m) => ({ ascender: +p.ascender, descender: +p.descender, capHeight: +p.capHeight, xHeight: +p.xHeight, italicAngle: +p.italicAngle || 0, ...m, zones: zonesOf(p, m.name) })),
+    instances: p.instances || [], axes: p.axes || [], kerning: p.kerning || [], features: p.features || '', selection: sel, master: app.master, tabText,
     glyphs: app.font.glyphs.map((g) => { const info = GW.glyphInfo(g.name) || {}; const s = g.settings || {};
       return { name: g.name, unicode: hex(g.unicode), category: s.category || info.category || null, subCategory: s.subCategory || info.subCategory || null, case: s.case || info.case || null, script: s.script || info.script || null,
         leftKerningGroup: g.leftGroup || null, rightKerningGroup: g.rightGroup || null, leftMetricsKey: (g.keys || {}).lsb || null, rightMetricsKey: (g.keys || {}).rsb || null, widthMetricsKey: (g.keys || {}).width || null,
@@ -104,6 +108,7 @@ export function applyChanges(ch, label = 'Run Script') {
       for (const k in c.set || {}) setField(g, k, c.set[k]);
       for (const key in c.layers || {}) putLayer(g, key, c.layers[key]);
       for (const nm of c.duplicate || []) { if (f.glyph(nm)) continue; const d = JSON.parse(JSON.stringify(g)); d.name = nm; delete d.unicode; f.glyphs.splice(f.glyphs.indexOf(g) + 1, 0, d); f.reindex(); }
+      for (const m of c.sync || []) for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, name, m, k); if (!kk) continue; const r = evalMetric(f, name, m, k, kk.key); if (r && !isNaN(r.value)) applyMetricValue(f, name, m, k, r.value); } /* layer.syncMetrics() */
       if (c.rename && c.rename !== name && !f.glyph(c.rename)) renames.push([name, c.rename]);
       if (c.delete) f.removeGlyph(name); }
     for (const [a, b] of renames) { const g = f.glyph(a); if (!g) continue; g.name = b; for (const x of f.glyphs) for (const k in x.layers) for (const cp of x.layers[k].components || []) if (cp.ref === a) cp.ref = b; for (const e of p.kerning || []) { if (e.left === a) e.left = b; if (e.right === a) e.right = b; } f.reindex(); }

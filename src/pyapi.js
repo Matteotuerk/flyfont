@@ -226,6 +226,13 @@ class GSPath:
             x, y = _tf(t, n.x, n.y); object.__setattr__(n, 'x', x); object.__setattr__(n, 'y', y)
         self._touch()
 
+    def addNodesAtExtremes(self, force=False):
+        np = _path_from(json.loads(_bridge().addExtremes(json.dumps(self._contour()), bool(force))))
+        list.clear(self.nodes)
+        for n in np.nodes:
+            object.__setattr__(n, 'parent', self); list.append(self.nodes, n)
+        self._touch()
+
     def _contour(self):
         return _nodes_to_contour(self)
 
@@ -429,6 +436,50 @@ def _nodes_to_contour(path):
 
 
 # ---------- Ebenen ----------
+class GSGuide:
+    def __init__(self, position=(0, 0), angle=0, _d=None):
+        d = dict(_d or {}); object.__setattr__(self, '_rest', {k: v for k, v in d.items() if k not in ('x', 'y', 'angle', 'name', 'locked')})
+        x, y = _xy(position) if _d is None else (d.get('x', 0), d.get('y', 0))
+        self.x = x; self.y = y; self.angle = d.get('angle', angle) if _d is not None else angle
+        self.name = d.get('name'); self.locked = bool(d.get('locked'))
+
+    @property
+    def position(self): return NSPoint(self.x, self.y)
+    @position.setter
+    def position(self, p): self.x, self.y = _xy(p)
+
+    def _d(self):
+        d = dict(self._rest); d.update({'x': self.x, 'y': self.y, 'angle': self.angle})
+        if self.name: d['name'] = self.name
+        if self.locked: d['locked'] = True
+        return d
+
+    def __setattr__(self, k, v):
+        object.__setattr__(self, k, v)
+        L = self.__dict__.get('parent')
+        if L is not None and k != 'parent':
+            L._touch()
+
+    def __repr__(self):
+        return '<GSGuide x=%s y=%s angle=%s>' % (self.x, self.y, self.angle)
+
+
+class _GuideList(list):
+    """Hilfslinien einer Ebene; Änderungen (append, remove, del) werden in die Ebene zurückgeschrieben"""
+    def __init__(self, layer, items):
+        list.__init__(self, items); self._layer = layer
+        for g in items:
+            object.__setattr__(g, 'parent', layer)
+    def _sync(self):
+        for g in self:
+            object.__setattr__(g, 'parent', self._layer)
+        self._layer._touch()
+    def append(self, g): list.append(self, g); self._sync()
+    def remove(self, g): list.remove(self, g); self._sync()
+    def __delitem__(self, i): list.__delitem__(self, i); self._sync()
+    def clear(self): list.clear(self); self._sync()
+
+
 class GSLayer:
     def __init__(self):
         object.__setattr__(self, '_ready', False)
@@ -450,6 +501,9 @@ class GSLayer:
     def _touch(self):
         if self._ready:
             object.__setattr__(self, '_dirty', True)
+            o = self.__dict__.get('_bgOf')
+            if o is not None:
+                o._touch()
 
     def __setattr__(self, k, v):
         if k in ('paths', 'components') and not isinstance(v, _List):
@@ -597,6 +651,57 @@ class GSLayer:
     def copyDecomposedLayer(self):
         L = self.copy(); L.decomposeComponents(); return L
 
+    # Hilfslinien, Hintergrund, Farbe, Änderungsklammern, Metriken (gebräuchliche Glyphs-Aufrufe)
+    @property
+    def guides(self):
+        gl = self.__dict__.get('_gl')
+        if gl is None:
+            gl = _GuideList(self, [GSGuide(_d=g) for g in self._extra.get('guides') or []]); object.__setattr__(self, '_gl', gl)
+        return gl
+
+    @guides.setter
+    def guides(self, v):
+        object.__setattr__(self, '_gl', _GuideList(self, list(v))); self._touch()
+
+    @property
+    def background(self):
+        b = self.__dict__.get('_bgL')
+        if b is None:
+            b = _layer_from(self._extra.get('background') or {}, self.parent, self.layerId, self.associatedMasterId)
+            b._width = self._width; object.__setattr__(b, '_bgOf', self); object.__setattr__(self, '_bgL', b)
+        return b
+
+    @background.setter
+    def background(self, L):
+        c = L.copy(); object.__setattr__(c, '_bgOf', self); object.__setattr__(self, '_bgL', c); self._touch()
+
+    @property
+    def color(self):
+        c = self._extra.get('color')
+        return COLORS.index(c) if c in COLORS else None
+
+    @color.setter
+    def color(self, v):
+        self._extra['color'] = COLORS[v] if isinstance(v, int) and 0 <= v < len(COLORS) else None; self._touch()
+
+    def beginChanges(self): pass
+    def endChanges(self): self._touch()
+
+    def syncMetrics(self):
+        if self.parent is not None and self.parent.__dict__.get('_orig'):
+            _CHANGES['glyphs'].setdefault(self.parent._key(), {}).setdefault('sync', []).append(self.associatedMasterId)
+
+    def addNodesAtExtremes(self, force=False):
+        for p in self.paths:
+            p.addNodesAtExtremes(force)
+
+    def cleanUpPaths(self):
+        self.paths = [p for p in self.paths if len(p.nodes) > 1]
+
+    @property
+    def hints(self):
+        return list(self._extra.get('hints') or [])
+
     def _data(self):
         comps = []
         for c in self.components:
@@ -611,6 +716,12 @@ class GSLayer:
         out.update({'width': self._width, 'paths': [p._contour() for p in self.paths], 'anchors': [{'name': a.name, 'x': a.x, 'y': a.y} for a in self.anchors], 'components': comps})
         if self._keys:
             out['keys'] = {k: v for k, v in self._keys.items() if v}
+        gl = self.__dict__.get('_gl')
+        if gl is not None:
+            out['guides'] = [g._d() for g in gl]
+        b = self.__dict__.get('_bgL')
+        if b is not None:
+            bd = b._data(); out['background'] = {'paths': bd['paths'], 'anchors': bd['anchors'], 'components': bd['components']}
         return out
 
     def __repr__(self):
@@ -754,6 +865,13 @@ class GSGlyph:
         return bool(self._info.get('selected'))
 
     @property
+    def mastersCompatible(self):
+        self._load()
+        sig = lambda L: ([(len(p.nodes), p.closed, tuple(n.type for n in p.nodes)) for p in L.paths], [c.componentName for c in L.components], sorted(a.name for a in L.anchors))
+        ms = [sig(L) for L in self._layers if L.isMasterLayer]
+        return all(x == ms[0] for x in ms)
+
+    @property
     def isComposite(self):
         self._load()
         ms = [L for L in self._layers if L.isMasterLayer]
@@ -829,6 +947,14 @@ class _Glyphs(list):
 _MASTER_FIELDS = ('ascender', 'descender', 'capHeight', 'xHeight', 'italicAngle')
 
 
+class GSAlignmentZone:
+    def __init__(self, position=0, size=16):
+        self.position = position; self.size = size
+
+    def __repr__(self):
+        return '<GSAlignmentZone pos %s size %s>' % (self.position, self.size)
+
+
 class GSFontMaster:
     def __init__(self, d):
         object.__setattr__(self, '_ready', False)
@@ -838,6 +964,7 @@ class GSFontMaster:
             object.__setattr__(self, k, d.get(k))
         self.customParameters = {c.get('name'): c.get('value') for c in d.get('customParams') or [] if isinstance(c, dict)}
         self.userData = {}
+        object.__setattr__(self, '_zones', d.get('zones') or {})
         object.__setattr__(self, '_ready', True)
 
     def __setattr__(self, k, v):
@@ -855,7 +982,11 @@ class GSFontMaster:
 
     @property
     def alignmentZones(self):
-        return []
+        z = self.__dict__.get('_zones') or {}; out = []
+        for k, pos in (('descender', self.descender), ('baseline', 0), ('xHeight', self.xHeight), ('capHeight', self.capHeight), ('ascender', self.ascender)):
+            if pos is not None and z.get(k):
+                out.append(GSAlignmentZone(pos, z[k]))
+        return out
 
     def __repr__(self):
         return '<GSFontMaster "%s" %s>' % (self.name, self.axes)
@@ -913,6 +1044,77 @@ class GSEditViewController:
         pass
 
 
+class GSFeature:
+    def __init__(self, name='xxxx', code=''):
+        object.__setattr__(self, '_font', None)
+        self.name = name; self.code = code; self.automatic = False; self.active = True; self.notes = ''
+
+    def __setattr__(self, k, v):
+        object.__setattr__(self, k, v)
+        if k in ('name', 'code', 'active') and self.__dict__.get('_font') is not None:
+            self._font._feaDirty()
+
+    def update(self): pass
+
+    def __repr__(self):
+        return '<GSFeature "%s">' % self.name
+
+
+class GSClass(GSFeature):
+    def __repr__(self):
+        return '<GSClass "%s">' % self.name
+
+
+class GSFeaturePrefix(GSFeature):
+    def __repr__(self):
+        return '<GSFeaturePrefix "%s">' % self.name
+
+
+class _FeaList(list):
+    """font.features / font.classes / font.featurePrefixes: Zugriff per Name oder Nummer, Änderungen gehen in den Feature-Code"""
+    def __init__(self, font, items=()):
+        list.__init__(self, items); self._font = font
+        for x in self:
+            object.__setattr__(x, '_font', font)
+    def __getitem__(self, k):
+        if isinstance(k, str):
+            return next((x for x in self if x.name == k), None)
+        return list.__getitem__(self, k)
+    def __setitem__(self, k, v):
+        object.__setattr__(v, '_font', self._font)
+        if isinstance(k, str):
+            v.name = k; i = next((i for i, x in enumerate(self) if x.name == k), None)
+            if i is None: list.append(self, v)
+            else: list.__setitem__(self, i, v)
+        else:
+            list.__setitem__(self, k, v)
+        self._font._feaDirty()
+    def __delitem__(self, k):
+        if isinstance(k, str):
+            k = next((i for i, x in enumerate(self) if x.name == k), None)
+            if k is None: return
+        list.__delitem__(self, k); self._font._feaDirty()
+    def append(self, v):
+        object.__setattr__(v, '_font', self._font); list.append(self, v); self._font._feaDirty()
+    def remove(self, v):
+        list.remove(self, v); self._font._feaDirty()
+
+
+def _parse_fea(text):
+    import re as _re
+    feas, classes, rest, pos = [], [], [], 0
+    pat = _re.compile(r'(^|\n)[ \t]*(?:feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\2\s*;|@([\w.\-]+)\s*=\s*\[([^\]]*)\]\s*;)')
+    for m in pat.finditer(text or ''):
+        rest.append(text[pos:m.start()]); pos = m.end()
+        if m.group(2):
+            feas.append(GSFeature(m.group(2), m.group(3).strip('\n')))
+        else:
+            classes.append(GSClass(m.group(4), ' '.join(m.group(5).split())))
+    rest.append((text or '')[pos:])
+    pre = '\n'.join(x.strip('\n') for x in rest if x.strip())
+    return feas, classes, ([GSFeaturePrefix('Prefix', pre)] if pre else [])
+
+
 class GSFont:
     _ATTRS = ('familyName', 'designer', 'designerURL', 'manufacturer', 'manufacturerURL', 'copyright', 'license', 'versionMajor', 'versionMinor', 'note')
 
@@ -934,6 +1136,9 @@ class GSFont:
         self._master = data.get('master')
         self._tabText = data.get('tabText')
         self.tabs = [GSEditViewController(self, self._tabText)] if self._tabText is not None else []
+        object.__setattr__(self, '_feaSrc', data.get('features') or '')
+        _fe, _cl, _pr = _parse_fea(self._feaSrc)
+        self.features = _FeaList(self, _fe); self.classes = _FeaList(self, _cl); self.featurePrefixes = _FeaList(self, _pr)
         for gd in data.get('glyphs', []):
             g = GSGlyph(gd['name'])
             object.__setattr__(g, '_orig', gd['name'])
@@ -947,6 +1152,20 @@ class GSFont:
         object.__setattr__(self, k, v)
         if getattr(self, '_ready', False) and (k in self._ATTRS or k == 'upm'):
             _CHANGES['font']['unitsPerEm' if k == 'upm' else k] = v
+
+    def _feaDirty(self):
+        if not getattr(self, '_ready', False):
+            return
+        parts = ['@%s = [%s];' % (c.name, c.code) for c in self.classes]
+        parts += [p.code for p in self.featurePrefixes if p.code]
+        parts += ['feature %s {\n%s\n} %s;' % (x.name, x.code, x.name) for x in self.features if x.active is not False]
+        _CHANGES['font']['features'] = '\n\n'.join(parts) + '\n'
+
+    def updateFeatures(self):
+        pass  # Ductus erzeugt den automatischen Feature-Code bei jedem Export und in der Vorschau neu
+
+    def compileFeatures(self):
+        pass
 
     @property
     def unitsPerEm(self):
@@ -1232,7 +1451,7 @@ def _drawText(text, x, y, size=10, color=None, align='bottomleft'):
     _DRAW.append({'t': 'text', 's': str(text), 'x': float(x), 'y': float(y), 'size': float(size), 'c': (color._css() if isinstance(color, NSColor) else _PEN['fill']), 'align': align})
 
 
-__all__ = ['Glyphs', 'GSFont', 'GSGlyph', 'GSLayer', 'GSPath', 'GSNode', 'GSAnchor', 'GSComponent', 'GSFontMaster', 'GSInstance', 'GSAxis',
+__all__ = ['Glyphs', 'GSFont', 'GSFeature', 'GSClass', 'GSFeaturePrefix', 'GSGuide', 'GSAlignmentZone', 'GSGlyph', 'GSLayer', 'GSPath', 'GSNode', 'GSAnchor', 'GSComponent', 'GSFontMaster', 'GSInstance', 'GSAxis',
            'GSLINE', 'GSCURVE', 'GSOFFCURVE', 'GSQCURVE', 'GSSHARP', 'GSSMOOTH', 'LTR', 'RTL', 'NSPoint', 'NSMakePoint', 'NSRect', 'NSMakeRect',
            'NSMinX', 'NSMaxX', 'NSMinY', 'NSMaxY', 'NSMidX', 'NSMidY', 'Message', 'GSEditViewController', 'NSColor', 'NSBezierPath']
 `;
