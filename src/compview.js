@@ -38,10 +38,10 @@ export function drawCompPlaceholder(ctx, c, T, kind) {
 }
 // Anker der Komponente in Koordinaten der Ebene; vertikal gespiegelt → top/bottom getauscht (wie Glyphs)
 const SWAP = (n) => n.replace(/^(_?)(top|bottom)(?=$|_|\.)/, (m, u, w) => u + (w === 'top' ? 'bottom' : 'top'));
-export function compAnchors(c, master) {
+export function compAnchors(c, master, list) { /* list: andere Ankerliste der Komponente (z. B. weitergegebene Anker), sonst ihre eigenen */
   const C = app.font.layer(c.ref, master); if (!C) return [];
   const m = compMatrix(c); const flipV = m[0] * m[3] - m[1] * m[2] < 0 && m[3] < 0;
-  return C.anchors.map((a) => { const q = ap(m, [a.x, a.y]); return { name: flipV ? SWAP(a.name) : a.name, x: q[0], y: q[1] }; });
+  return (list || C.anchors).map((a) => { const q = ap(m, [a.x, a.y]); return { name: flipV ? SWAP(a.name) : a.name, x: q[0], y: q[1] }; });
 }
 // Lage einer Komponente, damit ihr Anker „want“ (bzw. _want) auf host liegt; berücksichtigt die eigene Transformation
 export function placeOn(c, ownAnchor, host) { c.x = Math.round((+c.x || 0) + host.x - ownAnchor.x); c.y = Math.round((+c.y || 0) + host.y - ownAnchor.y); }
