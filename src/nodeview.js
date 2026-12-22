@@ -10,7 +10,7 @@ const fmt = (v) => String(Math.round(v * 10) / 10);
 const P = () => app.font.project;
 
 // ---------- settings ----------
-export const nodesFg = () => app.settings.showNodes !== false;
+export const nodesFg = () => app.settings.showNodes !== false && app.tool !== 'text'; /* Handbuch: im Textmodus keine Punkte */
 const nodesBg = () => !!app.settings.nodesBg;
 const extraOn = () => !!app.settings.extraNodes;
 
@@ -122,8 +122,8 @@ export function fitMenu(d, ids) {
 }
 
 export function registerNodeView() {
-  const tog = (id, label, key, def, syn) => cmd(id, 'View', label, '', () => { app.settings[key] = !(def ? app.settings[key] !== false : !!app.settings[key]); saveSettings(); changed('view'); }, { checked: () => (def ? app.settings[key] !== false : !!app.settings[key]), syn });
-  tog('nodesFg', 'In Foreground', 'showNodes', true, 'show nodes points foreground');
+  const tog = (id, label, key, def, syn, keys) => cmd(id, 'View', label, keys || '', () => { app.settings[key] = !(def ? app.settings[key] !== false : !!app.settings[key]); saveSettings(); changed('view'); }, { checked: () => (def ? app.settings[key] !== false : !!app.settings[key]), syn });
+  tog('nodesFg', 'In Foreground', 'showNodes', true, 'show nodes points foreground', 'Ctrl+Shift+N'); /* Handbuch: ⌘⇧N */
   tog('nodesBg', 'In Background', 'nodesBg', false, 'show nodes points background');
   tog('extraNodes', 'Extra Nodes', 'extraNodes', false, 'show nodes intersections overlap crossing');
   evHooks.activeUnder.push(hookUnder); evHooks.activeOver.push(hookOver); evHooks.top.push(hookTop);

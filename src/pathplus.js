@@ -24,6 +24,9 @@ function applyTo(L, c, sel) {
     // neue Extrempunkte liegen wie in Glyphs auf dem Raster (Griffe gleiten mit)
     if (round && !before.has(JSON.stringify(pts.map((q) => q.a)))) for (const q of pts) { const nx = rnd(q.a[0], g), ny = rnd(q.a[1], g); const dx = nx - q.a[0], dy = ny - q.a[1]; if (dx || dy) { q.a = [nx, ny]; q.l = [q.l[0] + dx, q.l[1] + dy]; q.r = [q.r[0] + dx, q.r[1] + dy]; } }
     return { closed: P.closed !== false, pts }; });
+  if (c === 'direction' && !anySel && L.paths.length > 1) { /* Handbuch: ordnet auch die Formenfolge neu – von links nach rechts, bei gleicher Lage von unten nach oben */
+    const bb = (P) => { let x = Infinity, y = Infinity; for (const q of P.pts) { x = Math.min(x, q.a[0]); y = Math.min(y, q.a[1]); } return [x, y]; };
+    const k = L.paths.map((P, i) => ({ P, i, b: bb(P) })); k.sort((u, v) => (Math.round(u.b[0]) - Math.round(v.b[0])) || (Math.round(u.b[1]) - Math.round(v.b[1])) || (u.i - v.i)); L.paths = k.map((o) => o.P); }
   return r.info || '';
 }
 const LABEL = { direction: 'Correct Path Direction', tidy: 'Tidy up Paths', extremes: 'Add Extremes', extremesForce: 'Force Extremes' };

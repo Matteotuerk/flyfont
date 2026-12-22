@@ -12,9 +12,14 @@ const UI = '11px system-ui, "Segoe UI", sans-serif';
 const fmt = (v) => String(Math.round(v * 10) / 10);
 const rg = (v) => { const g = gridStep(); return g ? Math.round(v / g) * g : Math.round(v * 100) / 100; };
 const isEdit = () => { const t = curTab(); return t && t.type === 'edit'; };
-const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d9731a', annoBg: 'rgba(255,244,228,0.95)', pos: 'rgba(206,150,0,', neg: 'rgba(47,111,223,' /* wie Handbuch: negativ blau, positiv gelb */ };
-export const sel = { kind: null, k: null }; // own selection: 'anno' | 'mg' (global guide) | 'img'
-const clearSel = () => { sel.kind = null; sel.k = null; };
+const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d93b3b', annoBg: 'rgba(255,240,240,0.95)', pos: 'rgba(206,150,0,', neg: 'rgba(47,111,223,' /* wie Handbuch: negativ blau, positiv gelb */ };
+export const sel = { kind: null, k: null, ks: null }; // own selection: 'anno' | 'mg' (global guide) | 'img'; ks = mehrere Anmerkungen
+const annoSel = () => (sel.kind === 'anno' ? (sel.ks && sel.ks.size ? [...sel.ks] : sel.k != null ? [sel.k] : []) : []);
+const annoOn = (k) => sel.kind === 'anno' && (sel.ks && sel.ks.size ? sel.ks.has(k) : sel.k === k);
+const TXT_LH = 15; /* Zeilenhöhe Text-Anmerkung (Bildschirm) */
+function annoLines(ctx, an) { const w = an.width ? an.width : 0; const out = []; for (const para of String(an.text || '').split('\n')) { if (!w) { out.push(para); continue; } let line = ''; for (const word of para.split(' ')) { const t2 = line ? line + ' ' + word : word; if (line && ctx.measureText(t2).width > w - 12) { out.push(line); line = word; } else line = t2; } out.push(line); } return out.length ? out : ['']; }
+function textBox(ctx, an, s) { ctx.font = UI; const ls = annoLines(ctx, { ...an, width: an.width ? an.width * s : 0 }); const w = an.width ? an.width * s : Math.max(40, Math.max(...ls.map((l) => ctx.measureText(l).width)) + 12); return { w, h: ls.length * TXT_LH + 6, ls }; }
+const clearSel = () => { sel.kind = null; sel.k = null; sel.ks = null; };
 let mouse = null; // glyph coordinates of the active item, last pointer position over the canvas
 let drag = null;
 
@@ -93,11 +98,17 @@ export async function imageSettings() {
 }
 
 // ---------- annotations ----------
-const ANNO = [['text', 'Text', 'T'], ['arrow', 'Arrow', '↗'], ['circle', 'Circle', '◯'], ['plus', 'Plus', '+'], ['minus', 'Minus', '−']];
+const ANNO = [['select', 'Selection', '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 1 L3 12 L6 9 L8.5 13 L10 12.2 L7.6 8.3 L11.5 8.3 Z" fill="currentColor"/></svg>'], ['text', 'Text', 'T'], ['arrow', 'Arrow', '↗'], ['circle', 'Circle', '◯'], ['plus', 'Plus', '+'], ['minus', 'Minus', '−']];
+/* Griffe der einzeln gewählten Anmerkung: Textbreite rechts, Pfeil-Drehung am Schaft, Kreis-Durchmesser unten */
+function annoHandleHit(L, p, s) { const ks = annoSel(); if (ks.length !== 1) return null; const k = ks[0]; const a = (L.annotations || [])[k]; if (!a) return null; const tol = 7 / s;
+  if (a.type === 'text') { const ctx = evApi.canvas().getContext('2d'); const B = textBox(ctx, a, s); const hx = a.x + B.w / s, hy = a.y + B.h / 2 / s; if (Math.hypot(p[0] - hx, p[1] - hy) < tol) return { k, kind: 'annoW' }; }
+  if (a.type === 'arrow') { const an = (a.angle || 0) * Math.PI / 180; const hx = a.x - Math.cos(an) * 30 / s, hy = a.y - Math.sin(an) * 30 / s; if (Math.hypot(p[0] - hx, p[1] - hy) < tol) return { k, kind: 'annoRot' }; }
+  if (a.type === 'circle') { const hy = a.y - (a.width || 50) / 2; if (Math.hypot(p[0] - a.x, p[1] - hy) < tol) return { k, kind: 'annoDia' }; }
+  return null; }
 function annoHit(L, p, s) { const tol = 8 / s; const as = L.annotations || [];
   for (let k = as.length - 1; k >= 0; k--) { const a = as[k]; const d = Math.hypot(p[0] - a.x, p[1] - a.y);
     if (a.type === 'circle') { const r = (a.width || 50) / 2; if (Math.abs(d - r) < tol || d < tol) return k; }
-    else if (a.type === 'text') { const w = Math.max(40, (a.text || '').length * 6.5 + 12) / s; if (p[0] >= a.x - tol && p[0] <= a.x + w && p[1] <= a.y + tol && p[1] >= a.y - 22 / s) return k; }
+    else if (a.type === 'text') { const B = textBox(evApi.canvas().getContext('2d'), a, s); const w = B.w / s; if (p[0] >= a.x - tol && p[0] <= a.x + w && p[1] <= a.y + B.h / s + tol && p[1] >= a.y - tol) return k; }
     else if (d < 12 / s) return k; }
   return -1; }
 evHooks.activeOver.push((ctx, it, T, L) => {
@@ -111,15 +122,22 @@ evHooks.activeOver.push((ctx, it, T, L) => {
   // annotations
   if (app.settings.showAnnotations === false) return;
   (L.annotations || []).forEach((an, k) => {
-    const S = T([an.x, an.y]); const on = sel.kind === 'anno' && sel.k === k; const col = on ? '#2f6fdf' : COL.anno; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5;
-    if (an.type === 'text') { ctx.font = UI; const w = Math.max(40, ctx.measureText(an.text || '').width + 12); ctx.fillStyle = COL.annoBg; ctx.fillRect(S[0], S[1] - 20, w, 20); ctx.strokeRect(S[0] + 0.5, S[1] - 19.5, w - 1, 19); ctx.fillStyle = '#7a3d05'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(an.text || '…', S[0] + 6, S[1] - 10); }
-    else if (an.type === 'arrow') { const a = -(an.angle || 0) * Math.PI / 180; const L1 = 46; const tail = [S[0] - Math.cos(a) * L1, S[1] - Math.sin(a) * L1]; ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(S[0], S[1]); ctx.stroke(); ctx.beginPath(); ctx.moveTo(S[0], S[1]); ctx.lineTo(S[0] - Math.cos(a - 0.45) * 12, S[1] - Math.sin(a - 0.45) * 12); ctx.lineTo(S[0] - Math.cos(a + 0.45) * 12, S[1] - Math.sin(a + 0.45) * 12); ctx.closePath(); ctx.fill(); }
-    else if (an.type === 'circle') { const R = T([an.x + (an.width || 50) / 2, an.y]); ctx.beginPath(); ctx.arc(S[0], S[1], Math.abs(R[0] - S[0]), 0, Math.PI * 2); ctx.stroke(); }
+    const S = T([an.x, an.y]); const on = annoOn(k); const col = on ? '#2f6fdf' : COL.anno; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5; const sc = curTab().view.s;
+    const knob = (x, y) => { ctx.save(); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore(); };
+    if (an.type === 'text') { const B = textBox(ctx, an, sc); ctx.fillStyle = COL.annoBg; ctx.fillRect(S[0], S[1] - B.h, B.w, B.h); ctx.strokeRect(S[0] + 0.5, S[1] - B.h + 0.5, B.w - 1, B.h - 1); ctx.fillStyle = on ? '#1f4fae' : '#9b1c1c'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; B.ls.forEach((l, i) => ctx.fillText(l || (i === 0 && !an.text ? '…' : ''), S[0] + 6, S[1] - B.h + 3 + TXT_LH * (i + 0.5))); if (on && annoSel().length === 1) knob(S[0] + B.w, S[1] - B.h / 2); }
+    else if (an.type === 'arrow') { const a = -(an.angle || 0) * Math.PI / 180; const L1 = 46; const tail = [S[0] - Math.cos(a) * L1, S[1] - Math.sin(a) * L1]; ctx.beginPath(); ctx.moveTo(tail[0], tail[1]); ctx.lineTo(S[0], S[1]); ctx.stroke(); ctx.beginPath(); ctx.moveTo(S[0], S[1]); ctx.lineTo(S[0] - Math.cos(a - 0.45) * 12, S[1] - Math.sin(a - 0.45) * 12); ctx.lineTo(S[0] - Math.cos(a + 0.45) * 12, S[1] - Math.sin(a + 0.45) * 12); ctx.closePath(); ctx.fill(); if (on && annoSel().length === 1) knob(S[0] - Math.cos(a) * 30, S[1] - Math.sin(a) * 30); }
+    else if (an.type === 'circle') { const R = T([an.x + (an.width || 50) / 2, an.y]); const rr = Math.abs(R[0] - S[0]); ctx.beginPath(); ctx.arc(S[0], S[1], rr, 0, Math.PI * 2); ctx.stroke(); if (on && annoSel().length === 1) knob(S[0], S[1] + rr); }
     else { ctx.beginPath(); ctx.arc(S[0], S[1], 9, 0, Math.PI * 2); ctx.fillStyle = COL.annoBg; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(S[0] - 5, S[1]); ctx.lineTo(S[0] + 5, S[1]); if (an.type === 'plus') { ctx.moveTo(S[0], S[1] - 5); ctx.lineTo(S[0], S[1] + 5); } ctx.stroke(); }
   });
 });
 async function editAnnoText(k) {
   const L = activeLayer(); const an = L && (L.annotations || [])[k]; if (!an) return;
+  { /* Glyphs 4: Text direkt auf der Fläche, mehrzeilig (Enter = neue Zeile, Strg+Enter/Klick daneben = fertig) */
+    const r0 = evApi.canvas().getBoundingClientRect(); const v = curTab().view; const it = evApi.activeItem(); const sx = r0.left + v.ox + (an.x + (it ? it.x : 0)) * v.s, sy = r0.top + v.oy - (an.y + (it ? it.y : 0)) * v.s;
+    const ta = document.createElement('textarea'); ta.className = 'annoEd'; ta.value = an.text || ''; ta.style.left = Math.round(sx) + 'px'; ta.style.top = Math.round(sy) + 'px'; if (an.width) ta.style.width = Math.round(an.width * v.s) + 'px'; document.body.appendChild(ta); ta.focus(); ta.select();
+    let done = false; const fin = (ok) => { if (done) return; done = true; const val = ta.value; ta.remove(); if (ok && val !== (an.text || '')) editLayer('Edit Annotation', (L2) => { if (L2.annotations[k]) L2.annotations[k].text = val; }); };
+    ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); fin(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); fin(true); } });
+    ta.addEventListener('blur', () => fin(true)); return; }
   const r = await dialog('Annotation', '<input type="text" id="anTxt" value="' + esc(an.text || '') + '" spellcheck="true" placeholder="Note">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const v = document.getElementById('anTxt').value; editLayer('Edit Annotation', (L2) => { L2.annotations[k].text = v; });
 }
@@ -127,8 +145,9 @@ function annoBar() {
   let bar = document.getElementById('annoBar'); const show = isEdit() && app.tool === 'annotate';
   if (!bar) { const wrap = evApi.canvas() && evApi.canvas().parentElement; if (!wrap || !show) return; bar = document.createElement('div'); bar.id = 'annoBar'; bar.className = 'annoBar'; wrap.appendChild(bar);
     bar.onclick = (e) => { const b = e.target.closest('[data-anno]'); if (!b) return; app.settings.annoType = b.dataset.anno; annoBar(); }; }
-  bar.hidden = !show; if (!show) return; const cur = app.settings.annoType || 'text';
-  bar.innerHTML = ANNO.map(([id, lbl, sym]) => '<button data-anno="' + id + '" class="' + (id === cur ? 'on' : '') + '" title="' + lbl + ' annotation">' + sym + '</button>').join('') + '<span class="muted">Click to place · drag a placed one to move · Delete removes</span>';
+  bar.hidden = !show; { const ib = document.getElementById('infoBox'); if (ib) ib.classList.toggle('annoHide', show); } if (!show) return; const cur = app.settings.annoType || 'text';
+  /* Handbuch: mit dem Annotation-Werkzeug wird das Info-Feld zur kleinen Anmerkungs-Palette; erstes Symbol = Auswahl */
+  bar.innerHTML = ANNO.map(([id, lbl, sym]) => '<button data-anno="' + id + '" class="' + (id === cur ? 'on' : '') + '" title="' + lbl + (id === 'select' ? ' (click, Shift-click; Ctrl+A selects all)' : ' annotation') + '">' + sym + '</button>').join('');
 }
 
 // ---------- kerning marks, placeholders, group members, measurement line ----------
@@ -224,11 +243,14 @@ function onDown(e) {
   const sp = screenPt(e); const act = evApi.activeItem();
   if (app.settings.showRulers && (sp[0] < RW || sp[1] < RW) && act) { stop(e); drag = { kind: 'ruler', h: sp[1] < RW && sp[0] >= RW, cur: null }; return; }
   if (!act) return; const p = evApi.local(e); const L = activeLayer(); if (!L) return; const s = curTab().view.s;
-  if (app.tool === 'annotate') { stop(e); const k = annoHit(L, p, s);
-    if (k >= 0) { sel.kind = 'anno'; sel.k = k; drag = { kind: 'anno', k, start: p, before: snapshotLayer(activeGlyphName(), app.master), orig: { ...L.annotations[k] }, name: activeGlyphName(), master: app.master }; changed('view'); return; }
-    const type = app.settings.annoType || 'text'; const before = snapshotLayer(activeGlyphName(), app.master);
+  if (app.tool === 'annotate') { stop(e); const hh = annoHandleHit(L, p, s);
+    if (hh) { drag = { kind: hh.kind, k: hh.k, start: p, before: snapshotLayer(activeGlyphName(), app.master), orig: { ...L.annotations[hh.k] }, name: activeGlyphName(), master: app.master }; return; }
+    const k = annoHit(L, p, s);
+    if (k >= 0) { if (e.shiftKey) { const ks = new Set(annoSel()); if (ks.has(k)) ks.delete(k); else ks.add(k); sel.kind = ks.size ? 'anno' : null; sel.ks = ks; sel.k = ks.size ? [...ks][0] : null; changed('view'); return; }
+      if (!annoOn(k)) { sel.kind = 'anno'; sel.k = k; sel.ks = new Set([k]); } const ks = annoSel(); drag = { kind: 'anno', k, ks, start: p, before: snapshotLayer(activeGlyphName(), app.master), origs: ks.map((j) => ({ ...L.annotations[j] })), orig: { ...L.annotations[k] }, name: activeGlyphName(), master: app.master }; changed('view'); return; }
+    const type = app.settings.annoType || 'text'; if (type === 'select') { if (sel.kind) { clearSel(); changed('view'); } return; } const before = snapshotLayer(activeGlyphName(), app.master);
     (L.annotations = L.annotations || []).push({ type, x: Math.round(p[0]), y: Math.round(p[1]), ...(type === 'text' ? { text: '' } : {}), ...(type === 'circle' ? { width: 60 } : {}), ...(type === 'arrow' ? { angle: 45 } : {}) });
-    sel.kind = 'anno'; sel.k = L.annotations.length - 1; drag = { kind: 'annoNew', k: sel.k, start: p, before, name: activeGlyphName(), master: app.master }; changed('layer'); return; }
+    sel.kind = 'anno'; sel.k = L.annotations.length - 1; sel.ks = new Set([sel.k]); drag = { kind: 'annoNew', k: sel.k, start: p, before, name: activeGlyphName(), master: app.master }; changed('layer'); return; }
   if (app.tool !== 'select') { clearSel(); return; }
   const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
   const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
@@ -247,7 +269,10 @@ function onMove(e) {
   e.stopImmediatePropagation(); const p = mouse; const L = activeLayer();
   if (drag.kind === 'ruler') { drag.cur = p; drag.curS = screenPt(e); drag.alt = e.altKey; changed('view'); return; }
   if (!L || !p) return; const dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
-  if (drag.kind === 'anno') { const a = L.annotations[drag.k]; a.x = Math.round(drag.orig.x + dx); a.y = Math.round(drag.orig.y + dy); drag.moved = true; }
+  if (drag.kind === 'anno') { (drag.ks || [drag.k]).forEach((j, i) => { const a = L.annotations[j], o = (drag.origs || [drag.orig])[i]; if (a && o) { a.x = Math.round(o.x + dx); a.y = Math.round(o.y + dy); } }); drag.moved = true; }
+  if (drag.kind === 'annoW') { const a = L.annotations[drag.k]; a.width = Math.max(30, Math.round(p[0] - a.x)); drag.moved = true; }
+  if (drag.kind === 'annoRot') { const a = L.annotations[drag.k]; a.angle = Math.round(Math.atan2(a.y - p[1], a.x - p[0]) * 1800 / Math.PI) / 10; drag.moved = true; }
+  if (drag.kind === 'annoDia') { const a = L.annotations[drag.k]; a.width = Math.max(10, Math.round(2 * Math.hypot(p[0] - a.x, p[1] - a.y))); drag.moved = true; }
   if (drag.kind === 'annoNew') { const a = L.annotations[drag.k]; if (a.type === 'arrow') { if (Math.hypot(dx, dy) > 3 / curTab().view.s) { a.x = Math.round(p[0]); a.y = Math.round(p[1]); a.angle = Math.round(Math.atan2(dy, dx) * 1800 / Math.PI) / 10; } } else if (a.type === 'circle') a.width = Math.max(10, Math.round(2 * Math.hypot(dx, dy))); }
   if (drag.kind === 'mg') { const g = app.font.project.masterGuides[app.master][drag.k]; g.x = rg(drag.orig.x + dx); g.y = rg(drag.orig.y + dy); drag.moved = true; }
   if (drag.kind === 'img') { L.image.x = rg(drag.orig.x + dx); L.image.y = rg(drag.orig.y + dy); drag.moved = true; }
@@ -261,14 +286,14 @@ function onUp(e) {
     else editLayer('Add Guide', (L2) => { (L2.guides = L2.guides || []).push(g); });
     toast((e.altKey ? 'Global guide' : 'Guide') + (d.h ? ' at y = ' + g.y : ' at x = ' + g.x) + (e.altKey ? ' (all glyphs of this master)' : ' · hold Alt when dropping for a global guide'), 'ok', 2500); return; }
   if (d.kind === 'annoNew') { recordLayer('Add Annotation', d.name, d.master, d.before); changed('layer'); if (L.annotations[d.k] && L.annotations[d.k].type === 'text') editAnnoText(d.k); return; }
-  if (d.kind === 'anno' || d.kind === 'img') { if (d.moved) recordLayer(d.kind === 'img' ? 'Move Image' : 'Move Annotation', d.name, d.master, d.before); changed('layer'); return; }
+  if (d.kind === 'anno' || d.kind === 'img' || d.kind === 'annoW' || d.kind === 'annoRot' || d.kind === 'annoDia') { if (d.moved) recordLayer(d.kind === 'img' ? 'Move Image' : d.kind === 'anno' ? 'Move Annotation' : 'Edit Annotation', d.name, d.master, d.before); changed('layer'); return; }
   if (d.kind === 'mg') { if (d.moved) recordFont('Move Global Guide', d.before); changed('font'); }
 }
 function onDbl(e) {
   if (!isEdit() || !evApi.activeItem()) return; const L = activeLayer(); if (!L) return; const p = evApi.local(e); const s = curTab().view.s;
   if (app.tool === 'annotate' || app.tool === 'select') { const k = annoHit(L, p, s); if (k >= 0 && L.annotations[k].type === 'text') { e.stopImmediatePropagation(); editAnnoText(k); return; } }
   if (app.tool !== 'select' || evApi.hitAt(e)) return;
-  if (sel.kind === 'mg') { e.stopImmediatePropagation(); editGlobalGuide(sel.k); return; }
+  if (sel.kind === 'mg') { e.stopImmediatePropagation(); if (e.altKey) { editGlobalGuide(sel.k); return; } /* Handbuch: Doppelklick dreht um 90°, Alt+Doppelklick = Werte-Dialog (wie lokale Linien) */ const k = sel.k; editFont('Rotate Global Guide', () => { const g = app.font.project.masterGuides[app.master][k]; if (g && !g.lockAngle) g.angle = (((+g.angle || 0) + 90) % 180 + 180) % 180; }); return; }
   const im = L.image; if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, imageEl(im)))) { e.stopImmediatePropagation(); imageSettings(); }
 }
 async function editGlobalGuide(k) {
@@ -295,11 +320,17 @@ function toggleGlobal() {
     for (const k of ks) { const g = L2.guides[k]; if (!g) continue; arr.push({ ...g }); L2.guides.splice(k, 1); } });
   app.sel.clear(); toast(ks.length + ' guide' + (ks.length > 1 ? 's are' : ' is') + ' now global (red): visible in every glyph of this master.', 'ok', 3000);
 }
+/* Rechtsklick auf eine gewählte globale Hilfslinie: Make Guide Local (Handbuch) */
+hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && sel.kind === 'mg' ? ['guideGlobal'] : ids));
 function onKey(e) {
+  { const ae = document.activeElement; const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+    if (!typing && isEdit() && app.tool === 'annotate') { const L = activeLayer();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'a' || e.key === 'A')) { e.stopImmediatePropagation(); e.preventDefault(); const n = (L && L.annotations || []).length; sel.kind = n ? 'anno' : null; sel.ks = new Set([...Array(n).keys()]); sel.k = n ? 0 : null; app.sel.clear(); changed('view'); return; } /* Handbuch: Select All = alle Anmerkungen */
+      if (/^Arrow/.test(e.key) && annoSel().length && L) { e.stopImmediatePropagation(); e.preventDefault(); const st = (e.ctrlKey || e.metaKey) ? 100 : e.shiftKey ? 10 : 1; const dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? st : e.key === 'ArrowDown' ? -st : 0; const ks = annoSel(); editLayer('Move Annotation', (L2) => { for (const j of ks) { const a = L2.annotations[j]; if (a) { a.x += dx; a.y += dy; } } }); return; } } }
   if (!sel.kind || !isEdit() || !(e.key === 'Delete' || e.key === 'Backspace') || app.tool === 'text') return;
   const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
-  e.stopImmediatePropagation(); e.preventDefault(); const k = sel.k, kind = sel.kind; clearSel();
-  if (kind === 'anno') editLayer('Delete Annotation', (L) => { L.annotations.splice(k, 1); if (!L.annotations.length) delete L.annotations; });
+  e.stopImmediatePropagation(); e.preventDefault(); const k = sel.k, kind = sel.kind; const ks = annoSel().sort((a, b) => b - a); clearSel();
+  if (kind === 'anno') editLayer('Delete Annotation', (L) => { for (const j of ks) L.annotations.splice(j, 1); if (!L.annotations.length) delete L.annotations; });
   else if (kind === 'mg') editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1));
   else if (kind === 'img') editLayer('Remove Image', (L) => { delete L.image; });
 }

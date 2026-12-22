@@ -39,7 +39,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(/\(40\)/.test(rh) && rf.n === 1 && rf.pts > 4, 'Rounded Font Radius 0 → 40 aus den Stämmen ' + JSON.stringify(rf));
   // Master Icon Glyph Name: Symbol im Master-Schalter
   await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters[0]; m.customParams = (m.customParams || []).concat([{ name: 'Master Icon Glyph Name', value: 'n' }]); window.__ff.changed('font'); }); await sleep(200);
-  const ic = await p.evaluate(() => { const s = document.querySelector('#masterSwitch [data-mi="0"] svg.mIcon path'); return s ? s.getAttribute('d').length : 0; });
+  const ic = await p.evaluate(() => { const s = document.querySelector('#masterIcons [data-mbi="0"] svg.mIcon:not(.nIcon) path'); return s ? s.getAttribute('d').length : 0; });
   chk(ic > 20, 'Master Icon Glyph Name: Symbol im Master-Schalter (' + ic + ' Zeichen Pfad)');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);

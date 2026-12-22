@@ -25,7 +25,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Punkt löschen
   await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('n:0:3'); }); await key([], 'Delete');
   s1 = await st(); ok(s1.every((m, i) => m.n === s0[i].n - 1), 'Punkt löschen in allen Mastern: ' + JSON.stringify(s1.map((m) => m.n)));
-  const comp = await p.evaluate(() => document.querySelectorAll('#masterSwitch .bad').length); ok(comp === 0, 'Master bleiben kompatibel');
+  const comp = await p.evaluate(() => document.querySelectorAll('#masterIcons .bad').length); ok(comp === 0, 'Master bleiben kompatibel');
   await key(['Control'], 'z');
   // Neuer Pfad mit dem Zeichenstift
   await p.evaluate(() => window.__ff.setTool('draw'));
@@ -37,7 +37,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('n:0:3'); }); await key([], 'Delete'); await sleep(100);
   const s2 = await st(); const ai = await p.evaluate(() => window.__ff.app.font.masters.indexOf(window.__ff.app.master));
   ok(s2.filter((m, i) => m.n !== s1[i].n).length === 1 && s2[ai].n === s1[ai].n - 1, 'Ausgeschaltet: nur aktiver Master geändert');
-  const bad = await p.evaluate(() => document.querySelectorAll('#masterSwitch .bad').length); ok(bad === 2, 'Andere Master mit Warnzeichen markiert: ' + bad);
+  const bad = await p.evaluate(() => document.querySelectorAll('#masterIcons .bad').length); ok(bad === 2, 'Andere Master mit Warnzeichen markiert: ' + bad);
   await key(['Control'], 'z');
   // Alt+Klick: Punkt einfügen in allen Mastern
   await key(['Control', 'Alt', 'Shift'], 'm');
