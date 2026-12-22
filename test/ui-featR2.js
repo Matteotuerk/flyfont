@@ -124,6 +124,14 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   ok(await p.evaluate(() => /Correct Bounds/.test(document.body.textContent)), 'Weit außerhalb eingefügt: Rückfrage „Correct Bounds?“');
   await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Correct'); b.click(); }); await sleep(250);
   ok(await p.evaluate(() => { const L = window.__ff.app.font.layer('n', window.__ff.app.master); const P = L.paths[L.paths.length - 1]; return Math.min(...P.pts.map((q) => q.a[0])) === 0 && Math.min(...P.pts.map((q) => q.a[1])) === 0; }), 'Correct setzt die Umrisse auf Grundlinie/x 0');
+  // BT3-172: Virtual Master – Wert anklicken, Koordinaten je Achse wie bei einem Master
+  await p.evaluate(() => { const P = window.__ff.app.font.project; (P.customParams = P.customParams || []).push({ name: 'Virtual Master', value: '[]' }); window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  await p.evaluate(() => document.querySelector('#fiSheet input[data-cp="Virtual Master"]').click()); await sleep(250);
+  ok(await p.evaluate(() => /Virtual Master/.test(document.getElementById('dlgTitle').textContent) && !!document.getElementById('vmAx0')), 'Virtual Master: Klick auf den Wert öffnet Achsen-Dialog');
+  await p.evaluate(() => { document.getElementById('vmAx0').value = '250'; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(200);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.customParams.find((x) => x.name === 'Virtual Master'); const v = typeof c.value === 'string' ? JSON.parse(c.value) : c.value; return v[0].Location === 250; }), 'Virtual Master: Koordinate gespeichert');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
