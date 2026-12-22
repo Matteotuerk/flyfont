@@ -647,3 +647,5 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #tabbar .tab:hover .x { visibility: visible; }
 #tabbar .tab.font { padding: 0 14px; }
 #tabbar .tab.add { flex: 0 0 auto; padding: 0 9px; }
+/* Alt bei offenem Menü: Alternativ-Einträge (Paste Special, Force Extremes, …) */
+#menuPop .mi.altOn, #ctxMenu .mi.altOn { display: none; } #menuPop.alt .mi.altOn, #ctxMenu.alt .mi.altOn { display: flex; } #menuPop.alt .mi.altOff, #ctxMenu.alt .mi.altOff { display: none; }

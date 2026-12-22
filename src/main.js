@@ -173,22 +173,28 @@ function miHTML(c) {
   const dis = c.enabled && !c.enabled(); const lbl = typeof c.label === 'function' ? c.label() : c.label;
   return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
 }
+/* Handbuch: bei gedrückter Alt-Taste (⌥) zeigen offene Menüs Alternativ-Einträge an derselben Stelle */
+export const ALT_SWAP = { paste: 'pasteSpecial', closeTab: 'reopenTab', addExtremes: 'forceExtremes', assignBg: 'bgClear', correctDirection: 'correctDirectionAll', export: 'exportAll', runLastScript: 'reloadScripts', addGuide: 'addGlobalGuide', bgCopy: 'bgAdd' };
+const ALT_OF = new Set(Object.values(ALT_SWAP));
 function menuHTML(items) {
-  let html = ''; let pendingSep = false;
+  let html = ''; let pendingSep = false; const here = new Set(items.filter((x) => typeof x === 'string'));
   for (const it of items) {
     if (it === '-') { pendingSep = !!html; continue; }
     let h = '';
-    if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
+    if (typeof it === 'string' && ALT_OF.has(it) && [...here].some((x) => ALT_SWAP[x] === it)) continue; /* steht als Alt-Variante beim Haupteintrag */
+    if (typeof it === 'string' && ALT_SWAP[it] && cmdById.get(ALT_SWAP[it])) { const c = cmdById.get(it); if (!c) continue; h = miHTML(c).replace('class="mi', 'class="mi altOff') + miHTML(cmdById.get(ALT_SWAP[it])).replace('class="mi', 'class="mi altOn'); }
+    else if (typeof it === 'string') { const c = cmdById.get(it); if (!c) continue; if (c.hideDisabled && c.enabled && !c.enabled()) continue; h = miHTML(c); }
     else if (it.sub) { const list = typeof it.items === 'function' ? it.items() : it.items; h = '<div class="mi sub"><span class="ck"></span><span class="lb">' + esc(it.sub) + '</span><span class="k">›</span><div class="subPop">' + menuHTML(list) + '</div></div>'; }
     else if (it.label) { h = '<button class="mi" data-fn="' + (fnItems.push(it.run) - 1) + '"' + (it.disabled ? ' disabled' : '') + '><span class="ck">' + (it.checked === true ? '✓' : it.checked || '') + '</span><span class="lb">' + esc(it.label) + '</span><span class="k"></span></button>'; }
     if (pendingSep) { html += '<div class="msep"></div>'; pendingSep = false; } html += h;
   }
   return html;
 }
-let fnItems = [];
+let fnItems = []; let altDown = false;
+if (typeof window !== 'undefined') { const upd = (e) => { altDown = e.altKey; for (const id of ['menuPop', 'ctxMenu']) { const pop = document.getElementById(id); if (pop) pop.classList.toggle('alt', altDown); } }; window.addEventListener('keydown', (e) => { if (e.key === 'Alt') { upd(e); if (openMenu) e.preventDefault(); } }, true); window.addEventListener('keyup', (e) => { if (e.key === 'Alt') upd(e); }, true); window.addEventListener('blur', () => { altDown = false; }); }
 function showMenu(name, btn) {
   const pop = $('#menuPop'); fnItems = [];
-  pop.innerHTML = menuHTML(MENU_SPEC[name] || []); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
+  pop.innerHTML = menuHTML(MENU_SPEC[name] || []); pop.classList.toggle('alt', !!altDown); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.top = (r.bottom + 2) + 'px';
   document.querySelectorAll('.menuBtn').forEach((b) => b.classList.toggle('open', b === btn)); openMenu = name;
 }
 export function popMenu(b, items) { const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(items); pop.hidden = false; const r = b.getBoundingClientRect(); pop.style.left = Math.min(r.left, innerWidth - 220) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; }
@@ -208,7 +214,7 @@ window.addEventListener('ff-context', (e) => {
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
-  const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
+  const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids); pop.classList.toggle('alt', !!(d.alt || altDown));
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
   /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
   const layerOnly = d.where === 'layers' && !d.noColor; /* Filtermenü der Layers-Palette: nur die Optionen (Handbuch) */ const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
@@ -286,7 +292,7 @@ function renderInfo() {
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
-  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
+  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Unicode info for this character (on the Mac, Glyphs opens UnicodeChecker here): character, code point, block, category, script">→</button></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null || !kLe ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + kc('lsb') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
@@ -350,7 +356,9 @@ function glyphInfoPop(anchor) {
   const d = document.createElement('div'); d.id = 'giPop'; d.className = 'giPop';
   d.innerHTML = '<div class="giHead">' + esc(name) + (u != null ? ' <em>' + esc(String.fromCodePoint(u)) + '</em>' : '') + '</div>' +
     row('Unicode', u != null ? u.toString(16).toUpperCase().padStart(4, '0') : '') + row('Category', info.category) + row('Subcategory', info.subCategory) + row('Case', info.case) + row('Script', info.script) +
-    row('Production name', prod) + row('Components', (info.recipe || []).join(' + ')) + row('Export', g.export === false ? 'no' : 'yes');
+    row('Production name', prod) + row('Components', (info.recipe || []).join(' + ')) + row('Export', g.export === false ? 'no' : 'yes') +
+    (u != null ? row('UTF-8', [...new TextEncoder().encode(String.fromCodePoint(u))].map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ')) + row('UTF-16', [...String.fromCodePoint(u)].map((c) => [...Array(c.length).keys()].map((i) => c.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join(' ')).join(' ')) + row('HTML', '&#x' + u.toString(16).toUpperCase() + ';') +
+      '<div class="giRow"><span></span><a href="https://util.unicode.org/UnicodeJsps/character.jsp?a=' + u.toString(16).toUpperCase().padStart(4, '0') + '" target="_blank" rel="noopener">Unicode character database ↗</a></div>' : ''); /* E266: Ersatz für UnicodeChecker auf Windows */
   document.body.appendChild(d); const r = anchor.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.right - d.offsetWidth)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 8) + 'px';
   const close = (e) => { if (!d.contains(e.target)) { d.remove(); document.removeEventListener('mousedown', close, true); } }; setTimeout(() => document.addEventListener('mousedown', close, true), 0);
 }
@@ -972,6 +980,7 @@ function registerCommands() {
   cmd('fontInfo', 'File', 'Font Info…', 'Ctrl+I', () => openFontInfo(), { syn: 'masters axes instances exports features family name upm' });
   cmd('importFea', 'File', 'Features…', '', () => openFontInfo('features'), { syn: 'opentype code fea' });
   cmd('export', 'File', 'Export…', 'Ctrl+E', () => exportDlg(), { syn: 'otf ttf woff generate' });
+  cmd('exportAll', 'File', 'Export All', 'Ctrl+Alt+E', () => import('./exportdlg.js').then((m) => m.exportAllNow()), { syn: 'export again last settings without dialog' });
   cmd('generateInstances', 'File', 'Generate Instances', '', () => exportDlg(true));
   todo('pageSetup', 'File', 'Page Setup…', 'Ctrl+Shift+P');
   cmd('print', 'File', 'Print…', 'Ctrl+P', () => window.print());
@@ -1085,6 +1094,7 @@ function registerCommands() {
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
+  cmd('addGlobalGuide', 'Path', 'Add Global Guide', '', () => { addGuide(); runCmd('guideGlobal'); }, { enabled: E, syn: 'guide master red' });
   cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => { /* ein Punkt: mit dem Nachbarn der runden (bei zwei: kürzeren) Ecken-Kurve zusammenführen */
     const sn = selNodes(); if (sn.length === 1) { const [ci, i] = sn[0]; const P = activeLayer().paths[ci]; const n = P.pts.length; const cand = [];
       for (const j of [(i - 1 + n) % n, (i + 1) % n]) { if (!P.closed && (j === i - 1 + n || (i === 0 && j === n - 1) || (i === n - 1 && j === 0))) continue; const [A, B] = j === (i + 1) % n ? [P.pts[i], P.pts[j]] : [P.pts[j], P.pts[i]]; const curve = !near(A.r, A.a) || !near(B.l, B.a); cand.push({ j, curve, d: Math.hypot(A.a[0] - B.a[0], A.a[1] - B.a[1]) }); }
@@ -1216,14 +1226,14 @@ function registerCommands() {
 }
 // Menu layout: '-' = separator, { sub, items } = submenu
 export const MENU_SPEC = {
-  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet'],
+  File: ['new', 'newFromSets', 'newProject', 'open', { sub: 'Open Recent', items: () => recentItems() }, '-', 'close', 'save', 'saveAs', 'saveAll', 'revert', '-', 'fontInfo', { sub: 'Import', items: ['importFea', 'importIcons', 'importSymbolTemplate'] }, 'export', 'generateInstances', '-', 'pageSetup', 'print', '-', 'exportIconSheet', '-', 'quit'],
   Edit: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteSpecial', 'delete', 'selectAll', 'deselect', 'invertSel', 'keepSelSync', '-', { sub: 'Find', items: ['find', 'replaceOne', 'findReplace', 'findNext', 'findPrev', 'useSelFind', 'useSelReplace', '-', 'palette'] }, 'sampleText', 'placeholder', 'showAllMasters', 'infoSel', { sub: 'Other', items: ['nextSample', 'prevSample', 'commentSel', 'shiftRight', 'shiftLeft', '-', 'duplicate', 'welcome'] }, '-', 'validate', 'compareFonts', 'compareFamily', '-', 'allMasters', '-', 'selectOutlineErrors'],
   Glyph: ['addGlyphs', 'newGlyph', 'deleteGlyphs', 'duplicateGlyph', 'updateGlyphInfo', 'updateMetrics', 'transformMetrics', '-', 'addComponent', 'createComposite', 'decompose', 'compFromSel', 'addImage', '-', 'autoAnchors', 'resetAnchors', '-', 'renameGlyph', 'toggleExport', 'copyNames', 'addAnchor', 'realignComps', 'updateMetricsAll', '-', 'hangulJamo', 'hangulSyllables', '-', 'lockGlyph', '-', 'autoSpacing'],
   Path: ['reverse', 'correctDirection', 'correctDirectionAll', 'roundCoords', 'tidy', 'addExtremes', 'forceExtremes', 'removeOverlap', 'transformations', '-', 'alignSel', '-', 'bgEdit', 'bgCopy', 'bgAdd', 'assignBg', 'bgSwap', 'interpolateBg', '-', { sub: 'Other', items: ['reconnectNodes', 'openCorner', 'sharpenCorner', 'toCubic', 'toQuadratic', 'addHHint', 'addVHint', '-', 'removeHints', 'connectNodes', 'closePaths', 'addGuide', 'toggleSmooth', 'setStart', 'pathMask', '-', 'flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', '-', 'alignLeft', 'alignCenterX', 'alignRight', 'alignTop', 'alignCenterY', 'alignBottom', '-', 'pathUnion', 'pathSubtract', 'pathIntersect', '-', 'slantLeft', 'slantRight', '-', 'bgClear'] }, '-', 'harmonize', 'cursivy', '-', 'addGhostHint', 'flipGhostHint', 'addTTStem', 'addTTAnchor', 'addTTInterpolate', 'addTTDelta', 'removeTTHints', '-', 'lockPath', 'unlockPaths', 'focusPath', 'clearFocus'],
   Filter: ['rerunFilter', '-', 'fShapeOrder', 'fExtrude', 'fGlyphImage', 'fOffset', 'fRoughen', 'fRoundCorners', 'fHatch', 'fRoundedFont', '-', 'fPixelate', '-', 'fScaler'],
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'guideSnap', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
-  Window: ['glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
+  Window: ['minimize', 'zoomWindow', '-', 'glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
   Help: ['shortcuts', 'palette2'],
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => openRecent(n) })).concat(['-', { label: 'Clear Menu', run: () => { app.settings.recent = []; saveSettings(); } }]) : [{ label: 'No recent files', disabled: true }]; }

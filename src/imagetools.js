@@ -4,6 +4,7 @@ import { app, changed, curTab, activeGlyphName, activeLayer, snapshotLayer, reco
 import { evHooks, evApi, draw as drawEdit } from './editview.js';
 import { sel, cropOf, imageEl, imageCorners, toImagePx, imageSettings } from './editextras.js';
 import { toolOrigin, tempMeasureFrom } from './tools.js';
+import { tauri } from './winapp.js';
 const toolNow = () => tempMeasureFrom() || app.tool; /* Strg+Alt schaltet vorübergehend auf Messen: Bild-Griffe gelten trotzdem */
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -64,7 +65,7 @@ function onKey(e) {
 function imgInfo() {
   const im = curImage(); if (!im) return ''; const [x0, y0, x1, y1] = pxBox(im); const W = (x1 - x0) * Math.abs(im.sx), H = (y1 - y0) * Math.abs(im.sy); const P = g2(im, x0, y0);
   const f = (id, l, v, t) => '<label class="ib-f" title="' + esc(t) + '"><span>' + l + '</span><input id="' + id + '" value="' + esc(String(r2(v))) + '"' + (im.locked ? ' disabled' : '') + '></label>';
-  return '<div class="ib-head"><span>Image</span><span class="ib-sc"><button class="ib-imgOpen" title="Image settings (file, relink, scale) – ' + esc(im.path || '') + '">→</button><button class="ib-imgLock' + (im.locked ? ' on' : '') + '" title="' + (im.locked ? 'Unlock the image' : 'Lock the image (cannot be selected or moved)') + '">' + (im.locked ? '🔒︎' : '🔓︎') + '</button></span></div>' +
+  return '<div class="ib-head"><span>Image</span><span class="ib-sc"><button class="ib-imgOpen" title="Show the image file in Explorer (in the browser: image settings) – ' + esc(im.path || '') + '">→</button><button class="ib-imgLock' + (im.locked ? ' on' : '') + '" title="' + (im.locked ? 'Unlock the image' : 'Lock the image (cannot be selected or moved)') + '">' + (im.locked ? '🔒︎' : '🔓︎') + '</button></span></div>' +
     '<div class="ib-row c3">' + f('ibimg_x', 'X', P[0], 'X position') + f('ibimg_y', 'Y', P[1], 'Y position') + f('ibimg_a', '↻', im.angle || 0, 'Rotation in degrees (counterclockwise)') + f('ibimg_w', 'W', W, 'Width in units') + f('ibimg_h', 'H', H, 'Height in units') + '</div>';
 }
 function imgInfoChange(id, v) {
@@ -81,6 +82,6 @@ export function registerImageTools() {
   window.addEventListener('keydown', onKey, true);
   const prevI = hooks.infoSel, prevC = hooks.infoSelChange;
   hooks.infoSel = () => (prevI ? prevI() : '') + imgInfo(); hooks.infoSelChange = (id, v) => (prevC && prevC(id, v)) || imgInfoChange(id, v);
-  document.addEventListener('click', (e) => { if (e.target.closest('.ib-imgOpen')) { imageSettings(); return; } if (e.target.closest('.ib-imgLock')) { editLayer('Lock Image', (L) => { if (L.image) { if (L.image.locked) delete L.image.locked; else L.image.locked = true; } }); } }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest('.ib-imgOpen')) { const im = curImage(); const T = tauri(); if (T && im && /^([A-Za-z]:[\\/]|\/)/.test(im.path || '')) { T('reveal_path', { path: im.path }).catch(() => imageSettings()); return; } imageSettings(); return; } /* Handbuch: Pfeil zeigt die Bilddatei im Explorer (Windows-App) */ if (e.target.closest('.ib-imgLock')) { editLayer('Lock Image', (L) => { if (L.image) { if (L.image.locked) delete L.image.locked; else L.image.locked = true; } }); } }, true);
   window.__ffImg = { knobs: () => { const im = curImage(); return im ? knobs(im).map((k) => g2(im, k.u, k.v)) : null; }, redraw: drawEdit };
 }

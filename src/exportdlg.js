@@ -106,6 +106,8 @@ export async function exportDlg() {
   if (inst.length && !chosen.length && o.tab !== 'var') { toast('Choose at least one instance.', 'warn'); return; }
   return runExport(o, chosen, o.useDir ? pickedDir : null);
 }
+/* Handbuch: Alt + File › Export All exportiert ohne Dialog mit den zuletzt benutzten Einstellungen (Ductus hat eine Schrift offen) */
+export async function exportAllNow() { const o = Object.assign({}, DEF, app.settings.exportOpts || {}); const inst = (app.font.project.instances || []).filter((x) => x.exports !== false); const dir = o.useDir ? await exportDir() : null; return runExport(o, inst, dir); }
 export async function runExport(o, chosen, dir) {
   if (o.tab === 'metrics') { // Metriken des aktuellen Masters (Metrics-Datei oder AFM)
     const MI = await import('./metricsio.js'); const afm = o.metFmt === 'afm'; const text = afm ? MI.buildAFM(app.font, app.master) : MI.buildMetricsFile(app.font, app.master);

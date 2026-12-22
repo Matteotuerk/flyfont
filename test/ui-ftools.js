@@ -77,6 +77,25 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   { const a = await S(150, 120); await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.mouse.click(a[0], a[1]); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(150); }
   ok(Math.abs(await p.evaluate(() => window.__ff.app.settings.measureY) - 120) <= 2, 'Strg+Alt-Klick setzt die Höhe der Messlinie: ' + await p.evaluate(() => window.__ff.app.settings.measureY));
   await p.evaluate(() => window.__ff.setTool('select'));
+  // K251/K244/K250: Alt bei offenem Menü tauscht Einträge
+  const vis = (t) => p.evaluate((t) => { const e = [...document.querySelectorAll('#menuPop .mi')].find((x) => x.querySelector('.lb') && x.querySelector('.lb').textContent === t); return !!e && getComputedStyle(e).display !== 'none'; }, t);
+  await p.click('[data-menu="Edit"]'); await sleep(150);
+  ok(await vis('Paste') && !(await vis('Paste Special…')), 'Edit: Paste sichtbar, Paste Special nur mit Alt');
+  await p.keyboard.down('Alt'); await sleep(80); ok(!(await vis('Paste')) && await vis('Paste Special…'), 'Alt: Paste Special an derselben Stelle'); await p.keyboard.up('Alt'); await sleep(80);
+  ok(await vis('Paste'), 'Alt los: wieder Paste'); await p.keyboard.press('Escape');
+  await p.click('[data-menu="Path"]'); await sleep(150); ok(await vis('Add Extremes') && !(await vis('Force Extremes')), 'Path: Force Extremes nur mit Alt');
+  await p.keyboard.down('Alt'); await sleep(80); ok(await vis('Force Extremes') && await vis('Clear Background'), 'Alt: Force Extremes, Clear Background'); await p.keyboard.up('Alt'); await p.keyboard.press('Escape');
+  await p.click('[data-menu="File"]'); await sleep(150); await p.keyboard.down('Alt'); await sleep(80); ok(await vis('Export All'), 'File: Alt → Export All'); await p.keyboard.up('Alt'); await p.keyboard.press('Escape');
+  // L050/L062: erster Reiter „Font“, Tooltip mit Strg+Alt+1
+  ok(await p.evaluate(() => { const t = document.querySelector('.tab.font'); return t.textContent.trim() === 'Font' && /Ctrl\+Alt\+1/.test(t.title) && !/Ctrl\+Shift\+F/.test(t.title); }), 'Font-Reiter „Font“, Tooltip Strg+Alt+1');
+  ok(await p.evaluate(() => !!document.querySelector('#tabbar #tabs') && !document.querySelector('#toolbar #tabs') && !!document.querySelector('#docFile').textContent), 'Reiter in eigener Zeile, Dateiname in der Werkzeugleiste');
+  // E266: Pfeil neben Unicode → Unicode-Info (Ersatz für UnicodeChecker)
+  await p.evaluate(() => { window.__ff.app.settings.infoBox = true; window.__ff.app.sel = new Set(); window.__ff.changed('view'); }); await sleep(150);
+  ok(await p.evaluate(() => { const b = document.getElementById('ib_gi'); return !!b && b.textContent === '→'; }), 'Pfeil-Knopf neben Unicode');
+  await p.evaluate(() => document.getElementById('ib_gi').click()); await sleep(150);
+  ok(await p.evaluate(() => { const d = document.getElementById('giPop'); return !!d && /UTF-8\s*41/.test(d.textContent) && !!d.querySelector('a[href*="unicode.org"]'); }), 'Unicode-Info mit UTF-8 und Link');
+  // K075/K076: Fensterbefehle (im Browser gesperrt)
+  ok(await p.evaluate(() => ['minimize', 'zoomWindow', 'quit'].every((id) => window.__ff.commands.find((c) => c.id === id))), 'Minimize/Zoom/Exit vorhanden');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(fails ? 'FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();
