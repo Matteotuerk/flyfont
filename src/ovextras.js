@@ -3,7 +3,8 @@
 import { app, editFont, toast, curTab, hooks } from './app.js';
 import { commands, cmdById } from './app.js';
 import { replaceCmd } from './extras.js';
-import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers, COLORS } from './fontview.js';
+import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers, customItems, COLORS, catOf } from './fontview.js';
+import { LANGS } from './charsets.js';
 import { isExported } from './model.js';
 import { keyFor, evalMetric, sideValue } from './metrics.js';
 import { filterMatch } from './fontlist.js';
@@ -143,7 +144,21 @@ function metricState(g) {
   metricCache.map.set(g.name, st); return st;
 }
 
+// Handbuch: Kategorie/Unterkategorie mit fehlenden Glyphen zeigt einen grauen Badge vorhanden/gesamt.
+// Erwartet werden die Glyphen der Sprach-Untergruppen, die die Schrift schon mindestens zur Hälfte abdeckt.
+let expCache = { key: '', miss: [] };
+function expectedMissing() {
+  const F = app.font; if (!F) return []; const key = F.rev + '|' + F.glyphs.length; if (expCache.key === key) return expCache.miss;
+  const miss = new Map();
+  for (const L of LANGS) for (const sb of L.sub || []) { const chars = [...(sb.chars || '')]; if (!chars.length) continue; let have = 0; const lack = [];
+    for (const ch of chars) { const n = F.glyphForChar(ch); if (F.glyph(n)) have++; else lack.push([n, ch.codePointAt(0)]); }
+    if (have >= chars.length / 2) for (const [n, u] of lack) if (!miss.has(n)) miss.set(n, { name: n, unicode: u, layers: {}, missing: true }); }
+  expCache = { key, miss: [...miss.values()] }; return expCache.miss;
+}
+function catItems(id) { const F = app.font; const match = (g) => { const c = catOf(g); return c === id || c.startsWith(id + '/'); };
+  return F.glyphs.filter(match).concat(expectedMissing().filter(match)); }
 export function initOverviewExtras() {
+  for (const c of CATS) if (!c.group && c.id !== 'all') { customItems.set(c.id, () => catItems(c.id)); for (const sb of c.sub || []) customItems.set(sb.id, () => catItems(sb.id)); }
   // Strg+C / Strg+V in der Übersicht: ganze Glyphen
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
