@@ -724,3 +724,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .grKnob.on i { border-color: #2f6fdf; box-shadow: 0 0 0 2px rgba(47,111,223,.3); } .grKnob.on::before { border-bottom-color: #2f6fdf; }
 .grKnob.away { opacity: .35; }
 .grStop { gap: 4px; align-items: center; }
+.psHint .phDir { display: inline-flex; gap: 0; } .psHint .phDir button { width: 24px; height: 20px; border: 1px solid var(--line2); background: #fff; font-size: 12px; cursor: pointer; padding: 0; }
+.psHint .phDir button:first-child { border-radius: 4px 0 0 4px; } .psHint .phDir button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .psHint .phDir button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
+.psHint .phFree { font-size: 11px; color: var(--mut); }

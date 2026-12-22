@@ -7,27 +7,24 @@
 import { app, activeLayer, editLayer, toast, changed, onChange, activeGlyphName, curTab } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { evApi, evHooks } from './editview.js';
+import { hintGeom, hintBadges, drawBadge, HINT_COL } from './hinting.js';
 
 let H = null; let DR = null; const SEL = new Set(); let selKey = '';
 const ckSel = () => { const k = (activeGlyphName() || '') + '|' + app.master; if (k !== selKey) { selKey = k; SEL.clear(); DR = null; } };
 const psHints = (L) => (L && L.hints || []).map((h, k) => [h, k]).filter(([h]) => !h.raw && !h.tt);
-const pt = (L, r) => L.paths[r[0]] && L.paths[r[0]].pts[r[1]];
+const pt = (L, r) => (r && L.paths[r[0]] && L.paths[r[0]].pts[r[1]]) || null;
 const sameRef = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
 function nearNode(L, p, tol, skip) {
   let best = null, bd = tol;
   L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (skip && skip[0] === ci && skip[1] === i) return; const d = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (d <= bd) { bd = d; best = [ci, i]; } }));
   return best;
 }
-// Treffer auf einer Hint-Marke: links neben der Glyphe (horizontal, Ghost) bzw. unter der Unterlänge (vertikal)
+// Treffer auf dem Zahlen-Etikett eines Hints (Handbuch: „Select a hint by clicking its gray number badge“)
+const mOf = () => { const p = app.font.project; return (p.masters || []).find((x) => x.name === app.master) || {}; };
+const descOf = () => +(mOf().descender ?? app.font.project.descender ?? -200), ascOf = () => +(mOf().ascender ?? app.font.project.ascender ?? 800);
 function hintAt(L, p, s) {
-  const desc = +app.font.project.descender || -200, m = 22 / s, tol = 4 / s; const hs = L.hints || [];
-  for (let k = hs.length - 1; k >= 0; k--) {
-    const h = hs[k]; if (h.raw || h.tt) continue; const a = pt(L, h.o); if (!a) continue;
-    if (h.ghost) { const y0 = a.a[1], y1 = y0 + (h.ghost === 'top' ? -10 : 10) / s; if (p[0] > -m && p[0] < L.width && p[1] >= Math.min(y0, y1) - tol && p[1] <= Math.max(y0, y1) + tol && (p[0] < 0 || Math.abs(p[1] - y0) < tol * 2)) return k; continue; }
-    const b = pt(L, h.t); if (!b) continue;
-    if (h.h) { const lo = Math.min(a.a[1], b.a[1]), hi = Math.max(a.a[1], b.a[1]); if (p[0] > -m && p[0] < 0 && p[1] >= lo - tol && p[1] <= hi + tol) return k; }
-    else { const lo = Math.min(a.a[0], b.a[0]), hi = Math.max(a.a[0], b.a[0]); if (p[1] < desc && p[1] > desc - m && p[0] >= lo - tol && p[0] <= hi + tol) return k; }
-  }
+  const bs = hintBadges(L, s, descOf(), ascOf()); const pad = 2 / s;
+  for (let i = bs.length - 1; i >= 0; i--) { const b = bs[i]; if (p[0] >= b.x0 - pad && p[0] <= b.x1 + pad && p[1] >= b.y0 - pad && p[1] <= b.y1 + pad) return b.k; }
   return -1;
 }
 const horizOf = (A, B) => Math.abs(B[1] - A[1]) >= Math.abs(B[0] - A[0]);
@@ -87,16 +84,20 @@ function up(e, p, s) {
 }
 // gewählte Hints: Band in Blau + blaue Marker an den gebundenen Knoten
 function drawSel(ctx, T, L) {
-  const p = app.font.project; ctx.save();
-  for (const k of SEL) { const h = L.hints && L.hints[k]; if (!h || h.raw || h.tt) continue; const A = pt(L, h.o); if (!A) continue;
+  const p = app.font.project; ctx.save(); const s = Math.abs(T([1, 0])[0] - T([0, 0])[0]) || 1; const bs = hintBadges(L, s, descOf(), ascOf());
+  for (const k of SEL) { const h = L.hints && L.hints[k]; if (!h || h.raw || h.tt) continue; const g = hintGeom(L, h); if (!g) continue;
     ctx.fillStyle = 'rgba(47,111,223,0.12)'; ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5;
-    if (h.ghost) { const a = T([0, A.a[1]]), b = T([L.width, A.a[1]]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
-    else { const B = pt(L, h.t); if (!B) continue; if (h.h) { const a = T([0, A.a[1]]), b = T([L.width, B.a[1]]); ctx.fillRect(a[0], Math.min(a[1], b[1]), b[0] - a[0], Math.abs(b[1] - a[1])); }
-      else { const a = T([A.a[0], p.ascender]), b = T([B.a[0], p.descender]); ctx.fillRect(Math.min(a[0], b[0]), a[1], Math.abs(b[0] - a[0]), b[1] - a[1]); } }
-    for (const end of h.ghost ? ['o'] : ['o', 't']) { const q = pt(L, h[end]); if (!q) continue; const c = T(q.a); const up = h.h ? (end === 'o') : true; const r = 7;
-      ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); if (h.h) { ctx.moveTo(c[0] - r, c[1] + (end === 'o' ? r : -r)); ctx.lineTo(c[0] + r, c[1] + (end === 'o' ? r : -r)); } else { ctx.moveTo(c[0] + (end === 'o' ? -r : r), c[1] - r); ctx.lineTo(c[0] + (end === 'o' ? -r : r), c[1] + r); } ctx.lineTo(c[0], c[1]); ctx.closePath(); ctx.fill(); void up; } }
+    if (h.ghost) { const a = T([0, g.pos]), b = T([L.width, g.pos]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    else if (h.h) { const a = T([0, g.pos]), b = T([L.width, g.pos + g.w]); ctx.fillRect(a[0], Math.min(a[1], b[1]), b[0] - a[0], Math.abs(b[1] - a[1])); }
+    else { const a = T([g.pos, p.ascender]), b = T([g.pos + g.w, p.descender]); ctx.fillRect(Math.min(a[0], b[0]), a[1], Math.abs(b[0] - a[0]), b[1] - a[1]); }
+    const bd = bs.find((x) => x.k === k); if (bd) drawBadge(ctx, T, bd, true);
+    /* Handbuch: blauer Kreis = Ursprung, Dreieck = Größe und Richtung (bei freien Werten an der Glyphenkante) */
+    const at = (end) => { const q = h.free ? null : pt(L, h[end]); if (q) return q.a; const v = end === 'o' ? g.pos : g.pos + g.w; return h.h || h.ghost ? [0, v] : [v, ascOf()]; };
+    const o = T(at('o')); ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.arc(o[0], o[1], 5, 0, Math.PI * 2); ctx.fill();
+    if (h.ghost) { const d = h.ghost === 'top' ? -1 : 1; ctx.beginPath(); ctx.moveTo(o[0] - 5, o[1] + d * 4); ctx.lineTo(o[0] + 5, o[1] + d * 4); ctx.lineTo(o[0], o[1] + d * 12); ctx.closePath(); ctx.fill(); }
+    else { const c = T(at('t')); const r = 7; const sg = g.w >= 0 ? 1 : -1; ctx.beginPath(); if (h.h) { ctx.moveTo(c[0] - r, c[1] + sg * r); ctx.lineTo(c[0] + r, c[1] + sg * r); } else { ctx.moveTo(c[0] - sg * r, c[1] - r); ctx.lineTo(c[0] - sg * r, c[1] + r); } ctx.lineTo(c[0], c[1]); ctx.closePath(); ctx.fill(); } }
   if (DR) { const h = L.hints && L.hints[DR.k]; const q = h && pt(L, h[DR.end]); if (q) { const a = T(q.a), b = DR.b ? T(pt(L, DR.b).a) : T(DR.p); ctx.setLineDash([4, 3]); ctx.strokeStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); if (DR.b) { ctx.beginPath(); ctx.arc(b[0], b[1], 7, 0, Math.PI * 2); ctx.stroke(); } } }
-  ctx.restore();
+  ctx.restore(); void HINT_COL;
 }
 function draw(ctx, T, s) {
   { const L = activeLayer(); ckSel(); if (L && SEL.size) drawSel(ctx, T, L); }
@@ -127,19 +128,22 @@ function renderBox() {
   if (!active() || !SEL.size || (k != null && (!h || h.raw || h.tt))) { if (box) box.hidden = true; return; }
   if (!box) { box = document.createElement('div'); box.id = 'psHintBox'; box.className = 'ttHint psHint'; wrap.appendChild(box);
     box.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); });
+    box.addEventListener('click', (e) => { const b = e.target.closest('[data-ghost]'); if (!b) return; const k2 = SEL.size === 1 ? [...SEL][0] : null; if (k2 == null) return; editLayer('Ghost Hint', (L3) => { if (L3.hints[k2]) L3.hints[k2].ghost = b.dataset.ghost; }); }); /* FT3-134: Pfeil hoch/runter */
     box.addEventListener('change', (e) => { const t = e.target; const L2 = activeLayer(); const k2 = SEL.size === 1 ? [...SEL][0] : null; const x = L2 && k2 != null && L2.hints && L2.hints[k2]; if (!x) return; const ax = x.h ? 1 : 0;
-      if (t.id === 'phGhost') { editLayer('Ghost Hint', (L3) => { L3.hints[k2].ghost = t.value; }); return; }
-      if (t.id === 'phPos') { const n = nodeAtValue(L2, ax, +t.value, x.ghost ? null : x.t); if (!n) { toast('No point at ' + t.value + ' in this glyph.', 'warn', 2000); renderBox(); return; } rebind(k2, 'o', n); return; }
-      if (t.id === 'phW') { const a = pt(L2, x.o); const n = a && nodeAtValue(L2, ax, a.a[ax] + (+t.value), x.o); if (!n) { toast('No point at that distance.', 'warn', 2000); renderBox(); return; } rebind(k2, 't', n); return; }
+      /* Handbuch: Werte im Info-Feld frei änderbar (FT3-130) – liegt dort ein Knoten, bindet der Hint daran, sonst behält er den freien Wert */
+      const g0 = hintGeom(L2, x); const v = +t.value; if ((t.id === 'phPos' || t.id === 'phW') && (t.value.trim() === '' || isNaN(v) || !g0)) { renderBox(); return; }
+      const setFree = (pos, w) => editLayer('Edit Hint', (L3) => { const y = L3.hints[k2]; delete y.o; delete y.t; y.free = y.ghost ? [pos] : [pos, w]; });
+      if (t.id === 'phPos') { if (x.free) return setFree(v, g0.w); const n = nodeAtValue(L2, ax, v, x.ghost ? null : x.t); if (n && rebind(k2, 'o', n)) return; return setFree(v, x.ghost ? 0 : g0.pos + g0.w - v); }
+      if (t.id === 'phW') { if (x.free) return setFree(g0.pos, v); const a = pt(L2, x.o); const n = a && nodeAtValue(L2, ax, a.a[ax] + v, x.o); if (n && rebind(k2, 't', n)) return; return setFree(g0.pos, v); }
       if (t.id === 'phO' || t.id === 'phT') { const m = /^(\d+)\D+(\d+)$/.exec(t.value.trim()); const n = m && [+m[1], +m[2]]; if (!n || !pt(L2, n)) { toast('Write path and point number, e.g. 0:3.', 'warn', 2200); renderBox(); return; } rebind(k2, t.id === 'phO' ? 'o' : 't', n); } }); }
   let html;
   if (k == null) html = '<b>' + SEL.size + ' hints</b><span>selected · Delete removes them</span>';
-  else { const A = pt(L, h.o); const B = h.ghost ? null : pt(L, h.t); const ax = h.h ? 1 : 0; const pos = A ? Math.round(A.a[ax] * 10) / 10 : '';
+  else { const g = hintGeom(L, h); const pos = g ? Math.round(g.pos * 10) / 10 : '';
     html = '<i style="background:#2f6fdf"></i><b>' + (h.ghost ? 'Ghost' : h.h ? 'Horizontal' : 'Vertical') + '</b>';
     html += '<label>Pos <input id="phPos" type="number" value="' + pos + '" title="Position (binds to the point with this value)"></label>';
-    if (h.ghost) html += '<select id="phGhost"><option value="top"' + (h.ghost === 'top' ? ' selected' : '') + '>Top</option><option value="bottom"' + (h.ghost === 'bottom' ? ' selected' : '') + '>Bottom</option></select>';
-    else html += '<label>Width <input id="phW" type="number" value="' + (A && B ? Math.round((B.a[ax] - A.a[ax]) * 10) / 10 : '') + '" title="Width (binds the second end to the point at this distance)"></label>';
-    html += '<label>Node <input id="phO" class="phN" value="' + esc(h.o.join(':')) + '" title="First point: path:point"></label>' + (h.ghost ? '' : '<label>to <input id="phT" class="phN" value="' + esc(h.t.join(':')) + '" title="Second point: path:point"></label>'); }
+    if (h.ghost) html += '<span class="phDir"><button data-ghost="top" class="' + (h.ghost === 'top' ? 'on' : '') + '" title="Top ghost hint">↑</button><button data-ghost="bottom" class="' + (h.ghost === 'bottom' ? 'on' : '') + '" title="Bottom ghost hint">↓</button></span>';
+    else html += '<label>Width <input id="phW" type="number" value="' + (g ? Math.round(g.w * 10) / 10 : '') + '" title="Width (links the second end to a point at this distance, if there is one)"></label>';
+    if (!h.free) html += '<label>Node <input id="phO" class="phN" value="' + esc(h.o.join(':')) + '" title="First point: path:point"></label>' + (h.ghost ? '' : '<label>to <input id="phT" class="phN" value="' + esc(h.t.join(':')) + '" title="Second point: path:point"></label>'); else html += '<span class="phFree" title="Not linked to points">free</span>'; }
   if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; } box.hidden = false;
 }
 function onKey(e) {
@@ -152,6 +156,13 @@ function onKey(e) {
   else return;
   e.preventDefault(); e.stopImmediatePropagation();
 }
+/* Stamm-Hint → Ghost Hint: an der Kante, die außen an der Form liegt (oben → Top Ghost an der oberen Kante, sonst Bottom Ghost an der unteren) */
+function makeGhost(k) { const L = activeLayer(); const h = L && L.hints && L.hints[k]; if (!h || h.ghost || !h.h) return; const g = hintGeom(L, h); if (!g) return;
+  const lo = Math.min(g.pos, g.pos + g.w), hi = Math.max(g.pos, g.pos + g.w); const loRef = g.w >= 0 ? h.o : h.t, hiRef = g.w >= 0 ? h.t : h.o;
+  let top; if (!h.free && hiRef && L.paths[hiRef[0]]) top = sideOf(L, hiRef) === 'top' && sideOf(L, loRef) === 'top'; else { const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; top = lo > (+(m.xHeight ?? p.xHeight ?? 500)) / 2; }
+  editLayer('Make Ghost Hint', (L2) => { const x = L2.hints[k]; const ref = top ? hiRef : loRef; const nx = { h: true, ghost: top ? 'top' : 'bottom' }; if (h.free || !ref) nx.free = [top ? hi : lo]; else nx.o = ref.slice(); L2.hints[k] = nx; void x; }); }
+function makeStem(k) { const L = activeLayer(); const h = L && L.hints && L.hints[k]; if (!h || !h.ghost) return; const g = hintGeom(L, h); if (!g) return; const w = h.ghost === 'top' ? -20 : 20;
+  editLayer('Make Stem Hint', (L2) => { L2.hints[k] = { h: true, free: [g.pos + Math.min(0, w), Math.abs(w)] }; }); }
 function selectToolHooks() {
   const cv = evApi.canvas && evApi.canvas(); if (!cv) { if ((selectToolHooks.n = (selectToolHooks.n || 0) + 1) < 50) setTimeout(selectToolHooks, 200); return; } if (cv.__hintSel) return; cv.__hintSel = true; let drag = false;
   const sc = () => (app.tabs[app.tab] && app.tabs[app.tab].view ? app.tabs[app.tab].view.s : 1);
@@ -161,6 +172,11 @@ function selectToolHooks() {
     if (!onMarker && e.altKey) return; e.stopImmediatePropagation(); e.preventDefault();
     if (onMarker) { down(e, p, s); drag = !!DR; return; }
     if (e.shiftKey) { if (SEL.has(k)) SEL.delete(k); else SEL.add(k); } else { SEL.clear(); SEL.add(k); } app.sel.clear(); changed('sel'); changed('view'); }, true);
+  /* Handbuch: Rechtsklick auf das Etikett › Make Ghost Hint (FT3-133) */
+  cv.addEventListener('contextmenu', (e) => { if (!(selOn() || toolOn())) return; const L = activeLayer(); if (!L || !(L.hints || []).length) return; ckSel(); const p = evApi.local(e); const k = hintAt(L, p, sc()); if (k < 0) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (!SEL.has(k)) { SEL.clear(); SEL.add(k); app.sel.clear(); changed('sel'); changed('view'); } const h = L.hints[k];
+    const items = [{ label: 'Make Ghost Hint', disabled: !!h.ghost || !h.h, run: () => makeGhost(k) }, { label: 'Make Stem Hint', disabled: !h.ghost, run: () => makeStem(k) }, '-', { label: 'Delete Hint', run: () => { SEL.clear(); editLayer('Remove Hint', (L2) => { L2.hints.splice(k, 1); if (!L2.hints.length) delete L2.hints; }); } }];
+    window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'hint', items, x: e.clientX, y: e.clientY } })); }, true);
   window.addEventListener('pointermove', (e) => { if (!drag || !DR) return; move(e, evApi.local(e)); e.stopImmediatePropagation(); }, true);
   window.addEventListener('pointerup', (e) => { if (!drag) return; drag = false; up(e, evApi.local(e), sc()); e.stopImmediatePropagation(); }, true);
   evHooks.activeOver.push((ctx, it, T, L) => { if (selOn() && SEL.size && L === activeLayer()) { ckSel(); drawSel(ctx, T, L); } });
@@ -169,7 +185,7 @@ export function initHintTool() {
   setTimeout(selectToolHooks, 0);
   EXTRA_TOOLS.add('hint'); toolHooks.hint = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderBox());
-  window.__ffHint = { hintAt, sel: () => [...SEL] };
+  window.__ffHint = { hintAt, sel: () => [...SEL], badges: () => { const L = activeLayer(); const t = app.tabs[app.tab]; const s = (t && t.view && t.view.s) || 1; return L ? hintBadges(L, s, descOf(), ascOf()).map((b) => ({ k: b.k, text: b.text, c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2] })) : []; } };
 }
 export const HINT_TOOL = { id: 'hint', label: 'Hint (drag from edge to edge: stem hint · click a point: ghost hint · click a hint mark: select, Shift for more, Tab next · drag the blue markers to another point · Alt-click: remove)', key: 'Shift+H' };
 export const HINT_ICON = '<svg viewBox="0 0 20 20" width="17" height="17"><path d="M3 5.5 H17 M3 14.5 H17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10 6.5 V13.5 M8 8.5 L10 6.5 L12 8.5 M8 11.5 L10 13.5 L12 11.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';

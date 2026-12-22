@@ -9,18 +9,48 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isEdit = () => curTab().type === 'edit';
 
-// ---- Anzeige der Ghost Hints: Linie an der Kante mit Pfeil nach außen ----
-export function drawGhostHints(ctx, L, T, width) {
-  for (const h of (L.hints || []).filter((x) => x.ghost && !x.raw)) {
-    const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]]; if (!a) continue;
-    const A = T([0, a.a[1]]), B = T([width, a.a[1]]); const up = h.ghost === 'top' ? -1 : 1;
-    ctx.save(); ctx.strokeStyle = 'rgba(214,137,16,0.85)'; ctx.fillStyle = 'rgba(214,137,16,0.13)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
-    ctx.fillRect(A[0], Math.min(A[1], A[1] + up * 10), B[0] - A[0], 10);
-    ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.moveTo(A[0] - 12, A[1]); ctx.lineTo(A[0] - 6, A[1] + up * 7); ctx.lineTo(A[0] - 18, A[1] + up * 7); ctx.closePath(); ctx.fillStyle = 'rgba(214,137,16,0.85)'; ctx.fill();
-    ctx.restore();
-  }
+// ---- Anzeige der PostScript-Hints wie Glyphs (Handbuch): waagrechte Hints gelb, senkrechte grün, Ghost Hints blau;
+// jeder Hint hat ein graues Zahlen-Etikett (Ursprung und Breite, bei Ghost Hints Position und Pfeil) – Klick darauf wählt (hinttool.js).
+// Ein Hint hängt an Knoten (o/t = [Pfad, Punkt]) oder hat freie Werte h.free = [Position, Breite] (Ghost: [Position]).
+const ptOf = (L, r) => r && L.paths[r[0]] && L.paths[r[0]].pts[r[1]];
+export function hintGeom(L, h) {
+  if (h.free) return h.ghost ? { pos: +h.free[0] || 0 } : { pos: +h.free[0] || 0, w: +h.free[1] || 0 };
+  const ax = h.h ? 1 : 0; const a = ptOf(L, h.o); if (!a) return null; if (h.ghost) return { pos: a.a[1] };
+  const b = ptOf(L, h.t); if (!b) return null; return { pos: a.a[ax], w: b.a[ax] - a.a[ax] };
 }
+export const isPS = (h) => h && !h.raw && !h.tt;
+const r1 = (v) => Math.round(v * 10) / 10;
+export function hintLabel(h, g) { return h.ghost ? r1(g.pos) + ' ' + (h.ghost === 'top' ? '↑' : '↓') : r1(g.pos) + ' ' + r1(g.w); }
+/* Etiketten in Weltkoordinaten (für Zeichnen und Treffer): waagrecht/Ghost links neben der Glyphe, senkrecht über der Oberlänge
+   (unter der Glyphe liegt bei Ductus das Info-Feld); überlappende rücken zur Seite */
+export function hintBadges(L, s, desc, asc) {
+  const out = []; const H = 14 / s, gap = 4 / s, wOf = (t) => (t.length * 6 + 10) / s;
+  const left = [], below = [];
+  (L.hints || []).forEach((h, k) => { if (!isPS(h)) return; const g = hintGeom(L, h); if (!g) return; const text = hintLabel(h, g); const w = wOf(text);
+    if (h.h || h.ghost) left.push({ k, h, g, text, w, c: h.ghost ? g.pos : g.pos + g.w / 2 }); else below.push({ k, h, g, text, w, c: g.pos + g.w / 2 }); });
+  left.sort((a, b) => a.c - b.c); const colL = [];
+  for (const b of left) { let x1 = -8 / s; for (const o of colL) if (Math.abs(o.c - b.c) < H + gap && o.x0 - gap < x1) x1 = Math.min(x1, o.x0 - gap); const r = { ...b, x0: x1 - b.w, x1, y0: b.c - H / 2, y1: b.c + H / 2 }; colL.push(r); out.push(r); }
+  below.sort((a, b) => a.c - b.c); const rowB = [];
+  for (const b of below) { let y0 = (asc ?? 800) + 8 / s; for (const o of rowB) if (Math.abs(o.c - b.c) < (o.w + b.w) / 2 + gap && o.y1 + gap > y0) y0 = Math.max(y0, o.y1 + gap); const r = { ...b, x0: b.c - b.w / 2, x1: b.c + b.w / 2, y0, y1: y0 + H }; rowB.push(r); out.push(r); }
+  return out;
+}
+export const HINT_COL = { h: ['rgba(240,196,30,0.20)', 'rgba(196,150,0,0.95)'], v: ['rgba(60,170,90,0.16)', 'rgba(30,140,70,0.95)'], g: ['rgba(47,111,223,0.12)', 'rgba(47,111,223,0.95)'] };
+export function drawBadge(ctx, T, b, on) {
+  const a = T([b.x0, b.y1]), c = T([b.x1, b.y0]); const x = Math.min(a[0], c[0]), y = Math.min(a[1], c[1]), w = Math.abs(c[0] - a[0]), hh = Math.abs(c[1] - a[1]);
+  ctx.fillStyle = on ? '#2f6fdf' : '#e3e8f0'; ctx.strokeStyle = on ? '#2f6fdf' : '#c3ccdb'; ctx.lineWidth = 1; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x + 0.5, y + 0.5, w, hh, 4); else ctx.rect(x + 0.5, y + 0.5, w, hh); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = on ? '#fff' : '#3a4356'; ctx.font = '10px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.text, x + w / 2, y + hh / 2 + 0.5);
+}
+export function drawPSHints(ctx, L, T, width, desc, asc) {
+  const s = Math.abs(T([1, 0])[0] - T([0, 0])[0]) || 1; ctx.save();
+  (L.hints || []).forEach((h) => { if (!isPS(h)) return; const g = hintGeom(L, h); if (!g) return;
+    if (h.ghost) { const [f, st] = HINT_COL.g; const A = T([0, g.pos]), B = T([width, g.pos]); const up = h.ghost === 'top' ? -1 : 1; ctx.fillStyle = f; ctx.fillRect(A[0], Math.min(A[1], A[1] + up * 10), B[0] - A[0], 10); ctx.strokeStyle = st; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); ctx.setLineDash([]); return; }
+    const [f, st] = h.h ? HINT_COL.h : HINT_COL.v; ctx.fillStyle = f; ctx.strokeStyle = st; ctx.lineWidth = 1;
+    if (h.h) { const A = T([0, g.pos]), B = T([width, g.pos + g.w]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 6, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 6, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
+    else { const A = T([g.pos, asc]), B = T([g.pos + g.w, desc]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(A[0], A[1] - 6); ctx.moveTo(B[0], A[1]); ctx.lineTo(B[0], A[1] - 6); ctx.stroke(); } });
+  for (const b of hintBadges(L, s, desc, asc)) drawBadge(ctx, T, b, false);
+  ctx.restore();
+}
+export function drawGhostHints() { /* ersetzt durch drawPSHints */ }
 
 // ---- Ghost Hint (Rechtsklick › Add Ghost Hint): ein Punkt; oben oder unten je nach Lage in der Form ----
 function addGhostHint() {
