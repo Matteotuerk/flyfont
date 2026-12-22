@@ -149,7 +149,7 @@ export function draw() {
   }
   // Metriklinien (über die ganze Breite, an der aktiven Zeile)
   const lineY = act ? act.y : 0;
-  const mlines = metricLines();
+  const mlines = app.settings.showMetrics === false ? [] : metricLines(); /* View › Show Metrics (Strg+Umschalt+M): Linien, Zonen und Namen aus */
   ctx.lineWidth = 1;
   for (const m of preview ? [] : mlines) { // Leertaste: Vorschau ohne Linien
     const y = Math.round(v.oy - (m.y + lineY) * v.s) + 0.5;
@@ -276,7 +276,7 @@ function drawActive(it, T) {
   const LF = app.font.layer(it.name, activeKey()) || app.font.layer(it.name, app.master); const L = activeLayer() || LF; const p = P(); const v = V();
   // Glyphenkasten
   const a = T([0, p.ascender]), b = T([LF.width, p.descender]);
-  if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
+  if (app.settings.showMetrics === false) { /* Show Metrics aus: auch keine Seitenlinien */ } else if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
   ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
   for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke(); }
@@ -906,6 +906,14 @@ function penDown(e, p0) {
       Pp.closed = true; if (cur.end === 0) { /* Anfang gezeichnet: nichts */ }
       ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), closing: true, label: 'Close Path' }; ui.pen = null; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('layer'); return;
     }
+    if (cur && h.ci === cur.ci && h.i === (cur.end === 0 ? 0 : Pp.pts.length - 1)) { /* eigener letzter Punkt nochmal: kein zweiter Punkt an derselben Stelle, Ziehen formt nur die Griffe */
+      ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), label: 'Zeichnen' }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
+    if (cur && h.ci !== cur.ci && !Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1)) { /* Ende eines ANDEREN offenen Pfads: beide Pfade verbinden */
+      const rev = (pts) => pts.slice().reverse().map((q) => ({ ...q, l: q.r, r: q.l }));
+      const A0 = L.paths[cur.ci]; const A = cur.end === 0 ? rev(A0.pts) : A0.pts; const B = h.i === 0 ? Pp.pts : rev(Pp.pts);
+      const lo = Math.min(cur.ci, h.ci); const ji = A.length; A0.pts = A.concat(B); L.paths.splice(h.ci, 1); const ci2 = cur.ci > h.ci ? cur.ci - 1 : cur.ci; void lo;
+      ui.pen = null; app.sel.clear(); app.sel.add('n:' + ci2 + ':' + ji);
+      ui.drag = { kind: 'pen', name, master: app.master, before, ci: ci2, i: ji, start: A0.pts[ji].a.slice(), closing: true, label: 'Connect Paths' }; changed('layer'); return; }
     if (!Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1) && !cur) { ui.pen = { ci: h.ci, end: h.i === 0 && Pp.pts.length > 1 ? 0 : 1 }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
     if (!cur && !e.altKey && !e.shiftKey) { /* wie Glyphs: Klick mit dem Zeichenwerkzeug auf einen Punkt öffnet den Pfad dort (geschlossen → offen, offen → zwei Pfade) */
       const n = Pp.pts.length; const cl = (q) => ({ ...q, a: q.a.slice(), l: q.l.slice(), r: q.r.slice() });
@@ -930,7 +938,7 @@ function penDown(e, p0) {
 function penDrag(d, p0, e) {
   if (d.kind !== 'pen') return; const L = activeLayer(); const Pp = L.paths[d.ci]; if (!Pp) return; const q = Pp.pts[d.i];
   let p = snap(p0);
-  if (d.spaceMove) { if (d.spaceLast) { const dd = sub(p, d.spaceLast); for (const k of ['a', 'l', 'r']) q[k] = add(q[k], dd); d.start = add(d.start, dd); if (d.frozen) d.frozen = add(d.frozen, dd); changed('layer'); } d.spaceLast = p; return; } d.spaceLast = null; // Leertaste: neuen Punkt samt Griffen verschieben if (e.shiftKey) p = constrain45(d.start, p);
+  if (d.spaceMove) { if (d.spaceLast) { const dd = sub(p, d.spaceLast); for (const k of ['a', 'l', 'r']) q[k] = add(q[k], dd); d.start = add(d.start, dd); if (d.frozen) d.frozen = add(d.frozen, dd); changed('layer'); } d.spaceLast = p; return; } d.spaceLast = null; /* Leertaste: neuen Punkt samt Griffen verschieben */ if (e.shiftKey) p = constrain45(d.start, p);
   const dv = sub(p, d.start); if (len(dv) * V().s < 3) return;
   // Ziehen = Griffe: in Zeichenrichtung r (am Ende) bzw. l (am Anfang)
   const forward = !(ui.pen && ui.pen.end === 0) || d.closing;
