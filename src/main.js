@@ -848,11 +848,17 @@ async function addGlyphsDlg() {
   const r = await dialog('Add Glyphs', '<p>Characters or glyph names, separated by spaces. Examples: <b>ä ö ü ß</b>, <b>a.ss01 f_i</b>, <b>Euro</b></p><textarea id="dlgAdd" rows="3" placeholder="ä ö ü ß a.sc"></textarea><div class="hint">Characters without spaces between them (e.g. “äöü”) are added one by one.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const txt = $('#dlgAdd') ? $('#dlgAdd').value : ''; addGlyphsFrom(txt);
 }
-export function addGlyphsFrom(txt) {
+export async function addGlyphsFrom(txt, opts = {}) {
   const names = []; for (const tok of txt.split(/\s+/).filter(Boolean)) { if ([...tok].length === 1) names.push(app.font.glyphForChar(tok)); else if (GW.GLYPH_DB[tok] || /[._]/.test(tok) || /^[A-Za-z][\w.\-]*$/.test(tok) && !/[^\x00-\x7f]/.test(tok)) names.push(tok); else for (const ch of tok) names.push(app.font.glyphForChar(ch)); }
   const fresh = names.filter((n, i) => !app.font.glyph(n) && names.indexOf(n) === i);
-  if (!fresh.length) { toast(names.length ? 'All these glyphs exist already.' : 'Nichts eingegeben.', 'warn'); return; }
-  editFont('Add Glyphs', (f) => { for (const n of fresh) f.addGlyph(n); });
+  /* Handbuch: schon vorhandene Glyphen – Replace / Keep Existing / Cancel (nur im Dialog Add Glyphs) */
+  const exist = opts.ask ? names.filter((n, i) => app.font.glyph(n) && names.indexOf(n) === i) : [];
+  let replace = [];
+  if (exist.length) { const r = await dialog('Add Glyphs', '<p>' + (exist.length === 1 ? 'The glyph “' + esc(exist[0]) + '” exists' : exist.length + ' glyphs exist') + ' already' + (exist.length > 1 ? ': ' + esc(exist.slice(0, 8).join(', ')) + (exist.length > 8 ? ' …' : '') : '') + '.</p><p class="dlgHint">Replace empties them (outlines, components and anchors are removed); Keep Existing leaves them as they are.</p>',
+    [{ label: 'Cancel' }, { label: 'Replace', value: 'replace' }, { label: 'Keep Existing', primary: true, value: 'keep' }]); if (r !== 'replace' && r !== 'keep') return; if (r === 'replace') replace = exist; }
+  if (!fresh.length && !replace.length) { toast(names.length ? 'All these glyphs exist already.' : 'Nichts eingegeben.', 'warn'); return; }
+  editFont('Add Glyphs', (f) => { for (const n of fresh) f.addGlyph(n); for (const n of replace) { const g = f.glyph(n); for (const m of f.masters) if (g.layers[m]) g.layers[m] = { width: g.layers[m].width, paths: [], components: [], anchors: [] }; } });
+  if (replace.length && !fresh.length) { app.fontSel = new Set(replace); toast(replace.length + ' glyph(s) replaced.', 'ok'); return; }
   app.fontSel = new Set(fresh); toast(fresh.length + ' glyph(s) added: ' + fresh.slice(0, 6).join(', ') + (fresh.length > 6 ? ' …' : ''), 'ok');
 }
 // Sicheres Umbenennen: Komponenten, Kerning, Features, Reiter-Texte werden mitgeändert

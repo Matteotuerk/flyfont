@@ -89,6 +89,12 @@ export function initFontView() {
 }
 // Erweiterungen: eigene Seitenleisten-Filter (id -> Prüffunktion), Aufrufe nach jedem Neuaufbau (Listenansicht)
 export const customMatchers = new Map(); export const afterRefresh = []; export const tileHooks = []; // tileHooks: (ctx, g, rect, cell, sel) – Markierungen in den Kacheln
+let lastCs = false;
+/* Handbuch: Zähler unten mittig – sichtbar/gesamt und gewählt (auch „1 selected“), folgt jeder Auswahländerung */
+function updateCount() { const el = document.getElementById('fontCount'); if (!el || !app.font) return; const t = curTab(); if (app.settings.fontListView === true && t && t.type === 'font' && document.querySelector('#fontList:not([hidden])')) return;
+  const sel = app.fontSel.size ? ' · ' + app.fontSel.size + ' selected' : '';
+  if (lastCs) { const have = list.filter((g) => !g.missing).length; el.textContent = list.length + ' glyphs · ' + have + ' in font' + sel; return; }
+  el.textContent = (list.length === app.font.glyphs.length ? list.length + ' glyphs' : list.length + ' of ' + app.font.glyphs.length + ' glyphs') + sel; }
 export function refresh() { renderCats(); computeList(); resize(); renderInfo(true); for (const f of afterRefresh) try { f(); } catch (e) { console.error(e); } }
 function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim();
@@ -111,8 +117,7 @@ function computeList() {
   const secLabel = (k) => (k.startsWith('Letter|') ? 'Letter, ' + (k.slice(7) === 'other' ? 'Other' : k.slice(7).replace(/^./, (x) => x.toUpperCase())) : SEC_LABEL[k] || k);
   if (!listItems) { secs = []; for (let i = 0; i < list.length; i++) { const c = secOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: secLabel(c), start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
   layoutSecs(); }
-  if (csCat) { const have = list.filter((g) => !g.missing).length; document.getElementById('fontCount').textContent = list.length + ' glyphs · ' + have + ' in font' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
-  document.getElementById('fontCount').textContent = list.length + (list.length === app.font.glyphs.length ? ' glyphs' : ' of ' + app.font.glyphs.length + ' glyphs') + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : '');
+  lastCs = csCat; updateCount();
 }
 function renderCats() {
   const box = document.getElementById('fontCats'); const counts = {}; const all = app.font.glyphs;
@@ -125,7 +130,7 @@ function renderCats() {
   const row = (c, lvl) => {
     const subs = lvl ? [] : (c.sub || []).map((s) => s.id);
     if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + on(c.id) + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add.">' + tw(c.id, []) + icon(c, lvl) + '<span>' + c.label + '</span>' + badge(c.id, have, it.length) + '</button>'; }
-    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return '';
+    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && c.group && (c.group !== 'Filters' || c.hideEmpty)) return ''; /* Kategorien bleiben auch mit 0 stehen (Glyphs 4) */
     const li = customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
     return '<button class="cat' + (lvl ? ' sub' : '') + on(c.id) + '" data-cat="' + c.id + '"' + (c.custom ? ' draggable="true"' : '') + '>' + (lvl ? '' : tw(c.id, subs)) + icon(c, lvl) + '<span class="catL">' + escH(c.label.replace(/^▸ /, '')) + '</span>' + (li && lHave < li.length ? badge(c.id, lHave, li.length) : '<b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b>') + '</button>'; };
   const langRow = (id, label, sub, subs) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; const L0 = sub ? null : LANGS.find((x) => 'lang:' + x.id === id); const ic = L0 ? '<i class="catIc">' + escH(([...((L0.sub[0] || {}).chars || '')].find((ch) => /\p{Lu}/u.test(ch)) || L0.label[0])) + '</i>' : ''; return '<button class="cat' + (sub ? ' sub' : '') + on(id) + '" data-cat="' + id + '">' + (sub ? '' : tw(id, subs || [])) + ic + '<span>' + label + '</span>' + badge(id, have, it.length) + '</button>'; };
@@ -178,7 +183,7 @@ const pad = 8;
 function cellRect(idx) { const S = secs[secOf[idx]]; const j = idx - S.start; const r = Math.floor(j / cols), c = j % cols; const cw = (W - pad * 2) / cols; return { x: pad + c * cw, y: S.yi + r * (cell + labelH) - scroller.scrollTop, w: cw, h: cell + labelH }; }
 export function draw() {
   if (!ctx || curTab().type !== 'font') return;
-  queueMicrotask(() => renderInfo()); /* Inspector folgt jeder Auswahländerung (Deselect All, Invert …) */
+  queueMicrotask(() => { renderInfo(); updateCount(); }); /* Inspector folgt jeder Auswahländerung (Deselect All, Invert …) */
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const p = app.font.project; const asc = p.ascender, desc = p.descender, upm = asc - desc;
   const m = app.master;

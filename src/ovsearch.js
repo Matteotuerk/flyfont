@@ -1,6 +1,6 @@
 // Ductus – Suchfeld der Übersicht wie Glyphs: Lupen-Menü mit Match Case, Regular Expression und den Feldern Name, Unicode, Note
 import { app, saveSettings } from './app.js';
-const DEF = { matchCase: false, regex: false, name: true, unicode: true, note: false, tags: false };
+const DEF = { matchCase: false, regex: false, name: true, unicode: true, note: true, tags: false };
 export const searchOpts = () => Object.assign({}, DEF, app.settings.searchOpts || {});
 export function searchMatch(g, raw) {
   const o = searchOpts(); const q = String(raw || '').trim(); if (!q) return true;
@@ -18,7 +18,7 @@ export function searchMatch(g, raw) {
 export function initSearchMenu(refresh) {
   const inp = document.getElementById('fontSearch'); if (!inp) return; const lbl = inp.closest('label'); const ico = lbl && lbl.querySelector('svg'); if (!ico || ico.dataset.menu) return; ico.dataset.menu = '1';
   ico.style.cursor = 'pointer'; ico.setAttribute('title', 'Search options'); ico.id = 'fontSearchOpts';
-  const mark = () => { const o = searchOpts(); lbl.classList.toggle('opts', o.matchCase || o.regex || !o.name || !o.unicode || o.note || o.tags); inp.placeholder = o.regex ? 'Search (regex)' : 'Search'; };
+  const mark = () => { const o = searchOpts(); lbl.classList.toggle('opts', o.matchCase || o.regex || !o.name || !o.unicode || !o.note || o.tags); inp.placeholder = o.regex ? 'Search (regex)' : 'Search'; };
   mark();
   ico.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation();
     let m = document.getElementById('searchMenu'); if (m) { m.remove(); return; }

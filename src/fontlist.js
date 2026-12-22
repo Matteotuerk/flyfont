@@ -116,7 +116,7 @@ function paint(force) {
       if (c.edit && sel) return '<span class="' + (c.num ? 'num' : '') + '"><input data-fe="' + c.k + '" value="' + esc(v) + '" spellcheck="false"></span>';
       return '<span class="' + (c.num ? 'num' : '') + (c.k === 'char' ? ' flCh' : '') + '">' + esc(v) + '</span>'; }).join('') + '</div>'; }
   el.querySelector('.flRows').innerHTML = html;
-  const cnt = $('#fontCount'); if (cnt && app.fontSel.size > 1) cnt.textContent = rows.length + ' glyphs · ' + app.fontSel.size + ' selected';
+  const cnt = $('#fontCount'); if (cnt && app.fontSel.size) cnt.textContent = (rows.length === app.font.glyphs.length ? rows.length + ' glyphs' : rows.length + ' of ' + app.font.glyphs.length + ' glyphs') + ' · ' + app.fontSel.size + ' selected';
 }
 function onDown(e) {
   const r = e.target.closest('[data-row]'); if (!r || e.target.closest('input')) return; const n = r.dataset.row; const idx = rows.findIndex((g) => g.name === n);
