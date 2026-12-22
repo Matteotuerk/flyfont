@@ -18,6 +18,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await ev(() => document.querySelector('img.pmShot').click()); await sleep(150);
   ok(await ev(() => !!document.querySelector('.pmShotBig img')), 'Klick vergrößert das Bild');
   await ev(() => document.querySelector('.pmShotBig').click()); await sleep(100); ok(await ev(() => !document.querySelector('.pmShotBig')), 'Klick schließt es wieder');
+  // FE3-236: Modules mit Suche und Filter; FE3-241: automatische Updates
+  await ev(() => { document.querySelector('#dlgBtns .primary').click(); }); await sleep(150);
+  await ev(() => { window.__ff.app.settings.pyModules = ['numpy', 'fonttools']; window.__ffus.openPluginManager('modules'); }); await sleep(400);
+  ok(await ev(() => !!document.querySelector('.pm #pmSearch') && !!document.querySelector('.pm #pmState')), 'Modules: Suche und Filter');
+  await ev(() => { const q = document.querySelector('#pmSearch'); q.value = 'font'; q.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(100);
+  ok(await ev(() => [...document.querySelectorAll('.pmRow[data-pm-text]')].filter((r) => !r.hidden).length === 1), 'Suche „font“ zeigt nur fonttools');
+  await ev(() => { document.querySelector('#dlgBtns .primary').click(); }); await sleep(150);
+  const nUp = await ev(async () => { const S = window.__ffus; await S.store.write('Scripts', 'Auto.py', '#MenuTitle: Auto\nprint(1)\n'); window.__ff.app.settings.pmSources = { 'Scripts|Auto.py': 'data:text/plain,' + encodeURIComponent('#MenuTitle: Auto\nprint(2)\n') }; return S.autoUpdateExtensions(true); });
+  ok(nUp === 1 && (await ev(async () => ((await window.__ffus.store.list('Scripts')).find((f) => f.name === 'Auto.py') || {}).code)).includes('print(2)'), 'automatische Aktualisierung holt die neue Fassung (' + nUp + ')');
+  await ev(() => { window.__ffus.openPluginManager('scripts'); }); await sleep(400);
+  ok(await ev(() => !!document.querySelector('#pmAuto')), 'Schalter „Update automatically“');
+  await ev(() => { document.querySelector('#dlgBtns .primary').click(); }); await sleep(150);
   // FE3-220: kompilierte Schrift nur zum Ansehen
   await ev(() => { const a = window.__ff.app; a.font.viewOnly = true; window.__ff.openEdit(['A']); }); await sleep(250);
   const w0 = await ev(() => { const a = window.__ff.app; return JSON.stringify(a.font.layer('A', a.master)); });
