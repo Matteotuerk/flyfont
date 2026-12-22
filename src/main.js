@@ -126,8 +126,8 @@ function updateHint() {
 // =============== Reiter ===============
 function renderTabs() {
   const html = app.tabs.map((t, i) => {
-    if (t.type === 'font') return '<button class="tab font' + (i === app.tab ? ' on' : '') + '" data-tab="' + i + '" title="Font overview (Ctrl+Shift+F)"><span class="tx">' + esc(app.font.project.familyName || 'Font') + '</span></button>';
-    const label = t.text.filter((n) => n !== '\n').slice(0, 14).map((n) => { const g = app.font.glyph(n); return g && g.unicode != null && g.unicode > 32 ? String.fromCodePoint(g.unicode) : '/' + n; }).join('') || 'Leer';
+    if (t.type === 'font') return '<button class="tab font' + (i === app.tab ? ' on' : '') + '" data-tab="' + i + '" title="Font View: all glyphs of ' + esc(app.font.project.familyName || 'the font') + ' (Ctrl+Alt+1)"><span class="tx">Font</span></button>'; /* Handbuch: erster Reiter „Font“, immer links */
+    const all = t.text.filter((n) => n !== '\n'); const label = all.slice(0, 40).map((n) => { const g = app.font.glyph(n); return g && g.unicode != null && g.unicode > 32 ? String.fromCodePoint(g.unicode) : '/' + n; }).join('') + (all.length > 40 ? '…' : '') || 'Empty';
     return '<button class="tab' + (i === app.tab ? ' on' : '') + '" data-tab="' + i + '" title="Ctrl+Shift+W closes"><span class="tx">' + esc(label) + '</span><span class="x" data-close="' + i + '" title="Close tab (Ctrl+Shift+W)">×</span></button>';
   }).join('') + '<button class="tab add" data-newtab title="New tab (Ctrl+T)">+</button>';
   $('#tabs').innerHTML = html;
@@ -1546,7 +1546,7 @@ function tips() {
 
 // =============== Status ===============
 function renderStatus() {
-  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
+  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); { const df = $('#docFile'); if (df) { df.textContent = app.fileName || 'Untitled'; $('#docSub').textContent = (app.font.project.familyName || '') + (isDirty() ? ' — Edited' : ''); $('#docTitle').title = app.fileName + (isDirty() ? ' (unsaved changes)' : ''); } } /* Handbuch-Bild: Dateiname und Familie samt „Edited“ in der Werkzeugleiste */ document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
   const n = activeGlyphName(); const L = activeLayer();
   $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.master + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
