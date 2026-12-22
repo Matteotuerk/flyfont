@@ -156,6 +156,17 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
     const on = await p.evaluate(() => window.__ffFV.visibleNames()); const ia = on.indexOf('a');
     ok(ia >= 0 && on.slice(ia + 1, ia + 3).includes('a.ss01') && off.indexOf('a.ss01') > off.indexOf('a') + 2, 'Keep Alternates Next to Base: a.sc folgt direkt auf a ' + JSON.stringify(on.slice(0, 8)) + ' / ' + JSON.stringify(off.slice(0, 8)));
     await p.evaluate(() => { window.__ff.app.font.project.keepAlternatesNext = false; window.__ff.changed('font'); }); }
+  // FE3-005 Esc schließt erst das „+“-Menü; FE3-011 Minus an General-Feldern
+  await p.evaluate(() => { window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  await p.click('#fiSheet [data-fpp="menu"]'); await sleep(150);
+  await p.keyboard.press('Escape'); await sleep(150);
+  ok(await p.evaluate(() => !document.getElementById('fiSheet').hidden && ![...document.querySelectorAll('#fiSheet .fiMenu')].some((x) => x.offsetParent !== null)), 'Esc schließt erst das offene „+“-Menü, Font Info bleibt offen');
+  await p.click('#fiSheet [data-fpp="menu"]'); await sleep(150); await p.click('#fiSheet [data-fpp="gen:designerURL"]'); await sleep(200);
+  ok(await p.evaluate(() => !!document.querySelector('#fiSheet [data-gen-del="designerURL"]')), 'hinzugefügtes General-Feld hat ein Minus');
+  await p.evaluate(() => document.querySelector('#fiSheet [data-gen-del="designerURL"]').click()); await sleep(200);
+  ok(await p.evaluate(() => !document.querySelector('#fiSheet [data-k="designerURL"]')), 'Minus entfernt das Feld');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
