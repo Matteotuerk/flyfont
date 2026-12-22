@@ -76,6 +76,9 @@ function deleteCpRows() {
   for (const r of rows) if (r.idx == null && cpScope === 'font') { const c = cpOf(r.n); if (c && c.del) c.del(p); }
   cpRowSel.clear(); render();
 }
+function syncVer() { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(P().version || '1.000')) || [0, '1', '0']; const a = root.querySelector('[data-ver="maj"]'), b = root.querySelector('[data-ver="min"]'); if (a) a.value = m[1]; if (b) b.value = String(+(m[2] || 0)).padStart(3, '0'); }
+/* Erstellungsdatum um Tage verschieben (Format wie Glyphs: „2026-07-17 03:14:15 +0000“) */
+export function stepDate(v, d) { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(v || '')); const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : Date.now(); return new Date(t + d * 86400000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); }
 /* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
 export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }
 function pickMulti(set, i, cur, e) {
@@ -352,13 +355,13 @@ function fontPage(p) {
   const ax = p.axes || [];
   const gShow = (k) => (p[k] != null && p[k] !== '') || fiHooks.gShown.has(k); /* wie Glyphs 4: weitere Felder über „+“ bei General */
   let h = sect('General', fiHooks.generalBtn ? fiHooks.generalBtn(p) : '') + '<div class="fiGrid">' + field('Family Name', 'familyName', p.familyName, { wide: true }) +
-    '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn" id="fiScale" title="Scale all outlines, metrics and kerning to the new size">Scale…</button></div></label>' +
-    field('Version', 'version', p.version, { hint: 'e.g. 1.000 · <button class="verStep" data-ver-step="1" title="Next minor version (↑ in the field)">▲</button><button class="verStep" data-ver-step="-1" title="Previous minor version (↓ in the field)">▼</button>' }) +
-    '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
+    '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn fiIco" id="fiScale" title="Scale the font: outlines, metrics and kerning to a new size"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1 3.5 3.8h5zM6 11 3.5 8.2h5zM5.4 3.5h1.2v5H5.4z" fill="currentColor"/></svg></button></div></label>' +
+    (() => { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(p.version || '1.000')) || [0, '1', '0']; return '<label class="fi"><span>Version</span><div class="fiIn fiVer"><input data-ver="maj" value="' + esc(m[1]) + '" inputmode="numeric" spellcheck="false" title="Major version (↑↓)"><b>.</b><input data-ver="min" value="' + esc(String(+(m[2] || 0)).padStart(3, '0')) + '" inputmode="numeric" spellcheck="false" title="Minor version (↑↓)"><span class="fiStep"><button data-ver-step="1" title="Next minor version">▲</button><button data-ver-step="-1" title="Previous minor version">▼</button></span></div></label>'; })() +
+    '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false" title="↑↓ change the day"><span class="fiStep"><button data-date-step="1" title="One day later">▲</button><button data-date-step="-1" title="One day earlier">▼</button></span><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     (gShow('designer') ? field('Designer', 'designer', p.designer) : '') + (gShow('designerURL') ? field('Designer URL', 'designerURL', p.designerURL) : '') + (gShow('manufacturer') ? field('Manufacturer', 'manufacturer', p.manufacturer) : '') + (gShow('copyright') ? field('Copyright', 'copyright', p.copyright, { wide: true }) : '') + (gShow('license') ? field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) : '') + '</div>';
   h += fiHooks.fontSects.map((f) => f(p)).join('');
   h += sect('Axes', '<button class="pbtn" id="fiAxMap" title="Axis Mappings: which user value (slider) gives which design value">Mappings…</button><div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
-    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
+    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><div class="fiAxName"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><button class="fiAxPop" data-ax-pop="' + i + '" title="Predefined axes">▾</button>' + (cpPick === 'axpop' + i ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-ax-set="' + i + '" data-name="' + esc(n) + '" data-tag="' + t + '">' + esc(n) + ' <span class="muted">' + t + '</span></button>').join('') + '</div>' : '') + '</div><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" title="Remove axis">−</button></div>').join('') + '</div>';
   h += cpSect(p);
   return h;
 }
@@ -604,10 +607,16 @@ function bind() {
     const b = e.target && e.target.closest && e.target.closest('.fiSideList button'); if (!b) return; const kind = b.dataset.selM != null ? 'm' : b.dataset.selI != null ? 'i' : null; if (!kind) return; const p = P();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const n = kind === 'm' ? p.masters.length : (p.instances || []).length; multi2[kind] = new Set([...Array(n).keys()]); render(); root.querySelector('.fiSideList button.on')?.focus(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const del = root.querySelector(kind === 'm' ? '[data-del-m]' : '[data-del-i]'); if (del) del.click(); } }); }
-  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
+  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; const d = e.key === 'ArrowUp' ? 1 : -1; const p = P();
+    if (t.dataset.ver === 'min') { e.preventDefault(); e.stopPropagation(); p.version = stepVersion(p.version, d); syncVer(); return; }
+    if (t.dataset.ver === 'maj') { e.preventDefault(); e.stopPropagation(); const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(p.version || '1.000')) || [0, '1', '0']; p.version = Math.max(0, +m[1] + d) + '.' + String(+(m[2] || 0)).padStart(3, '0'); syncVer(); return; }
+    if (t.dataset.k === 'date') { e.preventDefault(); e.stopPropagation(); p.date = stepDate(p.date, d); t.value = p.date; } }, true); }
   if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; const c0 = P().features || ''; showNoteBar(P(), viewTag(c0) || featureAtLine(c0, viewLine0(c0) + ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
   root.onclick = async (e) => { const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
-    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
+    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); syncVer(); return; }
+    if (D.dateStep != null) { p.date = stepDate(p.date, +D.dateStep); const inp = root.querySelector('[data-k="date"]'); if (inp) inp.value = p.date; return; }
+    if (D.axPop != null) { cpPick = cpPick === 'axpop' + D.axPop ? null : 'axpop' + D.axPop; render(); return; }
+    if (D.axSet != null) { const a = p.axes[+D.axSet]; a.name = D.name; a.tag = D.tag; if (+D.axSet === 0) p.axisName = D.name; cpPick = null; render(); return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
     if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }
@@ -620,7 +629,9 @@ function bind() {
     if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpScope === 'font' && c && c.set) c.set(p, def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
     if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpScope === 'font' && c && c.del) c.del(p); render(); return; }
     if (t.id === 'fiNow') { const d = new Date(); p.date = d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); render(); return; }
-    if (t.id === 'fiScale') { const nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old; if (!(nu > 0) || nu === old) { toast('Type the new size into “Units per Em” first, then click Scale.'); render(); return; } scaleTo(nu); render(); return; }
+    if (t.closest && t.closest('#fiScale')) { let nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old;
+      if (!(nu > 0) || nu === old) { const { dialog } = await import('./main.js'); const r = await dialog('Scale Font', '<label class="fi"><span>New Units per Em</span><input id="fiScaleTo" value="' + old + '" inputmode="numeric"></label><div class="hint">Outlines, metrics, kerning and guides are scaled to the new size.</div>', [{ label: 'Cancel' }, { label: 'Scale', primary: true, value: 'ok' }]); if (r !== 'ok') { render(); return; } nu = +document.getElementById('fiScaleTo').value; if (!(nu > 0) || nu === old) { render(); return; } }
+      scaleTo(nu); render(); return; }
     if (D.addMMenu != null) { cpPick = cpPick === 'mast' ? null : 'mast'; render(); return; }
     if (D.addMFont != null) { cpPick = null; render(); addOtherFont(); return; }
     if (D.addM != null) { cpPick = null; addMasterEmpty(p); render(); changed('font'); return; }
@@ -653,6 +664,7 @@ function bind() {
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
     if (t.id === 'instPrevTxt') { instTxt = t.value; drawInstPreview(); return; }
     if (page === 'instances') setTimeout(drawInstPreview, 0);
+    if (t.dataset.ver) { const mj = root.querySelector('[data-ver="maj"]').value.replace(/\D/g, '') || '0', mn = root.querySelector('[data-ver="min"]').value.replace(/\D/g, '') || '0'; p.version = (+mj) + '.' + String(+mn).padStart(3, '0'); return; }
     if (page === 'features' && featuresInput(t, p)) return;
     if (t.dataset.k) { const k = t.dataset.k; let v = t.type === 'checkbox' ? t.checked : t.value;
       if (k === 'fileFormat') { p.fileFormat = +v; render(); return; }

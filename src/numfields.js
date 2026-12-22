@@ -4,7 +4,7 @@ const NUM = /^\s*-?\d+(\.\d+)?\s*$/;
 export function initNumFields() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; const t = e.target;
-    if (!t || t.tagName !== 'INPUT' || t.disabled || t.readOnly || (t.type && !/^(text|number|search)$/.test(t.type)) || t.closest('#infoBox') || t.dataset.k === 'version' || t.dataset.nostep != null) return;
+    if (!t || t.tagName !== 'INPUT' || t.disabled || t.readOnly || (t.type && !/^(text|number|search)$/.test(t.type)) || t.closest('#infoBox') || t.dataset.k === 'version' || t.dataset.ver != null || t.dataset.nostep != null) return;
     if (!NUM.test(t.value) || e.altKey) return;
     e.preventDefault(); e.stopPropagation();
     const step = (e.ctrlKey || e.metaKey) ? 100 : e.shiftKey ? 10 : 1; /* Handbuch Keyboard Increments: Umschalt 10, Strg (⌘) 100 */ const v = +t.value + (e.key === 'ArrowUp' ? step : -step);

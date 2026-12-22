@@ -77,6 +77,18 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   { const R = await p.evaluate(() => { const r = document.getElementById('fontCanvas').getBoundingClientRect(); return [r.left + 10, r.bottom - 10]; }); await p.mouse.click(R[0], R[1]); await sleep(200); }
   ok(await p.evaluate(() => !document.getElementById('fiSheet').hidden), 'Klick ins Hauptfenster schließt Font Info nicht');
   await p.evaluate(() => { const s = document.querySelector('#fiSheet .shClose'); s.click(); }); await sleep(150);
+  // FF07/FF10/FF02: Achsen-Popup, Minus bei einer Achse aktiv, Skalier-Knopf fragt nach der Größe
+  await p.evaluate(() => { window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => document.querySelector('#fiSheet [data-page="font"]').click()); await sleep(150);
+  await p.evaluate(() => document.querySelector('[data-ax-pop="0"]').click()); await sleep(100);
+  await p.evaluate(() => [...document.querySelectorAll('[data-ax-set="0"]')].find((b) => b.dataset.tag === 'wdth').click()); await sleep(100);
+  ok(await p.evaluate(() => { const a = window.__ff.app.font.project.axes[0]; return a.name === 'Width' && a.tag === 'wdth'; }), 'Popup am Achsennamen setzt Name und Tag');
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-del-ax]')].every((b) => !b.disabled)), 'Minus auch bei einer Achse aktiv');
+  p.evaluate(() => document.getElementById('fiScale').click()).catch(() => {}); await sleep(250);
+  ok(await p.evaluate(() => !!document.getElementById('fiScaleTo')), 'Skalier-Knopf ohne neue Zahl fragt nach der Größe');
+  await p.evaluate(() => { document.getElementById('fiScaleTo').value = '2000'; document.querySelector('#dlgBtns .primary').click(); }); await sleep(300);
+  ok(await p.evaluate(() => +window.__ff.app.font.project.unitsPerEm === 2000), 'Schrift auf 2000 skaliert');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
