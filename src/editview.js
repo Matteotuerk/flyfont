@@ -555,7 +555,7 @@ function onDown(e) {
   if (tempSel(e)) return selectDown(e, p, sp); /* Bedien-Abgleich E108: Strg hält vorübergehend das Auswahlwerkzeug (wie Glyphs ⌘) */
   if (app.tool === 'draw') return penDown(e, p);
   if (app.tool === 'select' || (app.tool === 'measure' && (e.ctrlKey || e.metaKey) && !e.altKey)) return selectDown(e, p, sp); /* wie Glyphs: Strg im Messwerkzeug = vorübergehend Auswahl */
-  if (app.tool === 'pivot') { const si = selBox(activeLayer()); if (!si) { toast('Select the points, paths or components to rotate first.', 'warn', 2500); return; }
+  if (app.tool === 'pivot') { const si = selBox(activeLayer()); if (!si) { ui.refPoint = [p[0], p[1]]; draw(); toast('Reference point set. Select something to rotate around it.', 'info', 1800); return; } /* ohne Auswahl: nur Bezugspunkt setzen (Transformations-Palette) */
     if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: si }; return; }
     const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: si, piv: pivotOf(si), start: p, startS: sp, clickSet: true, label: 'Rotate' }; return; }
   if (EXTRA_TOOLS.has(app.tool)) { ui.toolActive = true; toolDown(e, p, V().s); draw(); return; }

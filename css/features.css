@@ -347,3 +347,15 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .feaSysRow select { flex: 1; height: 24px; border: 1px solid var(--line2); border-radius: 5px; background: #fff; font: 12px var(--font); }
 /* Übersicht: Zähler unten mittig (Glyphs 4) */
 .fontMain .bottombar { position: relative; } .fontMain #fontCount { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+/* New from Glyph Sets wie Handbuch: Schrift anklicken, Yes/No oben rechts, Glyphen-Häkchen */
+.nfsTile.cur { outline: 2px solid var(--acc); outline-offset: -2px; }
+.nfsTile:not(.on) .nfsS { color: #9aa6b8; }
+.nfsRight input[type=search] { width: 100%; margin-bottom: 8px; }
+.nfsReg { display: flex; align-items: center; gap: 2px; }
+.nfsTw { width: 14px; height: 14px; border: 0; background: none; cursor: pointer; padding: 0; position: relative; flex: none; }
+.nfsTw::before { content: ''; position: absolute; left: 4px; top: 3px; border: 4px solid transparent; border-left: 5px solid #7a8699; }
+.nfsTw.open::before { left: 2px; top: 5px; border: 4px solid transparent; border-top: 5px solid #7a8699; }
+.nfsGlyphs { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 2px; margin: 2px 0 6px 16px; }
+.nfsG { display: flex; align-items: center; gap: 1px; font-size: 14px; cursor: pointer; }
+.nfsG input { margin: 0; }
+.nfsG.off { opacity: .45; }

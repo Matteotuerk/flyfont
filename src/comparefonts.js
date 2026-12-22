@@ -7,6 +7,7 @@ import { dialog } from './main.js';
 import { loadFontFromText, download } from './io.js';
 import { buildGlyphsText } from './glyphsio.js';
 import { fontFromOpenType } from './importer.js';
+import { allDocs, docLabel, switchDoc } from './docs.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const R = (v) => Math.round(+v * 10) / 10;
@@ -93,16 +94,18 @@ function writeValue(key, S, ms, T, mt) {
     k.mv[mt] = v; if (mt === T.masters[0]) k.value = v; }
 }
 export async function openCompare(otherFont, label) {
-  if (!app.font) return; const A = app.font;
-  const others = []; if (otherFont) others.push({ F: otherFont, label: label || 'Other' });
-  let si = others.length ? 1 : 0; // 0 = diese Schrift (anderer Master), sonst others[si-1]
+  if (!app.font) return; let A = app.font;
+  /* Handbuch (hb 4635-4640): oben zwei Datei-Wähler aus allen geöffneten Schriften; zweimal dieselbe Datei vergleicht ihre Master */
+  const others = allDocs().filter((d) => !d.current).map((d) => ({ F: d.font, label: docLabel(d), doc: d.id })); if (otherFont) others.push({ F: otherFont, label: label || 'Other' });
+  let si = otherFont ? others.length : others.length ? 1 : 0; // 0 = dieselbe Schrift (anderer Master), sonst others[si-1]
+  const curLabel = () => docLabel({ fileName: app.fileName, current: true });
   const B = () => (si ? others[si - 1].F : A);
-  let ma = app.master, mb = si ? (otherFont.masters.includes(app.master) ? app.master : otherFont.masters[0]) : (A.masters.find((m) => m !== ma) || ma);
+  let ma = app.master, mb = si ? (B().masters.includes(app.master) ? app.master : B().masters[0]) : (A.masters.find((m) => m !== ma) || ma);
   let only = 'all'; let leftUsed = 0; let sel = null; const open = { info: true, met: true, glyphs: true, kern: true };
   const grp = (id, title, n, inner) => '<div class="cfGrp' + (open[id] ? ' open' : '') + '"><button type="button" class="cfGrpH" data-cfgrp="' + id + '"><span class="cfTw"></span>' + title + ' <i>' + n + '</i></button>' + (open[id] ? inner : '') + '</div>';
   const vrow = (v) => '<div class="cfVRow' + (same(v.l, v.r) ? '' : ' diff') + (sel === v.key ? ' sel' : '') + '" data-cfv="' + esc(v.key) + '"><span>' + esc(v.label) + '</span><span>' + esc(fmt(v.l)) + '</span><span>' + esc(fmt(v.r)) + '</span></div>';
   const body = () => {
-    const BB = B(); const name = si ? others[si - 1].label : 'This font';
+    const BB = B(); const name = si ? others[si - 1].label : curLabel();
     const diff = compareFonts(A, ma, BB, mb).filter((d) => only === 'all' || d.kinds.includes(only)); const kinds = ['all', 'outline', 'width', 'components', 'anchors', 'unicode', 'only here', 'only in other'];
     const vals = compareValues(A, ma, BB, mb); const by = (g) => vals.filter((v) => v.grp === g);
     const nd = (g) => by(g).filter((v) => !same(v.l, v.r)).length;
@@ -110,10 +113,10 @@ export async function openCompare(otherFont, label) {
         '<span class="cfBtns">' + (BB.glyph(d.name) ? '<button class="pbtn" type="button" data-cfuse="' + esc(d.name) + '">Use Right</button>' : '') + (A.glyph(d.name) ? '<button class="pbtn" type="button" data-cfleft="' + esc(d.name) + '" title="Copy the left drawing to the right side">Use Left</button>' : '') + '</span></div>').join('') + (diff.length > 300 ? '<p class="dlgHint">… and ' + (diff.length - 300) + ' more.</p>' : '') + '</div>' +
       '<div class="cfAllBtns">' + (diff.some((d) => BB.glyph(d.name)) ? '<button class="pbtn" type="button" data-cfall>Use Right for all shown</button>' : '') + '<button class="pbtn" type="button" data-cfleftall>Use Left for all shown</button></div>';
     const vlist = (g) => '<div class="cfVList">' + by(g).map(vrow).join('') + '</div>';
-    return '<div class="cfHead"><label>This font <select id="cfA">' + A.masters.map((m) => '<option' + (m === ma ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></label>' +
-      '<label><select id="cfSrc"><option value="0"' + (si ? '' : ' selected') + '>This font</option>' + others.map((o, i) => '<option value="' + (i + 1) + '"' + (si === i + 1 ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '<option value="pick">Other File…</option></select> <select id="cfB">' + BB.masters.map((m) => '<option' + (m === mb ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></label>' +
+    const docsL = allDocs(); return '<div class="cfHead"><label><select id="cfDocA">' + docsL.map((d) => '<option value="' + d.id + '"' + (d.current ? ' selected' : '') + '>' + esc(docLabel(d)) + '</option>').join('') + '</select> <select id="cfA">' + A.masters.map((m) => '<option' + (m === ma ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></label>' +
+      '<label><select id="cfSrc"><option value="0"' + (si ? '' : ' selected') + '>' + esc(curLabel()) + '</option>' + others.map((o, i) => '<option value="' + (i + 1) + '"' + (si === i + 1 ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') + '<option value="pick">Other File…</option></select> <select id="cfB">' + BB.masters.map((m) => '<option' + (m === mb ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></label>' +
       '<label>Show <select id="cfK">' + kinds.map((k) => '<option' + (k === only ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></label></div>' +
-      '<div class="cfCols"><span></span><b>This font · ' + esc(ma) + '</b><b>' + esc(name) + ' · ' + esc(mb) + '</b></div>' +
+      '<div class="cfCols"><span></span><b>' + esc(curLabel()) + ' · ' + esc(ma) + '</b><b>' + esc(name) + ' · ' + esc(mb) + '</b></div>' +
       '<div class="cfScroll">' + (A !== BB ? grp('info', 'Font Info', nd('info'), vlist('info')) : '') + grp('met', 'Master Metrics', nd('met'), vlist('met')) + grp('glyphs', 'Glyphs', diff.length, glyphs) + grp('kern', 'Kerning', by('kern').length, vlist('kern')) + '</div>' +
       '<div class="cfFoot"><button class="pbtn" type="button" data-cfvleft' + (sel ? '' : ' disabled') + ' title="Write the selected left value to the right side">Use Left</button><button class="pbtn" type="button" data-cfvright' + (sel ? '' : ' disabled') + ' title="Write the selected right value to the left side">Use Right</button>' +
       (leftUsed ? '<button class="pbtn" type="button" data-cfsave>Save Other File… (' + leftUsed + ' changed)</button>' : '') + '<span class="dlgHint">' + (diff.length ? diff.length + ' glyph(s) differ.' : 'No glyph differences.') + ' Changes to this font can be undone with Ctrl+Z.</span></div>';
@@ -127,7 +130,9 @@ export async function openCompare(otherFont, label) {
     else write(BB, 'Use Left (Compare Fonts)', () => writeValue(sel, A, ma, BB, mb));
     rerender(); };
   const onChange = async (e) => { const t = e.target;
-    if (t.id === 'cfA') ma = t.value; else if (t.id === 'cfB') mb = t.value; else if (t.id === 'cfK') only = t.value;
+    if (t.id === 'cfDocA') { /* linke Datei: dieses Dokument wird das aktive (Änderungen links laufen über dessen Rückgängig) */
+      const id = +t.value; if (id !== app.docId && switchDoc(id)) { A = app.font; ma = app.master; others.splice(0, others.length, ...allDocs().filter((d) => !d.current).map((d) => ({ F: d.font, label: docLabel(d), doc: d.id })), ...others.filter((o) => o.doc == null)); si = 0; mb = A.masters.find((m) => m !== ma) || ma; } sel = null; }
+    else if (t.id === 'cfA') ma = t.value; else if (t.id === 'cfB') mb = t.value; else if (t.id === 'cfK') only = t.value;
     else if (t.id === 'cfSrc') { if (t.value === 'pick') { const f = await pickFile(); if (f) { try { others.push({ F: await loadOther(f), label: f.name }); si = others.length; } catch (err) { toast('Could not read “' + f.name + '”: ' + err.message, 'err'); } } } else si = +t.value;
       const BB = B(); mb = BB.masters.includes(mb) && !(BB === A && mb === ma && A.masters.length > 1) ? mb : (BB === A ? (A.masters.find((m) => m !== ma) || ma) : (BB.masters.includes(ma) ? ma : BB.masters[0])); sel = null; }
     else return; rerender(); };
@@ -192,7 +197,10 @@ function famRender(keepFocus) { const w = document.getElementById('cfmWin'); if 
 export function closeCompareFamily() { const w = document.getElementById('cfmWin'); if (w) w.hidden = true; }
 export async function openCompareFamily(extra = [], labels = []) {
   if (!app.font) return;
-  if (!CF.fonts || CF.fonts[0].F !== app.font) { CF.fonts = [{ F: app.font, label: 'This font' }]; CF.masters = [app.master]; CF.pinned = []; }
+  /* Handbuch (hb 4649-4658): je geöffnetem Dokument eine Spalte */
+  const open = allDocs(); const lbl = (d) => docLabel(d).replace(/ •$/, '');
+  if (!CF.fonts || CF.fonts[0].F !== app.font) { CF.fonts = [{ F: app.font, label: lbl(open.find((d) => d.current)) }]; CF.masters = [app.master]; CF.pinned = []; }
+  for (const d of open) if (!d.current && !CF.fonts.some((x) => x.F === d.font)) { CF.fonts.push({ F: d.font, label: lbl(d), doc: d.id }); CF.masters.push(d.master && d.font.masters.includes(d.master) ? d.master : d.font.masters[0]); }
   extra.forEach((F, i) => { if (!CF.fonts.some((x) => x.F === F)) { CF.fonts.push({ F, label: labels[i] || 'Font ' + (CF.fonts.length + 1) }); CF.masters.push(F.masters[0]); } });
   let w = document.getElementById('cfmWin');
   if (!w) {
@@ -215,7 +223,7 @@ export async function openCompareFamily(extra = [], labels = []) {
       if (e.target.closest('[data-cfmadd]')) { const fl = await pickFile(); if (!fl) return; try { const F = await loadOther(fl); CF.fonts.push({ F, label: fl.name.replace(/\.[^.]+$/, '') }); CF.masters.push(F.masters[0]); famRender(); } catch (err) { toast('Could not read “' + fl.name + '”: ' + err.message, 'err'); } }
     });
     w.addEventListener('dblclick', (e) => { const c = e.target.closest('[data-cfmcell]'); const r = e.target.closest('[data-cfmrow]'); if (!c || !r) return; const i = +c.dataset.cfmcell; const n = r.dataset.cfmrow; const x = CF.fonts[i];
-      if (x.F !== app.font) { toast('“' + x.label + '” is not the open document. Open it to edit “' + n + '”.', 'warn'); return; }
+      if (x.F !== app.font) { const d = allDocs().find((y) => y.font === x.F); if (!d || !switchDoc(d.id)) { toast('“' + x.label + '” is not open as a document. Open it to edit “' + n + '”.', 'warn'); return; } }
       if (!app.font.glyph(n)) { toast('“' + n + '” is missing in this font.', 'warn'); return; }
       const m = CF.masters[i]; if (m && app.font.masters.includes(m)) app.master = m;
       window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [n], newTab: true } })); if (!CF.pin) w.classList.add('behind'); });

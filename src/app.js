@@ -164,6 +164,8 @@ export function undoGroup(label, fn) {
   return r;
 }
 export function clearUndo() { undoStack.length = 0; redoStack.length = 0; }
+/* mehrere offene Dokumente (docs.js): Rückgängig-Verlauf je Dokument tauschen */
+export function swapUndo(st) { const old = { u: undoStack.splice(0), r: redoStack.splice(0) }; if (st) { undoStack.push(...st.u); redoStack.push(...st.r); } return old; }
 
 // ---- Befehle: eine Liste für Menü, Tastenkürzel, Befehlssuche und Rechtsklick ----
 export const commands = [];

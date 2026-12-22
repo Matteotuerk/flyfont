@@ -304,3 +304,5 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 /* Instanz-Popup unten links neben dem Vorschau-Auge (Glyphs 4) */
 .vfPop { display: inline-flex; align-items: center; margin: 0 6px 0 2px; }
 .vfPop select { height: 24px; max-width: 150px; font-size: 12px; border: 1px solid #d6e0f2; border-radius: 5px; background: #fff; color: inherit; padding: 0 4px; }
+/* Master-Ebene als Alternate: Bereich neben dem Namen */
+.lyAltM { font-weight: 600; color: var(--accInk, #2457b8); margin-left: 4px; }

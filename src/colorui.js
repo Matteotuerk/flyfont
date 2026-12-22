@@ -103,10 +103,13 @@ async function paletteDialog() {
 let init = false;
 /* ---- Farbebenen in der Layers-Palette (Handbuch: eingerückt unter dem Master, Kontextmenü Color Palette / Color / iColor / svg) ---- */
 const KINDS = [['cpal', 'Color Palette'], ['full', 'Color'], ['sbix', 'iColor'], ['svg', 'svg']];
+/* Auge wie bei den anderen Ebenen (Bedien-Abgleich P-D32): .glyphs „visible“ bleibt in raw */
+const EYE_SVG = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+const cEye = (e) => { const on = !!(e.raw && +e.raw.visible); return '<span class="lyEye' + (on ? ' on' : '') + '" data-cyeye="1" title="' + (on ? 'Hide this layer behind the others' : 'Show this layer as a faint blue line while another layer is active') + '">' + EYE_SVG + '</span>'; };
 function layerRows(g, m) {
   const FL = g.layers[m]; const list = (FL && FL.assoc) || []; if (!list.length) return ''; const pals = getPalettes(app.font.project); const s = app.subLayer;
   return list.map((e, i) => { const on = s && s.name === g.name && s.master === m && s.i === i && app.master === m; const idx = colorIndexOf(e);
-    return '<div class="layerRow lySub lyColor' + (on ? ' on' : '') + (e.editable ? '' : ' ro') + '" data-cmaster="' + esc(m) + '" data-ci="' + i + '" title="' + esc(kindOf(e)) + ' layer of master ' + esc(m) + '"><span class="lyIcon">◐</span><span class="lyN">' + esc(e.name || kindOf(e)) + '</span><span class="k">' + (isColorLayer(e) ? swatch(idx, pals) : '') + '</span></div>'; }).join('');
+    return '<div class="layerRow lySub lyColor' + (on ? ' on' : '') + (e.editable ? '' : ' ro') + '" data-cmaster="' + esc(m) + '" data-ci="' + i + '" title="' + esc(kindOf(e)) + ' layer of master ' + esc(m) + '"><span class="lyIcon">◐</span>' + cEye(e) + '<span class="lyN">' + esc(e.name || kindOf(e)) + '</span><span class="k">' + (isColorLayer(e) ? swatch(idx, pals) : '') + '</span></div>'; }).join('');
 }
 /* Ebene in eine Farbebene der Art kind wandeln: aus einer Zusatz-Ebene (g.layers[key]) oder einer vorhandenen Farbebene (assoc) */
 function toColorKind(kind, from) {
@@ -128,6 +131,7 @@ function onLayerRow(e) {
   const r = e.target.closest('[data-ci]'); const lr = e.target.closest('[data-lkey]');
   if (!r) { if (lr && e.type === 'click' && app.subLayer) { app.subLayer = null; changed('layer'); } return; }
   e.preventDefault(); e.stopPropagation(); const m = r.dataset.cmaster, i = +r.dataset.ci; const n = activeGlyphName(); const FL = n && app.font.layer(n, m); const S = FL && (FL.assoc || [])[i]; if (!S) return;
+  if (e.type === 'click' && e.target.closest('[data-cyeye]')) { editFont(S.raw && +S.raw.visible ? 'Hide Layer' : 'Show Layer', (f) => { const X = ((f.layer(n, m) || {}).assoc || [])[i]; if (!X) return; X.raw = X.raw || {}; if (+X.raw.visible) delete X.raw.visible; else X.raw.visible = 1; }); changed('layer'); return; }
   if (e.type === 'contextmenu') { const items = [...KINDS.map(([k, l]) => ({ label: l, checked: (k === 'cpal' && isColorLayer(S)) || (k === 'full' && +((S.attr || {}).color) === 1) || (k === 'svg' && /^SVG/.test(kindOf(S))) || (k === 'sbix' && /^iColor/.test(kindOf(S))), run: () => toColorKind(k, { master: m, i }) })), '-',
       { label: 'Delete Layer', run: () => { editFont('Delete Layer', (f) => { const L = f.layer(n, m); if (L && L.assoc) { L.assoc.splice(i, 1); if (!L.assoc.length) delete L.assoc; } }); app.subLayer = null; changed('layer'); } }];
     window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: e.clientX, y: e.clientY, noColor: true } })); return; }

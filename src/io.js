@@ -25,7 +25,10 @@ export function loadFontFromText(text, fileName) {
   try { readLayers(d, f); readBackgrounds(d, f); readZones(d, f); readDims(d, f); readTTZones(d, f); } catch (e) { console.warn('Ebenen lesen', e); }
   return f;
 }
+/* docs.js hängt sich hier ein: das bisherige Dokument bleibt offen (Glyphs: mehrere Dokumente) */
+export const fontHooks = { before: [] };
 export function setFont(f, fileName, handle) {
+  for (const h of fontHooks.before) h(f, fileName, handle);
   app.font = f; app.fileName = fileName; app.fileHandle = handle || null; app.savedRev = f.rev;
   app.master = f.masters[0]; app.sel.clear(); app.fontSel.clear();
   app.tabs = [{ type: 'font' }]; app.tab = 0; clearUndo();

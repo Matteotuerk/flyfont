@@ -61,11 +61,16 @@ async function saveAsDlg() {
   const body = '<div class="pkgFmt"><p class="exLbl">File Format</p>' +
     '<label class="chk"><input type="radio" name="pkgFmt" value="glyphs"' + (isPkg ? '' : ' checked') + '> Glyphs File (.glyphs)</label>' +
     '<label class="chk"><input type="radio" name="pkgFmt" value="package"' + (isPkg ? ' checked' : '') + '> Glyphs Package (.glyphspackage)</label>' +
+    '<label class="chk"><input type="radio" name="pkgFmt" value="ufo"> Unified Font Object (.ufo)</label>' + /* Handbuch: drei Formate (Source Formats) */
     '<p class="hint">A package is a folder with one file per glyph – practical for version control like Git.</p></div>';
   const r = await dialog('Save As', body, [{ label: 'Cancel' }, { label: 'Save', primary: true, value: 'ok' }]);
   if (r !== 'ok') return false;
   const fmt = (document.querySelector('[name="pkgFmt"]:checked') || { value: 'glyphs' }).value;
   if (fmt === 'package') return savePackage(true);
+  if (fmt === 'ufo') { /* UFO: je Master ein .ufo (mehrere Master zusätzlich .designspace), in einen Ordner oder als .ufoz */
+    const ED = await import('./exportdlg.js'); let dir = null;
+    if ('showDirectoryPicker' in window) { try { dir = await window.showDirectoryPicker({ id: 'ductus-ufo', mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return false; dir = null; } }
+    const r = await ED.runExport({ tab: 'ufo', ufoMasters: [...app.font.masters], ufoProd: false, ufoSmart: false }, [], dir); return !!r; }
   app.packageDir = null; if (isPkg) app.fileName = app.fileName.replace(/\.glyphspackage$/i, '.glyphs');
   return save(true, true);
 }
