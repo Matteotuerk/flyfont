@@ -14,7 +14,11 @@ const UI = '11px system-ui, "Segoe UI", sans-serif';
 const fmt = (v) => String(Math.round(v * 10) / 10);
 const rg = (v) => { const g = gridStep(); return g ? Math.round(v / g) * g : Math.round(v * 100) / 100; };
 const isEdit = () => { const t = curTab(); return t && t.type === 'edit'; };
-const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d93b3b', annoBg: 'rgba(255,240,240,0.95)', pos: 'rgba(206,150,0,', neg: 'rgba(47,111,223,' /* wie Handbuch: negativ blau, positiv gelb */ };
+const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d93b3b', annoBg: 'rgba(255,240,240,0.95)',  /* pos/neg: negativ blau, positiv gelb (siehe unten) */ };
+/* Kerning-Farben aus Settings › Appearance (Handbuch: Kerning-Anzeige-Farben einstellbar) */
+const rgbaOf = (hex, d) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return d; const n = parseInt(m[1], 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ','; };
+Object.defineProperty(COL, 'neg', { get: () => rgbaOf(((app.settings || {}).drawColors || {}).kernNeg, 'rgba(47,111,223,') });
+Object.defineProperty(COL, 'pos', { get: () => rgbaOf(((app.settings || {}).drawColors || {}).kernPos, 'rgba(206,150,0,') });
 export const sel = { kind: null, k: null, ks: null }; // own selection: 'anno' | 'mg' (global guide) | 'img'; ks = mehrere Anmerkungen
 const annoSel = () => (sel.kind === 'anno' ? (sel.ks && sel.ks.size ? [...sel.ks] : sel.k != null ? [sel.k] : []) : []);
 const annoOn = (k) => sel.kind === 'anno' && (sel.ks && sel.ks.size ? sel.ks.has(k) : sel.k === k);
