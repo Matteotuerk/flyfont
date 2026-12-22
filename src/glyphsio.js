@@ -8,6 +8,7 @@ const TTPROG = 'com.ductus.ttProgram'; // { pts: Punktzahl, asm: Anweisungen } e
 import { readLayerExtras, writeLayerExtras } from './layerextras.js';
 import * as GW from '../engine/fontbuilder.js';
 import { exportV4 } from '../engine/glyphsv4.js';
+import { exportV2 } from '../engine/glyphsv2.js';
 import { plistTuple as T, plistTuple as T0 } from '../engine/glyphsfile.js';
 import { quadOfSeg } from './quadratic.js';
 
@@ -133,7 +134,7 @@ export function readLayers(d, font) {
 // Zugeordnete Ebene der Datei (Brace/Bracket/Smart-Pol/Sicherung) → Ebene im Modell (gleicher Schlüssel wie die Engine)
 function associatedLayer(g, L, master, font) {
   if (!master) return null; const nm = String(L.name || ''); const at = L.attr || {};
-  if (L.attr && (at.colorPalette !== undefined || +at.color === 1 || +at.svg === 1 || at.sbixSize !== undefined)) return null; // Farb-/SVG-/iColor-Ebenen: colorfont.js if (/^Color\s+(\d+|\*)$/.test(nm)) return null;
+  if (L.attr && (at.colorPalette !== undefined || +at.color === 1 || +at.svg === 1 || at.sbixSize !== undefined)) return null; /* Farb-/SVG-/iColor-Ebenen: colorfont.js */ if (/^Color\s+(\d+|\*)$/.test(nm)) return null;
   const pole = L.partSelection || (L.userData && L.userData.PartSelection);
   const keys = Object.keys(g.layers).filter((k) => !font.masters.includes(k));
   let key = null;
@@ -279,7 +280,8 @@ export function buildGlyphsText(font) {
   d.glyphs = out; writeLayerExtras(d, font);
   writeZones(d, font); writeDims(d, font); writeTTZones(d, font);
   /* Tab-Texte wie Glyphs als DisplayStrings (nach .formatVersion); „Write DisplayStrings“ = 0 lässt sie weg */
-  if (font.displayStrings && font.displayStrings.length) { const o = {}; let put = false; for (const k in d) { o[k] = d[k]; if (k === '.formatVersion' || (!put && k === '.appVersion' && !('.formatVersion' in d))) { o.DisplayStrings = font.displayStrings; put = true; } } if (!put) o.DisplayStrings = font.displayStrings; return GW.stringifyPlist(+font.project.fileFormat === 4 ? exportV4(o) : o); }
+  if (font.displayStrings && font.displayStrings.length) { const o = {}; let put = false; for (const k in d) { o[k] = d[k]; if (k === '.formatVersion' || (!put && k === '.appVersion' && !('.formatVersion' in d))) { o.DisplayStrings = font.displayStrings; put = true; } } if (!put) o.DisplayStrings = font.displayStrings; return GW.stringifyPlist(+font.project.fileFormat === 4 ? exportV4(o) : +font.project.fileFormat === 2 ? exportV2(o) : o); }
   if (+font.project.fileFormat === 4) return GW.stringifyPlist(exportV4(d)); /* File Format Version „Version 4“ */
+  if (+font.project.fileFormat === 2) return GW.stringifyPlist(exportV2(d)); /* „Version 2“: ältere Dateien bleiben in ihrem Format */
   return GW.stringifyPlist(d);
 }
