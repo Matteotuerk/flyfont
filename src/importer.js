@@ -163,7 +163,14 @@ export function fontFromOpenType(bytes, fileName) {
       return code && code.length ? { pts: gp.pts.length, asm: disassemble(code), ...(gp.simple ? { glyf: toB64(d.slice(0, gp.simple.end)) } : {}) } : null; }; } catch (e) { return () => null; } })();
   let nProg = 0, nComp = 0;
   const used = new Set(); const names = [];
-  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
+  /* Handbuch „User Settings“: ohne „Keep Glyph Names from Imported Files“ gilt das eigene Namensschema (uni00E9 → eacute, uni00660301.sc → f_acutecomb.sc) */
+  const keep = !!(app.settings && app.settings.keepImportNames); const ch = (h) => { const u = parseInt(h, 16); return isNaN(u) || u > 0x10ffff ? null : GW.glyphNameFor(String.fromCodePoint(u)); };
+  const nice = (n, u) => { if (keep || !n || n === '.notdef') return n; if (u != null) { const x = GW.glyphNameFor(String.fromCodePoint(u)); if (x && /^[A-Za-z_.][\w.\-]*$/.test(x)) return x; }
+    const dot = n.indexOf('.', 1); const base = dot > 0 ? n.slice(0, dot) : n, suf = dot > 0 ? n.slice(dot) : ''; let m;
+    if ((m = base.match(/^uni((?:[0-9A-F]{4})+)$/))) { const parts = m[1].match(/.{4}/g).map(ch); if (parts.every(Boolean)) return parts.join('_') + suf; }
+    if ((m = base.match(/^u([0-9A-F]{5,6})$/))) { const x = ch(m[1]); if (x) return x + suf; }
+    return n; };
+  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? nice(g.name, g.unicode) : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;
   const m = style; const glyphs = [];
   for (let i = 0; i < ot.glyphs.length; i++) {
@@ -178,6 +185,8 @@ export function fontFromOpenType(bytes, fileName) {
     glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: comps, anchors: [], ...(tp ? { ttProgram: tp } : {}) } }, keys: {}, leftGroup: '', rightGroup: '' });
   }
   if (ot.outlinesFormat === 'truetype' && glyphs.some((g) => /\.\d{3}$/.test(g.name))) warnings.push('Some glyph names were duplicated and got a number.');
+  if (keep) project.glyphOrder = glyphs.map((g) => g.name); /* Reihenfolge der Datei als glyphOrder (Handbuch „Glyph Order“) */
+  if (app.settings && app.settings.noAutoAlignImport) for (const g of glyphs) for (const L of Object.values(g.layers)) for (const c of L.components || []) c.alignment = -1;
   const f = new Font(project, glyphs);
   try { project.kerning = readKerning(ot, nameOf, glyphs); } catch (e) { warnings.push('Kerning could not be read: ' + e.message); }
   try { const fe = readFeatures(ot, nameOf); project.features = fe.code; if (fe.skipped) warnings.push(fe.skipped + ' feature rule group(s) (contextual, marks) are not imported – the automatic features rebuild most of them.'); } catch (e) { warnings.push('Features could not be read: ' + e.message); }

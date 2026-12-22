@@ -103,6 +103,8 @@ export function decomposeAllMasters() {
 
 // ---- Handbuch B11: Fit Curve „−“/„+“ verkürzt/verlängert die Griffe der gewählten Segmente gleichmäßig (Umschalt: größerer Schritt) ----
 function tensionStep(d) {
+  if (isFont()) { /* Übersicht: alle Kurven der gewählten Glyphen (aktiver Master, mit „All masters“ alle) */ const ns = [...app.fontSel].filter((x) => app.font.glyph(x)); if (!ns.length) return toast('Select glyphs in the grid first.', 'info'); let n = 0; const ms = app.settings.fpAllMasters ? app.font.masters : [app.master];
+    editFont(d > 0 ? 'Rounder Curves' : 'Flatter Curves', (f) => { for (const nm of ns) for (const m of ms) { const L = f.layer(nm, m); if (!L) continue; for (const P of L.paths) { if (P.quad) continue; const r = nudgeTension(P.pts, P.closed, null, d); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } } }); return; }
   const by = new Map(); for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'n') continue; if (!by.has(+s[1])) by.set(+s[1], []); by.get(+s[1]).push(+s[2]); }
   let n = 0; editLayer(d > 0 ? 'Rounder Curves' : 'Flatter Curves', (L) => { const it = by.size ? by : new Map(L.paths.map((P, ci) => [ci, null]));
     for (const [ci, idx] of it) { const P = L.paths[ci]; if (!P || P.quad) continue; const r = nudgeTension(P.pts, P.closed, idx, d); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } });
@@ -113,7 +115,7 @@ export function initFitPm() {
   const E = () => { const t = curTab(); return !!t && t.type === 'edit' && !!activeLayer(); };
   cmd('curveRounder', '', 'Rounder Curves (longer handles)', '', () => tensionStep(0.02), { enabled: E, syn: 'fit curve plus tension' });
   cmd('curveFlatter', '', 'Flatter Curves (shorter handles)', '', () => tensionStep(-0.02), { enabled: E, syn: 'fit curve minus tension' });
-  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.fitPm'); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!E()) return; const d = (b.textContent.trim() === '+' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02); tensionStep(d); }, true);
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.fitPm'); if (!b) return; e.preventDefault(); e.stopPropagation(); if (!E() && !isFont()) return; const d = (b.textContent.trim() === '+' ? 1 : -1) * (e.shiftKey ? 0.1 : 0.02); tensionStep(d); }, true);
 }
 
 // Handbuch B91: vor dem Löschen von Glyphen die Komponenten, die auf sie zeigen, in allen Ebenen auflösen (innerhalb von editFont aufrufen)

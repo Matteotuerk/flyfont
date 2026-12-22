@@ -7,7 +7,7 @@ import { DRAW_COLOR_DEFAULTS } from './editview.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const PAGES = [['samples', 'Sample Strings'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'], ['glyphdata', 'Glyph Data']];
+const PAGES = [['samples', 'Sample Strings'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'], ['glyphdata', 'Glyph Data'], ['user', 'User Settings']];
 let page = 'samples', root = null, rec = null, q = '', kf = 'all'; const kClosed = new Set();
 
 // ---- Sample Strings ----
@@ -111,8 +111,13 @@ export function openPrefs(p) {
 }
 let onKey = null;
 function close() { root.hidden = true; if (onKey) window.removeEventListener('keydown', onKey, true); onKey = null; changed('view'); }
+/* Handbuch „User Settings“: Namen aus importierten Dateien behalten, keine automatische Ausrichtung beim Import */
+function userPage() { const s = app.settings;
+  return '<div class="fiSec"><h3>Importing font files</h3></div>' +
+    '<label class="chk"><input type="checkbox" id="pfKeepNames"' + (s.keepImportNames ? ' checked' : '') + '> Keep Glyph Names from Imported Files</label><div class="hint">Keeps the glyph names of an opened OTF/TTF instead of the default naming scheme (uni00E9 → eacute), and keeps the glyph order of the file as glyphOrder parameter.</div>' +
+    '<label class="chk"><input type="checkbox" id="pfNoAlign"' + (s.noAutoAlignImport ? ' checked' : '') + '> Disable Automatic Alignment for Imported Files</label><div class="hint">Components of opened font files keep their exact positions instead of being aligned automatically.</div>'; }
 function render() {
-  const body = page === 'shortcuts' ? shortcutsPage() : page === 'appearance' ? appearancePage() : page === 'glyphdata' ? glyphDataPage() : samplesPage();
+  const body = page === 'user' ? userPage() : page === 'shortcuts' ? shortcutsPage() : page === 'appearance' ? appearancePage() : page === 'glyphdata' ? glyphDataPage() : samplesPage();
   const keepScroll = root.querySelector('.shBody') ? root.querySelector('.shBody').scrollTop : 0;
   root.innerHTML = '<div class="shBox fiWin pfWin"><header class="fiHead"><div class="shTitle">Preferences</div><nav class="shTabs">' + PAGES.map(([id, l]) => '<button data-pp="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><button class="shClose" title="Close (Esc)">Done</button></header><div class="shBody">' + body + '</div></div>';
   root.querySelector('.shBody').scrollTop = keepScroll;
@@ -140,6 +145,8 @@ function render() {
     if (t.id === 'pfNode') { app.settings.nodeSize = +t.value; root.querySelector('#pfNodeV').textContent = t.value + ' %'; saveSettings(); changed('view'); }
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
     if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
+    if (t.id === 'pfKeepNames') { app.settings.keepImportNames = t.checked; saveSettings(); }
+    if (t.id === 'pfNoAlign') { app.settings.noAutoAlignImport = t.checked; saveSettings(); }
     if (t.id === 'pfUni') { app.settings.cellUnicode = t.checked; saveSettings(); if (window.__ff) window.__ff.changed('font'); }
     if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); }
   };

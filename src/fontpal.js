@@ -8,6 +8,8 @@ import { transformComponent } from './pathplus.js';
 import * as GW from '../engine/fontbuilder.js';
 import { evalMetric, keyFor } from './metrics.js';
 import { applyMetricValue } from './editview.js';
+import { fitCurve, balanceHandles } from '../engine/curvetools.js';
+import { fitRange } from './main.js';
 
 const isFont = () => { const t = curTab(); return !!t && t.type === 'font'; };
 const sel = () => [...app.fontSel].filter((n) => app.font.glyph(n));
@@ -15,11 +17,11 @@ const masters = () => (app.settings.fpAllMasters ? app.font.masters : [app.maste
 const r2 = (v) => Math.round(v * 100) / 100;
 const reverseP = (P) => { const pts = P.pts.slice().reverse().map((q) => ({ ...q, l: q.r, r: q.l })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; };
 
-export function fontPaletteHTML(pal, transform) {
+export function fontPaletteHTML(pal, transform, fit) {
   const n = sel().length;
   const head = '<div class="fpInfo muted">' + (n ? 'Applies to ' + n + ' selected glyph' + (n === 1 ? '' : 's') : 'Select glyphs in the grid') + '</div>' +
     '<label class="fpAll"><input type="checkbox" id="fpAll"' + (app.settings.fpAllMasters ? ' checked' : '') + '> All masters</label>';
-  return pal('layers', 'Layers', fontLayersHTML()) + pal('transform', 'Transformations', head + transform);
+  return (fit ? pal('fit', 'Fit Curve', fit) : '') + pal('layers', 'Layers', fontLayersHTML()) + pal('transform', 'Transformations', head + transform);
 }
 /* Glyphs: Ebenen-Palette auch in der Übersicht – Ebenen der gewählten Glyphe; Klick auf einen Master zeigt ihn im Raster, Auge = sichtbar im Hintergrund */
 const escP = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -71,7 +73,17 @@ function wrapUpdateMetrics() {
   c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
   for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; setTimeout(() => { menuAlt = false; }, 50); }, true); }
 }
-export function initFontPal() {
+/* Handbuch B149: Fit Curve und Balance auch in der Übersicht – auf alle Kurven der gewählten Glyphen (aktiver Master bzw. alle Master) */
+function curveBatch(label, fn) { const ns = sel(); if (!ns.length) return toast('Select glyphs in the grid first.', 'info'); let n = 0;
+  editFont(label, (f) => { for (const nm of ns) for (const m of masters()) { const L = f.layer(nm, m); if (!L) continue; for (const P of L.paths) { const r = fn(P.pts, P.closed, null); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } } });
+  toast(label + ': ' + n + ' curve segment(s) in ' + ns.length + ' glyph(s).', 'ok', 2500); }
+function wrapCurveCmds() {
+  const wrap = (id, run) => { const c = cmdById.get(id); if (!c || c.fvWrapped) return; const r0 = c.run, e0 = c.enabled; c.run = (...a) => (isFontTab() ? run() : r0(...a)); c.enabled = () => (isFontTab() ? sel().length > 0 : (e0 ? e0() : true)); c.fvWrapped = true; };
+  for (let i = 1; i <= 8; i++) wrap('fitCurve' + i, () => { const [lo, hi] = fitRange(); const pc = lo + (hi - lo) * (i - 1) / 7; curveBatch('Fit Curve', (pts, cl, s) => fitCurve(pts, cl, s, pc)); });
+  wrap('balanceHandles', () => curveBatch('Balance Handles', (pts, cl, s) => balanceHandles(pts, cl, s)));
+}
+const isFontTab = () => { const t = curTab(); return t && t.type === 'font'; };
+export function initFontPal() { wrapCurveCmds();
   wrapUpdateMetrics();
   // Palette in die gerade sichtbare Ansicht hängen (sie steht im Edit-Bereich)
   const sb = document.getElementById('sidebar'), grip = document.getElementById('sideGrip'); if (!sb) return; const home = sb.parentNode;

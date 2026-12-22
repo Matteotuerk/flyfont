@@ -8,7 +8,7 @@ import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, textRange, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
-import { COLORS } from './fontview.js';
+import { COLORS, vertOf, setVert } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
 import { glyphsText, openDialog, openText, save, exportFonts, download, initDropAndInput, startAutosave, getAutosave, restoreAutosave, setFont, openRecent } from './io.js';
 import { deleteNode, same, sub, add, mul, len, signedArea, tracePath } from './geom.js';
@@ -290,8 +290,10 @@ function renderInfo() {
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
     '<span class="ib-mx"><input id="ib_rsb" class="' + kc('rsb') + '" value="' + esc(mv('rsb', rsb)) + '" title="Right sidebearing. Also =n, =|o, +10">' + sub2('rsb', rsb) + '</span>' +
     '<input id="ib_kr" class="ib-k" value="' + (kR == null || !kRe ? '' : fmt(kR)) + '"' + (kR == null ? ' disabled' : '') + ' placeholder="–" title="' + (kR == null ? 'Kerning with the glyph to the right (none in this line)' : 'Kerning ' + esc(name) + ' – ' + esc(nextN)) + '"><span class="ib-lbl r">Kern</span></div>';
+  if (t.vertical) { /* senkrechte Schreibrichtung (Glyphs 3): oben/unten statt links/rechts, Höhe statt Breite */ const V = vertOf(name, app.master);
+    html = html.replace(/<span class="ib-mx"><input id="ib_lsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_tsb" value="' + (V.tsb == null ? '' : fmt(V.tsb)) + '" title="Top sidebearing (moves the vertical origin)"></span>').replace(/<span class="ib-mx"><input id="ib_rsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_bsb" value="' + (V.bsb == null ? '' : fmt(V.bsb)) + '" title="Bottom sidebearing (changes the vertical width)"></span>').replace('title="Left and right sidebearing">⌖', 'title="Top and bottom sidebearing">⌖'); }
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>' +
+    (t.vertical ? '<span class="ib-mx wide"><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '" value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
@@ -369,6 +371,7 @@ function infoChange(e) {
     return;
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
+  if (id === 'ib_tsb' || id === 'ib_bsb' || id === 'ib_vw') { const n = parseFloat(v); if (!isNaN(n)) setVert(name, app.master, id === 'ib_vw' ? 'vwidth' : id.slice(3), n); return renderInfo(); }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { if (/^auto$/i.test(v)) return renderInfo(); setMetric(id.slice(3), v); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
@@ -474,7 +477,7 @@ function renderSidebar() {
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
     '';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
+  if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform, fit); return; }
   sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + hooks.palettes.map((f) => f(CTX_PAL.has ? (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)) : pal)).join('');
 }
 /* Handbuch „Show Info“: Kontext-Regler unten in der Palette (Stroke, Farb-Attribute, Komponente, Anker-Kontext) nur bei View › Show Info */
@@ -497,7 +500,7 @@ function selTension() {
 function previewProject() { const p = app.font.project; const a = cpOf('Preview Ascender'), d = cpOf('Preview Descender'); if (!(a > 0) && !(d < 0)) return p; return Object.assign(Object.create(p), a > 0 ? { ascender: a } : {}, d < 0 ? { descender: d } : {}); }
 /* Fit Curve: Parameter „Fit Curve Panel Settings“ (Master oder Schrift, z. B. "56;75") gilt vor der eigenen Einstellung; Ändern im Panel schreibt ihn dann um */
 function fitParam() { const p = app.font.project; const pm = (p.masters || []).find((m) => m.name === app.master); for (const l of [pm && pm.customParams, p.customParams]) { const x = (l || []).find((c) => c && c.name === 'Fit Curve Panel Settings' && !c.disabled); if (x) return x; } return null; }
-function fitRange() { const x = fitParam(); if (x) { const v = String(Array.isArray(x.value) ? x.value.join(';') : x.value).split(/[;,\s]+/).map(Number).filter((n) => !isNaN(n)); if (v.length >= 2) return [v[0], v[1]]; } return [app.settings.fitLo ?? 56, app.settings.fitHi ?? 75]; }
+export function fitRange() { const x = fitParam(); if (x) { const v = String(Array.isArray(x.value) ? x.value.join(';') : x.value).split(/[;,\s]+/).map(Number).filter((n) => !isNaN(n)); if (v.length >= 2) return [v[0], v[1]]; } return [app.settings.fitLo ?? 56, app.settings.fitHi ?? 75]; }
 function setFitParam(k, v) { const x = fitParam(); if (!x) return false; const r = fitRange(); r[k] = v; x.value = r.join(';'); changed('font'); return true; }
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
@@ -862,7 +865,10 @@ export function renameGlyph(oldN, newN) {
   if (app.font.glyph(newN)) { toast('A glyph “' + newN + '” exists already.', 'warn'); return false; }
   let nComp = 0, nKern = 0, nFea = 0;
   editFont('Rename', (f) => {
-    const g = f.glyph(oldN); g.name = newN; const info = GW.glyphInfo(newN); if (info && info.unicode != null && g.unicode == null) g.unicode = info.unicode;
+    const g = f.glyph(oldN); g.name = newN; const info = GW.glyphInfo(newN);
+    /* Handbuch „Renaming Glyphs“: neuer Grundname → Eigenschaften (Unicode) folgen dem neuen Namen; nur das Suffix geändert → nichts ändert sich */
+    const base = (n) => String(n).split('.')[0]; if (base(oldN) !== base(newN)) { const u = info && info.unicode != null ? info.unicode : null; const used = u != null && f.glyphs.some((x) => x !== g && (x.unicode === u || (x.moreUnicodes || []).includes(u)));
+      if (!used) { g.unicode = u; delete g.moreUnicodes; } } else if (info && info.unicode != null && g.unicode == null) g.unicode = info.unicode;
     for (const x of f.glyphs) for (const m in x.layers) for (const c of x.layers[m].components) if (c.ref === oldN) { c.ref = newN; nComp++; }
     for (const k of f.project.kerning || []) { if (k.left === oldN) { k.left = newN; nKern++; } if (k.right === oldN) { k.right = newN; nKern++; } }
     const B = "[\\s\\[\\]()',;]"; const re = new RegExp('(^|' + B + ')' + oldN.replace(/[.\-]/g, '\\$&') + '(?=' + B + '|$)', 'g');

@@ -279,3 +279,7 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .langPop { position: fixed; z-index: 60; max-height: 60vh; overflow: auto; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
 .langPop .lpRow { display: flex; gap: 6px; align-items: center; font-size: 12px; white-space: nowrap; }
 .langPop .lpRow.has { color: #6b7fa8; }
+/* Glyph-Info: Umschalter waagrechte/senkrechte Metrik */
+.giRow.three { position: relative; }
+.giMetSw { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); width: 18px; height: 14px; padding: 0; line-height: 12px; font-size: 10px; border: 1px solid #c9d6ee; border-radius: 3px; background: #fff; color: #2f6fdf; cursor: pointer; }
+.giRow.giVert > span:empty { flex: 1; }

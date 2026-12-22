@@ -60,6 +60,17 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('#fontCats [data-langplus]'); await sleep(150); await p.click('#langPop [data-lang="Greek"]'); await sleep(200);
   const g1 = await p.evaluate(() => !!document.querySelector('#fontCats [data-cat="lang:Greek"]'));
   ok(!g0 && g1, 'Plus neben „Languages“ blendet ein Script (Greek) ein');
+  // Glyph-Info: Umschalter waagrecht/senkrecht (Handbuch „Metrics“)
+  await click('all'); const gv = await p.evaluate(async () => { const a = window.__ff.app; const sl = (ms) => new Promise((r) => setTimeout(r, ms)); a.fontSel = new Set(['A']); window.__ff.changed('sel'); await sl(200);
+    const sw = document.querySelector('[data-gi-metsw]'); if (!sw) return 'kein Umschalter'; sw.click(); await sl(150); const f = document.querySelector('[data-gi="tsb"]'); if (!f) return 'kein TSB'; const names = [...document.querySelectorAll('.giVert [data-gi]')].map((x) => x.dataset.gi).join(',');
+    f.value = '80'; f.dispatchEvent(new Event('change', { bubbles: true })); await sl(150); const b = a.font.bounds('A', a.master); const L = a.font.layer('A', a.master); const tsb = a.font.project.ascender - (L.vertOrigin || 0) - b.yMax;
+    document.querySelector('[data-gi-metsw]').click(); await sl(100); return names + '|' + Math.round(tsb) + '|' + !!document.querySelector('[data-gi="lsb"]'); });
+  ok(gv === 'tsb,vorigin,bsb,vwidth|80|true', 'Glyph-Info: Umschalter zeigt TSB/Origin/BSB/Height, TSB 80 wirkt, zurück zu LSB (' + gv + ')');
+  // B149: Fit Curve in der Übersicht (Palette) auf gewählte Glyphen
+  const fc = await p.evaluate(async () => { const a = window.__ff.app; const sl = (ms) => new Promise((r) => setTimeout(r, ms)); const nm = a.font.glyphs.find((g) => (a.font.layer(g.name, a.master).paths || []).some((P) => P.pts.some((q) => q.l[0] !== q.a[0] || q.l[1] !== q.a[1]))).name;
+    a.settings.sidebar = true; a.fontSel = new Set([nm]); window.__ff.changed('sel'); await sl(250); const btn = document.querySelector('#sidebar [data-cmd="fitCurve8"]'); if (!btn) return 'kein Fit-Knopf in der Übersicht';
+    const sig = () => JSON.stringify(a.font.layer(nm, a.master).paths.map((P) => P.pts.map((q) => [q.l, q.r]))); const s0 = sig(); btn.click(); await sl(150); const s1 = sig(); const pm = [...document.querySelectorAll('#sidebar .fitPm')].pop(); pm.click(); await sl(150); const s2 = sig(); window.__ff.runCmd('undo'); window.__ff.runCmd('undo'); await sl(100); return [nm, s0 !== s1, s1 !== s2, sig() === s0].join(','); });
+  ok(/,true,true,true$/.test(fc), 'Übersicht: Fit Curve 8 und „+“ ändern die Kurven der gewählten Glyphe, Strg+Z zurück (' + fc + ')');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

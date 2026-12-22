@@ -277,7 +277,8 @@ export function renderInfo(force, target) {
   const lsb = b ? b.xMin : null, rsb = b && L ? L.width - b.xMax : null; const c = colorOf(g); const kv = (k, v) => { const key = shownKey(app.font, g.name, m, k); return key ? key + ' (' + fmt(v) + ')' : fmt(v); }; // Schlüssel + Ergebnis wie im Glyphs-Video
   const f = (id, label, val, opts = '') => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val) + '" spellcheck="false" ' + opts + '></label>';
   box.innerHTML = '<div class="giRow">' + f('name', 'Name', g.name, 'class="giName"') + f('unicode', 'Unicode', uniText(g), 'placeholder="–"') + '</div>' +
-    '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + '</div>' +
+    (app.settings.giVert ? (() => { const V = vertOf(g.name, m, b); return '<div class="giRow three giVert">' + f('tsb', 'TSB', fmt(V.tsb), b ? '' : 'disabled') + f('vorigin', 'Origin', fmt(V.vo)) + f('bsb', 'BSB', fmt(V.bsb), b ? '' : 'disabled') + '<button class="giMetSw" data-gi-metsw title="Show horizontal metrics (LSB, width, RSB)">⇆</button></div><div class="giRow giVert"><span></span>' + f('vwidth', 'Height', fmt(V.adv)) + '<span></span></div>'; })()
+      : '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + '<button class="giMetSw" data-gi-metsw title="Show vertical metrics (TSB, BSB, vertical origin and width)">⇅</button></div>') +
     '<div class="giRow">' + f('leftGroup', 'Left Group', g.leftGroup || '', 'placeholder="–"') + f('rightGroup', 'Right Group', g.rightGroup || '', 'placeholder="–"') + '</div>' +
     '<label class="chk giEx"><input type="checkbox" data-gi-export' + (isExported(g) ? ' checked' : '') + '> Export</label>' + dots(c ? c[0] : '') +
     '<label class="giF wide"><span>Tags</span><input data-gi="tags" value="' + escH(TAGS(g)) + '" placeholder="–" spellcheck="false"></label>' +
@@ -288,9 +289,18 @@ export function renderInfo(force, target) {
     '<label class="giF wide"><span>Note</span><textarea data-gi="note" rows="2" placeholder="–">' + escH((g.extra && g.extra.note) || '') + '</textarea></label>';
   bindInfo(box, gs, miss);
 }
+/* senkrechte Metrik (Handbuch „Metrics“: TSB, BSB, vertical origin, vertical width) – Oberkante = Oberlänge − Ursprung */
+export function vertOf(name, m, b) { const p = app.font.project; const L = app.font.layer(name, m); const adv = L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : p.ascender - p.descender; const vo = L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0;
+  const top = p.ascender - vo, bot = top - adv; b = b === undefined ? app.font.bounds(name, m) : b; return { adv, vo, top, bot, tsb: b ? top - b.yMax : null, bsb: b ? b.yMin - bot : null }; }
+export function setVert(name, m, k, n) { const p = app.font.project; editFont(k === 'tsb' ? 'Top Sidebearing' : k === 'bsb' ? 'Bottom Sidebearing' : k === 'vorigin' ? 'Vertical Origin' : 'Vertical Width', (f) => { const L = f.layer(name, m); if (!L) return; const V = vertOf(name, m); const b = f.bounds(name, m);
+  if (k === 'vorigin') L.vertOrigin = n; else if (k === 'vwidth') L.vertWidth = n;
+  else if (k === 'tsb' && b) { L.vertOrigin = Math.round((p.ascender - (b.yMax + n)) * 100) / 100; }
+  else if (k === 'bsb' && b) { L.vertWidth = Math.round((V.top - (b.yMin - n)) * 100) / 100; }
+  if (L.vertOrigin === 0) delete L.vertOrigin; if (L.vertWidth === p.ascender - p.descender) delete L.vertWidth; }); }
 function bindInfo(box, gs, miss) {
   { const d = box.querySelector('.giMore'); if (d) d.ontoggle = () => { app.settings.giMore = d.open; saveSettings(); }; }
   box.onclick = (e) => { const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.giMetsw != null) { app.settings.giVert = !app.settings.giVert; saveSettings(); renderInfo(true); return; }
     if (t.dataset.giAdd != null) { addMissing(miss); return; }
     if (t.dataset.giColor != null && e.altKey) { const v = t.dataset.giColor; const ci = COLORS.findIndex((c) => c[0] === v); editFont('Layer Color', (f) => { for (const g of gs) { const L = f.layer(g.name, app.master); if (!L) continue; if (ci >= 0) L.color = ci; else delete L.color; } }); draw(); renderInfo(true); return; } /* Alt-Klick: Farbe der aktuellen Ebene (wie Glyphs) */
     if (t.dataset.giColor != null) { const v = t.dataset.giColor; editFont('Color Label', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), color: v }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }); draw(); renderInfo(true); }
@@ -312,6 +322,7 @@ function bindInfo(box, gs, miss) {
     if (['productionName', 'script', 'category', 'subCategory', 'case', 'sortName'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
     if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
+    if (['tsb', 'bsb', 'vorigin', 'vwidth'].includes(k)) { const n = parseFloat(v); if (v === '' || isNaN(n)) { renderInfo(true); return; } setVert(g.name, app.master, k, n); draw(); renderInfo(true); return; }
     if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { renderInfo(true); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); draw(); renderInfo(true); } // Zahl oder Schlüssel wie im Info-Feld
   };
   box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { renderInfo(true); e.target.blur && e.target.blur(); } };
