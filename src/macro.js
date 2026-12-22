@@ -30,7 +30,7 @@ export function loadPython() {
     const base = await pyBase();
     if (!window.loadPyodide) await loadScript(base + 'pyodide.js');
     const py = await window.loadPyodide({ indexURL: base });
-    py.setStdout({ batched: (t) => out && out.push(t) }); py.setStderr({ batched: (t) => out && out.push(t) });
+    py.setStdout({ batched: (t) => { if (app.settings.scriptConsole) console.log(t); else if (out) out.push(t); } }); py.setStderr({ batched: (t) => { if (app.settings.scriptConsole) console.error(t); else if (out) out.push(t); } }); /* Settings › Addons: Use system console */
     py.FS.mkdirTree('/home/pyodide/ductus/GlyphsApp');
     py.FS.writeFile('/home/pyodide/ductus/GlyphsApp/__init__.py', PY_GLYPHSAPP);
     py.FS.writeFile('/home/pyodide/ductus/GlyphsApp/plugins.py', PY_PLUGINS);

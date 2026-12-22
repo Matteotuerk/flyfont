@@ -19,7 +19,7 @@ function db() { return dbp || (dbp = new Promise((res, rej) => { const r = index
 async function kvGet(k) { try { const d = await db(); return await new Promise((res) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
 async function kvPut(k, v) { try { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) { /* privat */ } }
 export async function exportDir() { return kvGet('dir'); }
-async function chooseDir() {
+export async function chooseDir() {
   if (!FS_DIR) { toast('This browser cannot pick a folder. Files go to the Downloads folder.', 'warn', 5000); return null; }
   try { const h = await window.showDirectoryPicker({ id: 'flyfont-export', mode: 'readwrite' }); await kvPut('dir', h); return h; } catch (e) { if (e.name !== 'AbortError') toast('Could not use this folder: ' + e.message, 'err'); return null; }
 }
