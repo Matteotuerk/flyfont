@@ -95,7 +95,19 @@ async function hintingPreview() {
   try { document.fonts.delete(A); document.fonts.delete(B); } catch (e) { /* egal */ }
 }
 
+/* Handbuch (FT3-129): die Werte eines gewählten Hints stehen im Info-Feld – das Hint-Feld (PS oder TT) nimmt dessen Platz ein, solange ein Hint gewählt ist */
+let dockQueued = false;
+export function dockHintBox() {
+  dockQueued = false; const ib = document.getElementById('infoBox'); const wrap = document.getElementById('editWrap'); if (!wrap) return;
+  const box = ['psHintBox', 'ttHint'].map((id) => document.getElementById(id)).find((b) => b && !b.hidden);
+  if (!box) { if (ib) ib.classList.remove('hintDocked'); return; }
+  box.classList.add('docked'); const wr = wrap.getBoundingClientRect();
+  if (ib && !ib.hidden && ib.offsetWidth) { ib.classList.add('hintDocked'); const r = ib.getBoundingClientRect(); box.style.left = Math.round(r.left - wr.left) + 'px'; box.style.top = Math.round(r.top - wr.top) + 'px'; box.style.minWidth = Math.round(r.width) + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; }
+  else { box.style.left = Math.round(wr.width / 2 - box.offsetWidth / 2) + 'px'; box.style.top = 'auto'; box.style.bottom = '64px'; box.style.right = 'auto'; box.style.minWidth = ''; }
+}
+const queueDock = () => { if (dockQueued) return; dockQueued = true; requestAnimationFrame(dockHintBox); };
 export function registerHinting() {
+  if (typeof window !== 'undefined') { import('./app.js').then((A) => A.onChange && A.onChange(queueDock)); import('./editview.js').then((E) => E.evHooks && E.evHooks.over.push(() => { queueDock(); })); window.addEventListener('resize', queueDock); }
   cmd('showHints', 'View', 'Show Hints', '', () => { app.settings.showHints = app.settings.showHints === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showHints !== false });
   cmd('addGhostHint', 'Path', 'Add Ghost Hint', '', addGhostHint, { enabled: () => isEdit() && selNodes().length === 1, syn: 'hint hinting ghost edge top bottom' });
   cmd('flipGhostHint', 'Path', 'Flip Ghost Hints (top ↔ bottom)', '', flipGhost, { enabled: () => isEdit() && !!activeLayer() && (activeLayer().hints || []).some((h) => h.ghost) });

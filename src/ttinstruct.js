@@ -68,8 +68,8 @@ function addTT(kind, dir) {
     L2.hints = L2.hints || [];
     const has = (h, o, t) => L2.hints.some((x) => x.tt === 'stem' && !!x.h === h && ((x.o[0] === o[0] && x.o[1] === o[1] && x.t[0] === t[0] && x.t[1] === t[1]) || (x.o[0] === t[0] && x.o[1] === t[1] && x.t[0] === o[0] && x.t[1] === o[1]))); /* FT3-145: keinen Stem doppelt */
     /* Handbuch: neue Stems ohne Rundung (No rounding ist die Vorgabe, FT3-162) */
-    if (kind === 'stem' && sn.length === 2) { const a = P(sn[0]), b = P(sn[1]); const h = dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]); if (!has(h, sn[0], sn[1])) L2.hints.push({ tt: 'stem', h, o: sn[0].slice(0, 2), t: sn[1].slice(0, 2) }); }
-    else if (kind === 'stem') { const h = dir != null ? dir : true; for (const [o, t] of pairStems(L, sn, h)) if (!has(h, o, t)) L2.hints.push({ tt: 'stem', h, o: o.slice(0, 2), t: t.slice(0, 2) }); }
+    if (kind === 'stem' && sn.length === 2) { const a = P(sn[0]), b = P(sn[1]); const h = dir != null ? dir : Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]); if (!has(h, sn[0], sn[1])) L2.hints.push({ tt: 'stem', h, o: sn[0].slice(0, 2), t: sn[1].slice(0, 2), round: 4 }); }
+    else if (kind === 'stem') { const h = dir != null ? dir : true; for (const [o, t] of pairStems(L, sn, h)) if (!has(h, o, t)) L2.hints.push({ tt: 'stem', h, o: o.slice(0, 2), t: t.slice(0, 2), round: 4 }); }
     else for (const k of sn) if (!L2.hints.some((h) => h.tt === 'anchor' && !!h.h === (dir != null ? dir : true) && h.o[0] === k[0] && h.o[1] === k[1])) L2.hints.push({ tt: 'anchor', h: dir != null ? dir : true, o: k.slice(0, 2) });
   });
 }

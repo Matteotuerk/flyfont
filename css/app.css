@@ -745,3 +745,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .ttzPop td button.up, .ttzPop td button.down { background: #2f6fdf; border-color: #2f6fdf; color: #fff; }
 .ttzPop.ttzFlt { width: 320px; } .ttzPop.ttzFlt input { width: 100%; box-sizing: border-box; height: 28px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 13px var(--font); }
 .ttzPop .ttzErr { color: #c0392b; margin-top: 4px; } .ttzPop .hint { margin-top: 6px; }
+/* FT3-129: gewählter Hint zeigt seine Werte an der Stelle des Info-Felds */
+#infoBox.hintDocked { visibility: hidden !important; }
+.ttHint.docked { box-shadow: 0 4px 16px rgba(40,80,150,.12); padding: 8px 12px; min-height: 40px; flex-wrap: wrap; z-index: 6; }

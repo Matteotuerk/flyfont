@@ -29,7 +29,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(async (a) => { try { const ff = new FontFace('TTI', new Uint8Array(a)); await ff.load(); return true; } catch (e) { return false; } }, bytes), 'Browser lädt die Schrift (OTS)');
   const py = "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/tti.ttf')\ng=f['glyf']['a']\nprint(f['cvt '].values[:], g.program.getAssembly(), f['maxp'].maxStackElements)";
   const out = execFileSync('/tmp/ttfa/v/bin/python', ['-c', py]).toString(); console.log(out.trim());
-  chk(/M[DI]AP\[1\]/.test(out) && /MIRP\[01101\]/.test(out) && /IUP\[0\]/.test(out) && /SVTCA\[0\]/.test(out), 'Bytecode SVTCA/MDAP/MIRP/IUP in a');
+  chk(/M[DI]AP\[1\]/.test(out) && /MIRP\[01001\]/.test(out) && /IUP\[0\]/.test(out) && /SVTCA\[0\]/.test(out), 'Bytecode SVTCA/MDAP/MIRP/IUP in a');
   chk(new RegExp('[\\[ ]' + Math.round(ext.hi[2] - ext.lo[2]) + '\\]').test(out), 'cvt enthält die Stammbreite ' + Math.round(ext.hi[2] - ext.lo[2]));
   // Anzeige in der Pixelansicht
   await p.evaluate(() => { window.__ff.app.settings.ttView = { on: true, ppem: 16, mode: 'gray' }; window.__ff.openEdit(['a'], false); }); await sleep(400);

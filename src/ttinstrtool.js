@@ -131,7 +131,7 @@ function autoHints(L, dir) {
   for (const s of snaps) {
     let best = null, bd = maxStem;
     for (const f of F) { if (used.has(tag(f.r)) || f.t === s.t || !f.t || !s.t) continue; const d = Math.abs(f.v - s.v); if (d < minStem || d > bd) continue; if (Math.abs(f.o - s.o) > Math.max(2 * d, upm * 0.08)) continue; best = f; bd = d; }
-    if (best) { add.push({ tt: 'stem', h: dir, o: s.r.slice(), t: best.r.slice() }); used.add(tag(best.r)); }
+    if (best) { add.push({ tt: 'stem', h: dir, o: s.r.slice(), t: best.r.slice(), round: 4 }); used.add(tag(best.r)); }
   }
   return { keep, add };
 }
@@ -220,7 +220,7 @@ export function initTTTool() {
     if (d.where === 'font' || !ttToolOn()) return ids; void dirN;
     const rv = cmdById.get('ttReverseStem'); const sel = ttUI.sel != null ? [rv && rv.enabled && rv.enabled() ? { label: 'Reverse', run: reverseSel } : null, 'ttTriple', 'ttRemoveHint', '-'].filter(Boolean) : []; /* Handbuch: „Reverse“ im Kontextmenü der Anweisung */
     const pts = selPts().length ? ['ttCtxSnap', 'ttCtxStem', 'ttCtxShift', 'ttCtxIp', 'ttCtxDelta', '-'] : [];
-    return sel.concat(pts, ['ttCtxAutohint', 'removeTTHints', '-', 'showPixel', 'ttPointIdx', '-', 'ttwScale1', 'ttwScale2', 'ttwScale4', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || cmdById.get(x)));
+    return sel.concat(pts, ['ttCtxAutohint', 'removeTTHints', '-', { label: 'Show Pixel Preview', checked: app.settings.ttOutlines !== false, run: () => { app.settings.ttOutlines = app.settings.ttOutlines === false; saveSettings(); changed('view'); } }, 'ttPointIdx', '-', 'ttwScale1', 'ttwScale2', 'ttwScale4', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || typeof x === 'object' || cmdById.get(x)));
   });
   window.__ffTT = { ttUI, ttDir, autohint, scr: (q) => evApi.toScreen(q, evApi.activeItem()) };
 }

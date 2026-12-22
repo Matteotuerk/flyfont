@@ -108,7 +108,7 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) { if (tool) drawInstOutline(ctx, name, T); if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
+  const AL = activeLayer(); const olOn = app.settings.ttOutlines !== false; /* Handbuch: Show Pixel Preview im Kontextmenü schaltet blauen und roten Umriss (FT3-173) */ if (AL) { if (tool && olOn) drawInstOutline(ctx, name, T); if (r.hinted === 'manual' && olOn) drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
 }
 
 // roter gehinteter Umriss (wie im Glyphs-Instructor)

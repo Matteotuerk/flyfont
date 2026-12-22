@@ -47,9 +47,9 @@ export function initShapesPalette() {
   hooks.palettes.push(shapesPalette);
   const sb = document.getElementById('sidebar'); if (!sb) return;
   sb.addEventListener('click', (e) => { const r = e.target.closest('[data-shk]'); if (!r) return; select(r.dataset.shk, +r.dataset.shi, e.shiftKey); });
-  sb.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-shk]'); if (!r) return; dragFrom = r.classList.contains('on') ? [...sb.querySelectorAll('.shRow.on[data-shk]')].map((x) => x.dataset.shk + x.dataset.shi) : [r.dataset.shk + r.dataset.shi]; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'shape'); } catch (er) { /* */ } });
-  sb.addEventListener('dragover', (e) => { const r = e.target.closest('[data-shk]'); if (!r || !dragFrom) return; e.preventDefault(); sb.querySelectorAll('.shRow.drop').forEach((x) => x.classList.remove('drop')); r.classList.add('drop'); });
-  sb.addEventListener('drop', (e) => { const r = e.target.closest('[data-shk]'); const d = dragFrom; dragFrom = null; if (!r || !d) return; e.preventDefault(); moveMixed(d, r.dataset.shk + r.dataset.shi); });
+  sb.addEventListener('dragstart', (e) => { const r = e.target.closest && e.target.closest('[data-shk]'); if (!r) return; dragFrom = r.classList.contains('on') ? [...sb.querySelectorAll('.shRow.on[data-shk]')].map((x) => x.dataset.shk + x.dataset.shi) : [r.dataset.shk + r.dataset.shi]; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'shape'); } catch (er) { /* */ } });
+  sb.addEventListener('dragover', (e) => { const r = e.target.closest && e.target.closest('[data-shk]'); if (!r || !dragFrom) return; e.preventDefault(); sb.querySelectorAll('.shRow.drop').forEach((x) => x.classList.remove('drop')); r.classList.add('drop'); });
+  sb.addEventListener('drop', (e) => { const r = e.target.closest && e.target.closest('[data-shk]'); const d = dragFrom; dragFrom = null; if (!r || !d) return; e.preventDefault(); moveMixed(d, r.dataset.shk + r.dataset.shi); });
   sb.addEventListener('dragend', () => { dragFrom = null; sb.querySelectorAll('.shRow.drop').forEach((x) => x.classList.remove('drop')); });
   window.__ffShapes = { moveShape, moveShapes, moveMixed };
 }

@@ -2,6 +2,7 @@
 import { ttTablesToParams, disassemble } from './ttasm.js';
 import { glyphPoints, pathSig, toB64 } from './ttinstruct.js';
 import { app, toast, editLayer, activeLayer, changed, editFont, curTab } from './app.js';
+import { dropIsImage } from './editextras.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -284,6 +285,8 @@ export function initDrop() {
   window.__ffImportOutlines = importOutlinesMany;
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
+    /* Edit-Ansicht: Bilddateien (auch PDF/TIFF/PSD, SVG auf einer SVG-Ebene) landen als Bild in der Ebene – das erledigt editextras.js an der Zeichenfläche */
+    if (fl && e.target && e.target.closest && e.target.closest('#editCanvas') && activeLayer() && [...e.dataTransfer.files].every(dropIsImage)) return;
     /* Bilder (PNG/JPEG/GIF/WebP) gehören auf eine Glyphen-Kachel oder in die Edit-Ansicht (Handbuch „Images“), nicht ins Öffnen */
     if (fl && [...e.dataTransfer.files].every((x) => /\.(png|jpe?g|gif|webp)$/i.test(x.name))) { if (e.target && e.target.closest && e.target.closest('canvas')) return; e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); toast('Drop images onto a glyph cell in Font View or onto a glyph in Edit View.', 'info', 3500); return; }
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
