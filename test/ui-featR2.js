@@ -180,6 +180,16 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row.querySelector('[data-fe="script"]'); i.value = 'cyrillic'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
   ok(await p.evaluate(() => { const g = window.__ff.app.font.glyph('h'); const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row && row.querySelector('[data-fe="script"]'); return g.extra && g.extra.script === 'cyrillic' && !!i && i.value === 'cyrillic'; }), 'eigenes Script wird gespeichert und angezeigt');
   await p.evaluate(() => { const a = window.__ff.app; a.settings.fontListView = false; window.__ff.changed('font'); }); await sleep(150);
+  // FE3-051/060: Vertikalmetriken und Instanz-Namen/Glyphen als Custom Parameters wie Glyphs
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.masters[0].hheaAscender = 950; P.instances[0].familyName = 'Fam X'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  ok(await p.evaluate(() => !/Vertical Metrics/.test(document.getElementById('fiSheet').textContent) && [...document.querySelectorAll('#fiSheet .cpName')].some((x) => /hheaAscender/.test(x.textContent))), 'Master: kein eigener Vertikalmetrik-Abschnitt, hheaAscender steht als Parameter');
+  await p.click('#fiSheet [data-page="instances"]'); await sleep(150);
+  ok(await p.evaluate(() => !/Names and glyphs/.test(document.getElementById('fiSheet').textContent) && [...document.querySelectorAll('#fiSheet .cpName')].some((x) => /familyName/.test(x.textContent))), 'Instanz: familyName steht als Parameter');
+  await p.click('#fiSheet [data-cp-add]'); await sleep(60); await p.type('#cpSearch', 'Remove Glyphs'); await sleep(60); await p.click('#cpList [data-cp-sel="Remove Glyphs"]'); await sleep(40); await p.click('#cpList [data-cp-pick="Remove Glyphs"]'); await sleep(80);
+  await p.evaluate(() => { const i = document.querySelector('[data-cp="Remove Glyphs"]'); i.value = 'a.ss01, b*'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+  ok(await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs === 'a.ss01 b*'), 'Remove Glyphs als Parameter landet an der Instanz ' + await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs));
+  await p.evaluate(() => { const x = window.__ff.app.font.project.instances[0]; delete x.removeGlyphs; delete x.familyName; delete window.__ff.app.font.project.masters[0].hheaAscender; document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

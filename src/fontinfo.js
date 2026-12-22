@@ -68,14 +68,14 @@ function copyPasteRows(k) {
 function pasteCpRows(p, o, rows) {
   const names = [];
   for (const r of rows) { const c = cpOf(r.name); const v = JSON.parse(JSON.stringify(r.value));
-    if (cpScope === 'font' && c && c.set && c.get) { c.set(p, v); names.push(r.name); continue; }
+    if (cpKnown(c)) { c.set(o, v); names.push(r.name); continue; }
     const L = (o.customParams = o.customParams || []); const j = L.findIndex((x) => x.name === r.name); const e = { name: r.name, value: v, ...(r.disabled ? { disabled: true } : {}) }; if (j >= 0) L[j] = e; else L.push(e); names.push(r.name); }
   cpRowSel.clear(); cpRows(p).forEach((r, i) => { if (names.includes(r.n)) cpRowSel.add(i); }); render(); root.querySelector('.fiTable.cp .fiTr.sel')?.focus(); toast(rows.length + ' parameter(s) pasted.', 'ok', 1200);
 }
 function deleteCpRows() {
   const p = P(); const o = cpOwner(p); const rows = cpRows(p).filter((r, i) => cpRowSel.has(i));
   const idx = rows.filter((r) => r.idx != null).map((r) => r.idx).sort((a, b) => b - a); for (const i of idx) o.customParams.splice(i, 1); if (o.customParams && !o.customParams.length) delete o.customParams;
-  for (const r of rows) if (r.idx == null && cpScope === 'font') { const c = cpOf(r.n); if (c && c.del) c.del(p); }
+  for (const r of rows) if (r.idx == null) { const c = cpOf(r.n); if (cpKnown(c) && c.del) c.del(o); }
   cpRowSel.clear(); render();
 }
 function syncVer() { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(P().version || '1.000')) || [0, '1', '0']; const a = root.querySelector('[data-ver="maj"]'), b = root.querySelector('[data-ver="min"]'); if (a) a.value = m[1]; if (b) b.value = String(+(m[2] || 0)).padStart(3, '0'); }
@@ -263,6 +263,9 @@ const CPM = [
   ['blueScale', 'PostScript BlueScale: up to which size overshoots are suppressed (e.g. 0.039625).', 'str'],
   ['blueShift', 'PostScript BlueShift: overshoots smaller than this stay hidden at small sizes.', 'num'],
 ].map(([n, d, t]) => ({ n, d, t }));
+/* Handbuch: Vertikalmetriken sind Master-Parameter (typoAscender …). Wert liegt am Master; neu hinzugefügt startet er mit dem berechneten Wert. */
+for (const [k, d] of [['typoAscender', 'Ascender for line spacing (OS/2 sTypoAscender).'], ['typoDescender', 'Descender for line spacing (OS/2 sTypoDescender).'], ['typoLineGap', 'Line gap (OS/2 sTypoLineGap).'], ['hheaAscender', 'Ascender in the hhea table (used by Mac apps).'], ['hheaDescender', 'Descender in the hhea table.'], ['hheaLineGap', 'Line gap in the hhea table.'], ['winAscent', 'Clipping height above the baseline on Windows (OS/2 usWinAscent).'], ['winDescent', 'Clipping depth below the baseline on Windows (OS/2 usWinDescent, positive).'], ['underlinePosition', 'Position of the underline (post table).'], ['underlineThickness', 'Thickness of the underline (post table).']])
+  CPM.splice(CPM.findIndex((c) => c.n === 'smallCapHeight'), 0, { n: k, d: d + ' Without it the value is calculated on export.', t: 'num', fx: 1, get: (m) => (m[k] === undefined || m[k] === '' ? undefined : +m[k]), set: (m, v) => { m[k] = Math.round(+v || 0); }, del: (m) => { delete m[k]; }, defv: (m, p) => vmetricDefaults(p, m)[k] });
 const CPI = [
   ['Export AAT', 'Switch off to leave out the morx table (AAT) for this instance.', 'bool'],
   ['Export Mac Name Table Entries', 'Switch off to leave out the Mac (platform 1) name entries for this instance.', 'bool'],
@@ -335,6 +338,9 @@ const CPI = [
   ['styleMapStyleNames', 'Style name for style linking (name ID 2), one entry per language.', 'str'],
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
 ].map(([n, d, t]) => ({ n, d, t }));
+/* Handbuch: Familienname, PostScript-Name, Remove/Rename Glyphs und STAT-Angaben einer Instanz sind Parameter. Werte bleiben an der Instanz (x.familyName …). */
+for (const [n, k, d, t] of [['familyName', 'familyName', 'Family name of this instance only (e.g. to split a family).', 'str'], ['postscriptFontName', 'postscriptFontName', 'PostScript name of this instance (name ID 6).', 'str'], ['Remove Glyphs', 'removeGlyphs', 'Glyphs left out of this instance (wildcards like *.sc work).', 'list'], ['Rename Glyphs', 'renameGlyphs', 'Swap glyphs in this instance, e.g. "a=a.ss01".', 'list'], ['Style Name as STAT entry', 'statEntry', 'Writes the style name as a STAT value for this axis (axis tag).', 'str'], ['Elidable STAT Axis Value Name', 'statElidable', 'Marks this style name as elidable in STAT for this axis (axis tag).', 'str']])
+  CPI.unshift({ n, d, t, fx: 1, get: (x) => (x[k] === undefined ? undefined : t === 'list' ? String(x[k]).split(/[\s,]+/).filter(Boolean) : x[k]), set: (x, v) => { x[k] = Array.isArray(v) ? v.join(' ') : String(v ?? ''); }, del: (x) => { delete x[k]; } }); /* leerer Wert = Zeile bleibt stehen (wie frisch hinzugefügt in Glyphs) */
 for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n) || MORE_PARAMS.includes(c.n) || ['CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'Design Grid', 'CJK Guide'].includes(c.n)) c.fx = 1;
 for (const n of ['Import Font', 'Import Master', 'ROS']) for (const c of CP.concat(CPM, CPI)) if (c.n === n) c.fx = 1;
 for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
@@ -344,10 +350,11 @@ const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' || cpScope === '
 function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'vf' ? (p.vfSettings || [])[selVF] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
 let selVF = -1; /* gewählte Variable-Font-Einstellung in der Exportliste (-1 = Instanz) */
 { const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (TrueType files otherwise keep glyphs made only of components as composites.)'; }
+const cpKnown = (c) => !!(c && c.get && c.set && cpListOf().includes(c));
 const cpOf = (n) => cpListOf().find((c) => c.n === n) || CP.concat(CPM, CPI).find((c) => c.n === n); /* Parameter aus einer anderen Ebene (z. B. Instanz-Parameter in der Schrift) bleiben erklärt */
 function cpRows(p0) {
   const rows = []; const p = cpOwner(p0) || {};
-  if (cpScope === 'font') for (const c of CP) if (c.get && c.get(p) !== undefined) rows.push({ n: c.n, v: c.get(p), known: true });
+  for (const c of cpListOf()) if (c.get && c.get(p) !== undefined) rows.push({ n: c.n, v: c.get(p), known: true }); /* eingebaute Werte (Schrift, Master: Vertikalmetriken, Instanz: Namen/Glyphen) stehen wie in Glyphs als Parameter da */
   (p.customParams || []).forEach((x, i) => rows.push({ n: x.name, v: x.value, idx: i, off: !!x.disabled }));
   return rows;
 }
@@ -389,20 +396,12 @@ function sideList(items, sel, attr, buttons, extra = '') {
   return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + extra + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
 // Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Ductus rechnet den Wert beim Export aus (grau angezeigt)
-const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
 const bbCache = new Map();
 export function vmetricDefaults(p, m) {
   const upm = +p.unitsPerEm || 1000, asc = +(m.ascender ?? p.ascender) || 0, desc = +(m.descender ?? p.descender) || 0;
   const ck = m.name + '|' + app.font.rev; let bb = bbCache.get(ck); if (!bb) { bb = [asc, desc]; for (const g of app.font.glyphs) { if (g.export === false) continue; const b = app.font.bounds && app.font.bounds(g.name, m.name); if (b) { if (b.yMax > bb[0]) bb[0] = b.yMax; if (b.yMin < bb[1]) bb[1] = b.yMin; } } bbCache.set(ck, bb); } const [yMax, yMin] = bb;
   const gap = Math.max(0, Math.floor(upm * 1.2) - asc + desc);
   return { typoAscender: asc, typoDescender: desc, typoLineGap: gap, hheaAscender: asc + gap, hheaDescender: desc, hheaLineGap: 0, winAscent: Math.ceil(Math.max(asc + gap, yMax)), winDescent: Math.ceil(Math.max(Math.abs(desc), -yMin)), underlinePosition: Math.round(upm * -0.1), underlineThickness: Math.round(upm * 0.05) };
-}
-function vmetricsSect(p, m, i) {
-  const d = vmetricDefaults(p, m);
-  return sect('Vertical Metrics', '<button class="pbtn" data-vm-fill="' + i + '" title="Write the calculated values into the empty fields so you can adjust them">Fill in</button><button class="pbtn" data-vm-clear="' + i + '" title="Empty all fields: Ductus calculates the values on export">Reset</button>') +
-    '<div class="fiTable vmet">' + VMET.map(([, lab, keys]) => '<div class="fiTr"><span class="pill">' + lab + '</span>' + keys.map(([k, l]) => '<label class="fiVm"><em>' + l + '</em><input data-m="' + i + '" data-f="' + k + '" value="' + esc(m[k] ?? '') + '" placeholder="' + esc(d[k]) + '" title="' + l + ' (' + k + '). Empty = calculated: ' + d[k] + '" spellcheck="false"></label>').join('') + '</div>').join('') +
-    '<label class="chk" title="Sets the OS/2 flag: apps use the typo values for line spacing (recommended)"><input type="checkbox" data-k="useTypoMetrics"' + (p.useTypoMetrics !== false ? ' checked' : '') + '> Use Typo Metrics</label></div>' +
-    '<div class="hint">Grey numbers are calculated on export (typo = ascender/descender with a line gap to 120 %, hhea = typo with the gap on top, win = covers the tallest and deepest glyph). Type a number to set your own value for this master.</div>';
 }
 // Stems wie Glyphs: beliebig viele benannte waagrechte/senkrechte Stämme, Wert je Master (StemSnap beim Export)
 function stemsSect(p, m, i) {
@@ -431,7 +430,7 @@ function mastersPage(p) {
     '<div class="fiTr"><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span><span class="pill">Italic Angle</span></div></div>' +
     stemsSect(p, m, i) +
     numbersSect(p, m) +
-    vmetricsSect(p, m, i) + fiHooks.masterSects.map((f) => f(p, m, i)).join('') +
+    fiHooks.masterSects.map((f) => f(p, m, i)).join('') +
     cpSect(p) +
     '<div class="hint">Overshoots also define the PostScript alignment zones. “Duplicate” copies all outlines – e.g. as a start for a bold master.</div></div>';
   return '<div class="fiSplit">' + side + main + '</div>';
@@ -454,7 +453,7 @@ function instancesPage(p) {
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-inst="' + i + '" data-f="ext' + k + '" value="' + esc((x.ext || {})[a.name] ?? '') + '" placeholder="' + esc((x.locs || [x.loc])[k] ?? x.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
-    sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + inf(i, 'Style Name as STAT entry (axis tag)', 'statEntry', x.statEntry || '') + inf(i, 'Elidable STAT Axis Value Name (axis tag)', 'statElidable', x.statElidable || '') + '</div></div>';
+    '</div>';
   return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + instPreview(L.length) + '</div></div>';
 }
 // Exports + › Instance as Master: new master at the instance's position, outlines interpolated (as in Glyphs)
@@ -672,8 +671,8 @@ function bind() {
     if (D.numAdd != null) { const N = (p.numbers = p.numbers || []); let k = N.length + 1, n = 'number' + k; while (N.includes(n)) n = 'number' + ++k; N.push(n); render(); const el = root.querySelector('[data-num-name="' + (N.length - 1) + '"]'); if (el) { el.focus(); el.select(); } return; }
     if (D.numDel != null) { const n = p.numbers[+D.numDel]; p.numbers.splice(+D.numDel, 1); for (const m of p.masters) if (m.numberValues) delete m.numberValues[n]; if (!p.numbers.length) delete p.numbers; render(); return; }
     if (D.cpAdd != null) { cpPick = cpPick === 'cp' ? null : 'cp'; render(); return; }
-    if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpScope === 'font' && c && c.set) c.set(p, def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
-    if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpScope === 'font' && c && c.del) c.del(p); render(); return; }
+    if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpKnown(c)) c.set(o, c.defv ? c.defv(o, p) : def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
+    if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpKnown(c) && c.del) c.del(o); render(); return; }
     if (t.id === 'fiNow') { const d = new Date(); p.date = d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); render(); return; }
     if (t.closest && t.closest('#fiScale')) { let nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old;
       if (!(nu > 0) || nu === old) { const { dialog } = await import('./main.js'); const r = await dialog('Scale Font', '<label class="fi"><span>New Units per Em</span><input id="fiScaleTo" value="' + old + '" inputmode="numeric"></label><div class="hint">Outlines, metrics, kerning and guides are scaled to the new size.</div>', [{ label: 'Cancel' }, { label: 'Scale', primary: true, value: 'ok' }]); if (r !== 'ok') { render(); return; } nu = +document.getElementById('fiScaleTo').value; if (!(nu > 0) || nu === old) { render(); return; } }
@@ -696,8 +695,6 @@ function bind() {
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.label || m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
     if (D.delI != null) { const idx = multi2.i.size > 1 ? [...multi2.i].sort((a, b) => b - a) : [+D.delI]; for (const i of idx) p.instances.splice(i, 1); multi2.i.clear(); selI = Math.max(0, Math.min(...idx) - 1); render(); return; }
-    if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
-    if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
     if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
     if (D.feaLine != null) { fea.sel = null; setView(p.features || '', +D.feaLine); render(); const ta = root.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; } return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
@@ -732,9 +729,9 @@ function bind() {
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
       if (t.id === 'feaCode') { viewSet(p, v); syncNums(); refreshSide(root, p); return; }
       p[k] = v; }
-    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = t.dataset.cpbool != null ? (t.checked ? 1 : 0) : cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
+    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = t.dataset.cpbool != null ? (t.checked ? 1 : 0) : cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpKnown(c)) c.set(cpOwner(p), v); }
     if (t.dataset.cpon != null) { const o = cpOwner(p); const x = o.customParams[+t.dataset.cpon]; const c = cpOf(x.name);
-      if (t.checked && cpScope === 'font' && c && c.set && c.get && c.get(p) === undefined) { c.set(p, x.value); o.customParams.splice(+t.dataset.cpon, 1); if (!o.customParams.length) delete o.customParams; render(); return; } /* eingebauter Parameter wieder aktiv */
+      if (t.checked && cpKnown(c) && c.get(o) === undefined) { c.set(o, x.value); o.customParams.splice(+t.dataset.cpon, 1); if (!o.customParams.length) delete o.customParams; render(); return; } /* eingebauter Parameter wieder aktiv */
       if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
     if (t.dataset.cponk != null && !t.checked) { const n = t.dataset.cponk; const c = cpOf(n); if (c && c.get && c.del) { const v = c.get(p); c.del(p); (p.customParams = p.customParams || []).push({ name: n, value: JSON.parse(JSON.stringify(v ?? '')), disabled: true }); render(); return; } }
     if (t.dataset.numVal != null) { const m = p.masters[selM]; const n = p.numbers[+t.dataset.numVal]; m.numberValues = m.numberValues || {}; if (t.value === '') delete m.numberValues[n]; else m.numberValues[n] = +t.value || 0; return; }
