@@ -202,6 +202,7 @@ const CP = [
   { n: 'Enforce Compatibility Check', d: 'Check master compatibility for all glyphs, also those that do not export. While any glyph is incompatible, instances and variable fonts are not exported.', t: 'bool', fx: 1 },
   { n: 'Disable Subroutines', d: 'Do not compress CFF outlines with subroutines.', t: 'bool' },
   { n: 'Decompose Brace Layers', d: 'Variable fonts: decompose components that point to glyphs with intermediate (brace) layers. On by default.', t: 'bool' },
+  { n: 'MakeOTF Compatibility Mode', d: 'Builds the OpenType layout tables the way Adobe’s makeotf does. Ductus keeps this setting in the file; its own feature compiler does not change its output for it yet.', t: 'bool' },
   { n: 'Hangul Composition Groups', d: 'Groups of similarly built Hangul glyphs, one group per entry (names separated by spaces). The first glyph is the key: Glyph › Hangul Syllables gives the others the same jamo variants and component placement, and the filter “Is Hangul Key” finds the keys.', t: 'list' },
   { n: 'Point To Unit Ratio', d: 'Font units per DTP point. Sets the scale of PDF images (Glyph as Image › PDF).', t: 'num' },
   { n: 'Use Line Breaks', d: 'Keep real line breaks in feature code when saving the .glyphs file. Off: line breaks are written as \\012.', t: 'bool' },

@@ -7,6 +7,7 @@ import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
 import { tracePath } from './geom.js';
 import { drawLayeredStack } from './coloraxis.js';
+import { pickLinkedFiles, storedPath, initImageLinks } from './imagelinks.js';
 import { guideShown } from './guidescope.js';
 import { predicateError } from '../engine/predicate.js';
 import { decodeImage, kindOf as imgKind, ACCEPT as IMG_ACCEPT } from './imgdecode.js';
@@ -81,6 +82,7 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
 /* Handbuch (FT3-200): View › Show Image aus blendet das Bild nur aus, wenn die Glyphe schon Umrisse oder Komponenten hat – in leeren Glyphen bleibt es zum Nachzeichnen sichtbar */
 export const imgShown = (L) => app.settings.showImage !== false || !L || (!(L.paths || []).length && !(L.components || []).length);
 async function pickImage(multi) {
+  { const wf = await pickLinkedFiles(multi); if (wf) return multi ? wf : wf[0] || null; } /* Windows-App: Dateidialog mit Pfad → Bild nur verlinkt (imagelinks.js) */
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = IMG_ACCEPT; if (multi) inp.multiple = true;
   return new Promise((res) => { inp.onchange = () => res(multi ? [...inp.files] : inp.files[0] || null); inp.click(); });
 }
@@ -103,13 +105,16 @@ export function iColorBox(L) {
 }
 evHooks.activeOver.push((ctx, it, T, L) => { const b = iColorBox(L); if (!b) return; const p = T([b[0], b[3]]), q = T([b[2], b[1]]); /* grün markierte Bounding Box wie im Handbuch */
   ctx.save(); ctx.strokeStyle = 'rgba(40,170,80,0.9)'; ctx.fillStyle = 'rgba(40,170,80,0.07)'; ctx.lineWidth = 1; ctx.fillRect(p[0], p[1], q[0] - p[0], q[1] - p[1]); ctx.strokeRect(Math.round(p[0]) + 0.5, Math.round(p[1]) + 0.5, Math.round(q[0] - p[0]), Math.round(q[1] - p[1])); ctx.restore(); });
+/* Pfad des Bildes: in der Windows-App verlinkt (Pfad relativ zur .glyphs-Datei), sonst Dateiname + eingebettete Daten */
+export const linkFields = (file) => (file && file.__path ? { path: storedPath(file.__path), linked: true } : { path: file.name });
+initImageLinks();
 export async function addImageFile(file) {
   if (!activeLayer()) return toast('Open a glyph first.', 'info');
   const r = await imageData(file); if (!r) return; const { data, h } = r; const p = app.font.project;
   const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / h * 1000) / 1000;
   const bb = iColorBox(activeLayer()); /* Handbuch sbix: auf iColor-Ebenen füllt das Bild die Bounding Box der Pfade der Master-Ebene */
-  if (bb) { const sb = Math.round((bb[3] - bb[1]) / h * 10000) / 10000; editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: bb[0], y: bb[1], sx: sb, sy: sb, angle: 0, locked: false, alpha: 1 }; }); }
-  else editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
+  if (bb) { const sb = Math.round((bb[3] - bb[1]) / h * 10000) / 10000; editLayer('Add Image', (L) => { L.image = { ...linkFields(file), data, x: bb[0], y: bb[1], sx: sb, sy: sb, angle: 0, locked: false, alpha: 1 }; }); }
+  else editLayer('Add Image', (L) => { L.image = { ...linkFields(file), data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
   app.settings.showImage = true; clearSel(); sel.kind = 'img'; changed('layer');
   toast((bb ? 'Image placed in the bounding box of the master paths.' : 'Image placed, scaled to the font height.') + ' Drag it with the Select tool, double-click for settings.', 'ok', 3500);
 }
@@ -119,7 +124,7 @@ export async function imageSettings() {
   const body = '<div class="ocGrid">' + n('imX', 'X', fmt(im.x)) + n('imY', 'Y', fmt(im.y)) + n('imSX', 'Scale X %', fmt(im.sx * 100), 0.5) + n('imSY', 'Scale Y %', fmt(im.sy * 100), 0.5) + n('imA', 'Angle °', fmt(im.angle || 0), 0.5) + n('imO', 'Opacity %', Math.round((im.alpha ?? 0.5) * 100), 5) + '</div>' +
     '<label class="chk"><input type="checkbox" id="imL"' + (im.locked ? ' checked' : '') + '> Locked (cannot be moved by accident)</label><div class="hint">' + esc(im.path || '') + (im.data ? '' : ' – the picture file is not embedded and cannot be shown') + '</div>';
   const r = await dialog('Image', body, [{ label: 'Remove Image', value: 'del' }, { label: 'Relink…', value: 'relink' }, { label: 'Fit to Metrics', value: 'fit' }, { label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
-  if (r === 'relink') { const f = await pickImage(); if (!f) return; const rd = await imageData(f); if (!rd) return; const data = rd.data; editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { path: f.name, data }); }); toast('Image linked: ' + f.name + ' (saved next to the file name, like Glyphs; Ductus also keeps it inside the file).', 'ok', 3500); return; }
+  if (r === 'relink') { const f = await pickImage(); if (!f) return; const rd = await imageData(f); if (!rd) return; const data = rd.data; editLayer('Relink Image', (L2) => { if (L2.image) Object.assign(L2.image, { ...linkFields(f), data }); if (!f.__path) delete L2.image.linked; }); toast('Image linked: ' + (f.__path || f.name) + (f.__path ? '' : ' (in the web version Ductus also keeps the picture inside the file)') + '.', 'ok', 3500); return; }
   if (r === 'del') { editLayer('Remove Image', (L2) => { delete L2.image; }); clearSel(); return; }
   if (r === 'fit') { const el = imageEl(im); const p = app.font.project; const h = el ? el.naturalHeight : 100; const s = (p.ascender - p.descender) / h; editLayer('Fit Image', (L2) => Object.assign(L2.image, { x: 0, y: p.descender, sx: s, sy: s, angle: 0 })); return; }
   if (r !== 'ok') return; const v = (id) => +document.getElementById(id).value;

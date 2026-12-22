@@ -75,7 +75,7 @@ export async function openShowURL(url) {
   if (key) { if (app.font.masters.includes(key)) app.master = key; else { const t = app.tabs[app.tab]; if (t && t.text) { if (!Array.isArray(t.keys) || t.keys.length !== t.text.length) t.keys = t.text.map(() => null); t.keys[t.active || 0] = key; } } }
   const { changed } = await import('./app.js'); changed('view'); return r;
 }
-function pollLinks() { const inv = tauri(); if (!inv) return; setInterval(async () => { let l = []; try { l = await inv('pending_links'); } catch (e) { return; } for (const u of l) await openShowURL(u); }, 1200); }
+function pollLinks() { const inv = tauri(); if (!inv) return; setInterval(async () => { let l = []; try { l = await inv('pending_links'); } catch (e) { return; } for (const u of l || []) await openShowURL(u); }, 1200); }
 
 // ---------- Show in Explorer ----------
 const docPath = () => (app.docPath && app.docPathName === app.fileName ? app.docPath : null);

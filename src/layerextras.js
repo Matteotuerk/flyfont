@@ -26,7 +26,7 @@ export function imageOut(im, v3) {
   if (v3) { if (im.angle) o.angle = r3(im.angle); if (im.x || im.y) o.pos = T(r3(im.x), r3(im.y)); if (im.sx !== 1 || im.sy !== 1) o.scale = T(r3(im.sx), r3(im.sy)); }
   else { const a = (im.angle || 0) * Math.PI / 180; o.transform = '{' + [im.sx * Math.cos(a), im.sx * Math.sin(a), -im.sy * Math.sin(a), im.sy * Math.cos(a), im.x, im.y].map(r3).join(', ') + '}'; }
   if (im.alpha != null && Math.abs(im.alpha - 0.5) > 0.001) o.alpha = Math.round(im.alpha * 100);
-  if (im.data) o.userData = { 'com.flyfont.data': im.data }; // Ductus keeps the picture inside the file (Glyphs reads imagePath next to the file)
+  if (im.data && !im.linked) o.userData = { 'com.flyfont.data': im.data }; // Web: Bild in der Datei; Windows-App: wie Glyphs nur verlinkt (imagePath), imagelinks.js
   return o;
 }
 function eachMasterLayer(d, font, fn) {

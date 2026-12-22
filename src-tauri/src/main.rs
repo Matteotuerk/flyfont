@@ -231,6 +231,32 @@ fn adobe_fonts_write(name: String, data: Vec<u8>) -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
+// Bilder wie in Glyphs nur verlinken: Bilddatei lesen (nur Bild-Endungen) und Bilder über den Windows-Dateidialog wählen (Pfad bleibt bekannt)
+const IMG_EXT: [&str; 12] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "psd", "pdf", "svg", "heic"];
+#[tauri::command]
+fn read_image_file(path: String) -> Result<Vec<u8>, String> {
+    let p = PathBuf::from(&path);
+    let ok = p.extension().and_then(|x| x.to_str()).map(|x| IMG_EXT.iter().any(|e| x.eq_ignore_ascii_case(e))).unwrap_or(false);
+    if !ok {
+        return Err("only image files".into());
+    }
+    std::fs::read(p).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn pick_image_files(multi: bool) -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    {
+        let d = rfd::FileDialog::new().add_filter("Images", &IMG_EXT).set_title("Add Image");
+        let r: Vec<PathBuf> = if multi { d.pick_files().unwrap_or_default() } else { d.pick_file().map(|p| vec![p]).unwrap_or_default() };
+        return Ok(r.into_iter().map(|p| p.to_string_lossy().into_owned()).collect());
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = multi;
+        Err("the native file dialog is only available on Windows".into())
+    }
+}
+
 // „Show in Explorer“: Datei im Explorer markieren bzw. Ordner öffnen
 #[tauri::command]
 fn reveal_path(path: String) -> Result<(), String> {
@@ -388,7 +414,7 @@ fn main() {
     listen_links();
     std::thread::spawn(register_scheme);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit, pending_links])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, read_image_file, pick_image_files, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit, pending_links])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }
