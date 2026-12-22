@@ -89,6 +89,18 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { document.getElementById('fiScaleTo').value = '2000'; document.querySelector('#dlgBtns .primary').click(); }); await sleep(300);
   ok(await p.evaluate(() => +window.__ff.app.font.project.unitsPerEm === 2000), 'Schrift auf 2000 skaliert');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FF15/FF16/FF11: Häkchen an jeder Zeile, Ja/Nein als Kästchen, Parameterliste als aufklappendes Fenster
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.glyphOrder = ['A', 'B']; P.customParams = [{ name: 'Disable Last Change', value: 1 }]; window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => document.querySelector('#fiSheet [data-page="font"]').click()); await sleep(150);
+  ok(await p.evaluate(() => [...document.querySelectorAll('#fiSheet .fiTable.cp .fiTr')].every((r) => !!r.querySelector('[data-cpon], [data-cponk]'))), 'jede Parameterzeile hat ein Häkchen');
+  ok(await p.evaluate(() => { const b = document.querySelector('[data-cp="Disable Last Change"]'); return b && b.type === 'checkbox' && b.checked; }), 'Ja/Nein-Parameter als Kästchen');
+  await p.evaluate(() => { const c = document.querySelector('[data-cponk="glyphOrder"]'); c.checked = false; c.dispatchEvent(new Event('input', { bubbles: true })); c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => { const P = window.__ff.app.font.project; return !P.glyphOrder && P.customParams.some((c) => c.name === 'glyphOrder' && c.disabled); }), 'glyphOrder abgeschaltet bleibt als inaktiver Parameter');
+  await p.evaluate(() => { const c = document.querySelector('#fiSheet .fiTr.off [data-cpon]'); c.checked = true; c.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => { const P = window.__ff.app.font.project; return JSON.stringify(P.glyphOrder) === '["A","B"]' && !P.customParams.some((c) => c.name === 'glyphOrder'); }), 'wieder eingeschaltet wirkt er wie vorher');
+  await p.evaluate(() => document.querySelector('[data-cp-add]').click()); await sleep(200);
+  ok(await p.evaluate(() => { const x = document.querySelector('.cpPop'); return !!x && getComputedStyle(x).position === 'absolute'; }), 'Plus öffnet die Liste als aufklappendes Fenster');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
