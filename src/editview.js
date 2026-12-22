@@ -383,11 +383,12 @@ function drawActive(it, T) {
   if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = (on ? 4.5 : 3.8) * NS(); ctx.beginPath();
+    const isEnd = !Pp.closed && Pp.pts.length > 1 && (i === 0 || i === Pp.pts.length - 1); /* Handbuch: Enden offener Pfade nur als kurze blaue Querstriche */
+    if (isEnd) { openEndMark(ctx, Pp, i, T, on ? col : C.node, r + (on ? 1.5 : 0), on ? 3 : 1.8); if (i === 0) startMark(Pp, T, '#8db4f0'); if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); } return; }
     if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
-    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) openEndMark(ctx, Pp, i, T, col, r);
   }));
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
