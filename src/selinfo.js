@@ -30,5 +30,5 @@ export function initSelectionInfo() {
     if (!app.sel.size && activeGlyphName()) { app.fontSel = new Set([activeGlyphName()]); return openSelectionInfo(); }
     return run0(...a); };
   c.enabled = () => isFontTab() ? !!(app.font && app.font.glyphs.length) : (en0 ? en0() : true);
-  onChange(() => { if (!win || win.hidden) return; if (!isFontTab()) { win.hidden = true; return; } renderInfo(false, body); });
+  onChange(() => { if (!win || win.hidden) return; if (!isFontTab()) { const n = activeGlyphName(); if (!n) { win.hidden = true; return; } if (app.fontSel.size !== 1 || !app.fontSel.has(n)) app.fontSel = new Set([n]); } renderInfo(false, body); }); /* HS3-264: in Edit bleibt das Fenster offen und folgt der aktiven Glyphe */
 }

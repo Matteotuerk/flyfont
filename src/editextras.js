@@ -325,7 +325,7 @@ async function editGlobalGuide(k) {
   if (r === 'del') { editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1)); clearSel(); return; }
   if (r === 'local') { toLocal(k); return; }
   if (r !== 'ok') return; const v = (id) => document.getElementById(id).value;
-  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
+  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; const num = (id, old) => { const t = v(id).trim(); const x = parseFloat(t); return t === '' || isNaN(x) ? +old || 0 : x; }; /* Text statt Zahl: alter Wert bleibt */ g2.x = num('ggX', g2.x); g2.y = num('ggY', g2.y); g2.angle = ((num('ggA', g2.angle) % 180) + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
   { const fl = v('ggF').trim(); if (fl && predicateError(fl)) toast('Glyph rule not understood: ' + predicateError(fl), 'warn'); }
 }
 function toLocal(k) {

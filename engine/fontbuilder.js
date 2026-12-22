@@ -688,7 +688,7 @@ function markBaseSubtable(marks, bases) {
   return w.bytes();
 }
 // GDEF mit Glyphenklassen (1 Basis, 2 Ligatur, 3 Mark)
-function makeGDEF(classes /* [[gid, cls]] */, markSets = [], varStore = null, markAttach = [] /* [[gids] je Klasse 1..n] */) {
+function makeGDEF(classes /* [[gid, cls]] */, markSets = [], varStore = null, markAttach = [] /* [[gids] je Klasse 1..n] */, ligCarets = [] /* [[gid, [x…]]] aus caret_1…-Ankern */) {
   const classDef = (pairs) => {
     pairs = pairs.slice().sort((a, b) => a[0] - b[0]);
     const ranges = [];
@@ -699,14 +699,19 @@ function makeGDEF(classes /* [[gid, cls]] */, markSets = [], varStore = null, ma
   const seen = new Set(); const maPairs = [];
   markAttach.forEach((gs, i) => { for (const g of gs) if (g >= 0 && !seen.has(g)) { seen.add(g); maPairs.push([g, i + 1]); } });
   const mab = maPairs.length ? classDef(maPairs) : null;
+  /* Handbuch: Ligatur-Carets (caret_1, caret_2 …) → GDEF LigCaretList (CaretValue Format 1) */
+  let lcb = null; const lcs = ligCarets.filter((x) => x[0] >= 0 && x[1].length).sort((a, b) => a[0] - b[0]).filter((x, i, A) => !i || A[i - 1][0] !== x[0]);
+  if (lcs.length) { const cov = new W(); cov.u16(1); cov.u16(lcs.length); lcs.forEach((x) => cov.u16(x[0])); const covB = cov.bytes();
+    const ligs = lcs.map(([, xs]) => { const w2 = new W(); w2.u16(xs.length); xs.forEach((_, k) => w2.u16(2 + xs.length * 2 + k * 4)); xs.forEach((x) => { w2.u16(1); w2.u16(Math.round(x) & 0xffff); }); return w2.bytes(); });
+    const head = 4 + lcs.length * 2; const w = new W(); w.u16(head); w.u16(lcs.length); let off = head + covB.length; for (const lb of ligs) { w.u16(off); off += lb.length; } w.raw(covB); ligs.forEach((lb) => w.raw(lb)); lcb = w.bytes(); }
   let msb = null;
   if (markSets.length) { const covs = markSets.map((gs) => { const g = [...new Set(gs)].sort((a, b) => a - b); const w = new W(); w.u16(1); w.u16(g.length); g.forEach((x) => w.u16(x)); return w.bytes(); }); const ms = new W(); ms.u16(1); ms.u16(covs.length); let o = 4 + 4 * covs.length; covs.forEach((c) => { ms.u16(0); ms.u16(o); o += c.length; }); covs.forEach((c) => ms.raw(c)); msb = ms.bytes(); }
   // Version 1.0 (12 Byte Kopf), 1.2 (+ Mark-Filter-Sets, 14), 1.3 (+ ItemVariationStore, 18)
   const minor = varStore ? 3 : msb ? 2 : 0; const h = minor === 3 ? 18 : minor === 2 ? 14 : 12;
-  let o = h; const oCd = o; o += cdb.length; const oMa = mab ? o : 0; if (mab) o += mab.length; const oMs = msb ? o : 0; if (msb) o += msb.length; const oVs = varStore ? o : 0;
-  const w = new W(); w.u16(1); w.u16(minor); w.u16(oCd); w.u16(0); w.u16(0); w.u16(oMa);
+  let o = h; const oCd = o; o += cdb.length; const oLc = lcb ? o : 0; if (lcb) o += lcb.length; const oMa = mab ? o : 0; if (mab) o += mab.length; const oMs = msb ? o : 0; if (msb) o += msb.length; const oVs = varStore ? o : 0;
+  const w = new W(); w.u16(1); w.u16(minor); w.u16(oCd); w.u16(0); w.u16(oLc); w.u16(oMa);
   if (minor >= 2) w.u16(oMs); if (minor === 3) w.u32(oVs);
-  w.raw(cdb); if (mab) w.raw(mab); if (msb) w.raw(msb); if (varStore) w.raw(varStore);
+  w.raw(cdb); if (lcb) w.raw(lcb); if (mab) w.raw(mab); if (msb) w.raw(msb); if (varStore) w.raw(varStore);
   return w.bytes();
 }
 // Namen ab ID 256 (z. B. für benannte Stilsets) an die name-Tabelle anhängen
@@ -1643,7 +1648,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const cls = isMark ? 3 : isLig ? 2 : attach ? 1 : 0;
     if (cls) gdefClasses.push([i, cls]);
   }
-  if (layout.GSUB || layout.GPOS) extra.GDEF = makeGDEF(gdefClasses, compiled.mfsList.map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), VS && VS.size && layout.GPOS ? VS.bytes() : null, (compiled.markAttachList || []).map((m) => m.glyphs.map(gid).filter((x) => x >= 0)));
+  const ligCarets = exported.map((g) => [gid(g.name), (g.anchors || []).filter((a) => /^caret_\d+$/.test(a.name || '')).sort((a, b) => +a.name.slice(6) - +b.name.slice(6)).map((a) => a.x)]).filter((x) => x[1].length);
+  if (layout.GSUB || layout.GPOS || ligCarets.length) extra.GDEF = makeGDEF(gdefClasses, compiled.mfsList.map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), VS && VS.size && layout.GPOS ? VS.bytes() : null, (compiled.markAttachList || []).map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), ligCarets);
   if (ssNameRecords.length) { const nt = readTables(otf).tables.name; if (nt) extra.name = appendNames(nt, ssNameRecords); }
   // PostScript-Hinting-Grundlagen: Ausrichtungszonen und Stämme (wie Schriftinfo → Masters in Glyphs)
   if (project.psHinting !== false) {
