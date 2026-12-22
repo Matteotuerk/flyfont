@@ -70,7 +70,7 @@ export function renderVfPop(redraw) {
   if (!pop) { pop = document.createElement('span'); pop.id = 'vfPop'; pop.className = 'vfPop'; eye.after(pop);
     pop.addEventListener('change', (e) => { if (e.target.tagName !== 'SELECT') return; const s = app.settings.vfPreview || (app.settings.vfPreview = {}); const v = e.target.value;
       if (v === 'master') s.mode = 'master'; else if (v === 'all') s.mode = 'all'; else if (v === 'custom') { s.mode = 'custom'; s.locs = s.locs || masterLocs(app.font.project.masters.find((m) => m.name === app.master)); } else { s.mode = 'instance'; s.instance = +v.slice(1); s.locs = masterLocs((app.font.project.instances || [])[s.instance]); }
-      saveSettings(); pop.dataset.sig = ''; const b = document.querySelector('#previewStrip .vfBar'); if (b) b.dataset.sig = ''; renderVfPop(); if (popRedraw) popRedraw(); changed('view'); }); }
+      e.target.blur(); saveSettings(); pop.dataset.sig = ''; const b = document.querySelector('#previewStrip .vfBar'); if (b) b.dataset.sig = ''; renderVfPop(); if (popRedraw) popRedraw(); changed('view'); }); }
   const t = app.tabs && app.tabs[app.tab]; pop.hidden = !(t && t.type === 'edit');
   const s = app.settings.vfPreview || { mode: 'master' }; const ins = app.font.project.instances || []; const multi = app.font.masters.length > 1;
   const sig = JSON.stringify([s.mode, s.instance, ins.map((x) => x.name), multi]); if (pop.dataset.sig === sig) return; pop.dataset.sig = sig;
