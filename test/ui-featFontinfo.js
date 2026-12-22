@@ -25,8 +25,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Masters: Metrik anklicken
   await p.click('[data-page="masters"]'); await sleep(150);
   F(() => document.querySelector('[data-met-edit="xHeight"]').click()); await sleep(200);
-  await F(() => { document.getElementById('emFilter').value = 'case == 3'; }); await btn('OK'); await sleep(200);
-  ok(await F(() => { const X = window.__ff.app.font.project.extraMetrics || []; const x = X[X.length - 1]; return x && x.type === 'x-height' && x.filter === 'case == 3'; }), 'Metrik-Klick: x-Height mit Filter als weitere Metrik');
+  await F(() => { document.getElementById('emName').value = 'Small x'; document.getElementById('emFilter').value = 'case == 3'; }); await btn('OK'); await sleep(200);
+  ok(await F(() => { const P = window.__ff.app.font.project; const me = (P.stdMetricMeta || {}).xHeight || {}; return me.name === 'Small x' && me.filter === 'case == 3' && !(P.extraMetrics || []).length && /Small x/.test(document.querySelector('[data-met-edit="xHeight"]').textContent); }), 'Metrik-Klick: Name und Filter ändern die x-Height-Zeile selbst');
+  ok(/filter = "case == 3";\nname = "Small x";\ntype = x-height;/.test(await F(() => { window.__ff.app.font.project.fileFormat = 3; return window.__ff.glyphsText(); })), 'Name/Filter stehen an der x-Height-Metrik in der Datei');
+  F(() => document.querySelector('[data-met-edit="capHeight"]').click()); await sleep(200);
+  await F(() => { const s = document.getElementById('emType'); s.value = 'topHeight'; }); await btn('OK'); await sleep(200);
+  ok(await F(() => { const P = window.__ff.app.font.project; const X = P.extraMetrics || []; return P.stdMetricMeta.capHeight.hidden && X.some((x) => x.type === 'topHeight') && !document.querySelector('[data-met-edit="capHeight"]') && P.capHeight > 0; }), 'Andere Kategorie: Zeile wird zu Top Height, Cap Height bleibt nur intern');
+  await F(() => { const X = window.__ff.app.font.project.extraMetrics; const k = X.findIndex((x) => x.type === 'topHeight'); const sel = document.querySelector('[data-exm="' + k + ':type"]'); sel.value = 'cap height'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(200);
+  ok(await F(() => { const P = window.__ff.app.font.project; return !(P.stdMetricMeta && P.stdMetricMeta.capHeight) && !(P.extraMetrics || []).some((x) => x.type === 'topHeight') && !!document.querySelector('[data-met-edit="capHeight"]'); }), 'Kategorie zurück auf Cap Height: Standardzeile wieder da');
   // Stamm-Geltungsbereich
   await F(() => { const P = window.__ff.app.font.project; P.stemDefs = [{ name: 'vStem0', horizontal: false }]; P.masters.forEach((m) => { m.stemValues = [80]; }); window.__ff.changed('font'); });
   await p.click('[data-page="font"]'); await sleep(100); await p.click('[data-page="masters"]'); await sleep(150);

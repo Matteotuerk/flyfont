@@ -269,9 +269,9 @@ export function compileFeatures(code, opts) {
   const toks = tokenize(code || '');
   let p = 0;
   const peek = (o = 0) => toks[p + o] && toks[p + o].s;
-  const next = () => toks[p++] && toks[p - 1].s;
+  const next = () => { if (p >= toks.length + 1) { const ln = lineAt(toks.length - 1); const e = new Error((ln ? 'Line ' + ln + ': ' : '') + 'Unexpected end of code'); e.line = ln; throw e; } return toks[p++] && toks[p - 1].s; }; /* hinter dem Ende abbrechen, sonst hängen Schleifen wie „lookup X“ ohne { */
   const lineAt = (k) => { const tk = toks[Math.min(k, toks.length - 1)]; return tk && tk.o != null ? (code || '').slice(0, tk.o).split('\n').length : null; };
-  const expect = (s) => { const t = next(); if (t !== s) { const ln = lineAt(p - 1); const e = new Error((ln ? 'Line ' + ln + ': ' : '') + 'Expected “' + s + '”, found “' + (t || 'end') + '”'); e.line = ln; throw e; } };
+  const expect = (s) => { const t = next(); if (t !== s) { const ln = lineAt(p - 1); if (t === '}') p--; /* „}“ bleibt stehen, damit der Block sauber endet (keine Folgefehler) */ const e = new Error((ln ? 'Line ' + ln + ': ' : '') + 'Expected “' + s + '”, found “' + (t || 'end') + '”'); e.line = ln; throw e; } };
   const missing = new Set();
   const glyph = (t) => { if (names.has(t)) return t; const n = norm(t); if (names.has(n)) return n; if (t.startsWith('\\') && names.has(t.slice(1))) return t.slice(1); missing.add(t); return null; };
   // Glyphenklasse oder einzelner Glyph -> Liste von Namen (Reihenfolge bleibt)
@@ -379,7 +379,7 @@ export function compileFeatures(code, opts) {
   // Folge mit Markierungen lesen: [{glyphs, marked, lookups:[name], value}]
   const readSeq = (isPos) => {
     const items = [];
-    while (!['by', 'from', ';', ','].includes(peek()) && peek() !== undefined) {
+    while (!['by', 'from', ';', ',', '}'].includes(peek()) && peek() !== undefined) { /* „}“ beendet auch: sonst werden „}“ und der Feature-Name bei fehlendem ; zu Glyphen */
       if (peek() === '<' && isPos) { if (items.length) items[items.length - 1].value = valueRecord(); else throw new Error('Value record without glyph'); continue; }
       if (/^-?\d/.test(peek()) && isPos) { const v = valueRecord(); if (items.length) items[items.length - 1].value = v; continue; }
       const gl = readClass(); const it = { glyphs: gl, marked: false, lookups: [] };
@@ -414,7 +414,7 @@ export function compileFeatures(code, opts) {
       return;
     }
     if (peek() === ';' && left.some((x) => x.marked)) { next(); contextual(ctx, 'GSUB', left, null); return; }
-    expect('by'); const right = []; while (peek() !== ';') right.push(readClass()); expect(';');
+    expect('by'); const right = []; while (peek() !== ';' && peek() !== '}' && peek() !== undefined) right.push(readClass()); expect(';');
     const marked = left.some((x) => x.marked);
     if (marked) { contextual(ctx, 'GSUB', left, right); return; }
     plainSub(ctx, left.map((x) => x.glyphs), right);
@@ -424,6 +424,7 @@ export function compileFeatures(code, opts) {
     if (left.length === 1 && right.length === 1) {
       const from = left[0]; let to = right[0];
       if (to.length === 1 && from.length > 1) to = from.map(() => right[0][0]);
+      if (!from.length || !to.length) return; /* fehlende Glyphe ist schon gemeldet – keine Folgewarnung */
       if (from.length !== to.length) { warnings.push('Feature code: classes of different length (' + from.length + ' ≠ ' + to.length + ').'); return; }
       const lk = targetLookup || useLookup(ctx, 'GSUB', 1);
       from.forEach((f, i) => lk.rules.push([f, to[i]]));

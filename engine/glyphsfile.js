@@ -242,6 +242,8 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     { type: 'descender', key: 'descender', over: -ov },
   ];
   if (+project.italicAngle) metricTypes.push({ type: 'italic angle', key: 'italicAngle', over: 0 });
+  /* Handbuch: Standardmetriken lassen sich wie jede Metrik benennen und auf Glyphen beschränken (Name/Filter an der Zeile selbst); ausgeblendete Zeilen bleiben nur intern */
+  { const SM = project.stdMetricMeta || {}; for (let i = metricTypes.length - 1; i >= 0; i--) { const t = metricTypes[i]; const mk = t.key || 'baseline'; const me = SM[mk]; if (!me) continue; if (me.hidden) { metricTypes.splice(i, 1); continue; } if (me.name) t.name = me.name; if (me.filter) t.filter = me.filter; } }
   const EXM = (project.extraMetrics || []).filter((x) => x && (x.type || x.name || x.filter)); const exStart = metricTypes.length;
   for (const x of EXM) metricTypes.push({ type: x.type, name: x.name, filter: x.filter, extra: true });
 
@@ -452,7 +454,8 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   });
 
   // Was Glyphs nicht kennt (Standard-Vor-/Nachbreite usw.), bleibt in userData erhalten
-  doc.userData = { 'de.glyphswerkstatt': { defaultLSB: project.defaultLSB, defaultRSB: project.defaultRSB, metricsMode: project.metricsMode, autoComposites: project.autoComposites, autoFeatures: project.autoFeatures, styleName: project.styleName, overshoot: project.overshoot, removeOverlap: project.removeOverlap } };
+  const stdHidden = {}; { const SM = project.stdMetricMeta || {}; for (const k of Object.keys(SM)) if (SM[k] && SM[k].hidden && k !== 'baseline') stdHidden[k] = [project[k], ...(project.masters || []).map((m) => (m[k] !== undefined ? m[k] : null))]; }
+  doc.userData = { 'de.glyphswerkstatt': { ...(project.stdMetricMeta && Object.keys(project.stdMetricMeta).length ? { stdMetricMeta: project.stdMetricMeta } : {}), ...(Object.keys(stdHidden).length ? { stdHidden } : {}), defaultLSB: project.defaultLSB, defaultRSB: project.defaultRSB, metricsMode: project.metricsMode, autoComposites: project.autoComposites, autoFeatures: project.autoFeatures, styleName: project.styleName, overshoot: project.overshoot, removeOverlap: project.removeOverlap } };
   // Farbschrift-/Hinting-Schalter: auf Schrift-Ebene schreiben, wenn keine Instanz sie schon trägt (wie Glyphs-Parameter)
   { const inI = (n) => (doc.instances || []).some((it) => (it.customParameters || []).some((x) => x.name === n)); const add = (n, v) => { if (!inI(n) && !(doc.customParameters || []).some((x) => x.name === n)) (doc.customParameters = doc.customParameters || []).push({ name: n, value: v }); };
     if (project.svgTable) add('Export SVG Table', 1);
@@ -568,10 +571,13 @@ export function parseGlyphsFile(text, opts = {}) {
     project.masters.forEach((pm, mi) => { const vals = (masters[mi] && masters[mi].raw.numberValues) || []; pm.numberValues = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) pm.numberValues[nm] = +vals[ni]; }); });
     if (!project.masters.length && masters[0]) { const vals = masters[0].raw.numberValues || []; const nv = {}; project.numbers.forEach((nm, ni) => { if (vals[ni] !== undefined) nv[nm] = +vals[ni]; }); project.masterNumberValues = { [masters[0].name]: nv }; }
   }
+  if (project.stdHidden) { for (const [k, vals] of Object.entries(project.stdHidden)) { if (!Array.isArray(vals)) continue; const has = (v) => v != null && v !== '' && !isNaN(+v); if (has(vals[0])) project[k] = +vals[0]; (project.masters || []).forEach((pm, i) => { if (has(vals[i + 1])) pm[k] = +vals[i + 1]; }); } delete project.stdHidden; } /* ausgeblendete Standardmetrik: Werte nur intern */
   // weitere Metriken (mit Namen, Filter oder eigenem Typ wie „topHeight“): Definition + Werte je Master bleiben erhalten
   if (v3 && metricDefs.length) {
     const STD = ['ascender', 'cap height', 'x-height', 'baseline', 'descender', 'italic angle'];
-    const ex = metricDefs.map((x, k) => [x, k]).filter(([x]) => x && (x.filter || x.name || !STD.includes(x.type)));
+    const stdRow = new Set(); for (const t of STD) { if (metricDefs.some((x) => x && x.type === t && !x.filter && !x.name)) continue; const k = metricDefs.findIndex((x) => x && x.type === t); if (k >= 0) stdRow.add(k); } /* benannte/gefilterte Standardzeile ohne einfache Zeile gleichen Typs = die Standardmetrik selbst */
+    { const KEY = { ascender: 'ascender', 'cap height': 'capHeight', 'x-height': 'xHeight', baseline: 'baseline', descender: 'descender', 'italic angle': 'italicAngle' }; const SM = Object.assign({}, project.stdMetricMeta || {}); for (const k of stdRow) { const x = metricDefs[k]; const me = Object.assign({}, SM[KEY[x.type]] || {}); delete me.name; delete me.filter; if (x.name) me.name = x.name; if (x.filter) me.filter = x.filter; if (Object.keys(me).length) SM[KEY[x.type]] = me; } if (Object.keys(SM).length) project.stdMetricMeta = SM; }
+    const ex = metricDefs.map((x, k) => [x, k]).filter(([x, k]) => x && !stdRow.has(k) && (x.filter || x.name || !STD.includes(x.type)));
     if (ex.length) {
       project.extraMetrics = ex.map(([x]) => Object.assign({}, x.type ? { type: x.type } : {}, x.name ? { name: x.name } : {}, x.filter ? { filter: x.filter } : {}));
       const valsOf = (m) => ex.map(([, k]) => { const st = (m.raw.metricValues || [])[k] || {}; const o = {}; if (st.pos) o.pos = +st.pos; if (st.over) o.over = +st.over; return o; });

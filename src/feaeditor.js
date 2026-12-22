@@ -62,7 +62,8 @@ export function enhanceFeaEditor(ta, ctx) {
   function acUpdate() {
     const s = ta.selectionStart; if (s !== ta.selectionEnd) return acHide(); const before = ta.value.slice(0, s); const m = /[@\w.\-\\]+$/.exec(before); const line = before.split('\n').pop();
     if (!m || m[0].length < 2 || /#/.test(line)) return acHide(); word = m[0];
-    const pool = word.startsWith('@') ? ctx.classes() : [...KW].concat(ctx.names()); const lw = word.toLowerCase();
+    const lookups = () => { const all = (app.font ? app.font.project.features || '' : '') + '\n' + ta.value; return [...new Set([...all.matchAll(/\blookup\s+([A-Za-z_][\w.\-]*)\s*(?:\{|useExtension)/g)].map((x) => x[1]))]; }; /* Handbuch: Vorschläge auch für Lookup-Namen */
+    const pool = word.startsWith('@') ? ctx.classes() : /\blookup\s+[\w.\-]*$/.test(line) ? lookups() : [...KW].concat(ctx.names(), lookups()); const lw = word.toLowerCase();
     const a = pool.filter((x) => x.startsWith(word) && x !== word), b = pool.filter((x) => !x.startsWith(word) && x.toLowerCase().startsWith(lw) && x !== word);
     items = [...new Set(a.concat(b))].slice(0, 8); if (!items.length) return acHide(); selI = 0;
     const ln = before.split('\n').length - 1, col = line.length - word.length; const cs = getComputedStyle(ta); const lh = parseFloat(cs.lineHeight) || 18;

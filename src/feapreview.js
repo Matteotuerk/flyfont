@@ -4,6 +4,7 @@ import { feaVariants } from '../engine/feapre.js';
 import { app, changed, curTab } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
 import { compileFeatures } from '../engine/otlayout.js';
+import { tokenContext } from './featokens.js';
 import { shapeHook, PH, phName } from './textline.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -22,7 +23,7 @@ export function compiled() {
   const key = names.length + '|' + names.join(' ').length + '|' + (p.features || '') + '|' + (p.autoFeatures !== false);
   if (cache.key === key) return cache.c;
   cache.key = key; cache.c = null; cache.err = null;
-  try { const code = fullCode(p, names); cache.c = /\$/.test(code) ? null : compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: [] }); if (/\$/.test(code)) cache.err = 'tokens'; } catch (e) { cache.err = e.message; }
+  try { let code = fullCode(p, names); if (/\$/.test(code)) code = GW.expandTokens(code, tokenContext()); /* Tokens einsetzen wie beim Export */ cache.c = compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: [] }); } catch (e) { cache.err = e.message; }
   return cache.c;
 }
 export function gsubTags() { const c = compiled(); if (!c) return []; return [...new Set(c.feats.filter((f) => f.table === 'GSUB').map((f) => f.tag))].filter((t) => !['aalt', 'ccmp', 'locl', 'rvrn'].includes(t)).sort(); }
