@@ -146,6 +146,7 @@ export function editLayer(label, fn) {
 const pad2 = (n) => String(n).padStart(2, '0');
 export function stampChanged(name) { const f = app.font; if (!f || !name) return; const g = f.glyph(name); if (!g) return;
   if ((f.project.customParams || []).some((c) => c && c.name === 'Disable Last Change' && !c.disabled && c.value !== false && +c.value !== 0)) return;
+  if ((f.project.customParams || []).some((c) => c && c.name === 'Write lastChange' && !c.disabled && (c.value === false || +c.value === 0 || /^(false|no)$/i.test(String(c.value))))) return; /* Handbuch: Write lastChange aus = nicht stempeln */
   const d = new Date(); g.extra = Object.assign({}, g.extra, { lastChange: d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) + ' +0000' }); }
 export function snapshotFont() { return { glyphs: clone(app.font.glyphs), project: clone(app.font.project) }; }
 export function recordFont(label, before) {
