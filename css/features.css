@@ -348,3 +348,5 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .siF input:not([type=checkbox]), .siF select { grid-column: -2 / -1; height: 24px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); background: #fff; min-width: 0; }
 .siF input:disabled { background: #f4f7fc; color: #7c8798; } .siF.mixed input::placeholder { color: #9aa3b2; font-style: italic; }
 .siCount { margin: 0 0 4px; color: #5d6b84; } .siEx { margin-top: 4px; }
+.giRow.three:has(.giVTog) { position: relative; } .giVTog { position: absolute; right: 0; top: -1px; border: 0; background: none; padding: 0 2px; color: #7d8fae; cursor: pointer; line-height: 0; }
+.giVTog:hover { color: var(--accInk, #2f6fdf); }

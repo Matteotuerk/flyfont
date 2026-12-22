@@ -34,6 +34,14 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
     const n = window.__ffGlyphAt(pt); cv.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, ...pt })); await new Promise((r) => setTimeout(r, 500));
     const a = window.__ff.app; const im = a.font.layer(n, a.master).image; return [n, im && im.path, im && im.sx]; });
   ok(dr[1] === 'scan.png' && dr[2] > 1, 'Bild landet in der Ebene der Glyphe unter dem Zeiger ' + JSON.stringify(dr));
+  // I4: Symbol wechselt im Inspector zu den senkrechten Metriken
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.infoBox = true; a.settings.giVert = false; a.fontSel = new Set(['A']); window.__ff.changed('sel'); }); await sleep(300);
+  await p.evaluate(() => document.querySelector('[data-gi-vert]').click()); await sleep(150);
+  ok(await p.evaluate(() => !!document.querySelector('[data-gi="tsb"]') && !!document.querySelector('[data-gi="bsb"]') && !!document.querySelector('[data-gi="vertWidth"]') && !document.querySelector('[data-gi="lsb"]')), 'Inspector zeigt TSB / Height / BSB');
+  const vt = await p.evaluate(() => { const i = document.querySelector('[data-gi="tsb"]'); i.value = '50'; i.dispatchEvent(new Event('change', { bubbles: true })); const a = window.__ff.app; const L = a.font.layer('A', a.master); const b = a.font.bounds('A', a.master); return [L.vertOrigin, Math.round(a.font.project.ascender - L.vertOrigin - b.yMax)]; });
+  ok(vt[1] === 50, 'TSB 50 setzt den senkrechten Ursprung ' + vt);
+  await p.evaluate(() => document.querySelector('[data-gi-vert]').click()); await sleep(150);
+  ok(await p.evaluate(() => !!document.querySelector('[data-gi="lsb"]')), 'zweiter Klick zurück zu LSB / Width / RSB');
   // Glyph Info sortieren
   p.evaluate(() => { window.__ff.runCmd('glyphInfoWin'); }).catch(() => {}); await sleep(300);
   await p.evaluate(() => { const i = document.getElementById('gwQ'); i.value = 'alpha'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(200);
