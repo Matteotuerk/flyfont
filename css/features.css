@@ -388,3 +388,13 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .flHead span { position: relative; } .flRz { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; } .flRz:hover { background: rgba(47,111,223,.25); }
 /* FE18: Vorschau der Exporte steht im Fluss und verdeckt beim Rollen nichts */
 .instPrevWrap { position: static !important; padding-bottom: 4px; }
+/* PR11: Sample Strings – Gruppenliste mit + / − links, Texte der Gruppe rechts */
+.smpWrap { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: stretch; }
+.smpSide { display: flex; flex-direction: column; min-height: 0; }
+.smpList { flex: 1; min-height: 160px; border: 1px solid var(--line2); border-radius: 6px 6px 0 0; background: #fff; overflow: auto; }
+.smpG { display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; cursor: default; user-select: none; font-size: 12px; }
+.smpG.on { background: #dde8fa; color: #1f4fae; } .smpG .muted { font-size: 11px; }
+.smpG .smpRen { width: 100%; font: 12px var(--font); padding: 0 3px; border: 1px solid var(--acc); border-radius: 3px; }
+.smpBtns { display: flex; border: 1px solid var(--line2); border-top: 0; border-radius: 0 0 6px 6px; background: #f7f9fd; }
+.smpBtns .pbtn { min-width: 26px; padding: 0 6px; border: 0; border-right: 1px solid var(--line2); border-radius: 0; background: none; }
+.smpWrap textarea { width: 100%; box-sizing: border-box; min-height: 220px; }

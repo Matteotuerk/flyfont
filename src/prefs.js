@@ -119,10 +119,21 @@ function addonsPage() {
   const repos = (app.settings.pluginRepos || []).join('\n');
   return '<div class="fiSec"><h3>Addons</h3></div><label class="fi"><span>Python version</span><select id="pfPy"><option selected>Python 3 (Pyodide, built in)</option></select></label><div class="hint" id="pfPyV">Scripts and plug-ins run in a built-in Python 3; it loads the first time a script runs.</div>' +
     ck('scriptConsole', 'Use system console for script output', 'Script output goes to the developer console (F12) instead of the Macro Panel') +
+    '<label class="chk" title="Window › Plugin Manager lists the script packages of the public package directory under “Not Installed”"><input type="checkbox" data-set="pmDirectory"' + (app.settings.pmDirectory !== false ? ' checked' : '') + '> Show packages from the central directory</label>' +
     '<div class="fiSec"><h3>Alternate Plugin Repositories</h3></div><textarea id="pfRepos" rows="4" spellcheck="false" placeholder="https://…/packages.json (one address per line)">' + esc2(repos) + '</textarea><div class="hint">Window › Plugin Manager lists the plug-ins and scripts of these repositories under “Not Installed”. A repository is a JSON list or a Glyphs packages.plist.</div>';
 }
+/* PR11 (hb Sample Strings): Gruppenliste links mit + / −, Textfeld rechts mit den Texten der gewählten Gruppe.
+   Gespeichert bleibt die flache Liste (Gruppenkopf = Zeile „# Name“), die Select Sample Text und die angeheftete Liste lesen. */
+let smpG = 0;
+function smpGroups() { const G = [{ name: 'Default', lines: [] }]; for (const t of allSamples()) { const m = /^#\s+(.*)$/.exec(t); if (m) G.push({ name: m[1].trim() || 'Group', lines: [] }); else G[G.length - 1].lines.push(t); } if (G.length > 1 && !G[0].lines.length) G.shift(); return G; }
+function smpSave(G) { const out = []; G.forEach((g, i) => { if (i || g.name !== 'Default') out.push('# ' + g.name); out.push(...g.lines); }); app.settings.sampleStrings = out.length ? out : ['# Default']; saveSettings(); }
 function samplesPage() {
-  return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="hint">One text per line. A line starting with “# ” starts a group. /name inserts a glyph by name (also without Unicode), \\n a new line, /Placeholder a placeholder. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them (give them a shortcut under Shortcuts).</div><textarea id="pfSamples" rows="14" spellcheck="false">' + esc(samples().join('\n')) + '</textarea><div class="pfLine"><button class="pbtn" id="pfSamplesReset">Restore defaults</button><span class="spacer"></span><span class="muted">' + samples().length + ' texts</span></div>';
+  const G = smpGroups(); smpG = Math.max(0, Math.min(G.length - 1, smpG));
+  return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="smpWrap"><div class="smpSide"><div class="smpList" id="pfSmpList">' + G.map((g, i) => '<div class="smpG' + (i === smpG ? ' on' : '') + '" data-smpg="' + i + '" title="Double-click to rename">' + esc(g.name) + '<span class="muted">' + g.lines.length + '</span></div>').join('') + '</div>' +
+    '<div class="smpBtns"><button class="pbtn" id="pfSmpAdd" title="Add a group">+</button><button class="pbtn" id="pfSmpDel" title="Delete the selected group"' + (G.length < 2 ? ' disabled' : '') + '>−</button></div></div>' +
+    '<textarea id="pfSamples" rows="14" spellcheck="false">' + esc(G[smpG].lines.join('\n')) + '</textarea></div>' +
+    '<div class="hint">One sample string per line. /name inserts a glyph by name (also without Unicode; several names in a row need no space), \\n a new line, /Placeholder a placeholder. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them.</div>' +
+    '<div class="pfLine"><button class="pbtn" id="pfSamplesReset" title="Reset all sample strings to the default values and delete all custom groups">Default</button><span class="spacer"></span></div>';
 }
 function glyphDataPage() {
   const n = (app.settings.customGlyphData || []).length;
@@ -136,6 +147,7 @@ export function openPrefs(p) {
     if (root.hidden) return;
     e.stopPropagation();
     if (rec) { e.preventDefault(); if (e.key === 'Escape') { rec = null; render(); return; } const k = comboOf(e); if (!k) return; const id = rec; rec = null; setShortcut(id, k); const cf = conflicts(k, id); if (cf.length) toast(k + ' is also used by “' + lbl(cf[0]) + '”.', 'warn', 4000); render(); return; }
+    if (e.target && e.target.classList && e.target.classList.contains('smpRen')) { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.target.dispatchEvent(new CustomEvent('smpdone', { detail: e.key === 'Enter' })); } return; }
     if (e.key === 'Escape') close();
   };
   window.addEventListener('keydown', onKey, true);
@@ -159,14 +171,17 @@ function render() {
     if (t.id === 'pfResetAll') { app.settings.shortcuts = {}; saveSettings(); applyShortcuts(); render(); return; }
     if (D.acc) { app.settings.accent = D.acc; saveSettings(); applyAppearance(); render(); return; }
     if (t.id === 'pfScaleReset') { app.settings.uiScale = 100; saveSettings(); applyAppearance(); render(); return; }
-    if (t.id === 'pfSamplesReset') { delete app.settings.sampleStrings; saveSettings(); render(); return; }
+    if (t.id === 'pfSamplesReset') { delete app.settings.sampleStrings; smpG = 0; saveSettings(); render(); return; }
+    { const g = t.closest && t.closest('[data-smpg]'); if (g && !t.closest('input')) { if (+g.dataset.smpg !== smpG) { smpG = +g.dataset.smpg; render(); } return; } }
+    if (t.id === 'pfSmpAdd') { const G = smpGroups(); let n = G.length + 1; while (G.some((g) => g.name === 'Group ' + n)) n++; G.push({ name: 'Group ' + n, lines: [] }); smpSave(G); smpG = G.length - 1; render(); const ta = root.querySelector('#pfSamples'); if (ta) ta.focus(); return; }
+    if (t.id === 'pfSmpDel') { const G = smpGroups(); if (G.length < 2) return; G.splice(smpG, 1); smpSave(G); smpG = Math.max(0, smpG - 1); render(); return; }
     if (t.id === 'pfGD') { close(); customGlyphDataDlg(); }
     if (t.id === 'pfCheckNow') { import('./winapp.js').then((W) => W.checkUpdates(false)); return; }
     if (t.id === 'pfShareReset') { if (window.__ffShare) window.__ffShare.reset().then(render); return; }
   };
   root.oninput = (e) => { const t = e.target;
     if (t.id === 'pfQ') { q = t.value; const pos = t.selectionStart; render(); const f = root.querySelector('#pfQ'); f.focus(); f.setSelectionRange(pos, pos); return; }
-    if (t.id === 'pfSamples') { app.settings.sampleStrings = t.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); return; }
+    if (t.id === 'pfSamples') { const G = smpGroups(); G[smpG].lines = t.value.split('\n').map((x) => x.trim()).filter((x) => x && !/^#\s/.test(x)); smpSave(G); const c = root.querySelector('[data-smpg="' + smpG + '"] .muted'); if (c) c.textContent = G[smpG].lines.length; return; }
     if (t.id === 'pfScale') { app.settings.uiScale = +t.value; root.querySelector('#pfScaleV').textContent = t.value + ' %'; saveSettings(); }
     if (t.id === 'pfTW') { app.settings.textWidth = Math.max(0, +t.value || 0); saveSettings(); changed('text'); }
     if (t.dataset && t.dataset.dc) { app.settings.drawColors = Object.assign({}, app.settings.drawColors, { [t.dataset.dc]: t.value }); saveSettings(); changed('view'); }
@@ -180,4 +195,7 @@ function render() {
     if (t.id === 'pfRepos') { app.settings.pluginRepos = t.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); }
   };
   root.onchange = (e) => { if (e.target.id === 'pfScale') applyAppearance(); };
+  root.ondblclick = (e) => { const g = e.target.closest('[data-smpg]'); if (!g || g.querySelector('input')) return; const i = +g.dataset.smpg; const G = smpGroups(); g.innerHTML = '<input class="smpRen" value="' + esc(G[i].name) + '" spellcheck="false">'; const inp = g.querySelector('input'); inp.focus(); inp.select();
+    const done = (ok) => { if (done.d) return; done.d = 1; const v = inp.value.trim().replace(/\s+/g, ' '); if (ok && v && v !== G[i].name) { G[i].name = v; smpSave(G); } render(); };
+    inp.addEventListener('smpdone', (ev) => done(ev.detail)); inp.addEventListener('blur', () => done(true)); };
 }
