@@ -798,6 +798,7 @@ function arrowKey(e) {
   if (e.ctrlKey && e.altKey && app.tool === 'text' && e.getModifierState && e.getModifierState('AltGraph')) { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c), b = nameAt(t, c + 1); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; } /* Handbuch ⌥⌘ = rechtes Paar (aktuelle + rechte Glyphe), → erhöht. Windows: AltGr (rechts auf der Tastatur) = rechtes Paar, Strg+Alt (links) = linkes Paar – wie Glyphs' Merkhilfe „links/rechts auf der Tastatur“ */
   if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, -dir * step); return true; } /* Handbuch: ← erhöht, → verringert (linke Seite) */
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
+  if (!(e.ctrlKey && e.altKey) && !L.paths.length && L.components.length && isAutoAligned(L, L.components[0])) { toast('Automatically aligned: the spacing comes from the base glyph. Type =+10 or =-10 into LSB/RSB, or turn off automatic alignment.', 'info', 3500); return true; } /* HS3-139 Handbuch: automatisch Ausgerichtetes nicht frei verschieben */
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
   if (!bb) { if (e.ctrlKey) { editLayer('Width', (L2) => { L2.width = Math.max(0, L2.width + dir * step); }); return true; } return false; }
   if (e.altKey) { editLayer('Left Sidebearing', () => applyMetricValue(app.font, name, app.master, 'lsb', bb.xMin - dir * step)); return true; }
@@ -1595,6 +1596,7 @@ function onKey(e) {
     if (textKey(e)) { e.preventDefault(); return; }
   }
   if (isEdit() && e.key === 'Escape' && app.tool !== 'text' && !app.sel.size && !(app.tool === 'draw' && penBusy()) && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); const t = curTab(); if (t.active != null) { t.cursor = t.active; t.selA = null; } setTool('text'); return; } /* Handbuch: Escape wechselt zwischen Bearbeiten und Text (Schreibmarke vor der aktuellen Glyphe) */
+  if (isEdit() && (e.key === 'Control' || e.key === 'Alt') && spaceState()) { e.preventDefault(); setSpace(true, e.ctrlKey ? (e.altKey ? 'out' : 'in') : null); return; } /* HS3-058: erst Leertaste, dann Strg = Zoom (beide Reihenfolgen) */
   if (isEdit() && e.key === ' ' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) setSpace(true, e.altKey ? 'out' : 'in'); return; } /* Strg+Leertaste = Zoom, mit Alt verkleinern (wie Glyphs) */
   if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
@@ -1611,7 +1613,7 @@ function onKey(e) {
 /* eigenes Symbol: zwei Stämme mit Doppelpfeil (an), durchgestrichen (aus), mit Schloss (gesperrt) */
 function kernModeIcon(km) { const st = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
   return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 4 V16 M17 4 V16" ' + st + '/><path d="M6 10 H14 M8 8 L6 10 L8 12 M12 8 L14 10 L12 12" ' + st + '/>' + (km === false ? '<path d="M4 17 L16 3" ' + st + '/>' : km === 'locked' ? '<rect x="11.5" y="12.5" width="6.5" height="5" rx="1" fill="currentColor"/><path d="M12.8 12.5 V11 a2 2 0 0 1 4 0 V12.5" ' + st + '/>' : '') + '</svg>'; }
-function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
+function onKeyUp(e) { if (e.key === ' ') setSpace(false); else if ((e.key === 'Control' || e.key === 'Alt') && spaceState()) setSpace(true, e.ctrlKey ? (e.altKey ? 'out' : 'in') : null); }
 function tabNode(d) {
   { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && (cur[0][0] === 'a' || cur[0][0] === 'g')) { /* wie Glyphs: Tab/Umschalt+Tab läuft durch Anker bzw. Hilfslinien */
     if (cur[0][0] === 'a') { const ks = (L0.anchors || []).map((a, i) => 'a:' + i); const i = ks.indexOf(cur[0]); if (ks.length) { app.sel = new Set([ks[(i + d + ks.length) % ks.length]]); changed('sel'); } return; }
