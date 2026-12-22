@@ -39,6 +39,25 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await sleep(150);
   ok(await p.evaluate((n) => document.querySelectorAll('#sheet .fiSideList button.on, #sheet .fiSideList button.multi, #sheet .fiSideList button.sel2').length >= Math.min(n, 2), nm), 'Strg+A wählt alle Master');
   await p.keyboard.press('Escape'); await sleep(150);
+  // FT05/FT18/FT10/FT09: Code je Eintrag, Liste folgt dem Tippen, Update legt automatische Features an
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = '@Uppercase = [A];\n\nfeature liga {\n  sub f i by f_i;\n} liga;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => document.querySelector('#sheet [data-page="features"]').click()); await sleep(200);
+  await p.evaluate(() => [...document.querySelectorAll('[data-fea-line]')].find((x) => /liga/.test(x.textContent)).click()); await sleep(150);
+  const fv = await p.evaluate(() => { const ta = document.getElementById('feaCode'); const v0 = ta.value; ta.focus(); ta.setSelectionRange(v0.indexOf('}'), v0.indexOf('}')); ta.setRangeText('  sub f l by f_l;\n'); ta.dispatchEvent(new Event('input', { bubbles: true })); return [v0.includes('@Uppercase'), document.getElementById('feaNums').textContent.split('\n')[0]]; });
+  ok(!fv[0] && fv[1] === '3', 'Editor zeigt nur liga, Zeilennummern wie im ganzen Code ' + JSON.stringify(fv));
+  ok(await p.evaluate(() => window.__ff.app.font.project.features === '@Uppercase = [A];\n\nfeature liga {\n  sub f i by f_i;\n  sub f l by f_l;\n} liga;\n'), 'Änderung landet an der richtigen Stelle im ganzen Code');
+  await p.evaluate(() => { const ta = document.getElementById('feaCode'); ta.setSelectionRange(ta.value.length, ta.value.length); ta.setRangeText('\n\nfeature dlig {\n  sub c t by c_t;\n} dlig;\n'); ta.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(600);
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-fea-line] b')].some((b) => b.textContent.trim() === 'dlig')), 'getipptes Feature erscheint gleich in der Liste');
+  const pos = await p.evaluate(() => { const u = document.getElementById('feaUpdate').getBoundingClientRect(), c = document.getElementById('feaCheck').getBoundingClientRect(), m = document.querySelector('#sheet .fiMain').getBoundingClientRect(); return [u.left - m.left, c.left - m.left, m.width]; });
+  ok(pos[0] < pos[2] / 3 && pos[1] < pos[2] / 3, 'Update und Compile unten links ' + JSON.stringify(pos));
+  await p.evaluate(() => { window.__ffAddGlyphsText && window.__ff.addGlyphsFrom('a.sc b.sc'); }); await sleep(200);
+  await p.evaluate(() => document.getElementById('feaUpdate').click()); await sleep(300);
+  ok(await p.evaluate(() => /feature smcp \{\s*# Automatic Code\s*\} smcp;/.test(window.__ff.app.font.project.features) && [...document.querySelectorAll('[data-fea-line] b')].some((b) => /^smcp/.test(b.textContent.trim()))), 'Update legt automatische Features als Einträge an (smcp)');
+  await p.evaluate(() => [...document.querySelectorAll('[data-fea-line]')].find((x) => /smcp/.test(x.textContent)).click()); await sleep(150);
+  ok(await p.evaluate(() => { const h = document.getElementById('feaHead'); return !h.hidden && !!h.querySelector('[data-fea-auto="smcp"]:checked') && !!h.querySelector('a.pbtn'); }), 'über dem Editor: Generate Feature Automatically + Spec');
+  { const r = await p.evaluate(() => { const b = document.querySelector('[data-cls-refresh="Uppercase"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await p.mouse.click(r[0], r[1]); await sleep(150); }
+  ok(await p.evaluate(() => /@Uppercase = \[ A [^\]]*\]/.test(window.__ff.app.font.project.features) && /@Uppercase = \[[^\]]*\bA\b[^\]]*\]/.test(window.__ff.app.font.project.features) && (window.__ff.app.font.project.features.match(/@Uppercase = \[([^\]]*)\]/)[1].trim().split(/\s+/).length > 1)), '⟳ an der automatischen Klasse füllt sie neu');
+  await p.keyboard.press('Escape'); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

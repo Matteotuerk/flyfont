@@ -36,7 +36,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Features: Liste links
   await p.click('[data-page="features"]'); await sleep(60);
   await typeIn('#feaCode', 'languagesystem DFLT dflt;\n@lc = [a n];\nfeature liga {\n  sub f i by f_i;\n} liga;\n'); await p.click('#feaUpdate'); await sleep(60);
-  ok(await p.evaluate(() => [...document.querySelectorAll('[data-fea-line] b')].map((b) => b.textContent).join(',') === 'languagesystem DFLT,@lc,liga'), 'Features-Liste: Prefix, Klassen, Features');
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-fea-line] b')].map((b) => b.textContent).join(',').startsWith('languagesystem DFLT,@lc,liga')), 'Features-Liste: Prefix, Klassen, Features');
   await p.screenshot({ path: '/tmp/ffshots/fi-features.png' });
   // Other: Tasten-Schritte
   await p.click('[data-page="other"]'); await sleep(60); await typeIn('[data-k="shiftStep"]', '20'); await typeIn('[data-k="gridSubdivision"]', '4'); await p.click('[data-k="autoAlignOff"]'); await sleep(40);

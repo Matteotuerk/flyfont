@@ -27,8 +27,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('[data-fea-auto="liga"]'); await sleep(120); code = await p.evaluate(() => window.__ff.app.font.project.features);
   ok(/sub f i by f_i;/.test(code), 'Schalter aus: Code wieder sichtbar und bearbeitbar');
   // Stylistic Set Name
+  await p.click('[data-fea-sel="ss01"]'); await sleep(120);
   await p.evaluate(() => { const el = document.querySelector('[data-ssname="ss01"]'); el.value = 'Single-storey a'; el.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(40);
   ok(await p.evaluate(() => window.__ff.app.font.project.ssNames.ss01 === 'Single-storey a'), 'Name für ss01');
+  await p.click('[data-sslang-add]'); await sleep(120);
+  await p.evaluate(() => { const el = document.querySelector('[data-sslang-v="0"]'); el.value = 'Einstöckiges a'; el.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(40);
+  ok(await p.evaluate(() => { const L = window.__ff.app.font.project.ssNameLangs.ss01; return L.length === 1 && L[0].language === 'DEU' && L[0].value === 'Einstöckiges a' && /language = DEU;\s*value = "Einstöckiges a"/.test(window.__ff.glyphsText()); }), 'Name in weiterer Sprache (+), in der Datei als Label');
+  await p.click('[data-fea-back]'); await sleep(100);
   // Tokens
   await p.click('[data-fea-pick="tokens"]'); await sleep(80); ok(await p.evaluate(() => document.querySelectorAll('[data-fea-token]').length >= 6), 'Token-Liste');
   await p.evaluate(() => { const ta = document.querySelector('#feaCode'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); });

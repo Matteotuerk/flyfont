@@ -1,5 +1,6 @@
 // Ductus – Schriftinfo › Features: Liste (Präfix, Klassen, eigene und automatische Features), „Generate automatically“ je Feature,
 // Update-Knopf, benannte Stylistic Sets, Tokens einfügen, Hilfe für Kontext-Kerning
+import { LANGS as PROP_LANGS } from '../engine/propnames.js';
 import { app } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
 
@@ -32,13 +33,13 @@ const autoBody = (a, t) => (a.rules && a.rules[t] ? a.rules[t].join('\n') : '');
 const indent = (s) => s.split('\n').map((l) => (l ? '    ' + l : l)).join('\n');
 
 export function featuresPage(p, chk) {
-  const code = p.features || ''; const lines = code.split('\n');
+  const code = p.features || ''; const lines = code.split('\n'); syncView(code);
   const idx = []; lines.forEach((l, i) => { let m;
     if ((m = /^\s*(@[\w.\-]+)\s*=/.exec(l))) idx.push({ kind: 'Classes', name: m[1], line: i + 1 });
     if ((m = /^#\s*Prefix:\s*(.+?)\s*$/.exec(l))) { idx.push({ kind: 'Prefix', name: m[1], line: i + 1 }); return; }
     else if ((m = /^\s*(languagesystem|lookup|markClass|table)\b\s*([^\s;{]*)/.exec(l)) && !/^\s*lookup\s+\w+\s*;/.test(l) && !/^\s*(\s{2,}|\t)/.test(l)) idx.push({ kind: 'Prefix', name: m[1] + (m[2] ? ' ' + m[2] : ''), line: i + 1 }); });
   const uf = userFeatures(code); const a = p.autoFeatures !== false ? autoInfo(p) : { tags: [], rules: {} };
-  const userTags = new Set(uf.map((f) => f.tag)); const autoOnly = (a.tags || []).filter((t) => !userTags.has(t));
+  const userTags = new Set(uf.map((f) => f.tag)); const autoOnly = (a.tags || []).filter((t) => !userTags.has(t)); const genShow = (t) => autoOnly.includes(t) || uf.some((f) => f.tag === t && isAutoBody(f.body) && (a.tags || []).includes(t));
   const PLUS = { Prefix: 'data-fea-prefix-new', Classes: 'data-fea-pick="addCls"', Features: 'data-fea-pick="addFea"' };
   const grp = (k, items) => '<div class="fiGrpT">' + k + (PLUS[k] ? '<button class="feaGPlus" ' + PLUS[k] + ' title="Add ' + (k === 'Classes' ? 'a class' : k === 'Features' ? 'a feature' : 'a prefix') + '">+</button>' : '') + '</div>' + (items || '<div class="fiGrpE">none</div>');
   /* Fehler je Eintrag (nach Compile): rotes Zeichen, Klick springt zur Fehlerzeile */
@@ -46,21 +47,20 @@ export function featuresPage(p, chk) {
   const mk = (line) => { const e = errIn(line); return e ? '<i class="feaErrMk" data-fea-errline="' + e + '" title="' + esc(fea.errs.get(e)) + '">!</i>' : ''; };
   const onL = (line) => (fea.multi.has(line) ? ' class="on"' : '');
   const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
-    return '<button data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
-      (can ? '<label class="feaTog" title="Generate automatically: Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
+    return '<button data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em>' + (on ? '<i class="feaRef" data-fea-refresh="' + f.tag + '" title="Update this feature from the glyph names">⟳</i>' : '') + '</button>'; }).join('');
   const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em><i class="feaRef" data-fea-refresh="' + t + '" title="Update this feature from the glyph names">⟳</i></button>').join('');
   /* automatischer Präfix „Languagesystems“ wie in Glyphs: solange der eigene Code keine languagesystem-Zeilen hat */
   const lsAuto = p.autoFeatures !== false && !/^\s*languagesystem\b/m.test(code) ? autoLangsys(a) : null;
   const lsItem = lsAuto ? '<button data-fea-sel="__ls" class="feaGen' + (fea.sel === '__ls' ? ' on' : '') + '" title="Generated automatically from the scripts of your glyphs"><b>Languagesystems <i class="feaA">auto</i></b><em>' + lsAuto.length + ' line(s)</em></button>' : '';
   const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
-    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em>' + (AUTO_CLASSES.some(([k]) => '@' + k === x.name) ? '<i class="feaRef" data-cls-refresh="' + esc(x.name.slice(1)) + '" title="Update this class from the glyph names">⟳</i>' : '') + '</button>').join('')) +
     grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
     '<div class="fiSideBar"><button class="pbtn feaDel" data-fea-del title="Remove the selected entries (Ctrl-click to select several)"' + (fea.multi.size ? '' : ' disabled') + '>−</button><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
-  let main = '<div class="fiMain">' + chk('autoFeatures', p.autoFeatures !== false, 'Generate features automatically', 'liga, smcp, frac, locl, ss01 … are written from the glyph names on export') ;
+  let main = '<div class="fiMain">';
   if (fea.sel === '__ls' && lsAuto) {
     main += '<div class="feaGenBox"><div class="feaGenHead"><b>Languagesystems</b> <span class="muted">automatic prefix</span></div><pre class="feaGenCode">' + esc(lsAuto.join('\n')) + '</pre><div class="hint">Written on export from the scripts of your glyphs (e.g. locl for Turkish). Put your own languagesystem lines into the code to replace them.</div></div>';
   }
-  if (fea.sel && autoOnly.includes(fea.sel)) {
+  if (fea.sel && genShow(fea.sel)) {
     main += '<div class="feaGenBox"><div class="feaGenHead"><b>' + esc(fea.sel) + '</b> <span class="muted">' + esc(feaName(fea.sel)) + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="feaGenOn" checked> Generate automatically</label><button class="pbtn" data-fea-back>Back to code</button></div>' +
       '<pre class="feaGenCode">' + esc(autoBody(a, fea.sel)) + '</pre><div class="hint">This code is written from the glyph names every time you export. Turn off “Generate automatically” to copy it into your own code and change it.</div></div>';
   }
@@ -68,12 +68,15 @@ export function featuresPage(p, chk) {
   if (fea.pick === 'addCls') main += addClsBox();
   if (fea.pick === 'tokens') main += tokensBox();
   if (fea.pick === 'ckern') main += ckernBox();
+  main += '<div id="feaHead" class="feaHead" hidden></div>';
+  main += '<div class="feaWrap"' + ((fea.sel && genShow(fea.sel)) || (fea.sel === '__ls' && lsAuto) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(viewText(code)) + '</textarea></div>';
   main += '<div id="feaNoteBar" class="feaNoteBar" hidden></div>';
-  main += '<div class="feaWrap"' + ((fea.sel && autoOnly.includes(fea.sel)) || (fea.sel === '__ls' && lsAuto) ? ' hidden' : '') + '><pre class="feaNums" id="feaNums"></pre><textarea id="feaCode" data-k="features" spellcheck="false" wrap="off">' + esc(code) + '</textarea></div>';
-  // Benannte Stylistic Sets
-  const ss = [...new Set([...(a.tags || []), ...uf.map((f) => f.tag)].filter((t) => /^ss\d\d$/.test(t)))].sort();
-  if (ss.length) main += '<div class="feaSS"><div class="fiGrpT">Stylistic Set Names</div>' + ss.map((t) => '<label class="fi"><span>' + t + '</span><input data-ssname="' + t + '" value="' + esc((p.ssNames || {})[t] || '') + '" placeholder="e.g. Single-storey a" spellcheck="false"></label>').join('') + '<div class="hint">Apps show these names in their OpenType menus (name table, featureNames).</div></div>';
-  main += '<div class="fiActs"><span id="feaOut" class="muted"></span><button class="btn" id="feaUpdate" title="Read the glyph names again and refresh the automatic features and the list">Update</button><button class="btn primary" id="feaCheck">Compile</button></div><ul id="feaErr" class="feaErr"></ul></div>';
+  // Benannte Stylistic Sets: Zeilen mit Sprache, +/− (Handbuch), sichtbar für das gewählte ssXX
+  const ssTag = [viewTag(code), fea.sel].find((t) => t && /^ss\d\d$/.test(t));
+  if (ssTag) { const L = ((p.ssNameLangs || {})[ssTag] || []);
+    const row = (lang, val, i) => '<div class="feaSSRow">' + (i < 0 ? '<select disabled><option>Default</option></select><input data-ssname="' + ssTag + '" value="' + esc(val) + '" placeholder="e.g. Single-storey a" spellcheck="false">' : '<select data-sslang-l="' + i + '">' + PROP_LANGS.map(([c, n]) => '<option value="' + c + '"' + (c === lang ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select><input data-sslang-v="' + i + '" value="' + esc(val) + '" spellcheck="false"><button class="pbtn" data-sslang-del="' + i + '" title="Remove this name">−</button>') + '</div>';
+    main = main.replace('<div class="feaWrap"', '<div class="feaSS" data-ss-tag="' + ssTag + '"><div class="fiGrpT">Name of ' + ssTag + '<button class="feaGPlus" data-sslang-add title="Add a name in another language">+</button></div>' + row('dflt', (p.ssNames || {})[ssTag] || '', -1) + L.map((x, i) => row(x.language, x.value, i)).join('') + '<div class="hint">Apps show this name in their OpenType menus (name table, featureNames).</div></div><div class="feaWrap"'); }
+  main += '<div class="fiActs feaActs"><button class="btn" id="feaUpdate" title="Read the glyph names again: adds the automatic features to the list and refreshes them">Update</button><button class="btn primary" id="feaCheck">Compile</button><span id="feaOut" class="muted"></span><span class="spacer"></span>' + chk('autoFeatures', p.autoFeatures !== false, 'Automatic features', 'liga, smcp, frac, locl, ss01 … are written from the glyph names') + '</div><ul id="feaErr" class="feaErr"></ul></div>';
   return '<div class="fiSplit">' + side + main + '</div>';
 }
 
@@ -119,26 +122,40 @@ export function entryRange(code, line) {
   if (/^#\s*Prefix:/.test(first)) { const r = /\n(#\s*Prefix:|[ \t]*feature\s+\w{4}\s*\{)/.exec(rest); return [a, a + (r ? r.index : rest.length)]; }
   return [a, a + first.length];
 }
+/* Handbuch: der Editor zeigt den Code des gewählten Eintrags (Präfix, Klasse, Feature); ohne Wahl den ganzen Code */
+export const feaView = { key: null, a: 0, z: -1 };
+const firstLine = (code, line) => (code.split('\n')[line - 1] || '').trim();
+export function setView(code, line) { if (line == null) { feaView.key = null; feaView.z = -1; return; } const r = entryRange(code, line); feaView.key = firstLine(code, line); feaView.a = r[0]; feaView.z = r[1]; }
+export function syncView(code) { if (!feaView.key) { feaView.z = -1; return; } const i = code.split('\n').findIndex((l) => l.trim() === feaView.key); if (i < 0) { feaView.key = null; feaView.z = -1; return; } const r = entryRange(code, i + 1); feaView.a = r[0]; feaView.z = r[1]; }
+export const viewText = (code) => (feaView.z < 0 ? code : code.slice(feaView.a, feaView.z));
+export const viewLine0 = (code) => (feaView.z < 0 ? 0 : lineOf(code, feaView.a) - 1);
+export function viewSet(p, txt) { const code = p.features || ''; if (feaView.z < 0) { p.features = txt; return; } p.features = code.slice(0, feaView.a) + txt + code.slice(feaView.z); feaView.z = feaView.a + txt.length; const f = txt.split('\n')[0].trim(); if (f) feaView.key = f; }
+export function viewFeature(p, tag) { const f = userFeatures(p.features || '').find((x) => x.tag === tag); if (f) setView(p.features, f.line); }
+export const viewTag = (code) => { if (feaView.z < 0) return null; const m = /^\s*feature\s+(\w{4})\b/.exec(viewText(code)); return m ? m[1] : null; };
 let lastMods = { ctrl: false, shift: false }, lastDown = null;
 if (typeof document !== 'undefined') document.addEventListener('mousedown', (e) => { lastMods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }; lastDown = e.target; }, true);
 export function featuresClick(t, p) {
-  const sub = lastDown && lastDown.closest && lastDown.closest('[data-fea-errline], [data-fea-refresh]'); const D = sub && t.contains(sub) ? sub.dataset : t.dataset || {};
+  const sub = lastDown && lastDown.closest && lastDown.closest('[data-fea-errline], [data-fea-refresh], [data-cls-refresh]'); const D = sub && t.contains(sub) ? sub.dataset : t.dataset || {};
   if (D.feaErrline != null) { window.__ffFeaGoto && window.__ffFeaGoto(+D.feaErrline); return 'keep'; }
   if (D.feaRefresh != null) { fea.sel = D.feaRefresh; return true; }
+  if (D.clsRefresh != null) { const k = D.clsRefresh; const re = new RegExp('(@' + k.replace(/[.\-]/g, '\\$&') + '\\s*=\\s*\\[)[^\\]]*(\\])'); p.features = (p.features || '').replace(re, (m0, a, b) => a + ' ' + autoClass(k).join(' ') + ' ' + b); return true; }
   if (D.feaPrefixNew != null) { const code = p.features || ''; let n = 1, nm = 'Prefix'; while (new RegExp('^#\\s*Prefix:\\s*' + nm + '\\s*$', 'm').test(code)) nm = 'Prefix ' + ++n; const ins = '# Prefix: ' + nm + '\n\n'; const fp = /^(?!#\s*Prefix:)[ \t]*(feature\s+\w{4}\s*\{|@[\w.\-]+\s*=)/m.exec(code); const at = /^#\s*Prefix:/m.test(code) && fp ? fp.index : 0; p.features = code.slice(0, at) + ins + code.slice(at); fea.multi = new Set([lineOf(p.features, at)]); return true; }
   if (D.feaDel != null) { let code = p.features || ''; const rs = [...fea.multi].map((l) => entryRange(code, l)).filter(Boolean).sort((x, y) => y[0] - x[0]); for (const [a, z] of rs) { let z2 = z; while (code[z2] === '\n') z2++; code = code.slice(0, a) + code.slice(z2); } p.features = code.replace(/^\n+/, ''); fea.multi.clear(); return true; }
   if (D.feaLine != null) { const l = +D.feaLine; if (lastMods.ctrl) { if (fea.multi.has(l)) fea.multi.delete(l); else fea.multi.add(l); t.classList.toggle('on', fea.multi.has(l)); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = !fea.multi.size; return 'keep'; }
     fea.multi = new Set([l]); document.querySelectorAll('[data-fea-line].on').forEach((x) => x.classList.remove('on')); t.classList.add('on'); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = false; return false; }
   if (D.feaSel != null) { fea.sel = D.feaSel; return true; }
+  if (D.sslangAdd != null) { const tag = t.closest('[data-ss-tag]').dataset.ssTag; p.ssNameLangs = p.ssNameLangs || {}; const L = (p.ssNameLangs[tag] = p.ssNameLangs[tag] || []); const used = new Set(L.map((x) => x.language)); const nx = PROP_LANGS.find(([c]) => c !== 'ENG' && !used.has(c)); L.push({ language: nx ? nx[0] : 'DEU', value: '' }); return true; }
+  if (D.sslangDel != null) { const tag = t.closest('[data-ss-tag]').dataset.ssTag; const L = (p.ssNameLangs || {})[tag] || []; L.splice(+D.sslangDel, 1); if (!L.length) { delete p.ssNameLangs[tag]; if (!Object.keys(p.ssNameLangs).length) delete p.ssNameLangs; } return true; }
   if (D.feaBack != null) { fea.sel = null; return true; }
   if (D.feaPick != null) { fea.pick = fea.pick === D.feaPick ? null : D.feaPick; return true; }
   if (D.feaPickClose != null) { fea.pick = null; return true; }
-  if (D.feaNew != null) { const tag = D.feaNew; const a = autoInfo(p); const can = (a.tags || []).includes(tag); p.features = ((p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + (can ? '    # Automatic Code\n' : tag === 'cpsp' ? cpspCode(p) : '    \n') + '} ' + tag + ';\n').replace(/^\n+/, ''); fea.pick = null; return true; }
+  if (D.feaNew != null) { const tag = D.feaNew; const a = autoInfo(p); const can = (a.tags || []).includes(tag); p.features = ((p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + (can ? '    # Automatic Code\n' : tag === 'cpsp' ? cpspCode(p) : '    \n') + '} ' + tag + ';\n').replace(/^\n+/, ''); viewFeature(p, tag); fea.pick = null; return true; }
   if (D.clsNew != null) { const k = D.clsNew; const nm = k === '' ? 'NewClass' : k; const body = k === '' ? ' ' : ' ' + autoClass(k).join(' ') + ' '; let name = nm, i = 2; while (new RegExp('@' + name + '\\s*=').test(p.features || '')) name = nm + i++;
     p.features = ('@' + name + ' = [' + body + '];\n' + (p.features || '')); fea.pick = null; return true; }
-  if (D.feaToken != null) { const tok = TOKENS[+D.feaToken][0]; const ta = document.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setRangeText(tok, ta.selectionStart, ta.selectionEnd, 'end'); p.features = ta.value; } return 'keep'; }
+  if (D.feaToken != null) { const tok = TOKENS[+D.feaToken][0]; const ta = document.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setRangeText(tok, ta.selectionStart, ta.selectionEnd, 'end'); viewSet(p, ta.value); } return 'keep'; }
   if (D.ckInsert != null) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); if (r.err) { document.getElementById('ckMsg').textContent = r.err; document.getElementById('ckMsg').style.color = 'var(--err)'; return 'keep'; } p.features = insertCkern(p.features || '', r.line); fea.pick = null; return true; }
-  if (t.id === 'feaGenOn' && !t.checked) { const tag = fea.sel; const a = autoInfo(p); p.features = (p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + indent(autoBody(a, tag)) + '\n} ' + tag + ';\n'; p.features = p.features.replace(/^\n+/, ''); fea.sel = null; return true; }
+  if (t.id === 'feaGenOn' && !t.checked && userFeatures(p.features || '').some((x) => x.tag === fea.sel)) { const tag = fea.sel; const f = userFeatures(p.features).find((x) => x.tag === tag); p.features = p.features.slice(0, f.start) + p.features.slice(f.start, f.end).replace(/\{[\s\S]*\}/, '{\n' + indent(autoBody(autoInfo(p), tag)) + '\n}') + p.features.slice(f.end); viewFeature(p, tag); fea.sel = null; return true; }
+  if (t.id === 'feaGenOn' && !t.checked) { const tag = fea.sel; const a = autoInfo(p); p.features = (p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + indent(autoBody(a, tag)) + '\n} ' + tag + ';\n'; p.features = p.features.replace(/^\n+/, ''); viewFeature(p, tag); fea.sel = null; return true; }
   if (D.feaAuto != null) { const tag = D.feaAuto; const f = userFeatures(p.features || '').find((x) => x.tag === tag); if (!f) return true; const a = autoInfo(p);
     const nb = t.checked ? '\n    # Automatic Code\n' : '\n' + indent(autoBody(a, tag)) + '\n';
     p.features = p.features.slice(0, f.start) + p.features.slice(f.start, f.end).replace(/\{[\s\S]*\}/, '{' + nb + '}') + p.features.slice(f.end); return true; }
@@ -146,6 +163,7 @@ export function featuresClick(t, p) {
 }
 export function featuresInput(t, p) {
   if (t.dataset.feaNote != null) { setFeatureNote(p, t.dataset.feaNote, t.value); return 'keep'; }
+  if (t.dataset.sslangL != null || t.dataset.sslangV != null) { const tag = t.closest('[data-ss-tag]').dataset.ssTag; const i = +(t.dataset.sslangL ?? t.dataset.sslangV); const L = (((p.ssNameLangs = p.ssNameLangs || {})[tag]) = p.ssNameLangs[tag] || []); if (!L[i]) return 'keep'; if (t.dataset.sslangL != null) L[i].language = t.value; else L[i].value = t.value; return 'keep'; }
   if (t.dataset.ssname != null) { p.ssNames = p.ssNames || {}; if (t.value.trim()) p.ssNames[t.dataset.ssname] = t.value; else delete p.ssNames[t.dataset.ssname]; if (!Object.keys(p.ssNames).length) delete p.ssNames; return true; }
   if (/^ck(Before|Left|Right|After|Val)$/.test(t.id)) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); document.getElementById('ckPrev').textContent = r.line || ''; const m = document.getElementById('ckMsg'); m.textContent = r.err || ''; m.style.color = r.err ? 'var(--err)' : ''; return true; }
   return false;
@@ -189,11 +207,22 @@ export function specURL(tag) {
 /* Feature an einer Zeile des Codes (1-basiert) */
 export function featureAtLine(code, line) { const f = userFeatures(code).find((x) => { const a = code.slice(0, x.start).split('\n').length, b = code.slice(0, x.end).split('\n').length; return line >= a && line <= b; }); return f ? f.tag : null; }
 export function showNoteBar(p, tag) {
-  const bar = document.getElementById('feaNoteBar'); if (!bar) return; if (!tag) { bar.hidden = true; bar.dataset.tag = ''; return; }
+  const head = document.getElementById('feaHead'), bar = document.getElementById('feaNoteBar'); if (!bar) return;
+  if (!tag) { bar.hidden = true; bar.dataset.tag = ''; if (head) { head.hidden = true; head.dataset.tag = ''; } return; }
   if (bar.dataset.tag === tag && !bar.hidden) return; bar.dataset.tag = tag; bar.hidden = false; const u = specURL(tag);
-  bar.innerHTML = '<b>' + esc(tag) + '</b><span class="muted">' + esc(feaName(tag)) + '</span>' + (u ? '<a class="pbtn" href="' + u + '" target="_blank" rel="noopener" title="Open the OpenType specification for this feature">Spec</a>' : '') +
-    '<input data-fea-note="' + esc(tag) + '" placeholder="Note for ' + esc(tag) + ' (saved in the file, not exported)" value="' + esc((p.featureNotes || {})[tag] || '') + '" spellcheck="false">';
+  /* über dem Code: Name, „Generate Feature Automatically“, rechts Spec (Handbuch) */
+  if (head) { const code = p.features || ''; const f = userFeatures(code).find((x) => x.tag === tag); const can = !!f && (autoInfo(p).tags || []).includes(tag); const on = can && isAutoBody(f.body);
+    head.hidden = false; head.dataset.tag = tag; head.innerHTML = '<b>' + esc(tag) + '</b><span class="muted">' + esc(feaName(tag)) + '</span>' + (can ? '<label class="chk feaTog" title="Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + esc(tag) + '"' + (on ? ' checked' : '') + '> Generate Feature Automatically</label>' : '') + '<span class="spacer"></span>' + (u ? '<a class="pbtn" href="' + u + '" target="_blank" rel="noopener" title="Open the OpenType specification for this feature">Spec</a>' : ''); }
+  /* unter dem Code: Notiz, Höhe über die Trennlinie ziehbar */
+  const h = (app.settings && app.settings.feaNoteH) || 54;
+  bar.innerHTML = '<div class="feaNoteGrip" title="Drag to resize the note"></div><textarea data-fea-note="' + esc(tag) + '" placeholder="Note for ' + esc(tag) + ' (saved in the file, not exported)" spellcheck="false" style="height:' + h + 'px">' + esc((p.featureNotes || {})[tag] || '') + '</textarea>';
+  const g = bar.querySelector('.feaNoteGrip'); g.onmousedown = (e) => { e.preventDefault(); const ta = bar.querySelector('textarea'); const y0 = e.clientY, h0 = ta.offsetHeight;
+    const mv = (ev) => { ta.style.height = Math.max(24, Math.min(400, h0 - (ev.clientY - y0))) + 'px'; }; const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); if (app.settings) { app.settings.feaNoteH = ta.offsetHeight; try { window.__ff && window.__ff.saveSettings && window.__ff.saveSettings(); } catch (x) { /* */ } } };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); };
 }
+/* Seitenleiste folgt dem Tippen (neues Feature erscheint gleich) */
+let sideT = 0;
+export function refreshSide(root, p) { clearTimeout(sideT); sideT = setTimeout(() => { const old = root.querySelector('.fiSplit > .fiSide'); if (!old) return; const tmp = document.createElement('div'); tmp.innerHTML = featuresPage(p, () => ''); const nw = tmp.querySelector('.fiSide'); if (nw && nw.innerHTML !== old.innerHTML) { const st = old.querySelector('.fiSideList') && old.querySelector('.fiSideList').scrollTop; old.replaceWith(nw); const L = nw.querySelector('.fiSideList'); if (L && st) L.scrollTop = st; } }, 350); }
 export function setFeatureNote(p, tag, text) { p.featureNotes = p.featureNotes || {}; if (String(text).trim()) p.featureNotes[tag] = text; else delete p.featureNotes[tag]; if (!Object.keys(p.featureNotes).length) delete p.featureNotes; }
 
 /* Nach Compile: Fehlerzeichen in der Seitenleiste aktualisieren */

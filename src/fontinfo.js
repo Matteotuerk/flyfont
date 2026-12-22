@@ -10,7 +10,7 @@ import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
-import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix } from './featurespage.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix, feaView, setView, viewSet, viewText, viewLine0, viewTag, refreshSide } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null, cpSel = null;
@@ -498,7 +498,7 @@ function render() {
   const split = page === 'masters' || page === 'instances' || page === 'features';
   root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
   bind();
-  if (page === 'features') { syncNums(); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...(ta.value.matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
+  if (page === 'features') { syncNums(); if (feaView.z >= 0) showNoteBar(p, viewTag(p.features || '')); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...((P().features || '').matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
   if (cpPick === 'cp') cpListRender('');
   if (page === 'instances') drawInstPreview();
   if (page === 'masters' && multi2.m.size > 1) markMultiValues(p);
@@ -590,7 +590,7 @@ function bind() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const n = kind === 'm' ? p.masters.length : (p.instances || []).length; multi2[kind] = new Set([...Array(n).keys()]); render(); root.querySelector('.fiSideList button.on')?.focus(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const del = root.querySelector(kind === 'm' ? '[data-del-m]' : '[data-del-i]'); if (del) del.click(); } }); }
   if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
-  if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; showNoteBar(P(), featureAtLine(ta.value, ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
+  if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; const c0 = P().features || ''; showNoteBar(P(), viewTag(c0) || featureAtLine(c0, viewLine0(c0) + ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
   root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
     if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
@@ -624,9 +624,12 @@ function bind() {
     if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
     if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
     if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
-    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); showNoteBar(p, featureAtLine(p.features || '', +D.feaLine)); return; }
+    if (D.feaLine != null) { fea.sel = null; setView(p.features || '', +D.feaLine); render(); const ta = root.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; } return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
-    if (t.id === 'feaUpdate') { render(); return; }
+    if (t.id === 'feaUpdate') { /* Handbuch: Update legt die automatischen Features als Einträge an (Code „# Automatic Code“ wird beim Export erzeugt) */
+      if (p.autoFeatures !== false) { const { autoInfo: ai, userFeatures: uf } = await import('./featurespage.js'); const have = new Set(uf(p.features || '').map((f) => f.tag)); const add = (ai(p).tags || []).filter((tg) => !have.has(tg));
+        if (add.length) p.features = ((p.features || '').replace(/\s*$/, '') + '\n\n' + add.map((tg) => 'feature ' + tg + ' {\n    # Automatic Code\n} ' + tg + ';').join('\n\n') + '\n').replace(/^\n+/, ''); }
+      render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };
   /* Handbuch: Master-Eigenschaften für mehrere gewählte Master auf einmal ändern */
@@ -640,7 +643,8 @@ function bind() {
       if (k === 'fileFormat') { p.fileFormat = +v; render(); return; }
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
-      p[k] = v; if (t.id === 'feaCode') syncNums(); }
+      if (t.id === 'feaCode') { viewSet(p, v); syncNums(); refreshSide(root, p); return; }
+      p[k] = v; }
     if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
     if (t.dataset.cpon != null) { const x = cpOwner(p).customParams[+t.dataset.cpon]; if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
     if (t.dataset.numVal != null) { const m = p.masters[selM]; const n = p.numbers[+t.dataset.numVal]; m.numberValues = m.numberValues || {}; if (t.value === '') delete m.numberValues[n]; else m.numberValues[n] = +t.value || 0; return; }
@@ -665,10 +669,12 @@ function bind() {
       if (e.type === 'change' && (t.type === 'checkbox' || t.tagName === 'SELECT' || (f === 'weightClass' && t.tagName === 'INPUT'))) render(); }
   };
   root.onchange = (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox' || (e.target.dataset && e.target.dataset.f === 'weightClass')) root.oninput(e); };
-  const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); P().features = ta.value; } }); }
+  const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); viewSet(P(), ta.value); } }); }
 }
-function gotoLine(ln) { const ta = root.querySelector('#feaCode'); if (!ta) return; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 4) * lh); }
-function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__paint) ta.__paint(); const n = (ta.value.match(/\n/g) || []).length + 1; root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
+function gotoLine(ln) { const code = P().features || ''; let off = viewLine0(code); const n = viewText(code).split('\n').length;
+  if (feaView.z >= 0 && (ln <= off || ln > off + n)) { setView(code, null); render(); off = 0; } /* Zeile liegt außerhalb des gezeigten Eintrags: ganzen Code zeigen */
+  const ta = root.querySelector('#feaCode'); if (!ta) return; ln -= off; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); }
+function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__paint) ta.__paint(); const n = (ta.value.match(/\n/g) || []).length + 1; const o = viewLine0(P().features || ''); root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1 + o).join('\n'); }
 export function checkFea() {
   const p = P(); const errors = []; const warnings = [];
   const names = app.font.glyphs.map((g) => g.name);
@@ -679,13 +685,13 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) if (/gibt es nicht/.test(errors[i].msg) && /„[{}\[\];]“/.test(errors[i].msg)) errors.splice(i, 1);
   for (let i = errors.length - 1; i >= 0; i--) { const m = /Glyphe „(.+)“ gibt es nicht/.exec(errors[i].msg); if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
-  { const ta = root.querySelector('#feaCode'); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line)); }
+  { const ta = root.querySelector('#feaCode'); const o = viewLine0(p.features || ''); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line - o).filter((l) => l > 0)); }
   fea.errs = new Map(errors.filter((e) => e.line).map((e) => [e.line, e.msg])); markSide(root, p.features || ''); window.__ffFeaGoto = gotoLine;
   const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr'); if (!out || !ul) return errors;
   if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature-Code:?\s*/, ''), kind: 'warn' })));
   ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + (e.line && fixFor(e.msg) ? ' <button class="pbtn feaFix" data-fix-line="' + e.line + '" data-fix-msg="' + esc(e.msg) + '" title="' + esc(fixFor(e.msg).label) + '"><svg viewBox="0 0 12 12" width="11" height="11"><path d="M8.5 1.5a2.5 2.5 0 0 0-2.4 3.2L1.8 9a.9.9 0 0 0 1.2 1.2l4.3-4.3A2.5 2.5 0 0 0 10.5 3.5L9 5 7 3z" fill="currentColor"/></svg> ' + esc(fixFor(e.msg).label) + '</button>' : '') + '</li>').join('');
-  ul.onclick = (ev) => { const fb = ev.target.closest('[data-fix-line]'); if (fb) { const fx = fixFor(fb.dataset.fixMsg); if (fx) { const ta0 = root.querySelector('#feaCode'); p.features = applyFix(p.features || '', +fb.dataset.fixLine, fx); if (ta0) { ta0.value = p.features; syncNums(); } checkFea(); } return; } const li = ev.target.closest('[data-line]'); if (!li) return; const ta = root.querySelector('#feaCode'); const ln = +li.dataset.line; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); };
+  ul.onclick = (ev) => { const fb = ev.target.closest('[data-fix-line]'); if (fb) { const fx = fixFor(fb.dataset.fixMsg); if (fx) { const ta0 = root.querySelector('#feaCode'); p.features = applyFix(p.features || '', +fb.dataset.fixLine, fx); if (ta0) { ta0.value = viewText(p.features); syncNums(); } checkFea(); } return; } const li = ev.target.closest('[data-line]'); if (!li) return; gotoLine(+li.dataset.line); };
   return errors;
 }

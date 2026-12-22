@@ -11,15 +11,17 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('[data-page="features"]'); await sleep(200);
   ok(await F(() => document.getElementById('feaNoteBar').hidden), 'ohne Auswahl keine Notizleiste');
   await F(() => { const b2 = [...document.querySelectorAll('[data-fea-line]')].find((x) => /liga/.test(x.textContent)); b2.click(); }); await sleep(150);
-  const bar = await F(() => { const b2 = document.getElementById('feaNoteBar'); const a = b2.querySelector('a'); return { h: b2.hidden, t: b2.dataset.tag, u: a && a.href }; });
-  ok(!bar.h && bar.t === 'liga' && /features_ko#tag-liga$/.test(bar.u), 'Klick auf liga: Notizleiste mit Spec-Link ' + JSON.stringify(bar));
+  const bar = await F(() => { const b2 = document.getElementById('feaNoteBar'); const a = document.querySelector('#feaHead a'); return { h: b2.hidden, t: b2.dataset.tag, u: a && a.href }; });
+  ok(!bar.h && bar.t === 'liga' && /features_ko#tag-liga$/.test(bar.u), 'Klick auf liga: Notiz unter dem Code, Spec oben rechts ' + JSON.stringify(bar));
   await p.click('[data-fea-note="liga"]'); await p.keyboard.type('Nur f-Ligaturen'); await sleep(100);
   ok(await F(() => window.__ff.app.font.project.featureNotes && window.__ff.app.font.project.featureNotes.liga === 'Nur f-Ligaturen'), 'Notiz gespeichert');
   /* Cursor im Code wechselt die Leiste */
-  await F(() => { const ta = document.getElementById('feaCode'); const i = ta.value.indexOf('sub a by b'); ta.focus(); ta.setSelectionRange(i, i); ta.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await sleep(120);
-  const bar2 = await F(() => { const b2 = document.getElementById('feaNoteBar'); return { t: b2.dataset.tag, u: b2.querySelector('a').href }; });
-  ok(bar2.t === 'ss01' && /features_pt#tag-ss01---ss20$/.test(bar2.u), 'Cursor in ss01: Leiste folgt ' + JSON.stringify(bar2));
+  ok(await F(() => document.getElementById('feaCode').value.startsWith('feature liga {') && !document.getElementById('feaCode').value.includes('ss01')), 'Editor zeigt nur den Code von liga');
+  await F(() => { const b2 = [...document.querySelectorAll('[data-fea-line]')].find((x) => /ss01/.test(x.textContent)); b2.click(); }); await sleep(150);
+  const bar2 = await F(() => { const b2 = document.getElementById('feaNoteBar'); return { t: b2.dataset.tag, u: document.querySelector('#feaHead a').href }; });
+  ok(bar2.t === 'ss01' && /features_pt#tag-ss01---ss20$/.test(bar2.u), 'ss01 gewählt: Notiz und Spec folgen ' + JSON.stringify(bar2));
   /* eigene Snippets: Auswahl sichern, wieder einfügen, löschen; .plist lesen */
+  await F(() => { const b2 = [...document.querySelectorAll('[data-fea-line]')].find((x) => /liga/.test(x.textContent)); b2.click(); }); await sleep(150);
   await F(() => { const ta = document.getElementById('feaCode'); const i = ta.value.indexOf('sub f i by f_i;'); ta.focus(); ta.setSelectionRange(i, i + 'sub f i by f_i;'.length); }); await sleep(50);
   await p.click('#feaSnip'); await sleep(120);
   await p.click('#snipTitle'); await p.keyboard.type('f-i'); await p.keyboard.press('Enter'); await sleep(120);

@@ -47,6 +47,7 @@ export { pathCommand, reverseContour, correctDirection, makeFirstNode, duplicate
 import { expandTokens } from './tokens.js';
 import { loclCode } from './autolocl.js';
 import { outputNames } from './prodnames.js';
+import { LANGS as PROP_LANGS } from './propnames.js';
 export { expandTokens, evalNumberExpression } from './tokens.js';
 
 export const DEFAULT_PROJECT = {
@@ -714,7 +715,7 @@ function appendNames(nameTable, records /* [{id, text}] */) {
   const count = dv.getUint16(2), strOff = dv.getUint16(4);
   const recs = [];
   for (let i = 0; i < count; i++) { const o = 6 + i * 12; const len = dv.getUint16(o + 8), off = dv.getUint16(o + 10); recs.push({ pid: dv.getUint16(o), eid: dv.getUint16(o + 2), lid: dv.getUint16(o + 4), nid: dv.getUint16(o + 6), bytes: nameTable.slice(strOff + off, strOff + off + len) }); }
-  for (const r of records) { const b = []; for (const ch of String(r.text)) { const c = ch.codePointAt(0); if (c > 0xffff) { const v = c - 0x10000; const hi = 0xd800 + (v >> 10), lo = 0xdc00 + (v & 1023); b.push(hi >> 8, hi & 255, lo >> 8, lo & 255); } else b.push(c >> 8, c & 255); } recs.push({ pid: 3, eid: 1, lid: 0x409, nid: r.id, bytes: Uint8Array.from(b) }); }
+  for (const r of records) { const b = []; for (const ch of String(r.text)) { const c = ch.codePointAt(0); if (c > 0xffff) { const v = c - 0x10000; const hi = 0xd800 + (v >> 10), lo = 0xdc00 + (v & 1023); b.push(hi >> 8, hi & 255, lo >> 8, lo & 255); } else b.push(c >> 8, c & 255); } recs.push({ pid: 3, eid: 1, lid: r.lid || 0x409, nid: r.id, bytes: Uint8Array.from(b) }); }
   recs.sort((a, b) => a.pid - b.pid || a.eid - b.eid || a.lid - b.lid || a.nid - b.nid);
   const w = new W(); w.u16(0); w.u16(recs.length); w.u16(6 + recs.length * 12);
   let off = 0; for (const r of recs) { w.u16(r.pid); w.u16(r.eid); w.u16(r.lid); w.u16(r.nid); w.u16(r.bytes.length); w.u16(off); off += r.bytes.length; }
@@ -1533,6 +1534,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   const ssAll = Object.assign({}, project.ssNames || {}, compiled.ssNames);
   Object.keys(ssAll).filter((t) => /^ss\d\d$/.test(t) && ssAll[t]).sort().forEach((t, i) => {
     const id = 256 + i; ssNameRecords.push({ id, text: ssAll[t] });
+    for (const x of (project.ssNameLangs || {})[t] || []) { const L = PROP_LANGS.find((q) => q[0] === x.language); if (L && x.value && L[2] !== 0x409) ssNameRecords.push({ id, text: x.value, lid: L[2] }); } /* Namen je Sprache (Handbuch: Stylistic-Set-Namen mit Sprachen) */
     const w = new W(); w.u16(0); w.u16(id); compiled.ssParams[t] = w.bytes();
   });
   /* Optical Size (Glyphs-Parameter): „Designgröße; Subfamily-ID; von; bis; Menüname“ (Größen in Zehntelpunkt) → GPOS-Feature „size“ */
