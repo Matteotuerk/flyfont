@@ -703,7 +703,7 @@ function startMove(p, mode, extra, before) {
 const MAGNET_PX = 14;
 // Magnet: liegt ein gezogener Punkt (y) bis 14 Bildschirmpixel neben einer Metriklinie, springt er genau darauf
 /* Einrast-Ziele: die 5 Metriklinien und die äußere Kante jeder Overshoot-Zone (juju) */
-function snapYs() { const out = []; for (const m of metricLines()) { out.push(m.y); if (m.over) out.push(m.y + m.over); } return out; }
+export function snapYs() { const out = []; for (const m of metricLines()) { out.push(m.y); if (m.over) out.push(m.y + m.over); } return out; }
 function magnetY(d, dv) {
   d.magY = null; const ys = snapYs(); if (!ys.length) return dv; const tol = MAGNET_PX / curTab().view.s; let best = null, by = null;
   for (const k of app.sel) { const s2 = k.split(':'); if (s2[0] !== 'n') continue; const q = d.orig.paths[+s2[1]] && d.orig.paths[+s2[1]].pts[+s2[2]]; if (!q) continue;

@@ -1,6 +1,7 @@
 // Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
 import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';
+import { snapYs } from './editview.js';
 import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 
@@ -9,10 +10,12 @@ const grid = () => gridStep();
 import { gridStep } from './textline.js';
 import { italicAngle } from './nodeview.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
+/* Primitives rasten zusätzlich an den Metriklinien ein (Grundlinie, x-Höhe, Versalhöhe …), wenn nah genug (8 px) */
+const snapM = (p, sc) => { const q = snapP(p); if (app.settings.metricMagnet === false) return q; let best = null; for (const y of snapYs()) if (Math.abs(p[1] - y) * (sc || 1) < 8 && (best == null || Math.abs(p[1] - y) < Math.abs(p[1] - best))) best = y; return best == null ? q : [q[0], best]; };
 
 let D = null; // current drag
 /* Ursprung von Rotate/Scale (per Klick gesetzt); gilt, solange die Auswahl gleich bleibt */
-let origin = null; const selSig = () => activeGlyphName() + '|' + app.master + '|' + [...app.sel].sort().join(',');
+let origin = null; const selSig = () => activeGlyphName() + '|' + app.master; /* bleibt, bis woanders geklickt wird (auch bei neuer Auswahl) */
 const originNow = () => (origin && origin.sig === selSig() ? origin.p : null);
 export const toolOrigin = () => originNow();
 /* Primitives: einmal klicken öffnet die Maßeingabe (wie Glyphs); die Form beginnt unten links am Klickpunkt */
@@ -156,9 +159,9 @@ export function toolDown(e, p, scale) {
   const tool = app.tool; const L = activeLayer(); if (!L) return;
   if (tool === 'annotate') return; /* Anmerkungen: editextras.js */
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
-  if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
+  if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapM(p, scale), b: snapM(p, scale), s0: scale }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
   /* Handbuch: Klick setzt den Ursprung, Klicken und Ziehen dreht/skaliert die Auswahl um ihn (ohne gesetzten Ursprung: Auswahlmitte) */
-  if (tool === 'rotate' || tool === 'scale') { const c = originNow() || selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p, s0: scale, moved: false }); return; }
+  if (tool === 'rotate' || tool === 'scale') { if (!app.sel.size) { D = { kind: 'origin', start: p, s0: scale, moved: false }; return; } /* Handbuch: wirkt auf die Auswahl; ohne Auswahl setzt ein Klick nur den Ursprung */ const c = originNow() || selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p, s0: scale, moved: false }); return; }
   if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
 }
 export function toolMove(e, p) {
@@ -166,7 +169,8 @@ export function toolMove(e, p) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.move(e, p);
   if (!D) return false; const L = activeLayer(); if (!L) return false;
   if (app.tool === 'pencil') { D.pts.push(p); return true; }
-  if (app.tool === 'shape') { D.b = snapP(p); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if (app.tool === 'shape') { D.b = snapM(p, D.s0); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if (D.kind === 'origin') { if (!D.moved && len(sub(p, D.start)) * (D.s0 || 1) >= 4) { D.moved = true; toast('Select the points, paths or components to transform first.', 'info', 2200); } return false; }
   if ((app.tool === 'rotate' || app.tool === 'scale') && !D.moved) { if (len(sub(p, D.start)) * (D.s0 || 1) < 4) return false; D.moved = true; }
   if (app.tool === 'rotate') {
     let ang = Math.atan2(p[1] - D.c[1], p[0] - D.c[0]) - Math.atan2(D.start[1] - D.c[1], D.start[0] - D.c[0]);
@@ -187,7 +191,8 @@ export function toolUp(e, p, scale) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.up(e, p);
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
-  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } commit(); return true; }
+  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } const ci = D.ci; app.sel = new Set((L.paths[ci] ? L.paths[ci].pts : []).map((_, i) => 'n:' + ci + ':' + i)); /* wie Glyphs: die neue Form ist ausgewählt */ commit(); return true; }
+  if (D.kind === 'origin') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; changed('view'); } D = null; return true; }
   if (app.tool === 'rotate' || app.tool === 'scale') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; D = null; changed('view'); return true; } commit(); return true; }
   if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
   if (D.kind === 'measure') { D.keep = true; return true; }

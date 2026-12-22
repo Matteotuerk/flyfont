@@ -26,6 +26,20 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const a = window.__ff.app; a.font.layer('A', a.master).paths = []; a.sel = new Set(); window.__ff.changed('layer'); window.__ff.setTool('shape'); });
   await drag([0, 0], [200, 150]); const area = await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('A', a.master).paths[0]; let s = 0; for (let i = 0; i < P.pts.length; i++) { const u = P.pts[i].a, v = P.pts[(i + 1) % P.pts.length].a; s += u[0] * v[1] - v[0] * u[1]; } return s; });
   ok(area > 0, 'Rechteck gegen den Uhrzeigersinn (Fläche ' + area + ')');
+  // E115: neue Form ist ausgewählt; E117: Einrasten an der Versalhöhe
+  ok(await p.evaluate(() => window.__ff.app.sel.size === 4 && [...window.__ff.app.sel].every((k) => k.startsWith('n:0:'))), 'neue Form: alle 4 Punkte gewählt');
+  const capH = await p.evaluate(() => { const a = window.__ff.app; const m = a.font.project.masters.find((x) => x.name === a.master) || a.font.project.masters[0]; return +(m.capHeight ?? a.font.project.capHeight); });
+  await drag([400, 0], [600, capH - 3]); const ys = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); return L.paths[L.paths.length - 1].pts.map((q) => q.a[1]); });
+  ok(ys.includes(capH), 'Rechteck rastet an der Versalhöhe ' + capH + ' ein: ' + ys);
+  // E118: Kontextmenü mit Primitives
+  { const s0 = await S(700, 600); await p.mouse.click(s0[0], s0[1], { button: 'right' }); await sleep(200);
+    const mi = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.replace('✓', '').trim()));
+    ok(mi[0] === 'Draw Circle' && mi[1] === 'Draw Rectangle', 'Kontextmenü: Draw Circle / Draw Rectangle ' + mi.slice(0, 3));
+    await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.includes('Draw Circle')).click()); await sleep(150);
+    ok(await p.evaluate(() => window.__ff.app.settings.shapeKind === 'oval'), 'Draw Circle schaltet auf Oval'); await p.evaluate(() => { window.__ff.app.settings.shapeKind = 'rect'; }); }
+  // E091: ohne Auswahl dreht Rotate nichts
+  await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.setTool('rotate'); }); const before = JSON.stringify(await P0());
+  await drag([500, 100], [100, 500]); ok(JSON.stringify(await P0()) === before, 'Rotate ohne Auswahl verändert nichts');
   // L018/L021: Select-Gruppe mit Dreieck, Symbol wechselt auf Lasso
   ok(await p.evaluate(() => document.querySelector('[data-tool="select"]').classList.contains('hasMenu')), 'Dreieck am Auswahlwerkzeug');
   const ic0 = await p.$eval('[data-tool="select"]', (e) => e.innerHTML);
