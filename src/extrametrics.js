@@ -19,9 +19,11 @@ const valuesOf = (m) => (m.extraMetricValues = m.extraMetricValues || []);
 
 // Linien für die Edit-Ansicht: gefilterte Standard-Metriken ersetzen die Linie, benannte kommen dazu
 const STD_LABEL = { ascender: 'Ascender', capHeight: 'Cap Height', xHeight: 'x-Height', baseline: 'Baseline', descender: 'Descender' };
+/* Kategorie-/Schriftnamen wie „letter“ und „Letter“ gleich behandeln (Dateien schreiben beides) */
+const stdMatch = (f, get) => { if (predicateMatches(f, get)) return true; const lo = (k) => { const v = get(k); return typeof v === 'string' ? v.toLowerCase() : v; }; return predicateMatches(f.replace(/"([^"]*)"/g, (m0, x) => '"' + x.toLowerCase() + '"'), lo); };
 function stdLines(out, glyphName) { /* Standardzeile mit Namen/Filter (Font Info › Masters): Name als Etikett, Linie nur in passenden Glyphen */
   const SM = (app.font && app.font.project.stdMetricMeta) || {}; if (!Object.keys(SM).length) return out; const get = glyphName ? glyphProps(glyphName) : null;
-  return out.filter((l) => { const k = Object.keys(STD_LABEL).find((x) => STD_LABEL[x] === l.label); const me = k && SM[k]; if (!me) return true; if (me.hidden) return false; if (me.filter && !(get && predicateMatches(me.filter, get))) return false; return true; })
+  return out.filter((l) => { const k = Object.keys(STD_LABEL).find((x) => STD_LABEL[x] === l.label); const me = k && SM[k]; if (!me) return true; if (me.hidden) return false; if (me.filter && !(get && stdMatch(me.filter, get))) return false; return true; })
     .map((l) => { const k = Object.keys(STD_LABEL).find((x) => STD_LABEL[x] === l.label); const me = k && SM[k]; return me && me.name ? { ...l, label: me.name } : l; });
 }
 function lines(out0, m, glyphName) {
