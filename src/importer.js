@@ -7,6 +7,7 @@ import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
 import { applyUFODetails, ufoSources } from './ufoimport.js';
+import { rememberUFO } from './ufosave.js';
 import { importFeaDlg } from './feaimport.js';
 import { openPackageFiles } from './glyphspackage.js';
 import { inflate } from 'pako';
@@ -27,6 +28,7 @@ export function commandsToPaths(cmds) {
     else if (c.type === 'L') { cur.pts.push({ a: P2([c.x, c.y]), l: P2([c.x, c.y]), r: P2([c.x, c.y]), smooth: false }); last = [c.x, c.y]; }
     else if (c.type === 'C' || c.type === 'Q') {
       let c1, c2; if (c.type === 'C') { c1 = [c.x1, c.y1]; c2 = [c.x2, c.y2]; } else { c1 = [last[0] + 2 / 3 * (c.x1 - last[0]), last[1] + 2 / 3 * (c.y1 - last[1])]; c2 = [c.x + 2 / 3 * (c.x1 - c.x), c.y + 2 / 3 * (c.y1 - c.y)]; }
+      if (c.type === 'Q') cur.quad = true; /* Handbuch: TrueType-Schrift öffnen behält quadratische Kurven (ein Off-Curve-Punkt je Segment) */
       cur.pts[cur.pts.length - 1].r = P2(c1); cur.pts.push({ a: P2([c.x, c.y]), l: P2(c2), r: P2([c.x, c.y]), smooth: false }); last = [c.x, c.y];
     } else if (c.type === 'Z') { cur.closed = true; close(); }
   }
@@ -258,19 +260,19 @@ export async function openFile(file, handle) {
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); f.viewOnly = true; setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(pfb|pfa)$/.test(n)) { const f = noAlign(fontFromType1(new Uint8Array(await file.arrayBuffer()), file.name)); f.viewOnly = true; setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Opened “' + file.name + '”: ' + f.glyphs.length + ' glyphs. Save it as a source file with File › Save As…', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = noAlign(fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name)); f.viewOnly = true; setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). View-only like in Glyphs: File › Save As… makes it an editable .glyphs source.', 'ok', 6000); return; }
-    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
+    if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); if (/\.ufoz$/i.test(n)) await rememberUFO(m, file.name.replace(/\.ufoz$/i, '.ufo'), null); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
     toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .pfb, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
-  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
+  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); await rememberUFO(files, label, handle); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
 export async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
 export async function openUFOFolder() {
-  if ('showDirectoryPicker' in window) { try { const d = await window.showDirectoryPicker({ id: 'flyfont-ufo' }); const files = await walkDir(d, d.name); await openFolderFiles(files, d.name, /\.glyphspackage$/i.test(d.name) ? d : null); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if ('showDirectoryPicker' in window) { try { const d = await window.showDirectoryPicker({ id: 'flyfont-ufo', mode: 'readwrite' }); const files = await walkDir(d, d.name); await openFolderFiles(files, d.name, d); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const inp = document.createElement('input'); inp.type = 'file'; inp.webkitdirectory = true; inp.onchange = () => { const m = new Map([...inp.files].map((f) => [f.webkitRelativePath || f.name, f])); openFolderFiles(m, (inp.files[0] && (inp.files[0].webkitRelativePath || '').split('/')[0]) || 'UFO'); }; inp.click();
 }
 export async function openAnyDialog() {
@@ -418,12 +420,14 @@ export function epsOutlines(u8) {
 }
 function pdfOps(s) {
   const toks = s.replace(/%[^\n\r]*/g, ' ').match(/\[|\]|\(.*?\)|<<|>>|\/[^\s/\[\]()<>]+|[-+]?(?:\d*\.\d+|\d+\.?)|[A-Za-z*'"]+/g) || []; const st = []; let ctm = [1, 0, 0, 1, 0, 0]; const stack = [];
-  const out = []; let cur = [], c = null, x = 0, y = 0; const flush = (keep) => { if (keep) out.push(...contoursToPaths(cur, ctm)); cur = []; c = null; };
+  const out = []; let cur = [], c = null, x = 0, y = 0, lw = 1; const lwStack = [];
+  const flush = (keep, stroke) => { if (keep) { const ps = contoursToPaths(cur, ctm); if (stroke) { const sc = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2])) || 1; const w = Math.round(lw * sc * 100) / 100; if (w > 0) for (const P of ps) P.attr = { strokeWidth: w }; } out.push(...ps); } cur = []; c = null; }; /* Handbuch: Strichstärke aus der PDF wird Stroke-Stil */
   for (const t of toks) {
     if (/^[-+]?(\d|\.)/.test(t)) { st.push(+t); continue; }
     const a = st.splice(0);
     switch (t) {
-      case 'q': stack.push(ctm.slice()); break; case 'Q': ctm = stack.pop() || [1, 0, 0, 1, 0, 0]; break;
+      case 'q': stack.push(ctm.slice()); lwStack.push(lw); break; case 'Q': ctm = stack.pop() || [1, 0, 0, 1, 0, 0]; lw = lwStack.length ? lwStack.pop() : lw; break;
+      case 'w': if (a.length) lw = +a[a.length - 1]; break;
       case 'cm': if (a.length >= 6) ctm = mul(ctm, a.slice(-6)); break;
       case 'm': c = { closed: false, start: [a[0], a[1]], segs: [] }; cur.push(c); x = a[0]; y = a[1]; break;
       case 'l': if (c) c.segs.push([[a[0], a[1]]]); x = a[0]; y = a[1]; break;
@@ -433,7 +437,7 @@ function pdfOps(s) {
       case 'h': if (c) c.closed = true; break;
       case 're': { const [rx, ry, w, h] = a; cur.push({ closed: true, start: [rx, ry], segs: [[[rx + w, ry]], [[rx + w, ry + h]], [[rx, ry + h]]] }); c = null; break; }
       case 'f': case 'F': case 'f*': case 'B': case 'B*': case 'b': case 'b*': for (const k of cur) k.closed = true; flush(true); break;
-      case 'S': case 's': if (t === 's') for (const k of cur) k.closed = true; flush(true); break;
+      case 'S': case 's': if (t === 's') for (const k of cur) k.closed = true; flush(true, true); break;
       case 'n': flush(false); break; // Schnittmaske
       default: break;
     }
@@ -445,7 +449,7 @@ export function placeOutlines(res, L) {
   let paths = res.paths; if (!paths.length) return 0;
   const b = pathsBounds(paths); const box = res.box || { x: b.xMin, y: res.yDown ? b.yMin : b.yMin, w: b.xMax - b.xMin, h: b.yMax - b.yMin };
   const fx = (p) => (res.yDown ? [p[0] - box.x, box.y + box.h - p[1]] : [p[0] - box.x, p[1] - box.y]);
-  paths = paths.map((P) => ({ closed: P.closed, pts: P.pts.map((q) => ({ a: P2(fx(q.a)), l: P2(fx(q.l)), r: P2(fx(q.r)), smooth: q.smooth })) }));
+  paths = paths.map((P) => ({ closed: P.closed, pts: P.pts.map((q) => ({ a: P2(fx(q.a)), l: P2(fx(q.l)), r: P2(fx(q.r)), smooth: q.smooth })), ...(P.attr ? { attr: { ...P.attr } } : {}) }));
   if (res.yDown) for (const P of paths) { P.pts.reverse(); for (const q of P.pts) { const t = q.l; q.l = q.r; q.r = t; } if (P.closed && P.pts.length) P.pts.unshift(P.pts.pop()); }
   const start = L.paths.length; L.paths.push(...paths); app.sel.clear(); for (let ci = start; ci < L.paths.length; ci++) L.paths[ci].pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i));
   return paths.length;

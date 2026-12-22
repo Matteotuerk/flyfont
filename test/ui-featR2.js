@@ -265,6 +265,23 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
     await p.evaluate(() => { const g = document.querySelector('#fiSheet [data-ax-drag="1"]'), r = document.querySelector('#fiSheet [data-ax-row="0"]'); const dt = new DataTransfer(); g.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); r.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); r.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); g.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }); await sleep(250);
     ok(await p.evaluate(() => { const P = window.__ff.app.font.project; return P.axes[0].tag === 'wdth' && P.masters[0].locs[0] === 50 && P.masters[0].locs[1] === 100 && P.masters[0].loc === 50; }), 'Achse Width nach oben gezogen, Master-Koordinaten folgen ' + await p.evaluate(() => JSON.stringify([window.__ff.app.font.project.axes.map((a) => a.tag), window.__ff.app.font.project.masters[0].locs])));
     await p.evaluate((k) => { const o = JSON.parse(k); const P = window.__ff.app.font.project; P.axes = o.a; P.masters.forEach((m, j) => { m.loc = o.m[j][0]; if (o.m[j][1]) m.locs = o.m[j][1]; else delete m.locs; }); (P.instances || []).forEach((m, j) => { m.loc = o.i[j][0]; if (o.i[j][1]) m.locs = o.i[j][1]; else delete m.locs; }); document.querySelector('#fiSheet .shClose').click(); }, keep); await sleep(150); }
+  // R4 FE3-088: Klick auf Eintrag lässt den Fokus in der Liste, Entf löscht den Eintrag; FE3-082: kein doppelter Languagesystems-Eintrag
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = true; P.features = '# Prefix: Languagesystems\nlanguagesystem DFLT dflt;\n\nfeature liga {\n  sub f i by fi;\n} liga;\n\nfeature smcp {\n  sub a by a.sc;\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  ok(await p.evaluate(() => { const t = [...document.querySelectorAll('#fiSheet [data-fea-line] b')].map((b) => b.textContent.trim()); return t.includes('Languagesystems') && !t.some((x) => /^languagesystem/.test(x)); }), 'Languagesystems nur einmal in der Liste');
+  { const h = await p.evaluateHandle(() => [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((b) => /liga/.test(b.textContent))); await h.click(); await sleep(200); }
+  ok(await p.evaluate(() => document.activeElement && document.activeElement.id !== 'feaCode'), 'Fokus bleibt nach Klick in der Liste');
+  await p.keyboard.press('Delete'); await sleep(250);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return !/feature liga/.test(c) && /feature smcp \{/.test(c); }), 'Entf löscht den Eintrag statt eines Zeichens');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // R4 C10: Instanz-Parameter Scale to UPM skaliert beim Export
+  { const r = await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = ''; const it = P.instances[0]; const keep = it.customParams; it.customParams = (it.customParams || []).concat([{ name: 'Scale to UPM', value: 2048 }]);
+      const res = window.__ff.exportFonts({ otf: true, instances: [it] }); it.customParams = keep; const t = window.__ffx.readTables(res.files[0].data).tables; const dv = new DataView(t.head.buffer, t.head.byteOffset); return dv.getUint16(18); });
+    ok(r === 2048, 'Scale to UPM 2048 → head.unitsPerEm ' + r); }
+  // R4 C130: Strichstärke aus PDF wird Stroke-Stil
+  { const r = await p.evaluate(() => { const IM = window.__ffx.IM; const st = '5 w 10 10 m 100 100 l S 0 0 m 50 0 l 50 50 l h f'; const pdf = '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >> endobj\n4 0 obj << /Length ' + st.length + ' >>\nstream\n' + st + '\nendstream\nendobj\ntrailer << /Root 1 0 R >>\n%%EOF';
+      const res = IM.pdfOutlines(new TextEncoder().encode(pdf)); return res.paths.map((P) => (P.attr ? P.attr.strokeWidth : 0)); });
+    ok(JSON.stringify(r) === '[5,0]', 'PDF: Linie mit Strichstärke 5, Fläche ohne ' + JSON.stringify(r)); }
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

@@ -109,10 +109,17 @@ export class VariationModel {
 }
 
 const cache = new Map();
+/* Font Info › Other › Font Type (Handbuch): „Default“ = Multiple-Master-Modell mit dem niedrigsten Eckpunkt als Ursprung,
+   „Variable“ = Modell der variablen Schrift (Ursprung = Variable Font Origin bzw. erster Master). Auf vollen Gittern rechnen beide gleich. */
+let interpMode = 'default';
+export function setInterpolationMode(m) { interpMode = m === 'variable' ? 'variable' : 'default'; }
+function mmOrigin(srcLocs) { const n = Math.max(...srcLocs.map((l) => l.length)); const lo = [], hi = []; for (let a = 0; a < n; a++) { const v = srcLocs.map((l) => +l[a] || 0); lo.push(Math.min(...v)); hi.push(Math.max(...v)); }
+  let best = 0, bs = Infinity; srcLocs.forEach((l, i) => { let sc = 0; for (let a = 0; a < n; a++) sc += hi[a] > lo[a] ? ((+l[a] || 0) - lo[a]) / (hi[a] - lo[a]) : 0; if (sc < bs - 1e-9) { bs = sc; best = i; } }); return best; }
 // Gewichte der Quellen (je [werte…]) für den Zielort; Quelle defIdx ist der Ursprung
 export function sourceWeights(srcLocs, target, defIdx = 0) {
+  if (interpMode === 'default' && srcLocs.length > 2 && Math.max(...srcLocs.map((l) => (l || []).length)) > 1) defIdx = mmOrigin(srcLocs);
   const def = srcLocs[defIdx];
-  const k = JSON.stringify([srcLocs, target, defIdx]);
+  const k = JSON.stringify([srcLocs, target, defIdx, interpMode]);
   if (cache.has(k)) return cache.get(k);
   const nz = makeNormalizer(srcLocs, def);
   const locs = srcLocs.map(nz);

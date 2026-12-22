@@ -26,20 +26,35 @@ export function loclRules(names) {
       else if (has.has(leg)) put('CAT', { raw: 'sub ' + l + "' " + pc + "' " + l + ' by ' + leg + ';' }); } }
   return byLang;
 }
+/* Eingebaute Auslöser (Handbuch, Feature locl): i-Punkt türkisch, Komma-Akzente rumänisch, katalanischer Mittelpunkt (Ldot), niederländisches IJ mit Akut, Urdu-Ziffern */
+export function loclBuiltins(names) {
+  const has = new Set(names); const out = {}; const add = (k, r) => { (out[k] = out[k] || []).push(r); };
+  const trk = ['TRK', 'AZE', 'CRT', 'KAZ', 'TAT'];
+  for (const alt of ['idotaccent', 'i.TRK']) if (has.has(alt) && has.has('i') && !has.has('i.loclTRK')) { for (const L of trk) add('latn|' + L, 'sub i by ' + alt + ';'); break; }
+  for (const L of ['ROM', 'MOL']) for (const [c, a] of [['Scedilla', 'Scommaaccent'], ['Tcedilla', 'Tcommaaccent'], ['scedilla', 'scommaaccent'], ['tcedilla', 'tcommaaccent']]) if (has.has(c) && has.has(a) && !has.has(c + '.locl' + L)) add('latn|' + L, 'sub ' + c + ' by ' + a + ';');
+  if (has.has('periodcentered')) { for (const [l, lig] of [['L', 'L_periodcentered_L.loclCAT'], ['l', 'l_periodcentered_l.loclCAT']]) if (has.has(l) && has.has(lig)) add('latn|CAT', 'sub ' + l + ' periodcentered ' + l + ' by ' + lig + ';');
+    for (const [l, d] of [['L', 'Ldot'], ['l', 'ldot']]) if (has.has(l) && has.has(d) && !has.has(l + '_periodcentered_' + l + '.loclCAT')) add('latn|CAT', 'sub ' + l + ' periodcentered by ' + d + ';'); } /* Ligatur l+· → ldot (das folgende l bleibt) */
+  for (const [I, J, lig, Ja] of [['Iacute', 'J', 'Iacute_J.loclNLD', 'Jacute'], ['iacute', 'j', 'iacute_j.loclNLD', 'jacute']]) { if (!has.has(I) || !has.has(J)) continue;
+    if (has.has(lig)) add('latn|NLD', 'sub ' + I + ' ' + J + ' by ' + lig + ';'); else if (has.has(Ja)) add('latn|NLD', 'sub ' + I + ' ' + J + "' by " + Ja + ';'); }
+  for (const n of names) { const m = /^(.+)\.urdu$/.exec(n); if (m && has.has(m[1])) add('arab|URD', 'sub ' + m[1] + ' by ' + n + ';'); }
+  return out;
+}
 export function loclCode(names) {
-  const has = new Set(names); const byLang = loclRules(names); const keys = Object.keys(byLang).sort();
+  const has = new Set(names); const byLang = loclRules(names); const bi = loclBuiltins(names); const keys = [...new Set(Object.keys(byLang).concat(Object.keys(bi)))].sort();
   if (!keys.length) return { code: '', langsys: [] };
   let code = '', curScript = null; const langsys = [];
   for (const k of keys) {
     const [sc, L] = k.split('|'); if (sc !== curScript) { code += 'script ' + sc + ';\n'; curScript = sc; }
     code += 'language ' + L + ';\n'; langsys.push([sc, L]);
-    for (const e of byLang[k]) { if (e && e.raw) { code += e.raw + '\n'; continue; } const [a, b] = e;
+    const seen = new Set(); const emit = (r) => { if (!seen.has(r)) { seen.add(r); code += r + '\n'; } }; /* Filter- und Features-Strang erzeugen teils dieselben Regeln (CAT) */
+    for (const r of bi[k] || []) emit(r);
+    for (const e of byLang[k] || []) { if (e && e.raw) { emit(e.raw); continue; } const [a, b] = e;
       // Katalanisch: Punkt in der Mitte nur zwischen zwei l (l·l), wie Glyphs
       if (L === 'CAT' && /^periodcentered(\.case)?$/.test(a)) {
         const l = a.endsWith('.case') ? 'L' : 'l'; const pair = [l, l === 'l' ? 'L' : 'l'].filter((x) => has.has(x));
-        if (pair.length) { code += 'sub ' + l + ' ' + a + "' " + l + ' by ' + b + ';\n'; continue; }
+        if (pair.length) { emit('sub ' + l + ' ' + a + "' " + l + ' by ' + b + ';'); continue; }
       }
-      code += 'sub ' + a + ' by ' + b + ';\n';
+      emit('sub ' + a + ' by ' + b + ';');
     }
   }
   return { code: code.trim(), langsys };

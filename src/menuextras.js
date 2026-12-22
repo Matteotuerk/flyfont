@@ -15,7 +15,10 @@ async function version() { try { const W = await import('./winapp.js'); return a
 export async function exportAll() {
   const o = Object.assign({ tab: 'otf', flavor: 'cff', woff: true, woff2: true, removeOverlap: true, autohint: true, check: false }, app.settings.exportOpts || {}, { check: false });
   const dir = o.useDir ? await exportDir() : null; let n = 0;
-  if (app.font) { const inst = (app.font.project.instances || []).filter((x) => x.exports !== false); const r = await runExport(o, inst, dir); if (r && r.files) n += r.files.length; }
+  /* Handbuch: Export All exportiert alle geöffneten Schriften mit den zuletzt benutzten Einstellungen (wie Save All durch die Dokumente gehen) */
+  const D = await import('./docs.js'); const start = app.docId; const ids = D.docs.map((d) => d.id);
+  const one = async () => { if (!app.font) return; const inst = (app.font.project.instances || []).filter((x) => x.exports !== false); const r = await runExport(o, inst, dir); if (r && r.files) n += r.files.length; };
+  await one(); for (const id of ids) { if (D.switchDoc(id)) await one(); } if (ids.length && app.docId !== start) D.switchDoc(start);
   if (PJ && window.__ffProject && window.__ffProject.current && document.getElementById('projWin') && !document.getElementById('projWin').hidden) { const r = await PJ.exportProject(); if (r && r.files) n += r.files.length; }
   return n;
 }

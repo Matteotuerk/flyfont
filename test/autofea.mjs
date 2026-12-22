@@ -32,7 +32,7 @@ ok(/sub a by a\.unic/.test(S('unic')) && /sub A by A\.unic/.test(S('unic')), 'un
 const order = sy.tags; ok(order.indexOf('fina') < order.indexOf('fin2') || !order.includes('fina'), 'Reihenfolge fina vor fin2: ' + order.join(' '));
 /* liga/dlig wie Glyphs: f-Ligaturen in liga, andere lateinische in dlig, .liga erzwingt liga */
 { const w = autoFeaCode('f i l t c s T h f_i f_f_l f_t c_t s_t.liga T_h'.split(' '), ''); const W = (t) => (w.rules[t] || []).join('\n');
-  ok(/sub f i by f_i/.test(W('liga')) && /sub f f l by f_f_l/.test(W('liga')) && /sub f t by f_t/.test(W('liga')), 'f-Ligaturen in liga');
+  ok(/sub f i by f_i/.test(W('liga')) && /sub f f l by f_f_l/.test(W('liga')) && /sub f t by f_t/.test(W('dlig')), 'Standard-f-Ligaturen in liga, f_t (nicht in der Liste) in dlig');
   ok(/sub c t by c_t/.test(W('dlig')) && /sub T h by T_h/.test(W('dlig')) && !/c_t/.test(W('liga')), 'andere lateinische Ligaturen in dlig');
   ok(/sub s t by s_t\.liga/.test(W('liga')), '.liga erzwingt liga'); }
 /* frac aus fertigen Brüchen, subs/sinf teilen */

@@ -7,7 +7,7 @@ const files = {}; const walk = (d, rel) => { for (const n of fs.readdirSync(d)) 
 (async () => {
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 900 } });
   const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
-  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await p.evaluate(() => { window.__ff.app.settings.restoreTabs = false; }); /* Test rechnet mit Reiter 1 = eigener Reiter (gespeicherte Reiter der Testdatei nicht öffnen) */ await sleep(100);
   const r = await p.evaluate(async (F) => { const m = new Map(Object.entries(F)); const okk = await window.__ffPkg.openPackageFiles(m);
     const f = window.__ff.app.font; return { okk, n: f.glyphs.length, masters: f.masters.length, name: window.__ff.app.fileName, first: f.glyphs.map((g) => g.name).slice(0, 3).join(' '), pts: f.glyph('a').layers[f.masters[0]].paths.length }; }, files);
   ok(r.okk && r.n === 11 && r.masters === 3, 'Paket geöffnet: ' + r.n + ' Glyphen, ' + r.masters + ' Master, ' + r.name);
