@@ -865,6 +865,13 @@ class GSGlyph:
         return bool(self._info.get('selected'))
 
     @property
+    def mastersCompatible(self):
+        self._load()
+        sig = lambda L: ([(len(p.nodes), p.closed, tuple(n.type for n in p.nodes)) for p in L.paths], [c.componentName for c in L.components], sorted(a.name for a in L.anchors))
+        ms = [sig(L) for L in self._layers if L.isMasterLayer]
+        return all(x == ms[0] for x in ms)
+
+    @property
     def isComposite(self):
         self._load()
         ms = [L for L in self._layers if L.isMasterLayer]
@@ -940,6 +947,14 @@ class _Glyphs(list):
 _MASTER_FIELDS = ('ascender', 'descender', 'capHeight', 'xHeight', 'italicAngle')
 
 
+class GSAlignmentZone:
+    def __init__(self, position=0, size=16):
+        self.position = position; self.size = size
+
+    def __repr__(self):
+        return '<GSAlignmentZone pos %s size %s>' % (self.position, self.size)
+
+
 class GSFontMaster:
     def __init__(self, d):
         object.__setattr__(self, '_ready', False)
@@ -949,6 +964,7 @@ class GSFontMaster:
             object.__setattr__(self, k, d.get(k))
         self.customParameters = {c.get('name'): c.get('value') for c in d.get('customParams') or [] if isinstance(c, dict)}
         self.userData = {}
+        object.__setattr__(self, '_zones', d.get('zones') or {})
         object.__setattr__(self, '_ready', True)
 
     def __setattr__(self, k, v):
@@ -966,7 +982,11 @@ class GSFontMaster:
 
     @property
     def alignmentZones(self):
-        return []
+        z = self.__dict__.get('_zones') or {}; out = []
+        for k, pos in (('descender', self.descender), ('baseline', 0), ('xHeight', self.xHeight), ('capHeight', self.capHeight), ('ascender', self.ascender)):
+            if pos is not None and z.get(k):
+                out.append(GSAlignmentZone(pos, z[k]))
+        return out
 
     def __repr__(self):
         return '<GSFontMaster "%s" %s>' % (self.name, self.axes)
@@ -1431,7 +1451,7 @@ def _drawText(text, x, y, size=10, color=None, align='bottomleft'):
     _DRAW.append({'t': 'text', 's': str(text), 'x': float(x), 'y': float(y), 'size': float(size), 'c': (color._css() if isinstance(color, NSColor) else _PEN['fill']), 'align': align})
 
 
-__all__ = ['Glyphs', 'GSFont', 'GSFeature', 'GSClass', 'GSFeaturePrefix', 'GSGuide', 'GSGlyph', 'GSLayer', 'GSPath', 'GSNode', 'GSAnchor', 'GSComponent', 'GSFontMaster', 'GSInstance', 'GSAxis',
+__all__ = ['Glyphs', 'GSFont', 'GSFeature', 'GSClass', 'GSFeaturePrefix', 'GSGuide', 'GSAlignmentZone', 'GSGlyph', 'GSLayer', 'GSPath', 'GSNode', 'GSAnchor', 'GSComponent', 'GSFontMaster', 'GSInstance', 'GSAxis',
            'GSLINE', 'GSCURVE', 'GSOFFCURVE', 'GSQCURVE', 'GSSHARP', 'GSSMOOTH', 'LTR', 'RTL', 'NSPoint', 'NSMakePoint', 'NSRect', 'NSMakeRect',
            'NSMinX', 'NSMaxX', 'NSMinY', 'NSMaxY', 'NSMidX', 'NSMidY', 'Message', 'GSEditViewController', 'NSColor', 'NSBezierPath']
 `;

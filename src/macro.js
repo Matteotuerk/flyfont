@@ -3,6 +3,7 @@
 // geholt (window.__ductusPy). Alle Änderungen eines Laufs werden danach in EINEM Rückgängig-Schritt übernommen.
 import { app, changed, editFont, toast, saveSettings, activeGlyphName, curTab } from './app.js';
 import { PY_GLYPHSAPP, PY_PLUGINS } from './pyapi.js';
+import { zonesOf } from './glyphsio.js';
 import * as GW from '../engine/fontbuilder.js';
 import { correctDirection, addExtremesPath } from '../engine/pathops.js';
 import { evalMetric, keyFor } from './metrics.js';
@@ -64,7 +65,7 @@ function snapshot() {
   const tabText = t && t.type === 'edit' ? (t.text || []).map((n) => { const g = app.font.glyph(n); return g && g.unicode != null ? String.fromCodePoint(g.unicode) : '/' + n + ' '; }).join('') : null;
   return {
     font: { familyName: p.familyName, designer: p.designer, designerURL: p.designerURL, manufacturer: p.manufacturer, manufacturerURL: p.manufacturerURL, copyright: p.copyright, license: p.license, versionMajor: +ver[0] || 1, versionMinor: +(ver[1] || 0), unitsPerEm: +p.unitsPerEm || 1000, note: p.note, customParams: p.customParams || [], fileName: app.fileName },
-    masters: p.masters.map((m) => ({ ascender: +p.ascender, descender: +p.descender, capHeight: +p.capHeight, xHeight: +p.xHeight, italicAngle: +p.italicAngle || 0, ...m })),
+    masters: p.masters.map((m) => ({ ascender: +p.ascender, descender: +p.descender, capHeight: +p.capHeight, xHeight: +p.xHeight, italicAngle: +p.italicAngle || 0, ...m, zones: zonesOf(p, m.name) })),
     instances: p.instances || [], axes: p.axes || [], kerning: p.kerning || [], features: p.features || '', selection: sel, master: app.master, tabText,
     glyphs: app.font.glyphs.map((g) => { const info = GW.glyphInfo(g.name) || {}; const s = g.settings || {};
       return { name: g.name, unicode: hex(g.unicode), category: s.category || info.category || null, subCategory: s.subCategory || info.subCategory || null, case: s.case || info.case || null, script: s.script || info.script || null,

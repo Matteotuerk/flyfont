@@ -30,6 +30,7 @@ f.features['liga'] = GSFeature('liga', 'sub f i by fi;')
 f.features['liga'].code = 'sub f l by fl;'
 f.updateFeatures()
 print('ok', len(L.guides), before)
+print('zones', len(f.masters[0].alignmentZones), f.masters[0].alignmentZones[0].size != 0, f.glyphs['A'].mastersCompatible)
 `;
 (async () => {
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1500, height: 900 } });
@@ -41,6 +42,7 @@ print('ok', len(L.guides), before)
   await F(() => { window.__ff.app.font.project.features = '@UC = [A B];\nlanguagesystem DFLT dflt;\nfeature smcp {\nsub a by a.sc;\n} smcp;\n'; });
   const r = await F((s) => window.__ffus.runPython(s), SCRIPT);
   ok(!r.error, 'Skript läuft ' + (r.error || '') + ' ' + r.output);
+  ok(/zones [3-5] True True/.test(r.output), 'alignmentZones und mastersCompatible: ' + (r.output.match(/zones.*/) || [''])[0]);
   ok(/features \['smcp'\] classes \['UC'\]/.test(r.output), 'font.features/classes gelesen: ' + r.output.split('\n')[0]);
   const st = await F(() => { const f = window.__ff.app.font; const m = f.masters[0]; const L = f.glyph('A').layers[m]; return { g: L.guides, bg: L.background && L.background.anchors, col: L.color, lsb: Math.round(f.bounds('A', m).xMin), fea: f.project.features, np: f.glyph('n').layers[m].paths.length }; });
   ok(st.g && st.g.length && st.g[st.g.length - 1].x === 120 && st.g[st.g.length - 1].angle === 45, 'Hilfslinie angelegt und verschoben: ' + JSON.stringify(st.g));
