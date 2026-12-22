@@ -40,6 +40,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const d2 = await p.evaluate(() => { const ms = window.__ff.app.font.project.masters; return Array.from(window.__ff.exportFonts({ otf: true, autohint: false, instances: [{ name: 'X', loc: +ms[0].loc, weightClass: 400 }] }).files[0].data); }); fs.writeFileSync('/tmp/ffshots/ah0.otf', Buffer.from(d2));
     const o2 = py('/tmp/ffshots/ah0.otf', "cs=f['CFF '].cff.topDictIndex[0].CharStrings['h']\ncs.decompile()\nprint(cs.program)");
     chk(/stem/.test(o) && !/stem/.test(o2), 'Autohint-Parameter der Instanz: Stämme trotz Export-Häkchen aus'); }
+  // F79 + F70: Stamm-Ursprung in einer Zone → MIAP; Anweisung auf fehlenden Knoten → Meldung
+  { const r = await p.evaluate(async () => { const a = window.__ff.app; const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y], smooth: false }); for (const m of a.font.masters) { const L = a.font.layer('h', m); L.paths = [{ closed: true, pts: [pt(100, 0), pt(400, 0), pt(400, 80), pt(100, 80)] }]; L.components = []; L.hints = []; }
+      const L = a.font.layer('h', a.master); L.hints = [{ tt: 'stem', h: true, o: [0, 0], t: [0, 3], round: 4 }, { tt: 'anchor', h: true, o: [0, 99] }]; window.__ff.changed('layer');
+      const ex = window.__ff.exportFonts({ ttf: true, hinting: true, flavor: 'ttf' }); const f = ((await ex.files) || ex.files).find((x) => /\.ttf$/.test(x.name)); const o = window.__ffTTI.instructTTF(new Uint8Array(f.data), a.master); return { b: Array.from(o.bytes), w: o.warnings }; });
+    fs.writeFileSync('/tmp/ffshots/f79.ttf', Buffer.from(r.b)); const A = py('/tmp/ffshots/f79.ttf', "print(' '.join(f['glyf']['h'].program.getAssembly()))");
+    chk(/MIAP\[1\]/.test(A) && !/MDAP/.test(A.split('MIRP')[0]), 'Stamm an der Grundlinie rastet an der Zone ein (MIAP) ' + A.replace(/\/\*.*?\*\//g, '').replace(/\s+/g, ' ').slice(0, 100));
+    chk(r.w.some((x) => /^Problem compiling TrueType instructions in “h”: 1 instruction/.test(x)), 'Meldung „Problem compiling TrueType instructions“ ' + JSON.stringify(r.w.slice(0, 1))); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();
