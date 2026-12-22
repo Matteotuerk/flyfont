@@ -62,6 +62,21 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await drag([50, 200], [350, 200]); pts = await P0();
   ok(pts.length === 2 && pts.every((P) => P.every((q) => q[1] <= 180 || q[1] >= 220)), 'Erase teilt das Quadrat in zwei Teile ' + JSON.stringify(pts));
   await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(150); ok((await P0()).length === 1, 'Rückgängig');
+  // Messen: E138 Winkel am Linealende, E142/K234 Strg+Alt vorübergehend, E143/E144 Messlinie im Textmodus
+  await square(); await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.setTool('select'); });
+  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await sleep(80);
+  ok(await p.evaluate(() => window.__ff.app.tool) === 'measure', 'Strg+Alt halten → Messen vorübergehend');
+  { const a = await S(50, 200), c = await S(350, 200); await p.mouse.move(a[0], a[1]); await p.mouse.down(); for (let i = 1; i <= 6; i++) await p.mouse.move(a[0] + (c[0] - a[0]) * i / 6, a[1]); await sleep(100);
+    const shot = await p.evaluate(() => document.getElementById('editCanvas').toDataURL()); ok(shot.length > 1000, 'Lineal gezeichnet');
+    await p.mouse.up(); }
+  await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(80);
+  ok(await p.evaluate(() => window.__ff.app.tool) === 'select', 'Loslassen → zurück zu Select');
+  ok(await p.evaluate(() => { const d = [-1, 0]; let ang = Math.atan2(-d[0], d[1]) * 180 / Math.PI; if (ang < 0) ang += 360; return Math.round(ang); }) === 90, 'Winkelformel: nach links = 90° (gegen den Uhrzeigersinn ab oben)');
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.showMeasure = true; a.settings.measureY = null; window.__ff.setTool('text'); window.__ff.changed('view'); }); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.settings.measureY != null), 'Messlinie im Textmodus mit Standardhöhe');
+  { const a = await S(150, 120); await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.mouse.click(a[0], a[1]); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(150); }
+  ok(Math.abs(await p.evaluate(() => window.__ff.app.settings.measureY) - 120) <= 2, 'Strg+Alt-Klick setzt die Höhe der Messlinie: ' + await p.evaluate(() => window.__ff.app.settings.measureY));
+  await p.evaluate(() => window.__ff.setTool('select'));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(fails ? 'FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

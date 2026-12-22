@@ -1,5 +1,5 @@
 // Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
-import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
+import { app, curTab, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';
 import { snapYs } from './editview.js';
 import { clone, bezPt, pathsBounds } from './model.js';
@@ -221,7 +221,8 @@ export function drawToolOverlay(ctx, T, scale) {
       const pts = [D.a, ...hits.map((h) => h.p), D.b];
       for (const h of hits) { const s = T(h.p); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
       for (let i = 0; i < pts.length - 1; i++) { const m = T([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]); const d = len(sub(pts[i + 1], pts[i])); if (d * scale > 24) pill(ctx, String(Math.round(d * 10) / 10), m[0] - 12, m[1] - 20, font); }
-      const d = sub(D.b, D.a); pill(ctx, 'Δx ' + Math.round(d[0]) + '  Δy ' + Math.round(d[1]) + '  ↔ ' + Math.round(len(d) * 10) / 10, b[0] + 10, b[1] + 6, font);
+      const d = sub(D.b, D.a); let ang = Math.atan2(-d[0], d[1]) * 180 / Math.PI; if (ang < 0) ang += 360; /* Handbuch: gegen den Uhrzeigersinn, 0° = senkrecht nach oben */
+      pill(ctx, 'Δx ' + Math.round(d[0]) + '  Δy ' + Math.round(d[1]) + '  ↔ ' + Math.round(len(d) * 10) / 10 + '  ∠ ' + (Math.round(ang * 10) / 10) + '°', b[0] + 10, b[1] + 6, font);
     }
   }
 }
@@ -244,7 +245,7 @@ function drawAllCoords(ctx, T, scale) {
 }
 /* G beim Ziehen des Lineals legt eine Messhilfslinie an (wie Glyphs) */
 if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
-  if (app.tool !== 'measure' || !D || D.kind !== 'measure' || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+  if (app.tool !== 'measure' || !D || D.kind !== 'measure' || ((e.ctrlKey || e.altKey) && !tempPrev) || e.key.toLowerCase() !== 'g') return;
   e.preventDefault(); e.stopPropagation(); const L = activeLayer(); if (!L || len(sub(D.b, D.a)) < 1) return;
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const d = sub(D.b, D.a);
   (L.guides = L.guides || []).push({ x: Math.round(D.a[0] * 100) / 100, y: Math.round(D.a[1] * 100) / 100, angle: Math.round(Math.atan2(d[1], d[0]) * 18000 / Math.PI) / 100, measure: true });
@@ -254,3 +255,17 @@ function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText
 let ovCtx = null;
 export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };
+
+/* Handbuch: Strg+Alt (⌘⌥⌃) halten schaltet aus jedem Werkzeug vorübergehend auf Messen (Lineal + Koordinaten); Loslassen kehrt zurück */
+let tempPrev = null;
+function tempOff() { if (tempPrev == null) return; if (app.tool === 'measure') app.tool = tempPrev; tempPrev = null; if (D && D.kind === 'measure') D = null; changed('view'); }
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey && e.altKey) || (e.key !== 'Control' && e.key !== 'Alt') || e.shiftKey || tempPrev != null) return; const t = curTab(); if (!t || t.type !== 'edit') return;
+    if (app.tool === 'measure' || app.tool === 'text') return; const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+    tempPrev = app.tool; app.tool = 'measure'; changed('view');
+  }, true);
+  window.addEventListener('keyup', (e) => { if (tempPrev != null && (!e.ctrlKey || !e.altKey)) tempOff(); }, true);
+  window.addEventListener('keydown', (e) => { if (tempPrev != null && e.key !== 'Control' && e.key !== 'Alt' && e.key.toLowerCase() !== 'g') tempOff(); }, true); /* andere Taste (z. B. Strg+Alt+Pfeil): Kürzel normal */
+  window.addEventListener('blur', tempOff);
+}

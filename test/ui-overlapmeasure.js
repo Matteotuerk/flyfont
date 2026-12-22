@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const fp = a.font.flatPaths('a', a.master); const M = window.__ffMeasure; const xs = M.crossings(fp, 200); return { all: xs.map(Math.round), so: M.splitOverlap(fp, 200, xs) }; });
   chk(JSON.stringify(r.all) === '[100,250,300,450]' && JSON.stringify(r.so.xs.map(Math.round)) === '[100,450]' && JSON.stringify(r.so.gray.map(Math.round)) === '[250,300]', 'Messlinie: innere Kanten 250/300 grau, gemessen 100–450 ' + JSON.stringify(r));
   // Messlinie zeichnen ohne Fehler
-  await p.evaluate(() => { const a = window.__ff.app; a.settings.showMeasure = true; a.settings.measureY = 200; window.__ff.changed('view'); }); await sleep(200);
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.showMeasure = true; a.settings.measureY = 200; window.__ff.setTool('text'); window.__ff.changed('view'); }); await sleep(200);
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

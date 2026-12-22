@@ -1,6 +1,6 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks, saveSettings } from './app.js';
 import { evHooks, evApi, insertText, layout, ctxPoint } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
@@ -206,7 +206,9 @@ function measureLine(ctx, S) {
   const { v, items, act } = S; if (!act) return;
   const live = app.tool === 'measure' && mouse && !(evApi.uiState().toolActive);
   if (live) app.settings.measureY = Math.round(mouse[1]);
-  if (!live && !(app.settings.showMeasure && app.settings.measureY != null)) return;
+  /* Handbuch: Messlinie im Textmodus (View › Show Measurement Line); Höhe per Strg+Alt-Klick/-Ziehen oder mit dem Messwerkzeug */
+  if (!live && !(app.settings.showMeasure && app.tool === 'text')) return;
+  if (app.settings.measureY == null) { const pj = app.font.project; const m = (pj.masters || []).find((x) => x.name === app.master) || {}; app.settings.measureY = Math.round(+(m.xHeight ?? pj.xHeight ?? 500) / 2); }
   const y = app.settings.measureY; const sy = v.oy - (y + act.y) * v.s;
   ctx.strokeStyle = 'rgba(26,158,117,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + 0.5); ctx.lineTo(S.W, Math.round(sy) + 0.5); ctx.stroke();
   const line = items.filter((it) => !it.nl && !it.missing && it.y === act.y);
@@ -389,6 +391,10 @@ export function initEditExtras() {
   const cv = evApi.canvas(); if (!cv) return setTimeout(initEditExtras, 100);
   cv.addEventListener('pointerdown', onDown, true); cv.addEventListener('pointermove', onMove, true); cv.addEventListener('pointerup', onUp, true); cv.addEventListener('dblclick', onDbl, true);
   cv.addEventListener('pointerleave', () => { if (app.tool === 'measure') { mouse = null; changed('view'); } });
+  { let mdrag = false; const setY = (e) => { const q = evApi.local(e); if (q) { app.settings.measureY = Math.round(q[1]); changed('view'); } };
+    cv.addEventListener('pointerdown', (e) => { if (!isEdit() || app.tool !== 'text' || !e.ctrlKey || !e.altKey || e.button !== 0 || !evApi.activeItem()) return; e.preventDefault(); e.stopImmediatePropagation(); mdrag = true; setY(e); }, true);
+    cv.addEventListener('pointermove', (e) => { if (mdrag) { e.stopImmediatePropagation(); setY(e); } }, true);
+    window.addEventListener('pointerup', () => { if (mdrag) { mdrag = false; saveSettings(); } }, true); }
   window.addEventListener('keydown', onKey, true);
   cv.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.type.startsWith('image/'))) { e.preventDefault(); e.stopPropagation(); } }, true);
   cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
