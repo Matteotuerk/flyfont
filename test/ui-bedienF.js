@@ -54,7 +54,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   /* Font Info: Kürzel gehen nicht durch das Blatt */
   const nB = await F(() => window.__ff.app.font.glyphs.length);
   await F(() => { window.__ff.app.fontSel = new Set(['A']); window.__ff.changed('sel'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
-  await F(() => { const t = [...document.querySelectorAll('#sheet [data-page]')].find((x) => x.dataset.page === 'instances'); if (t) t.click(); }); await sleep(200);
+  await F(() => { const t = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'instances'); if (t) t.click(); }); await sleep(200);
   await F(() => document.activeElement && document.activeElement.blur());
   const nI = await F(() => window.__ff.app.font.project.instances.length);
   await p.keyboard.down('Control'); await p.keyboard.press('Delete'); await p.keyboard.up('Control'); await sleep(250);
@@ -67,12 +67,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(!(await dlg()), 'Strg+Umschalt+G öffnet nichts über dem Blatt');
   let saved = 0; await F(() => { const c = window.__ff.commands.find((x) => x.id === 'save'); window.__saveRuns = 0; const r = c.run; c.run = () => { window.__saveRuns++; }; window.__restoreSave = () => { c.run = r; }; });
   await p.keyboard.down('Control'); await p.keyboard.press('s'); await p.keyboard.up('Control'); await sleep(200);
-  saved = await F(() => window.__saveRuns); ok(saved === 1 && await F(() => !document.getElementById('sheet').hidden), 'Strg+S speichert, Blatt bleibt offen');
-  await F(() => { const t = [...document.querySelectorAll('#sheet [data-page]')].find((x) => x.dataset.page === 'masters'); if (t) t.click(); }); await sleep(150);
+  saved = await F(() => window.__saveRuns); ok(saved === 1 && await F(() => !document.getElementById('fiSheet').hidden), 'Strg+S speichert, Blatt bleibt offen');
+  await F(() => { const t = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'masters'); if (t) t.click(); }); await sleep(150);
   await F(() => document.activeElement && document.activeElement.blur()); await p.keyboard.press('Escape'); await sleep(200);
-  ok(await F(() => document.getElementById('sheet').hidden), 'Esc schließt auch nach Reiterwechsel');
+  ok(await F(() => document.getElementById('fiSheet').hidden), 'Esc schließt auch nach Reiterwechsel');
   await F(() => window.__ff.runCmd('fontInfo')); await sleep(200); await p.keyboard.down('Control'); await p.keyboard.press('w'); await p.keyboard.up('Control'); await sleep(200);
-  ok(await F(() => document.getElementById('sheet').hidden) && !(await dlg()), 'Strg+W schließt nur das Blatt');
+  ok(await F(() => document.getElementById('fiSheet').hidden) && !(await dlg()), 'Strg+W schließt nur das Blatt');
   /* eigener Listen-Filter: Rechtsklick zeigt fehlende Glyphen */
   await F(() => { const A = window.__ff.app; A.settings.customFilters = [{ name: 'Probe', type: 'list', names: ['A', 'B', 'C'] }]; });
   await F(() => window.__ffInstallFilters && window.__ffInstallFilters()); await sleep(200);

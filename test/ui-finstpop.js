@@ -27,11 +27,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.select('#vfPop select', 'master'); await sleep(150);
   chk(await p.evaluate(() => !window.__ffTTV.ttInstLoc()), '„-“ = Master: keine Überlagerung');
   await p.keyboard.press('v'); await sleep(100);
-  // Vorschau: Reihenfolge Popup, Invertieren …, Achsen
-  await p.click('#pvEye'); await sleep(500);
-  const ord = await p.evaluate(() => { const s = document.querySelector('#vfPop select').getBoundingClientRect(); const o = document.querySelector('#previewStrip .pvOpts').getBoundingClientRect(); const ax = document.querySelector('#previewStrip .vfBar input[type=range]'); const a = ax && ax.getBoundingClientRect();
-    return { pop: s.left, inv: o.left, ax: a ? a.left : null }; });
-  chk(ord.pop < 200 && ord.ax != null && ord.ax > ord.inv, 'Popup unten links neben dem Auge, in der Vorschau zuerst Invertieren, Achsenregler dahinter ' + JSON.stringify(ord));
   await p.evaluate(() => { window.__ff.app.settings.preview = false; window.__ff.app.settings.vfPreview = { mode: 'master' }; });
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Einstellungen zeigen die Farbfelder
   await p.evaluate(() => window.__ff.runCmd('preferences')); await sleep(200);
   const hasAp = await p.evaluate(() => { const b = [...document.querySelectorAll('#sheet [data-pp]')].find((x) => /appearance/i.test(x.dataset.pp)); if (b) b.click(); return !!b; }); await sleep(200);
-  chk(hasAp && await p.evaluate(() => document.querySelectorAll('#sheet [data-dc]').length === 8), '8 Farbfelder unter Appearance (mit Visible layers)');
+  chk(hasAp && await p.evaluate(() => document.querySelectorAll('#sheet [data-dc]').length === 10), '10 Farbfelder unter Appearance (mit Visible layers und Kerning +/−)');
   await p.keyboard.press('Escape'); await sleep(100);
   // Open Recent
   const rec = await p.evaluate(() => window.__ff.app.settings.recent.slice());

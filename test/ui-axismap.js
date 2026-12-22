@@ -63,13 +63,15 @@ const D = '/tmp/gl/x/glyphslib-6.17.2/tests/data/';
   // Handbuch E68: Axis Mappings nur für eine Variable-Font-Einstellung
   await p.evaluate(() => { const P = window.__ff.app.font.project; P.vfSettings = [{ name: 'Regular', active: true, customParams: [] }, { name: 'Bent', active: true, customParams: [{ name: 'Variable Font File Name', value: 'Bent-VF' }] }]; });
   await p.click('[data-page="instances"]'); await sleep(100);
-  ok(await p.evaluate(() => document.querySelectorAll('[data-vfmap]').length === 2), 'Mappings-Knopf je Variable-Font-Einstellung');
+  ok(await p.evaluate(() => document.querySelectorAll('[data-sel-vf]').length === 2), 'beide Variable-Font-Einstellungen stehen in der Exportliste');
+  await p.click('[data-sel-vf="1"]'); await sleep(150);
+  ok(await p.evaluate(() => !!document.querySelector('[data-vfmap="1"]')), 'Mappings-Knopf auf der Seite der Einstellung');
   await p.click('[data-vfmap="1"]'); await sleep(150);
   await p.click('[data-am-sel="' + W + '"]'); await sleep(50); await p.click('[data-am-masters="' + W + '"]'); await sleep(50); await p.click('[data-am-add="' + W + '"]'); await sleep(50);
   await p.evaluate((W) => { const k = document.querySelectorAll('[data-am-axis="' + W + '"] .amTr').length - 1; const set = (s, v) => { const el = document.querySelector(s); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; set('[data-am-u="' + W + ':' + k + '"]', 400); set('[data-am-d="' + W + ':' + k + '"]', 150); }, W);
   await p.click('#dlgBtns [data-i="2"]'); await sleep(150);
-  const vfp = await p.evaluate(() => { const P = window.__ff.app.font.project; return { font: (P.customParams || []).some((x) => x.name === 'Axis Mappings'), v: P.vfSettings[1].customParams.map((c) => c.name), txt: document.querySelector('[data-vf="1"][data-f="params"]').value }; });
-  ok(!vfp.font && vfp.v.includes('Axis Mappings') && !/object/.test(vfp.txt), 'nur in der Einstellung gespeichert, Textfeld ohne [object] ' + JSON.stringify(vfp));
+  const vfp = await p.evaluate(() => { const P = window.__ff.app.font.project; return { font: (P.customParams || []).some((x) => x.name === 'Axis Mappings'), v: P.vfSettings[1].customParams.map((c) => c.name), txt: [...document.querySelectorAll('#fiSheet .fiTable.cp input[data-cp]')].map((x) => x.value).join('|') }; });
+  ok(!vfp.font && vfp.v.includes('Axis Mappings') && !/object/.test(vfp.txt), 'nur in der Einstellung gespeichert, Parameterliste ohne [object] ' + JSON.stringify(vfp));
   const two = await p.evaluate((W) => { const { files } = window.__ff.exportFonts({ variable: true }); return files.map((f) => { const d = new Uint8Array(f.data); const dv = new DataView(d.buffer, d.byteOffset); const n = dv.getUint16(4); for (let i = 0; i < n; i++) { const o = 12 + 16 * i; if (String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]) !== 'avar') continue; let q = dv.getUint32(o + 8) + 8; const out = []; for (let a = 0; a < dv.getUint16(q - 2); a++) { const c = dv.getUint16(q); q += 2; const m = []; for (let k = 0; k < c; k++) { m.push([dv.getInt16(q) / 16384, dv.getInt16(q + 2) / 16384]); q += 4; } out.push(m); } return f.name + ':' + JSON.stringify(out[W].some((x) => Math.abs(x[0] - 0.5) < 0.01 && x[1] < 0.1)); } return f.name + ':none'; }); }, W);
   ok(two.length === 2 && two.some((x) => /Bent-VF.*true/.test(x)) && two.some((x) => !/Bent/.test(x) && !/true/.test(x)), 'nur Bent-VF hat die verbogene Zuordnung ' + JSON.stringify(two));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));

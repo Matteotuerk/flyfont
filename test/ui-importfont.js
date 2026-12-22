@@ -25,7 +25,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const val = await p.evaluate(() => (window.__ff.app.font.project.customParams.find((c) => c.name === 'Import Font') || {}).value);
   ok(val === 'ImportMe.glyphs', 'Parameterwert = Dateiname: ' + val);
   ok(await p.evaluate(() => !!window.__ffImports.importText('ImportMe.glyphs')), 'Datei gemerkt');
-  await p.evaluate(() => document.getElementById('sheet').click()); await sleep(200);
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(200);
   /* gemerkt über Neuladen (IndexedDB) */
   { const q = await b.newPage(); await q.goto('file:///tmp/ff/index.html'); await sleep(800);
     ok(await q.evaluate(() => !!window.__ffImports.importText('ImportMe.glyphs')), 'in neuem Fenster noch gemerkt (IndexedDB)'); await q.close(); }
