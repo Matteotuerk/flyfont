@@ -29,8 +29,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => window.__ff.runCmd('fixCompat')); await sleep(150);
   // Variable-Vorschau
   await p.evaluate(() => { const a = window.__ff.app; a.settings.showMasters = false; a.settings.preview = false; window.__ff.runCmd('togglePreview'); }); await sleep(400);
-  const has = await p.evaluate(() => !!document.querySelector('#previewStrip .vfBar select')); ok(has, 'Vorschau hat die Regler-Leiste');
-  await p.select('#previewStrip .vfBar select', 'i1'); await sleep(250);
+  const has = await p.evaluate(() => !!document.querySelector('#vfPop select')); ok(has, 'Vorschau hat die Regler-Leiste');
+  await p.select('#vfPop select', 'i1'); await sleep(250);
   const w = await p.evaluate(() => window.__ff.app.settings.vfPreview); console.log(JSON.stringify(w));
   ok(w && w.mode === 'instance' && w.locs && w.locs[0] === 550, 'Instanz Medium gewählt (550)');
   await p.evaluate(() => { const r = document.querySelector('#previewStrip .vfBar input[type=range]'); r.value = 700; r.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(200);

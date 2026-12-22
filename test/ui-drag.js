@@ -34,10 +34,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // 6 Strg+Alt-Ziehen Punkt = Nudge: Nachbargriffe ziehen proportional mit
   await setPaths(curve()); await drag(200, 200, 0, 20, ['Control', 'Alt']); l = await L(); q = l.paths[0].pts;
   ok(J(q[1].a) === '[200,220]' && q[0].r[1] > 110 && q[2].l[1] > 110, 'Strg+Alt-Ziehen = Nudge, Nachbargriffe ziehen mit (' + J([q[0].r, q[2].l]) + ')');
-  // 7 Kurvensegment direkt ziehen: Griffe ändern sich, Punkte bleiben
+  // 7 Kurvensegment ziehen (Handbuch: verschiebt beide Punkte samt Griffen; Alt: Grifflängen ändern, Winkel bleiben)
   const seg = () => [{ closed: false, pts: [{ a: [0, 0], l: [0, 0], r: [100, 100], smooth: false }, { a: [400, 0], l: [300, 100], r: [400, 0], smooth: false }] }];
   await setPaths(seg()); await drag(200, 75, 0, 60); l = await L(); q = l.paths[0].pts;
-  ok(J(q[0].a) === '[0,0]' && J(q[1].a) === '[400,0]' && q[0].r[1] > 150 && q[1].l[1] > 150, 'Kurvensegment ziehen formt Griffe (' + J([q[0].r, q[1].l]) + ')');
+  ok(J(q[0].a) === '[0,60]' && J(q[1].a) === '[400,60]' && J(q[0].r) === '[100,160]' && J(q[1].l) === '[300,160]', 'Kurvensegment ziehen verschiebt beide Punkte samt Griffen (' + J([q[0].a, q[1].a]) + ')');
+  await setPaths(seg()); await drag(200, 75, 0, 60, ['Alt']); l = await L(); q = l.paths[0].pts;
+  ok(J(q[0].a) === '[0,0]' && J(q[1].a) === '[400,0]' && q[0].r[1] > 150 && Math.abs(q[0].r[0] - q[0].r[1]) < 1 && Math.abs((q[1].l[0] - 400) + q[1].l[1]) < 1, 'Alt-Ziehen am Segment: Grifflängen ändern sich, Winkel bleiben (' + J([q[0].r, q[1].l]) + ')');
   // 8 Alt: Griffrichtung bleibt
   await setPaths(seg()); await drag(200, 75, 0, 60, ['Alt']); l = await L(); q = l.paths[0].pts;
   ok(Math.abs(q[0].r[0] - q[0].r[1]) < 1.5 && Math.abs((400 - q[1].l[0]) - q[1].l[1]) < 1.5 && q[0].r[1] > 150, 'Alt-Ziehen Segment: Winkel bleiben, Längen ändern sich (' + J([q[0].r, q[1].l]) + ')');

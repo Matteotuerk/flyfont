@@ -7,6 +7,7 @@ import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
 import { compileFeatures } from '../engine/otlayout.js';
 import * as GW from '../engine/fontbuilder.js';
+import { makeWOFF2 } from '../engine/woff2.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -69,42 +70,59 @@ export async function showPreflight() {
   bindIssueClicks(); return p;
 }
 
-// ---- Der Dialog ----
-const DEF = { tab: 'otf', flavor: 'cff', woff: true, woff2: true, otfWoff: false, removeOverlap: true, autohint: true, check: true, useDir: false };
+// ---- Der Dialog (Glyphs-4-Handbuch „Exporting Font Files“: Reiter OTF, Variable Fonts, UFO, Metrics) ----
+const DEF = { tab: 'otf', flavor: 'cff', plain: true, woff: false, woff2: false, vfPlain: true, vfWoff: false, vfWoff2: false, removeOverlap: true, autohint: true, check: true, useDir: false };
 export async function exportDlg() {
-  const o = Object.assign({}, DEF, app.settings.exportOpts || {});
+  const o = Object.assign({}, DEF, app.settings.exportOpts || {}); if (o.tab === 'web') { o.tab = 'otf'; o.woff = o.woff !== false; o.woff2 = o.woff2 !== false; } 
   const p = app.font.project; const inst = p.instances || []; const multi = app.font.masters.length > 1;
   const dir = await exportDir(); const dirName = dir ? dir.name : '';
   const seg = (v, l) => '<button class="segB' + (o.tab === v ? ' on' : '') + '" data-ex-tab="' + v + '">' + l + '</button>';
-  const body = '<div class="seg exSeg">' + seg('otf', 'OTF / TTF') + (multi ? seg('var', 'Variable Font') : '') + seg('web', 'Webfont') + seg('ufo', 'UFO') + seg('metrics', 'Metrics') + '</div>' +
-    '<div class="exPane" data-pane="metrics"' + (o.tab === 'metrics' ? '' : ' hidden') + '><p class="hint">Spacing and kerning of the current master (' + esc(app.master || '') + '). Choose another master in the toolbar to export it.</p><label class="chk"><input type="radio" name="exMetFmt" value="metrics"' + (o.metFmt !== 'afm' ? ' checked' : '') + '> Metrics File (all spacing, metrics keys, groups and kerning)</label><label class="chk"><input type="radio" name="exMetFmt" value="afm"' + (o.metFmt === 'afm' ? ' checked' : '') + '> AFM File (for other apps; group kerning is written as glyph pairs)</label></div>' +
-    '<div class="exPane" data-pane="ufo"' + (o.tab === 'ufo' ? '' : ' hidden') + '><p class="hint">One UFO 3 per master' + (multi ? ' and a .designspace file with the axes and instances' : '') + ', for other font tools. Outlines, components, anchors, kerning, groups and feature code are included. With an export destination the folders are written there; otherwise you get ' + (multi ? 'a .zip file' : 'a .ufoz file') + '.</p>' + (multi ? '<p class="exLbl">Masters</p><div class="exInst">' + app.font.masters.map((n) => '<label class="chk"><input type="checkbox" data-ufo-m="' + esc(n) + '"' + (!o.ufoMasters || o.ufoMasters.includes(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('') + '</div>' : '') + '<label class="chk"><input type="checkbox" id="exUfoProd"' + (o.ufoProd ? ' checked' : '') + '> Use production names</label><label class="chk"><input type="checkbox" id="exUfoSmart"' + (o.ufoSmart ? ' checked' : '') + '> Decompose Smart Stuff</label></div>' +
-    '<div class="exPane" data-pane="otf"' + (o.tab === 'otf' ? '' : ' hidden') + '><p class="exLbl">Outline flavor</p><label class="chk"><input type="radio" name="exFl" value="cff"' + (o.flavor !== 'ttf' ? ' checked' : '') + '> PostScript/CFF (.otf)</label><label class="chk"><input type="radio" name="exFl" value="ttf"' + (o.flavor === 'ttf' ? ' checked' : '') + '> TrueType (.ttf)</label></div>' +
-    (multi ? '<div class="exPane" data-pane="var"' + (o.tab === 'var' ? '' : ' hidden') + '><p class="hint">One TrueType file with all masters (axes from Font Info › Font). Remove Overlap does not apply to variable fonts.</p></div>' : '') +
-    '<div class="exPane" data-pane="web"' + (o.tab === 'web' ? '' : ' hidden') + '><label class="chk"><input type="checkbox" id="exWoff"' + (o.woff ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="exWoff2"' + (o.woff2 !== false ? ' checked' : '') + '> WOFF2</label><label class="chk"><input type="checkbox" id="exTtfToo"' + (o.otfWoff ? ' checked' : '') + '> also plain TTF</label></div>' +
-    '<div class="exNotUfo"' + (o.tab === 'ufo' || o.tab === 'metrics' ? ' hidden' : '') + '>' + (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
-    '<p class="exLbl">Options</p><label class="chk" title="Merge overlapping shapes into one outline (recommended)"><input type="checkbox" id="exR"' + (o.removeOverlap ? ' checked' : '') + '> Remove Overlap</label>' +
-    '<label class="chk" title="PostScript hints for stems and alignment zones (CFF). TrueType autohinting needs the external ttfautohint program and is not built in."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label>' +
-    '<label class="chk" title="Looks for missing components, incompatible masters, duplicate Unicodes, feature errors … before writing files"><input type="checkbox" id="exC"' + (o.check ? ' checked' : '') + '> Check font before export</label>' +
-    '</div><div class="exDest"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '> Export Destination</label><span class="exDir" id="exDirName">' + (dirName ? esc(dirName) : FS_DIR ? 'not chosen' : 'Downloads folder (browser)') + '</span><button class="pbtn" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + '>Choose…</button></div>' +
-    '<div class="exWin"><label class="chk" title="' + (WIN() ? 'Installs the exported OTF/TTF for this Windows session only. The previous test version is removed first, so apps show the new outlines after reloading their font list.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exTest"' + (o.testInstall && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Test Install</label>' +
-    '<label class="chk" title="' + (WIN() ? 'Also writes the fonts into the Adobe Fonts folder (Common Files\\Adobe\\Fonts), where Adobe apps load them without installing.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exAdobe"' + (o.adobe && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Adobe Fonts folder</label></div>' +
-    '<div class="hint">Without a destination the files go to your Downloads folder.</div>';
-  let pickedDir = dir;
-  const pr = dialog('Export', body, [{ label: 'Cancel' }, { label: 'Next', primary: true, value: 'ok' }]);
-  $('#dlgBody').onclick = async (e) => {
-    const t = e.target.closest('[data-ex-tab]'); if (t) { o.tab = t.dataset.exTab; document.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('on', b === t)); document.querySelectorAll('.exPane').forEach((x) => { x.hidden = x.dataset.pane !== o.tab; }); const nu = document.querySelector('.exNotUfo'); if (nu) nu.hidden = o.tab === 'ufo' || o.tab === 'metrics'; return; }
-    if (e.target.id === 'exDirPick') { const h = await chooseDir(); if (h) { pickedDir = h; $('#exDirName').textContent = h.name; $('#exD').checked = true; } }
+  const fmtRow = (pre, plainLbl) => '<p class="exLbl">File Format</p><div class="exFmt"><label class="chk"><input type="checkbox" id="' + pre + 'Plain"' + (o[pre === 'ex' ? 'plain' : 'vfPlain'] !== false ? ' checked' : '') + '> <span class="exPlainLbl">' + plainLbl + '</span></label><label class="chk"><input type="checkbox" id="' + pre + 'Woff"' + (o[pre === 'ex' ? 'woff' : 'vfWoff'] ? ' checked' : '') + '> WOFF</label><label class="chk"><input type="checkbox" id="' + pre + 'Woff2"' + (o[pre === 'ex' ? 'woff2' : 'vfWoff2'] ? ' checked' : '') + '> WOFF2</label></div>';
+  const ufoSel = new Set(o.ufoMasters ? o.ufoMasters.filter((n) => app.font.masters.includes(n)) : app.font.masters);
+  const body = '<div class="seg exSeg">' + seg('otf', 'OTF') + seg('var', 'Variable Fonts') + seg('ufo', 'UFO') + seg('metrics', 'Metrics') + '</div>' +
+    '<div class="exPane" data-pane="metrics"' + (o.tab === 'metrics' ? '' : ' hidden') + '><p class="hint">Exports the spacing and kerning of the current master (' + esc(app.font.masterLabel(app.master || '')) + '), the master selected in the toolbar. Click Next… to choose the format and the destination.</p></div>' +
+    '<div class="exPane" data-pane="ufo"' + (o.tab === 'ufo' ? '' : ' hidden') + '><p class="exLbl">Masters</p><div class="exMList" tabindex="0" title="Ctrl-click: add or remove · Shift-click: range · Ctrl+A: all">' + app.font.masters.map((n, i) => '<div class="exMRow' + (ufoSel.has(n) ? ' on' : '') + '" data-ufo-m="' + esc(n) + '" data-ufo-i="' + i + '">' + esc(app.font.masterLabel(n)) + '</div>').join('') + '</div>' +
+      '<label class="chk"><input type="checkbox" id="exUfoProd"' + (o.ufoProd ? ' checked' : '') + '> Convert Glyph Names to Production Names</label><label class="chk"><input type="checkbox" id="exUfoSmart"' + (o.ufoSmart ? ' checked' : '') + '> Decompose Smart Stuff</label>' +
+      '<p class="hint">UFO 3' + (multi ? ', plus a .designspace file with the axes and instances' : '') + '. Click Next… to choose the destination.</p></div>' +
+    '<div class="exPane" data-pane="otf"' + (o.tab === 'otf' ? '' : ' hidden') + '><p class="exLbl">Outline Flavor</p><label class="chk"><input type="radio" name="exFl" value="cff"' + (o.flavor !== 'ttf' ? ' checked' : '') + '> PostScript/CFF</label><label class="chk"><input type="radio" name="exFl" value="ttf"' + (o.flavor === 'ttf' ? ' checked' : '') + '> TrueType</label>' + fmtRow('ex', o.flavor === 'ttf' ? '.ttf' : '.otf') +
+      '<p class="exLbl">Options</p><label class="chk" title="Merge overlapping shapes into one outline (recommended for release versions)"><input type="checkbox" id="exR"' + (o.removeOverlap ? ' checked' : '') + '> Remove Overlap</label>' +
+      '<label class="chk" title="PostScript/CFF: hints for all glyphs without manual hints. TrueType: autohinting of the whole font (manual TT hints are ignored); needs the separate ttfautohint program."><input type="checkbox" id="exH"' + (o.autohint ? ' checked' : '') + '> Autohint</label></div>' +
+    '<div class="exPane" data-pane="var"' + (o.tab === 'var' ? '' : ' hidden') + '>' + (multi ? '' : '<p class="hint exWarn">A variable font needs at least two masters (File › Font Info › Masters).</p>') + '<p class="hint">Uses the variable font settings in File › Font Info › Exports, or a default setting. Variable fonts are always TrueType.</p>' + fmtRow('vf', '.ttf') + '</div>' +
+    '<div class="exDest"' + (o.tab === 'ufo' || o.tab === 'metrics' ? ' hidden' : '') + '><p class="exLbl">Export Destination</p><div class="exDestRow"><label class="chk"><input type="checkbox" id="exD"' + (o.useDir && dirName ? ' checked' : '') + (FS_DIR ? '' : ' disabled') + '></label><button class="exDir linkish" id="exDirPick"' + (FS_DIR ? '' : ' disabled') + ' title="Click to choose the export folder">' + (dirName ? esc(dirName) : FS_DIR ? 'Choose a folder…' : 'Downloads folder (browser)') + '</button></div>' +
+      '<label class="chk" title="' + (WIN() ? 'Installs the exported fonts for this Windows session without writing font files (re-install after a restart). The previous test version is removed first.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exTest"' + (o.testInstall && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Test Install</label></div>' +
+    '<div class="exExtra"' + (o.tab === 'otf' || o.tab === 'var' ? '' : ' hidden') + '>' + (inst.length ? '<p class="exLbl">Instances</p><div class="exInst">' + inst.map((x, i) => '<label class="chk"><input type="checkbox" data-inst="' + i + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name) + (x.exports === false ? ' <span class="muted">(inactive)</span>' : '') + '</label>').join('') + '</div>' : '') +
+      '<label class="chk" title="Looks for missing components, incompatible masters, duplicate Unicodes, feature errors … before writing files"><input type="checkbox" id="exC"' + (o.check ? ' checked' : '') + '> Check font before export</label>' +
+      '<label class="chk" title="' + (WIN() ? 'Also writes the fonts into the Adobe Fonts folder (Common Files\\Adobe\\Fonts), where Adobe apps load them without installing.' : 'Only in the Ductus app for Windows') + '"><input type="checkbox" id="exAdobe"' + (o.adobe && WIN() ? ' checked' : '') + (WIN() ? '' : ' disabled') + '> Adobe Fonts folder</label></div>';
+  let pickedDir = dir; let ufoAnchor = null;
+  const pr = dialog('Export', body, [{ label: 'Cancel' }, { label: 'Next…', primary: true, value: 'ok' }]);
+  const B = $('#dlgBody'); const paint = () => B.querySelectorAll('[data-ufo-m]').forEach((r) => r.classList.toggle('on', ufoSel.has(r.dataset.ufoM)));
+  B.onclick = async (e) => {
+    const t = e.target.closest('[data-ex-tab]'); if (t) { o.tab = t.dataset.exTab; B.querySelectorAll('[data-ex-tab]').forEach((b) => b.classList.toggle('on', b === t)); B.querySelectorAll('.exPane').forEach((x) => { x.hidden = x.dataset.pane !== o.tab; }); B.querySelector('.exDest').hidden = o.tab === 'ufo' || o.tab === 'metrics'; B.querySelector('.exExtra').hidden = !(o.tab === 'otf' || o.tab === 'var'); return; }
+    const um = e.target.closest('[data-ufo-m]'); if (um) { const n = um.dataset.ufoM, i = +um.dataset.ufoI; B.querySelector('.exMList').focus();
+      if (e.shiftKey && ufoAnchor != null) { const [a, b] = ufoAnchor < i ? [ufoAnchor, i] : [i, ufoAnchor]; if (!e.ctrlKey && !e.metaKey) ufoSel.clear(); app.font.masters.slice(a, b + 1).forEach((x) => ufoSel.add(x)); }
+      else if (e.ctrlKey || e.metaKey) { if (ufoSel.has(n)) ufoSel.delete(n); else ufoSel.add(n); ufoAnchor = i; } else { ufoSel.clear(); ufoSel.add(n); ufoAnchor = i; } paint(); return; }
+    if (e.target.closest('#exDirPick')) { const h = await chooseDir(); if (h) { pickedDir = h; $('#exDirPick').textContent = h.name; $('#exD').checked = true; } }
   };
+  B.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A') && e.target.closest && e.target.closest('.exMList')) { e.preventDefault(); e.stopPropagation(); app.font.masters.forEach((x) => ufoSel.add(x)); paint(); } });
+  B.addEventListener('change', (e) => { if (e.target.name === 'exFl') { const l = B.querySelector('[data-pane="otf"] .exPlainLbl'); if (l) l.textContent = e.target.value === 'ttf' ? '.ttf' : '.otf'; } });
   const r = await pr; if (r !== 'ok') return;
-  o.metFmt = (document.querySelector('[name="exMetFmt"]:checked') || { value: 'metrics' }).value;
-  o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.woff = $('#exWoff').checked; o.woff2 = $('#exWoff2').checked; o.otfWoff = $('#exTtfToo').checked;
-  o.testInstall = !!($('#exTest') && $('#exTest').checked); o.adobe = !!($('#exAdobe') && $('#exAdobe').checked); o.removeOverlap = $('#exR').checked; o.autohint = $('#exH').checked; o.check = $('#exC').checked; o.useDir = $('#exD').checked && !!pickedDir;
-  { const um = [...document.querySelectorAll('[data-ufo-m]')]; o.ufoMasters = um.length ? um.filter((x) => x.checked).map((x) => x.dataset.ufoM) : null; const pe = document.getElementById('exUfoProd'); o.ufoProd = !!(pe && pe.checked); const ps = document.getElementById('exUfoSmart'); o.ufoSmart = !!(ps && ps.checked); }
+  const ck = (id) => { const x = document.getElementById(id); return !!(x && x.checked); };
+  o.flavor = (document.querySelector('[name="exFl"]:checked') || { value: 'cff' }).value; o.plain = ck('exPlain'); o.woff = ck('exWoff'); o.woff2 = ck('exWoff2'); o.vfPlain = ck('vfPlain'); o.vfWoff = ck('vfWoff'); o.vfWoff2 = ck('vfWoff2');
+  o.testInstall = ck('exTest'); o.adobe = ck('exAdobe'); o.removeOverlap = ck('exR'); o.autohint = ck('exH'); o.check = ck('exC'); o.useDir = ck('exD') && !!pickedDir;
+  o.ufoMasters = app.font.masters.filter((n) => ufoSel.has(n)); o.ufoProd = ck('exUfoProd'); o.ufoSmart = ck('exUfoSmart');
   const chosen = inst.filter((_, i) => { const c = document.querySelector('[data-inst="' + i + '"]'); return c ? c.checked : true; });
   app.settings.exportOpts = o; saveSettings();
-  if (inst.length && !chosen.length && o.tab !== 'var') { toast('Choose at least one instance.', 'warn'); return; }
-  return runExport(o, chosen, o.useDir ? pickedDir : null);
+  if (o.tab === 'otf' && !o.plain && !o.woff && !o.woff2 && !o.testInstall) { toast('Check at least one file format.', 'warn'); return; }
+  if (o.tab === 'var' && !multi) { toast('A variable font needs at least two masters.', 'warn'); return; }
+  if (o.tab === 'var' && !o.vfPlain && !o.vfWoff && !o.vfWoff2) { toast('Check at least one file format.', 'warn'); return; }
+  if (o.tab === 'ufo' && !o.ufoMasters.length) { toast('Select at least one master.', 'warn'); return; }
+  if (inst.length && !chosen.length && o.tab === 'otf') { toast('Choose at least one instance.', 'warn'); return; }
+  if (o.tab === 'metrics') { const r2 = await dialog('Export Metrics', '<p>Format for the metrics of “' + esc(app.font.masterLabel(app.master)) + '”:</p><label class="chk"><input type="radio" name="exMetFmt" value="metrics"' + (o.metFmt !== 'afm' ? ' checked' : '') + '> Metrics File (all spacing, metrics keys, groups and kerning)</label><label class="chk"><input type="radio" name="exMetFmt" value="afm"' + (o.metFmt === 'afm' ? ' checked' : '') + '> AFM File (for other apps; no group kerning or metrics keys)</label>', [{ label: 'Cancel' }, { label: 'Next…', primary: true, value: 'ok' }]);
+    if (r2 !== 'ok') return; o.metFmt = (document.querySelector('[name="exMetFmt"]:checked') || { value: 'metrics' }).value; app.settings.exportOpts = o; saveSettings(); }
+  /* Handbuch: ohne angehakte Ziele fragt „Next…“ nach dem Ordner (UFO und Metrics immer) */
+  let target = o.useDir ? pickedDir : null;
+  if (!target && !(o.testInstall && (o.tab === 'otf' || o.tab === 'var')) && FS_DIR && app.settings.exportAsk !== false && (WIN() || app.settings.exportAsk)) { /* im Browser fragt der Browser selbst (Downloads) */ target = await chooseDir(); if (!target) return; }
+  return runExport(o, chosen, target);
 }
 /* Handbuch: Alt + File › Export All exportiert ohne Dialog mit den zuletzt benutzten Einstellungen (Ductus hat eine Schrift offen) */
 export async function exportAllNow() { const o = Object.assign({}, DEF, app.settings.exportOpts || {}); const inst = (app.font.project.instances || []).filter((x) => x.exports !== false); const dir = o.useDir ? await exportDir() : null; return runExport(o, inst, dir); }
@@ -129,18 +147,22 @@ export async function runExport(o, chosen, dir) {
     }
   }
   const opts = { removeOverlap: o.removeOverlap, autohint: o.autohint, instances: chosen && chosen.length ? chosen : null };
-  if (o.tab === 'var') Object.assign(opts, { variable: true, instances: [] }); else if (o.tab === 'web') Object.assign(opts, { woff: o.woff, woff2: o.woff2 !== false, ttf: o.otfWoff }); else if (o.flavor === 'ttf') opts.ttf = true; else opts.otf = true;
+  if (o.tab === 'var') Object.assign(opts, { variable: true, instances: [] }); else if (o.tab === 'web') Object.assign(opts, { woff: o.woff, woff2: o.woff2 !== false, ttf: o.otfWoff }); else { const plain = o.plain !== false || (!o.woff && !o.woff2); if (o.flavor === 'ttf') opts.ttf = plain; else { opts.otf = plain; opts.webCff = true; } opts.woff = !!o.woff; opts.woff2 = !!o.woff2; if (!plain && o.flavor !== 'ttf') opts.otfBase = true; }
   toast('Exporting …', 'info', 1200);
   await new Promise((r) => setTimeout(r, 30));
   let res; try { res = exportFonts(opts); } catch (e) { console.error(e); toast('Export failed: ' + e.message, 'err'); return; }
   try { res = await compressWoff2Files(res); } catch (e) { console.error(e); }
   try { res = await postExport(res, opts); } catch (e) { console.error(e); (res.warnings = res.warnings || []).push('ttfautohint: ' + e.message); }
-  if (o.tab === 'var') res.files = res.files.filter((f) => /\.ttf$/.test(f.name) && (opts.variable)); // nur die variable Datei
+  if (o.tab === 'var') { /* nur die variablen Dateien, in den gewählten Formaten (.ttf, WOFF, WOFF2) */
+    const vf = res.files.filter((f) => /\.ttf$/.test(f.name)); const out = [];
+    for (const f of vf) { if (o.vfPlain !== false) out.push(f); const base = f.name.replace(/\.ttf$/, ''); if (o.vfWoff) out.push({ name: base + '.woff', data: GW.makeWOFF(f.data) }); if (o.vfWoff2) out.push({ name: base + '.woff2', data: makeWOFF2(f.data), sfnt: f.data, woff2: true }); }
+    res.files = out; if (o.vfWoff2) { try { res = await compressWoff2Files(res); } catch (e) { console.error(e); } } }
   if (!res.files.length) { toast('Nothing was exported.', 'warn'); return res; }
   let where = 'Downloads';
-  if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name.split('/').pop(), f.data); } }
+  if (!dir && o.testInstall) where = null; /* Handbuch: Test Install ohne Ziel schreibt keine Dateien */
+  else if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name.split('/').pop(), f.data); } }
   else for (const f of res.files) download(f.name.split('/').pop(), f.data);
-  const w = res.warnings || []; toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
+  const w = res.warnings || []; if (where) toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
   app.lastExport = res.files.map((f) => f.name);
   if (o.testInstall || o.adobe) { const W = await import('./winapp.js'); /* Test Install / Adobe-Ordner (Windows-App) */
     if (o.testInstall) { const r = await W.testInstall(res.files); toast(r.ok ? r.ok + ' font(s) test-installed for this session.' + (r.err ? ' ' + r.err : '') : 'Test Install: ' + (r.err || 'no OTF/TTF file'), r.ok && !r.err ? 'ok' : 'warn', 7000); }

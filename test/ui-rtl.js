@@ -26,7 +26,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.keyboard.press('Backspace'); await sleep(150); await p.keyboard.press('Backspace'); await sleep(150);
   const t2 = await p.evaluate(() => window.__ff.app.tabs.find((x) => x.type === 'edit').text); chk(JSON.stringify(t2) === JSON.stringify(['beh-ar.init', 'beh-ar.medi', 'alef-ar.fina']), 'nach Löschen neu geformt ' + JSON.stringify(t2));
   // RTL-Pfeiltasten: links = weiter im Text
-  await p.keyboard.press('Home'); await p.keyboard.press('ArrowLeft'); await sleep(100);
+  await p.keyboard.down('Control'); await p.keyboard.press('Home'); await p.keyboard.up('Control'); await p.keyboard.press('ArrowLeft'); /* Pos1 allein wechselt laut Handbuch die Glyphe */ await sleep(100);
   chk(await p.evaluate(() => window.__ff.app.tabs.find((x) => x.type === 'edit').cursor) === 1, 'Pfeil links geht in RTL vorwärts');
   await p.screenshot({ path: '/tmp/ffshots/rtl.png' });
   // Umschalten von Hand

@@ -9,8 +9,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
   const M = await p.evaluate(() => { const f = window.__ff.app.font; const ms = f.project.masters.map((m) => [m.name, +m.loc]).sort((a, b) => a[1] - b[1]); window.__ff.openEdit(['A'], true); window.__ff.app.master = ms[0][0]; window.__ff.changed('master'); return ms; }); await sleep(250);
   console.log('Master', JSON.stringify(M));
-  await p.evaluate(() => { window.__ff.setTool('select'); window.__ff.app.sel.clear(); window.__ff.changed('sel'); }); await p.keyboard.press('i'); await sleep(100); await p.keyboard.down('Shift'); await p.keyboard.press('I'); await p.keyboard.up('Shift'); await sleep(150); /* Glyphs 4: I = TrueType Instructor/HOI (ein Knopf), Umschalt+I wechselt */
-  ok(await p.evaluate(() => window.__ff.app.tool) === 'hoi', 'Taste I, dann Umschalt+I wählt das HOI-Werkzeug');
+  await p.evaluate(() => { window.__ff.setTool('select'); window.__ff.app.sel.clear(); window.__ff.changed('sel'); }); await p.keyboard.press('i'); await sleep(150); /* Glyphs 4: I = TrueType Instructor/HOI (ein Knopf), Umschalt+I wechselt */
+  ok(await p.evaluate(() => window.__ff.app.tool) === 'hoi', 'Taste I wählt das HOI-Werkzeug (Handbuch: shortcut I)');
   ok(await p.evaluate(() => !document.getElementById('hoiBox').hidden), 'Info-Feld unten rechts mit Achsenwahl');
   // Knopf in der Mitte der ersten Spanne (Punkt 0 von Pfad 0, Master 0 → Master 1)
   const g = await p.evaluate((m0, m1) => { const f = window.__ff.app.font; const A = f.layer('A', m0).paths[0].pts[0].a, B = f.layer('A', m1).paths[0].pts[0].a; return { A, B, mid: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2] }; }, M[0][0], M[1][0]);

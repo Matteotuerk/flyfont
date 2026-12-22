@@ -33,8 +33,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(ks.length === 1 && /:1$/.test(ks[0]), 'Master-Zeichnung wird Wechsel-Ebene ' + JSON.stringify(ks));
   // Create Composite alle Master
   await p.evaluate(() => { const f = window.__ff.app.font; for (const m of f.masters) { const L = f.layer('Adieresis', m); L.components = []; L.paths = []; } f.layer('Adieresis', 'Light').paths = [{ closed: true, pts: [[0, 0], [5, 0], [5, 5]].map((v) => ({ a: v, l: v.slice(), r: v.slice() })) }]; f.rev++; window.__ff.openEdit(['Adieresis'], true); window.__ff.changed('font'); }); await sleep(200);
-  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.press('KeyC'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(250);
-  ok(await p.evaluate(() => { const f = window.__ff.app.font; return f.masters.every((m) => f.layer('Adieresis', m).components.length === 2); }), 'Strg+Alt+Umschalt+C baut die Komponenten in allen Mastern');
+  await p.evaluate(() => { window.__ff.runCmd('createCompositeAll'); }); await sleep(250);
+  ok(await p.evaluate(() => { const f = window.__ff.app.font; return f.masters.every((m) => f.layer('Adieresis', m).components.length === 2); }), 'Create Composite in all Masters baut die Komponenten in allen Mastern');
   // Komponente doppelklicken: Grundglyphe in dieselbe Zeile links, aktiv
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
   await p.evaluate(() => { window.__ff.openEdit(['Adieresis'], true); window.__ff.setTool('select'); }); await sleep(200);
