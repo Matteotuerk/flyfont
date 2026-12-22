@@ -47,13 +47,13 @@ export function featuresPage(p, chk) {
   const mk = (line) => { const e = errIn(line); return e ? '<i class="feaErrMk" data-fea-errline="' + e + '" title="' + esc(fea.errs.get(e)) + '">!</i>' : ''; };
   const onL = (line) => (fea.multi.has(line) ? ' class="on"' : '');
   const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
-    return '<button data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em>' + (on ? '<i class="feaRef" data-fea-refresh="' + f.tag + '" title="Update this feature from the glyph names">⟳</i>' : '') + '</button>'; }).join('');
+    return '<button draggable="true" data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em>' + (on ? '<i class="feaRef" data-fea-refresh="' + f.tag + '" title="Update this feature from the glyph names">⟳</i>' : '') + '</button>'; }).join('');
   const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em><i class="feaRef" data-fea-refresh="' + t + '" title="Update this feature from the glyph names">⟳</i></button>').join('');
   /* automatischer Präfix „Languagesystems“ wie in Glyphs: solange der eigene Code keine languagesystem-Zeilen hat */
   const lsAuto = p.autoFeatures !== false && !/^\s*languagesystem\b/m.test(code) ? autoLangsys(a) : null;
   const lsItem = lsAuto ? '<button data-fea-sel="__ls" class="feaGen' + (fea.sel === '__ls' ? ' on' : '') + '" title="Generated automatically from the scripts of your glyphs"><b>Languagesystems <i class="feaA">auto</i></b><em>' + lsAuto.length + ' line(s)</em></button>' : '';
-  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
-    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em>' + (AUTO_CLASSES.some(([k]) => '@' + k === x.name) ? '<i class="feaRef" data-cls-refresh="' + esc(x.name.slice(1)) + '" title="Update this class from the glyph names">⟳</i>' : '') + '</button>').join('')) +
+  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button draggable="true" data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button draggable="true" data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em>' + (AUTO_CLASSES.some(([k]) => '@' + k === x.name) ? '<i class="feaRef" data-cls-refresh="' + esc(x.name.slice(1)) + '" title="Update this class from the glyph names">⟳</i>' : '') + '</button>').join('')) +
     grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
     '<div class="fiSideBar"><button class="pbtn feaDel" data-fea-del title="Remove the selected entries (Ctrl-click to select several)"' + (fea.multi.size ? '' : ' disabled') + '>−</button><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
   let main = '<div class="fiMain">';
@@ -249,3 +249,21 @@ export function applyFix(code, line, fx) {
   else L[i] = L[i].replace(new RegExp('(^|[^\\w.\\-])' + fx.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.\\-])'), (m0, a) => a + fx.to);
   return L.join('\n');
 }
+
+/* Einträge der Seitenleiste ziehen (FE3-089) und Kontextmenü (FE3-090): verschiebt bzw. dupliziert den Code-Block */
+export function moveEntry(p, from, to) {
+  let code = p.features || ''; const A = entryRange(code, from), B = entryRange(code, to); if (!A || !B || from === to) return false;
+  let z = A[1]; while (code[z] === '\n') z++; const blk = code.slice(A[0], A[1]).replace(/\n*$/, '') + '\n\n';
+  const down = B[0] > A[0]; code = code.slice(0, A[0]) + code.slice(z);
+  let at = down ? B[1] - (z - A[0]) : B[0]; if (down) { while (code[at] === '\n') at++; }
+  const pre = code.slice(0, at); p.features = (pre && !pre.endsWith('\n') ? pre + '\n\n' : pre) + blk + code.slice(at).replace(/^\n+/, ''); p.features = p.features.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+  fea.multi = new Set([lineOf(p.features, (pre && !pre.endsWith('\n') ? pre.length + 2 : pre.length))]); return true;
+}
+export function duplicateEntry(p, line) {
+  const code = p.features || ''; const r = entryRange(code, line); if (!r) return false; let blk = code.slice(r[0], r[1]).replace(/\n*$/, '');
+  const mF = /^\s*feature\s+(\w{4})/.exec(blk), mC = /^\s*@([\w.\-]+)\s*=/.exec(blk), mL = /^\s*lookup\s+(\w+)/.exec(blk);
+  if (mC) { let n = mC[1] + '_copy', i = 2; while (new RegExp('@' + n + '\\s*=').test(code)) n = mC[1] + '_copy' + i++; blk = blk.replace('@' + mC[1], '@' + n); }
+  else if (mL) { let n = mL[1] + '_copy', i = 2; while (new RegExp('lookup\\s+' + n + '\\b').test(code)) n = mL[1] + '_copy' + i++; blk = blk.split(mL[1]).join(n); }
+  const at = r[1]; p.features = code.slice(0, at).replace(/\n*$/, '') + '\n\n' + blk + '\n' + code.slice(at).replace(/^\n*/, '\n'); fea.multi = new Set([lineOf(p.features, code.slice(0, at).replace(/\n*$/, '').length + 2)]); return !!(mF || mC || mL || true);
+}
+

@@ -230,6 +230,16 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const b = document.querySelector('#fiSheet [data-fea-pick="addCls"]'); b.click(); }); await sleep(150); await p.evaluate(() => document.querySelector('[data-cls-new=""]').click()); await sleep(200);
   ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return c.indexOf('@NewClass') > c.indexOf('@one') && c.indexOf('@NewClass') < c.indexOf('feature liga'); }), 'neue Klasse steht hinter der letzten Klasse ' + JSON.stringify(await p.evaluate(() => window.__ff.app.font.project.features.slice(0, 60))));
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-089/090: Einträge ziehen und Rechtsklick-Menü
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = false; P.features = 'feature liga {\n  sub f i by fi;\n} liga;\n\nfeature smcp {\n  sub a by a.sc;\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  await p.evaluate(() => { const bs = [...document.querySelectorAll('#fiSheet [data-fea-line]')]; const f = bs.find((b) => /smcp/.test(b.textContent)), t = bs.find((b) => /liga/.test(b.textContent)); const dt = new DataTransfer(); f.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); t.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); f.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }); await sleep(300);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return c.indexOf('feature smcp') >= 0 && c.indexOf('feature smcp') < c.indexOf('feature liga'); }), 'smcp vor liga gezogen ' + JSON.stringify(await p.evaluate(() => window.__ff.app.font.project.features)));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((x) => /liga/.test(x.textContent)); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5 })); }); await sleep(150);
+  ok(await p.evaluate(() => !!document.querySelector('#feaCtx [data-fea-ctx="dup"]')), 'Rechtsklick zeigt Duplicate/Delete');
+  await p.evaluate(() => document.querySelector('#feaCtx [data-fea-ctx="dup"]').click()); await sleep(250);
+  ok(await p.evaluate(() => (window.__ff.app.font.project.features.match(/feature liga/g) || []).length === 2), 'Duplicate verdoppelt den Eintrag');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
