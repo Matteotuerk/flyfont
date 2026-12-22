@@ -167,6 +167,13 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => document.querySelector('#fiSheet [data-gen-del="designerURL"]').click()); await sleep(200);
   ok(await p.evaluate(() => !document.querySelector('#fiSheet [data-k="designerURL"]')), 'Minus entfernt das Feld');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-125: Vorschläge für Lookup-Namen
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = 'lookup MyKern {\n  pos A a -10;\n} MyKern;\n\nfeature kern {\n  \n} kern;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'features'); if (b) b.click(); }); await sleep(250);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('[data-fea-line]')].find((x) => /kern/.test(x.textContent) && !/MyKern/.test(x.textContent)); if (b) b.click(); }); await sleep(200);
+  await p.evaluate(() => { const ta = document.getElementById('feaCode'); ta.focus(); const i = ta.value.indexOf('{') + 4; ta.setSelectionRange(i, i); }); await p.keyboard.type('lookup MyK'); await sleep(250);
+  ok(await p.evaluate(() => { const a = document.querySelector('.feaAc'); return !!a && !a.hidden && /MyKern/.test(a.textContent); }), 'Autovervollständigung schlägt Lookup-Namen vor ' + await p.evaluate(() => (document.querySelector('.feaAc') || {}).textContent));
+  await p.keyboard.press('Escape'); await sleep(100); await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
