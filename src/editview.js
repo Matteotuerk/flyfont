@@ -531,7 +531,7 @@ function hit(p, opts = {}) {
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
   for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
-  for (let ci = L.paths.length - 1; ci >= 0; ci--) { const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
+  for (let ci = L.paths.length - 1; ci >= 0; ci--) { if (pathOff(L.paths[ci], ci)) continue; /* gesperrte/ausgeblendete Pfade nicht über die Fläche wählen */ const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
   return null;
 }
 function isIn(pp, pt) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const r = ctx.isPointInPath(pp, pt[0], pt[1]); ctx.restore(); return r; }

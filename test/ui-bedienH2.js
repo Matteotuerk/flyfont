@@ -28,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     chk(r.n === 2 && r.orig === '100,100 300,100 300,400 100,400' && r.cp && r.cp.closed === false && /^4\d\d,100 4\d\d,400$/.test(r.cp.pts), 'Alt-Ziehen an zwei Punkten: Segment als offener Pfad kopiert, Original bleibt (' + JSON.stringify(r.cp) + ')'); }
   // 3. Gesperrter Pfad: Punkt unter dem Zeiger wird rot, Zeiger „nicht erlaubt“
   await setRect(); await p.evaluate(() => { const a = window.__ff.app; a.font.layer('a', a.master).paths[0].locked = true; window.__ff.changed(); }); await sleep(100);
-  { const q = await scr([100, 100]); await p.mouse.move(q[0] + 20, q[1] + 20); await p.mouse.move(q[0], q[1], { steps: 3 }); await sleep(120);
+  { const q = await scr([100, 400]); await p.mouse.move(q[0] + 20, q[1] + 20); await p.mouse.move(q[0], q[1], { steps: 3 }); await sleep(120);
     const px = await p.evaluate((q) => { const cv = document.querySelector('#editCanvas') || document.querySelector('#editView canvas'); const r = cv.getBoundingClientRect(); const d = window.devicePixelRatio || 1; const c = cv.getContext('2d').getImageData(Math.round((q[0] - r.left) * d), Math.round((q[1] - r.top) * d), 1, 1).data; return [c[0], c[1], c[2], cv.style.cursor]; }, q);
     chk(px[0] > 200 && px[1] < 110 && px[2] < 110 && px[3] === 'not-allowed', 'gesperrter Pfad: Punkt unter dem Zeiger rot, Zeiger „nicht erlaubt“ (' + px.join(',') + ')'); }
   await p.evaluate(() => { const a = window.__ff.app; delete a.font.layer('a', a.master).paths[0].locked; window.__ff.changed(); });
