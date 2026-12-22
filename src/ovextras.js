@@ -115,7 +115,9 @@ function tileMarks(ctx, g, r, cell, sel) {
   /* Ebenen-Farbe des aktuellen Masters: rechte Hälfte der Zelle (wie Glyphs) */
   { const L = g.layers && g.layers[app.master]; if (L && L.color != null) { const C = Array.isArray(L.color) ? 'rgba(' + L.color.slice(0, 3).join(',') + ',0.28)' : (COLORS[+L.color] || [])[2]; if (C) { ctx.save(); ctx.globalAlpha = Array.isArray(L.color) ? 1 : 0.28; ctx.fillStyle = C; ctx.fillRect(r.x + r.w / 2, r.y, r.w / 2, r.h - 18); ctx.restore(); } } }
   /* Unicode-Anzeiger unten rechts neben dem Namen */
-  if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9; ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); }
+  if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9;
+    if (isCJK(g.unicode)) { /* Handbuch: CJK-Zellen zeigen statt des Indikators das Zeichen klein in der Systemschrift */ ctx.save(); ctx.font = '10px system-ui, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#7d8fae'; ctx.fillText(String.fromCodePoint(g.unicode), r.x + r.w - 3, r.y + r.h - 3); ctx.restore(); }
+    else { ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); } }
   /* schwarzes i: eigene Glyph-Eigenschaften (Kategorie, Produktionsname …) weichen von der Datenbank ab */
   { const x = g.extra || {}; if (x.category || x.subCategory || x.productionName || x.script || x.case || x.sortName) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
   const x1 = r.x + r.w - 4; let y = r.y + 4;
@@ -146,6 +148,8 @@ function metricState(g) {
 
 // Handbuch: Kategorie/Unterkategorie mit fehlenden Glyphen zeigt einen grauen Badge vorhanden/gesamt.
 // Erwartet werden die Glyphen der Sprach-Untergruppen, die die Schrift schon mindestens zur Hälfte abdeckt.
+const isCJK = (u) => (u >= 0x2E80 && u <= 0x2FDF) || (u >= 0x3000 && u <= 0x30FF) || (u >= 0x3100 && u <= 0x31FF) || (u >= 0x3400 && u <= 0x4DBF) || (u >= 0x4E00 && u <= 0x9FFF) || (u >= 0xAC00 && u <= 0xD7AF) || (u >= 0x1100 && u <= 0x11FF) || (u >= 0xF900 && u <= 0xFAFF) || (u >= 0x20000 && u <= 0x3134F);
+export { isCJK };
 let expCache = { key: '', miss: [] };
 function expectedMissing() {
   const F = app.font; if (!F) return []; const key = F.rev + '|' + F.glyphs.length; if (expCache.key === key) return expCache.miss;
