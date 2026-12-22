@@ -141,7 +141,9 @@ export function stampChanged(name) { const f = app.font; if (!f || !name) return
   const d = new Date(); g.extra = Object.assign({}, g.extra, { lastChange: d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) + ' +0000' }); }
 export function snapshotFont() { return { glyphs: clone(app.font.glyphs), project: clone(app.font.project) }; }
 export function recordFont(label, before) {
-  const after = snapshotFont(); undoStack.push({ label, kind: 'font', before, after }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
+  const after = snapshotFont(); undoStack.push({ label, kind: 'font', before, after });
+  /* N20: Glyphen, deren Ebenen sich geändert haben (z. B. Breite im Info-Feld der Übersicht), bekommen das Änderungsdatum */
+  { const bm = new Map(before.glyphs.map((g) => [g.name, g])); if (after.glyphs.length <= 5000) for (const g of after.glyphs) { const b0 = bm.get(g.name); if (b0 && b0.layers !== g.layers && JSON.stringify(b0.layers) !== JSON.stringify(g.layers)) stampChanged(g.name); } } redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.reindex(); app.font.touch(); changed('font');
 }
 export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font); recordFont(label, before); return r; }
