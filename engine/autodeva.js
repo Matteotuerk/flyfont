@@ -10,7 +10,7 @@ const POST = new Set(['aaMatra', 'iiMatra', 'oMatra', 'auMatra', 'oCandraMatra',
 
 // Grundname ohne Endung und ohne -deva: 'ka-deva.ss01' -> null (nur Grundglyphen), 'k_ssa-deva' -> 'k_ssa'
 
-export function devaRules(names, SUF = '-deva') {
+export function devaRules(names, SUF = '-deva', geo) {
   const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
   const has = new Set(names); const D = (x) => x + SUF; const hasD = (x) => has.has(D(x));
   const out = {}; const add = (t, l) => { (out[t] = out[t] || []).push(l); };
@@ -49,14 +49,33 @@ export function devaRules(names, SUF = '-deva') {
   /* pref: Vorbasisform aus Halant + ra, wenn eine Glyphe ra-deva.pref (bzw. raPref) existiert */
   for (const alt of [D('ra') + '.pref', D('raPref')]) if (has.has(alt) && hasD('ra')) { add('pref', 'sub ' + H + ' ' + D('ra') + ' by ' + alt + ';'); break; }
   // pres zuerst die längeren Folgen
-  if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
+  if (out.pres) out.pres.sort((a, b) => (a.startsWith('lookup') - b.startsWith('lookup')) || b.split(' ').length - a.split(' ').length); /* iMatra-Wahl (lookup) nach den Konjunkten */
+  const im = geo ? imatraCode(names, SUF, geo) : ''; if (im) add('pres', im);
   return out;
+}
+/* Handbuch-Tutorial (Devanagari): Längen-Varianten iMatra-deva.001, .002 … mit Anker „imatra“. Für jeden Konsonanten
+   und Konjunkt wird die Variante gewählt, deren Spitze (imatra-Anker) am besten zum top-Anker der folgenden Glyphe
+   passt: Abstand = Breite der Variante + x des top-Ankers. geo(name) -> { width, anchors: { name: x } } */
+export function imatraCode(names, SUF, geo) {
+  const base = 'iMatra' + SUF; if (!names.includes(base)) return '';
+  const vars = names.filter((n) => n === base || (n.startsWith(base + '.') && /^\d+$/.test(n.slice(base.length + 1))))
+    .map((n) => { const g = geo(n); return g && g.anchors && g.anchors.imatra != null ? { n, reach: g.anchors.imatra - (g.width || 0) } : null; }).filter(Boolean);
+  if (vars.length < 2 && !(vars.length === 1 && vars[0].n !== base)) return '';
+  const skip = /Matra|^(halant|nukta|anusvara|candraBindu|visarga|reph|rakar|avagraha|danda|dbldanda|zero|one|two|three|four|five|six|seven|eight|nine|om|abbreviation)/;
+  const by = {};
+  for (const n of names) { if (!n.endsWith(SUF) || n.includes('.')) continue; const c = n.slice(0, -SUF.length); if (skip.test(c) || !/a$/.test(c)) continue;
+    const g = geo(n); const top = g && g.anchors && g.anchors.top; if (top == null) continue;
+    let best = null; for (const v of vars) { const d = Math.abs(v.reach - top); if (!best || d < best.d) best = { d, n: v.n }; }
+    if (best && best.n !== base) (by[best.n] = by[best.n] || []).push(n); }
+  const keys = Object.keys(by).sort(); if (!keys.length) return '';
+  const id = 'pres_imatra' + SUF.replace(/\W/g, '');
+  return 'lookup ' + id + ' {\n' + keys.map((v) => '  sub ' + base + "' [" + by[v].join(' ') + '] by ' + v + ';').join('\n') + '\n} ' + id + ';';
 }
 // Handbuch: dieselben Auslöser in den anderen südasiatischen Schriften (Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam)
 export const INDIC = [['-deva', 'dev2', 'deva'], ['-beng', 'bng2', 'beng'], ['-gurmukhi', 'gur2', 'guru'], ['-gujarati', 'gjr2', 'gujr'], ['-oriya', 'ory2', 'orya'], ['-tamil', 'tml2', 'taml'], ['-telugu', 'tel2', 'telu'], ['-kannada', 'knd2', 'knda'], ['-malayalam', 'mlm2', 'mlym']];
-export function indicRules(names) {
+export function indicRules(names, geo) {
   const out = {}; const langsys = [];
-  for (const [suf, t2, t1] of INDIC) { if (!names.some((n) => n.endsWith(suf))) continue; const r = devaRules(names, suf); if (!Object.keys(r).length) continue; langsys.push([t2, 'dflt'], [t1, 'dflt']); for (const t in r) (out[t] = out[t] || []).push(...r[t]); }
-  if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
+  for (const [suf, t2, t1] of INDIC) { if (!names.some((n) => n.endsWith(suf))) continue; const r = devaRules(names, suf, geo); if (!Object.keys(r).length) continue; langsys.push([t2, 'dflt'], [t1, 'dflt']); for (const t in r) (out[t] = out[t] || []).push(...r[t]); }
+  if (out.pres) out.pres.sort((a, b) => (a.startsWith('lookup') - b.startsWith('lookup')) || b.split(' ').length - a.split(' ').length); /* iMatra-Wahl (lookup) nach den Konjunkten */
   return { rules: out, langsys };
 }

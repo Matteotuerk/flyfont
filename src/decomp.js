@@ -48,3 +48,5 @@ export function initDecompose() {
   cmd('decomposeSel', '', 'Decompose', '', () => { const sel = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]); if (!sel.length) return toast('Select a component first.', 'info');
     editLayer('Decompose', (L) => { decomposeLayer(app.font, L, sel, app.master, false); app.sel.clear(); }); }, { enabled: () => !!activeGlyphName() && [...app.sel].some((k) => k[0] === 'k') });
 }
+/* Maße für automatischen Feature-Code (iMatra-Varianten): Breite und Anker samt Komponenten im ersten Master */
+export const feaGeo = (f) => (n) => { const mk = f.masters[0]; const L = f.layer(n, mk); if (!L) return null; const a = {}; for (const an of flatAnchors(f, n, mk)) a[an.name] = an.x; return { width: L.width, anchors: a }; };
