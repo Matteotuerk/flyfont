@@ -7,7 +7,7 @@ import { DRAW_COLOR_DEFAULTS } from './editview.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const PAGES = [['samples', 'Sample Strings'], ['shortcuts', 'Shortcuts'], ['appearance', 'Appearance'], ['glyphdata', 'Glyph Data']];
+const PAGES = [['updates', 'Updates'], ['appearance', 'Appearance'], ['user', 'User Settings'], ['samples', 'Sample Strings'], ['sharing', 'Sharing'], ['addons', 'Addons'], ['shortcuts', 'Shortcuts'], ['glyphdata', 'Glyph Data']];
 let page = 'samples', root = null, rec = null, q = '', kf = 'all'; const kClosed = new Set();
 
 // ---- Sample Strings ----
@@ -86,9 +86,40 @@ function appearancePage() {
     '<div class="fiSec"><h3>Font view</h3></div><div class="pfLine"><span>Cell size</span><input type="range" id="pfCell" min="48" max="200" step="4" value="' + (s.fontCellSize || 84) + '"><b id="pfCellV">' + (s.fontCellSize || 84) + '</b></div>' +
     '<label class="chk"><input type="checkbox" id="pfList"' + (s.fontListView ? ' checked' : '') + '> Open the font view as a list</label>' +
     '<label class="chk"><input type="checkbox" id="pfUni"' + (s.cellUnicode ? ' checked' : '') + '> Display Unicode value in the cells</label>' +
+    '<label class="chk" title="The interface of Ductus is always light"><input type="checkbox" checked disabled> Always use Light Mode</label>' +
+    '<label class="chk" title="Shows the combining marks that fit a glyph as a light cloud, when an anchor is selected or with View › Show Mark Cloud"><input type="checkbox" data-set="markCloud"' + (s.markCloud ? ' checked' : '') + '> Display Mark Cloud</label>' +
     '<div class="fiSec"><h3>Edit view</h3></div><div class="pfLine"><span>Node size</span><input type="range" id="pfNode" min="70" max="170" step="10" value="' + (+s.nodeSize || 100) + '"><b id="pfNodeV">' + (+s.nodeSize || 100) + ' %</b></div>' + '<div class="pfLine" title="Long text in the edit view wraps at this width, in thousandths of an em (like Glyphs). 0 = no wrapping."><span>Text width</span><input type="number" id="pfTW" min="0" step="500" value="' + (+s.textWidth || 0) + '" style="width:80px"><b class="muted">/1000 em · 0 = off</b></div>' + [['showGrid', 'Show grid'], ['showMetricNames', 'Show metric names'], ['showHandles', 'Show handles'], ['showAnchors', 'Show anchors'], ['fillPreview', 'Filled preview while holding Space'], ['welcomeOnStart', 'Show the start window on startup']].map(([k, l]) => '<label class="chk"><input type="checkbox" data-set="' + k + '"' + (s[k] !== false ? ' checked' : '') + '> ' + l + '</label>').join('') +
     '<div class="fiSec"><h3>Colors</h3></div><div class="pfColors">' + [['bg', 'Canvas'], ['ink', 'Outlines'], ['node', 'Corner nodes'], ['nodeSmooth', 'Smooth nodes'], ['anchor', 'Anchors'], ['zone', 'Alignment zones'], ['bgLayer', 'Background layer']].map(([k, l]) => '<label><input type="color" data-dc="' + k + '" value="' + ((s.drawColors || {})[k] || DRAW_COLOR_DEFAULTS[k]) + '"> ' + l + '</label>').join('') + '</div><button class="pbtn" id="pfColReset">Reset Colors</button>' +
     '<div class="hint">The interface stays light. Sizes and colors are stored on this computer.</div>';
+}
+const ck = (k, label, hint, extra = '') => '<label class="chk"' + (hint ? ' title="' + hint + '"' : '') + '><input type="checkbox" data-set="' + k + '"' + (app.settings[k] ? ' checked' : '') + extra + '> ' + label + '</label>';
+function updatesPage() {
+  const win = !!(window.__TAURI__ && window.__TAURI__.core);
+  return '<div class="fiSec"><h3>Updates</h3></div><div class="pfLine"><button class="btn" id="pfCheckNow">Check Now</button><span class="muted" id="pfVer"></span></div>' +
+    ck('updateAuto', 'Automatically check for updates', 'Looks for a new version when Ductus starts') + ck('updateBeta', 'Show cutting edge versions', 'Also offers test versions that come out more often but are less tested') +
+    '<label class="fl">Version file address<input id="pfUpdUrl" value="' + (app.settings.updateURL || '').replace(/"/g, '&quot;') + '" placeholder="https://…/ductus-version.json" spellcheck="false"></label>' +
+    '<div class="hint">' + (win ? 'Ductus asks before downloading anything.' : 'The web version is always up to date; these settings are for the Windows app.') + '</div>';
+}
+function userPage() {
+  return '<div class="fiSec"><h3>User Settings</h3></div>' + ck('keepImportNames', 'Keep Glyph Names from Imported Files', 'Otherwise names like uni00E4 become nice names like adieresis when you open an OTF/TTF/UFO') +
+    ck('importNoAutoAlign', 'Disable Automatic Alignment for Imported Files', 'Components in imported fonts keep their exact positions') +
+    '<label class="chk" title="Ductus is in English only"><input type="checkbox" checked disabled> Disable Localization</label>' +
+    ck('useVersions', 'Use Versions', 'Keeps earlier saved states of each file on this computer: File › Revert To › Browse All Versions…') +
+    ck('crashReports', 'Send Crash Reports', 'Error reports go to the address below; without an address they stay on this computer (Help › Error Reports)') +
+    '<div class="fiGrid"><label class="fi"><span>Name</span><input id="pfCrName" value="' + esc2(app.settings.crashName) + '" spellcheck="false"></label><label class="fi"><span>Email</span><input id="pfCrMail" value="' + esc2(app.settings.crashMail) + '" spellcheck="false"></label><label class="fi wide"><span>Report address</span><input id="pfCrUrl" value="' + esc2(app.settings.crashURL) + '" placeholder="https://… (optional)" spellcheck="false"></label></div>';
+}
+const esc2 = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function sharingPage() {
+  const win = !!(window.__TAURI__ && window.__TAURI__.core); const st = window.__ffShare ? window.__ffShare.state() : {};
+  return '<div class="fiSec"><h3>Sharing</h3></div>' + ck('externalPreview', 'Enable External Preview', 'Shows the current Edit view on a phone or tablet in the same network', win ? '' : ' disabled') +
+    (win ? (st.url ? '<div class="pfShare"><p>Open <b>' + esc2(st.url) + '</b> in the browser of your phone or tablet (same network) and type the code <b class="pfPin">' + esc2(st.pin) + '</b>.</p><p class="hint">' + (st.devices || 0) + ' trusted device(s). Pinch to zoom, drag to pan.</p><button class="btn" id="pfShareReset">Reset</button></div>' : '<div class="hint">When enabled, Ductus shows an address and a code for your phone or tablet.</div>')
+      : '<div class="hint">External Preview needs the Ductus app for Windows (it runs a small preview server in your network).</div>');
+}
+function addonsPage() {
+  const repos = (app.settings.pluginRepos || []).join('\n');
+  return '<div class="fiSec"><h3>Addons</h3></div><label class="fi"><span>Python version</span><select id="pfPy"><option selected>Python 3 (Pyodide, built in)</option></select></label><div class="hint" id="pfPyV">Scripts and plug-ins run in a built-in Python 3; it loads the first time a script runs.</div>' +
+    ck('scriptConsole', 'Use system console for script output', 'Script output goes to the developer console (F12) instead of the Macro Panel') +
+    '<div class="fiSec"><h3>Alternate Plugin Repositories</h3></div><textarea id="pfRepos" rows="4" spellcheck="false" placeholder="https://…/packages.json (one address per line)">' + esc2(repos) + '</textarea><div class="hint">Window › Plugin Manager lists the plug-ins and scripts of these repositories under “Not Installed”. A repository is a JSON list or a Glyphs packages.plist.</div>';
 }
 function samplesPage() {
   return '<div class="fiSec"><h3>Sample Strings</h3></div><div class="hint">One text per line. A line starting with “# ” starts a group. /name inserts a glyph by name (also without Unicode), \\n a new line, /Placeholder a placeholder. Edit › Select Sample Text (Ctrl+Alt+F) offers them; Edit › Next/Previous Sample Text steps through them (give them a shortcut under Shortcuts).</div><textarea id="pfSamples" rows="14" spellcheck="false">' + esc(samples().join('\n')) + '</textarea><div class="pfLine"><button class="pbtn" id="pfSamplesReset">Restore defaults</button><span class="spacer"></span><span class="muted">' + samples().length + ' texts</span></div>';
@@ -112,7 +143,7 @@ export function openPrefs(p) {
 let onKey = null;
 function close() { root.hidden = true; if (onKey) window.removeEventListener('keydown', onKey, true); onKey = null; changed('view'); }
 function render() {
-  const body = page === 'shortcuts' ? shortcutsPage() : page === 'appearance' ? appearancePage() : page === 'glyphdata' ? glyphDataPage() : samplesPage();
+  const body = page === 'shortcuts' ? shortcutsPage() : page === 'appearance' ? appearancePage() : page === 'glyphdata' ? glyphDataPage() : page === 'updates' ? updatesPage() : page === 'user' ? userPage() : page === 'sharing' ? sharingPage() : page === 'addons' ? addonsPage() : samplesPage();
   const keepScroll = root.querySelector('.shBody') ? root.querySelector('.shBody').scrollTop : 0;
   root.innerHTML = '<div class="shBox fiWin pfWin"><header class="fiHead"><div class="shTitle">Preferences</div><nav class="shTabs">' + PAGES.map(([id, l]) => '<button data-pp="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><button class="shClose" title="Close (Esc)">Done</button></header><div class="shBody">' + body + '</div></div>';
   root.querySelector('.shBody').scrollTop = keepScroll;
@@ -130,6 +161,8 @@ function render() {
     if (t.id === 'pfScaleReset') { app.settings.uiScale = 100; saveSettings(); applyAppearance(); render(); return; }
     if (t.id === 'pfSamplesReset') { delete app.settings.sampleStrings; saveSettings(); render(); return; }
     if (t.id === 'pfGD') { close(); customGlyphDataDlg(); }
+    if (t.id === 'pfCheckNow') { import('./winapp.js').then((W) => W.checkUpdates(false)); return; }
+    if (t.id === 'pfShareReset') { if (window.__ffShare) window.__ffShare.reset().then(render); return; }
   };
   root.oninput = (e) => { const t = e.target;
     if (t.id === 'pfQ') { q = t.value; const pos = t.selectionStart; render(); const f = root.querySelector('#pfQ'); f.focus(); f.setSelectionRange(pos, pos); return; }
@@ -141,7 +174,10 @@ function render() {
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
     if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
     if (t.id === 'pfUni') { app.settings.cellUnicode = t.checked; saveSettings(); if (window.__ff) window.__ff.changed('font'); }
-    if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); }
+    if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); if (t.dataset.set === 'markCloud') changed('view'); if (t.dataset.set === 'externalPreview' && window.__ffShare) window.__ffShare.toggle(t.checked).then(render); }
+    if (t.id === 'pfUpdUrl') { app.settings.updateURL = t.value.trim(); saveSettings(); }
+    if (t.id === 'pfCrName' || t.id === 'pfCrMail' || t.id === 'pfCrUrl') { app.settings[{ pfCrName: 'crashName', pfCrMail: 'crashMail', pfCrUrl: 'crashURL' }[t.id]] = t.value.trim(); saveSettings(); }
+    if (t.id === 'pfRepos') { app.settings.pluginRepos = t.value.split('\n').map((x) => x.trim()).filter(Boolean); saveSettings(); }
   };
   root.onchange = (e) => { if (e.target.id === 'pfScale') applyAppearance(); };
 }

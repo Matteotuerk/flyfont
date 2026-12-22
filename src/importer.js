@@ -153,7 +153,7 @@ export function fontFromOpenType(bytes, fileName) {
   try { psPrivate(ot, project, bytes); } catch (e) { /* ohne Hinting-Werte weiter */ }
   try { const u8b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); const sig = (u8b[0] << 24 | u8b[1] << 16 | u8b[2] << 8 | u8b[3]) >>> 0; if (sig === 0x00010000 || sig === 0x74727565) { const cps = ttTablesToParams(GW.readTables(u8b).tables); if (cps.length) { project.customParams = (project.customParams || []).concat(cps); warnings.push('TrueType hinting: fpgm, prep and cvt were kept as Custom Parameters; glyph instructions are not imported.'); } } } catch (e) { /* ohne TT-Tabellen weiter */ }
   const used = new Set(); const names = [];
-  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
+  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; else if (!(app.settings && app.settings.keepImportNames)) { const pm = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(n); const cp = pm ? parseInt(pm[1] || pm[2], 16) : null; if (cp != null) { const nn = GW.glyphNameFor(String.fromCodePoint(cp)); if (nn && !/^uni|^u[0-9A-F]{5}/.test(nn)) n = nn + (pm[3] || ''); } } /* wie Glyphs: Produktionsnamen → lesbare Namen (Settings › User Settings) */ let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;
   const m = style; const glyphs = [];
   for (let i = 0; i < ot.glyphs.length; i++) {
@@ -197,13 +197,14 @@ export function unzip(u8) {
 const fileLike = (u8) => ({ text: async () => new TextDecoder().decode(u8) });
 
 // ================= Öffnen-Weiche =================
+const noAlign = (f) => { if (app.settings && app.settings.importNoAutoAlign && f && f.project) f.project.autoAlign = false; return f; }; /* Settings › User Settings */
 export async function openFile(file, handle) {
   const n = lower(file.name);
   try {
     if (n.endsWith('.glyphsproject')) { const PJ = await import('./glyphsproject.js'); PJ.openProjectText(await file.text(), file.name, handle); return; }
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
-    if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
+    if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = noAlign(fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name)); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
@@ -211,7 +212,7 @@ export async function openFile(file, handle) {
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
-  try { if (await openPackageFiles(files, handle)) return; const f = await fontFromFolder(files); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
+  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
 async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
@@ -420,3 +421,4 @@ export async function clipboardSVG() {
   try { const t = navigator.clipboard && (await navigator.clipboard.readText()); if (t && /<svg[\s>]/i.test(t)) return t; } catch (e) { /* */ }
   return null;
 }
+if (typeof window !== 'undefined') window.__ffOpenFile = openFile;
