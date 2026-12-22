@@ -14,7 +14,7 @@ export const feaLabel = (t) => FEA_NAMES[t] || (/^ss\d\d$/.test(t) ? 'Stylistic 
 // ---- compile once per font state ----
 let cache = { key: null, c: null, err: null };
 function fullCode(p, names) {
-  const user = feaVariants(p.features || '')[0]; const auto = p.autoFeatures !== false ? GW.autoFeaCode(names, user) : { code: '', inserts: {} };
+  const user = feaVariants(p.features || '')[0]; const auto = p.autoFeatures !== false ? GW.autoFeaCode(names, user, null, GW.autoFeaOpts(p)) : { code: '', inserts: {} };
   const body = user.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, b) => (auto.inserts && auto.inserts[tag] && /#\s*automatic code/i.test(b) ? 'feature ' + tag + ' {' + b.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   return (auto.code || '') + '\n' + body;
 }

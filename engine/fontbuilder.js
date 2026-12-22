@@ -923,6 +923,13 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'afrc', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hlig', 'hist', 'titl', 'ornm', 'fwid', 'hwid', 'pwid', 'qwid', 'twid', 'hkna', 'vkna', 'pkna', 'hojo', 'ital', 'ruby', 'vrt2', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
+/* Custom Parameter für die automatische Feature-Erzeugung. „Keep UI-Font Bounding Box“ (Handbuch): Konjunkte stapeln nicht
+   nach unten – der automatische cjct-Code für Oriya entfällt, die Folge bleibt Konsonant + Halant + Konsonant (bzw. blwf-Form). */
+export function autoFeaOpts(project) {
+  const c = ((project && project.customParams) || []).find((x) => x && x.name === 'Keep UI-Font Bounding Box' && !x.disabled);
+  const keep = !!c && !(c.value === false || c.value === 0 || c.value === '0');
+  return keep ? { indic: { keepUIBox: true, rule: (t, l, suf) => (t === 'cjct' && suf === '-oriya' ? null : l) } } : {};
+}
 export function autoFeaCode(names, userCode, skipTags) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
@@ -1511,7 +1518,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   // #ifdef VARIABLE / condition (Glyphs 3): passenden Zweig wählen, Bedingungen gegen die Instanz prüfen
   const userCode = (() => { const axT = (project.axes || []).map((a) => (a.tag || 'wght').trim()); const loc = {}; if (instLocs) axT.forEach((t, i) => { loc[t] = instLocs[i]; }); else if (instLoc != null) loc[axT[0] || 'wght'] = instLoc;
     const pre = preprocessFea(project.features || '', { variable: !!opts.variable }); return /\bcondition\b/.test(pre) ? applyConditions(pre, { variable: !!opts.variable, loc }).code : pre; })();
-  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures) : { code: '', inserts: {} };
+  const auto = project.autoFeatures !== false ? autoFeaCode(names, userCode, project.removeFeatures, autoFeaOpts(project)) : { code: '', inserts: {} };
   // „# Automatic Code“ in einem eigenen Feature: der automatische Code wird an dieser Stelle eingefügt (wie in Glyphs)
   let userBody = userCode.replace(/feature\s+(\w{4})\s*\{([\s\S]*?)\}\s*\1\s*;/g, (m, tag, body) => (auto.inserts[tag] && /#\s*automatic code/i.test(body) ? 'feature ' + tag + ' {' + body.replace(/#\s*automatic code[^\n]*/i, auto.inserts[tag]) + '} ' + tag + ';' : m));
   const lsLines = []; userBody = userBody.replace(/^\s*languagesystem\s+\S+\s+\S+\s*;/gm, (m) => { lsLines.push(m.trim()); return ''; });
