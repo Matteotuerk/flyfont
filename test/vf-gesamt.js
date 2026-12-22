@@ -51,6 +51,12 @@ print(json.dumps(res))
     const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message));
     await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
     await p.evaluate((t) => window.__ff.openText(t, 'V.glyphs'), fs.readFileSync(D + file, 'utf8')); await sleep(300);
+    /* zusätzlich Zwischenstellen: 8 feste Pseudo-Zufallsorte im Masterraum (nicht nur an benannten Instanzen prüfen) */
+    const extra = await p.evaluate(() => { const pj = window.__ff.app.font.project; const ins = pj.instances || []; if (!ins.length) return 0; let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const ml = pj.masters.map((m) => (m.locs && m.locs.length ? m.locs : [m.loc])); const nA = pj.axes.length; const lo = [], hi = []; for (let k = 0; k < nA; k++) { const v = ml.map((l) => +l[k]).filter(isFinite); lo.push(Math.min(...v)); hi.push(Math.max(...v)); }
+      const base = ins.find((i) => i.type !== 'variable') || ins[0]; for (let n = 0; n < 8; n++) { const locs = lo.map((a, k) => Math.round(a + (hi[k] - a) * rnd())); const it = JSON.parse(JSON.stringify(base)); it.name = 'Between ' + (n + 1); it.loc = locs[0]; it.locs = locs; delete it.customParams; delete it.filters; it.exports = true; it.active = true; ins.push(it); }
+      return 8; });
+    if (extra) console.log('     + ' + extra + ' Zwischenstellen');
     const ex = await p.evaluate(() => { const a = window.__ff.app; const pj = a.font.project; let r; try { r = window.__ff.exportFonts({ variable: true }); } catch (e) { return { err: e.message }; }
       const insts = (pj.instances || []).filter((i) => i.type !== 'variable' && i.exports !== false && i.active !== false && !(i.customParams || []).some((c) => !c.disabled && /Filter$/.test(c.name)) && !(i.filters || []).length); /* Instanz-Filter gelten wie in Glyphs nur statisch */
       const st = insts.map((i) => { try { const s = window.__ff.exportFonts({ ttf: true, instances: [i] }); return { name: i.name, data: Array.from(s.files[0].data) }; } catch (e) { return { name: i.name, err: e.message }; } });
