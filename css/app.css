@@ -727,3 +727,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .psHint .phDir { display: inline-flex; gap: 0; } .psHint .phDir button { width: 24px; height: 20px; border: 1px solid var(--line2); background: #fff; font-size: 12px; cursor: pointer; padding: 0; }
 .psHint .phDir button:first-child { border-radius: 4px 0 0 4px; } .psHint .phDir button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .psHint .phDir button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
 .psHint .phFree { font-size: 11px; color: var(--mut); }
+.fiTable.cp input.cpVm { cursor: pointer; }

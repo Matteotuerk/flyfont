@@ -33,6 +33,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   F(() => document.querySelector('[data-stem-scope="0"]').click()); await sleep(200);
   await F(() => { document.getElementById('stFilter').value = 'case == 2'; }); await btn('OK'); await sleep(200);
   ok(await F(() => window.__ff.app.font.project.stemDefs[0].filter === 'case == 2'), 'Stamm auf Glyphen beschränkt');
+  await F(() => { window.__ff.app.font.project.fileFormat = 3; }); /* Glyphs-2-Datei: Stamm-Filter gibt es erst ab Version 3 */
   ok(/filter = "case == 2"|filter = "case == 2";/.test(await F(() => window.__ff.glyphsText())), 'Stamm-Filter wird gespeichert');
   await p.click('[data-page="other"]'); await sleep(120);
   ok(await F(() => !!document.querySelector('#fiFormat option[value="4"]')), 'File Format Version nennt Version 4');
