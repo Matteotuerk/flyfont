@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const setF = async (id, v) => { await p.evaluate((id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, id, v); await sleep(120); };
   await setF('ib_lsb', '==n');
   const k = await p.evaluate(() => { const a = window.__ff.app; const g = a.font.glyph('a'); return { g: g.keys.lsb || '', l: (a.font.layer('a', a.master).keys || {}).lsb, other: a.font.masters.filter((x) => x !== a.master).map((x) => (a.font.layer('a', x).keys || {}).lsb || '').join(','), shown: document.getElementById('ib_lsb').value, lsb: Math.round(a.font.bounds('a', a.master).xMin), nl: Math.round(a.font.bounds('n', a.master).xMin) }; });
-  ok(k.l === '=n' && !k.g && k.other === ',' && k.shown === '==n' && k.lsb === k.nl, '==n gilt nur für diesen Master, Feld zeigt ==n (' + JSON.stringify(k) + ')');
+  ok(k.l === '=n' && !k.g && k.other === ',' && k.shown === '==n (100)' /* Anzeige wie Glyphs: Schlüssel (Wert) */ && k.lsb === k.nl, '==n gilt nur für diesen Master, Feld zeigt ==n (' + JSON.stringify(k) + ')');
   const txt = await p.evaluate(() => window.__ff.glyphsText()); ok(/layerId[^}]*?metricLeft = n;|metricLeft = n;/.test(txt), '.glyphs speichert den Ebenen-Schlüssel');
   const re = await p.evaluate((t) => { window.__ff.openText(t, 'R.glyphs'); const a = window.__ff.app; return (a.font.layer('a', a.font.masters[0]).keys || {}).lsb; }, txt); ok(re === '=n', 'Wieder geöffnet: Ebenen-Schlüssel bleibt');
   // Update Metrics nimmt den Ebenen-Schlüssel
