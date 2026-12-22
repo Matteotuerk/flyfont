@@ -195,6 +195,28 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.click('#fiSheet [data-page="features"]'); await sleep(200); await p.click('#feaUpdate'); await sleep(300);
   { const c = await p.evaluate(() => window.__ff.app.font.project.features); const ia = c.indexOf('feature aalt'), il = c.indexOf('feature liga'); ok(ia >= 0 && ia < il, 'aalt steht nach Update vor liga (' + ia + ' < ' + il + ')'); }
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-038/022/053/032/034: Master löschen fragt nach, Achsen-Tag 4 Zeichen, Abschnittsreihenfolge, CP-Werteditoren
+  await p.evaluate(() => { const P = window.__ff.app.font.project; const m = JSON.parse(JSON.stringify(P.masters[0])); m.name = 'Zweit'; delete m.id; P.masters.push(m); P.customParams = (P.customParams || []).concat([{ name: 'Variable Font Origin', value: P.masters[0].name }]); P.variableOrigin = P.masters[0].name; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  { const n0 = await p.evaluate(() => window.__ff.app.font.project.masters.length); await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-sel-m]')].pop(); b.click(); }); await sleep(100);
+    await p.evaluate(() => document.querySelector('#fiSheet [data-del-m]').click()); await sleep(200);
+    ok(await p.evaluate(() => !document.getElementById('dialog').hidden && /Delete/.test(document.getElementById('dlgTitle').textContent)), 'Master − fragt nach');
+    await p.evaluate(() => document.querySelector('#dlgBtns [data-i="0"]').click()); await sleep(150);
+    ok(await p.evaluate(() => window.__ff.app.font.project.masters.length) === n0, 'Abbrechen lässt den Master stehen');
+    await p.evaluate(() => document.querySelector('#fiSheet [data-del-m]').click()); await sleep(200); await p.evaluate(() => document.querySelector('#dlgBtns [data-i="1"]').click()); await sleep(200);
+    ok(await p.evaluate(() => window.__ff.app.font.project.masters.length) === n0 - 1, 'Delete löscht den Master'); }
+  ok(await p.evaluate(() => { const t = document.getElementById('fiSheet').innerHTML; const a = t.indexOf('Custom Parameters'), b = t.indexOf('Number Values'), c = t.indexOf('>Stems<'); return a > 0 && (b < 0 || a < b) && (c < 0 || c < a); }), 'Master: Stems, dann Custom Parameters, dann Number Values');
+  await p.click('#fiSheet [data-page="font"]'); await sleep(150);
+  ok(await p.evaluate(() => { const s = document.querySelector('#fiSheet select[data-cp="Variable Font Origin"]'); return !!s && s.options.length >= 1; }), 'Variable Font Origin wählt einen Master aus einer Liste');
+  ok(await p.evaluate(() => { const r = [...document.querySelectorAll('#fiSheet .fiTable.cp .fiTr')].find((x) => x.querySelector('[data-cpbool]')); return !r || !r.querySelector('[data-cp-edit]'); }), 'Ja/Nein-Parameter ohne „…“-Knopf');
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]'); i.value = 'wg'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.font.project.axes[0].tag.length === 4 && document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]').value.length === 4), 'Achsen-Tag mit 2 Zeichen wird abgelehnt ' + await p.evaluate(() => JSON.stringify(window.__ff.app.font.project.axes) + document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]').value));
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = P.customParams.filter((x) => x.name !== 'Variable Font Origin'); document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
+  // FE3-041: leerer Master-Name wird mit Meldung zurückgesetzt
+  await p.evaluate(() => window.__ff.runCmd('fontInfo')); await sleep(300); await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-m="0"][data-f="name"]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => document.querySelector('#fiSheet [data-m="0"][data-f="name"]').value !== '' && /needs a name/.test(document.body.textContent)), 'leerer Master-Name: Meldung und alter Name');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
