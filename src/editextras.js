@@ -6,6 +6,7 @@ import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
 import { tracePath } from './geom.js';
+import { drawLayeredStack } from './coloraxis.js';
 import { guideShown } from './guidescope.js';
 import { predicateError } from '../engine/predicate.js';
 import { decodeImage, kindOf as imgKind, ACCEPT as IMG_ACCEPT } from './imgdecode.js';
@@ -64,6 +65,7 @@ function imageCtx(d, ids) {
   return [...items, '-', ...ids];
 }
 function inPoly(p, poly) { let r = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) r = !r; } return r; }
+evHooks.activeUnder.push((ctx, it, T, L) => { drawLayeredStack(ctx, it.name, L, T, tracePath); }); /* Handbuch: Layered Color Font – sichtbare Master gefüllt, erster oben */
 evHooks.activeUnder.push((ctx, it, T, L) => {
   const im = L.image; if (!im || !imgShown(L)) return;
   const el = imageEl(im); const cs = imageCorners(im, el);
@@ -92,13 +94,24 @@ export async function imageData(file) {
   if (imgKind(file)) { toast('Reading ' + file.name + '…', 'info', 1500); try { return await decodeImage(file); } catch (e) { toast('Could not read ' + file.name + ': ' + ((e && e.message) || e), 'warn', 6000); return null; } }
   const data = await readURL(file); const [w, h] = await imgSize(data); return { data, w, h };
 }
+/* iColor-Ebene (sbix): Bounding Box der (oft winzigen) Pfade der zugehörigen Master-Ebene [xMin, yMin, xMax, yMax] oder null */
+export function iColorBox(L) {
+  if (!L || !L.attr || !(+L.attr.sbixSize > 0)) return null; const g = app.font.glyph(activeGlyphName()); if (!g) return null;
+  const Lm = Object.values(g.layers).find((x) => x && (x.assoc || []).includes(L)); if (!Lm || !Lm.paths || !Lm.paths.length) return null;
+  let b = null; for (const P of Lm.paths) for (const q of P.pts || []) for (const v of [q.a, q.l, q.r]) if (v) b = b ? [Math.min(b[0], v[0]), Math.min(b[1], v[1]), Math.max(b[2], v[0]), Math.max(b[3], v[1])] : [v[0], v[1], v[0], v[1]];
+  return b && b[2] > b[0] && b[3] > b[1] ? b : null;
+}
+evHooks.activeOver.push((ctx, it, T, L) => { const b = iColorBox(L); if (!b) return; const p = T([b[0], b[3]]), q = T([b[2], b[1]]); /* grün markierte Bounding Box wie im Handbuch */
+  ctx.save(); ctx.strokeStyle = 'rgba(40,170,80,0.9)'; ctx.fillStyle = 'rgba(40,170,80,0.07)'; ctx.lineWidth = 1; ctx.fillRect(p[0], p[1], q[0] - p[0], q[1] - p[1]); ctx.strokeRect(Math.round(p[0]) + 0.5, Math.round(p[1]) + 0.5, Math.round(q[0] - p[0]), Math.round(q[1] - p[1])); ctx.restore(); });
 export async function addImageFile(file) {
   if (!activeLayer()) return toast('Open a glyph first.', 'info');
   const r = await imageData(file); if (!r) return; const { data, h } = r; const p = app.font.project;
   const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / h * 1000) / 1000;
-  editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
+  const bb = iColorBox(activeLayer()); /* Handbuch sbix: auf iColor-Ebenen füllt das Bild die Bounding Box der Pfade der Master-Ebene */
+  if (bb) { const sb = Math.round((bb[3] - bb[1]) / h * 10000) / 10000; editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: bb[0], y: bb[1], sx: sb, sy: sb, angle: 0, locked: false, alpha: 1 }; }); }
+  else editLayer('Add Image', (L) => { L.image = { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
   app.settings.showImage = true; clearSel(); sel.kind = 'img'; changed('layer');
-  toast('Image placed, scaled to the font height. Drag it with the Select tool, double-click for settings.', 'ok', 3500);
+  toast((bb ? 'Image placed in the bounding box of the master paths.' : 'Image placed, scaled to the font height.') + ' Drag it with the Select tool, double-click for settings.', 'ok', 3500);
 }
 export async function imageSettings() {
   const L = activeLayer(); const im = L && L.image; if (!im) return toast('This glyph has no image. Glyph › Add Image… places one.', 'info', 3000);
