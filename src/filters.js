@@ -243,7 +243,7 @@ export function registerFilters() {
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
   registerColor(); registerAttributes(); registerErase(); registerToolExtras();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange; registerImageTools();
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; { const pI = hooks.infoSel, pC = hooks.infoSelChange; hooks.infoSel = () => (pI ? pI() : '') + penInfo(); hooks.infoSelChange = (id, v) => (pC && pC(id, v)) || penInfoChange(id, v); } registerImageTools();
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------

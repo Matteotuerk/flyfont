@@ -421,7 +421,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
   if (fea.prefix.trim()) doc.featurePrefixes = splitPrefixes(fea.prefix);
   const ssn = project.ssNames || {};
   for (const t of Object.keys(ssn)) if (ssn[t] && !fea.features.some((f) => f.tag === t)) fea.features.push({ tag: t, code: '# Automatic Code', automatic: true });
-  for (const f of fea.features) if (ssn[f.tag]) f.labels = localized(ssn[f.tag]);
+  for (const f of fea.features) if (ssn[f.tag]) f.labels = localized(ssn[f.tag]).concat(((project.ssNameLangs || {})[f.tag] || []).filter((x) => x && x.language && x.value).map((x) => ({ language: x.language, value: String(x.value) })));
   { const fn = project.featureNotes || {}; for (const f of fea.features) if (fn[f.tag]) f.notes = fn[f.tag]; for (const t of Object.keys(fn)) if (fn[t] && !fea.features.some((f) => f.tag === t)) fea.features.push({ tag: t, code: '# Automatic Code', automatic: true, notes: fn[t] }); }
   if (fea.features.length) doc.features = fea.features;
 
@@ -507,7 +507,7 @@ export function assembleGlyphsPackage(read, list) {
 export function parseGlyphsFile(text, opts = {}) {
   const d = typeof text === 'string' ? parsePlist(text) : text;
   const warnings = [];
-  STROKE_FMT = +d['.formatVersion'] || 2;
+  STROKE_FMT = +d['.formatVersion'] || 2; const srcFormat = Math.min(4, +d['.formatVersion'] || 2); /* Handbuch: ältere Dateien bleiben in ihrem Format (kompatibler Modus) */
   if (+d['.formatVersion'] >= 4) { upgradeV4(d, warnings); warnings.push('Datei im Glyphs-4-Format gelesen.'); }
   const v3 = +d['.formatVersion'] === 3;
   if (!v3) warnings.push('Datei im Glyphs-2-Format: wird so gut wie möglich gelesen. Am besten in Glyphs 3 einmal neu speichern.');
@@ -525,6 +525,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const prop1 = (key) => { const p = (d.properties || []).find((x) => x.key === key); if (!p) return ''; if (p.value !== undefined) return String(p.value); const vs = p.values || []; const dv = vs.find((x) => x.language === 'dflt') || vs[0]; return dv ? String(dv.value) : ''; };
   const ud = (d.userData || {})['de.glyphswerkstatt'] || {};
   const project = Object.assign({}, DEFAULT_PROJECT, {
+    fileFormat: srcFormat,
     familyName: d.familyName || 'Unbenannt', unitsPerEm: +d.unitsPerEm || 1000,
     version: (d.versionMajor || 1) + '.' + String(d.versionMinor || 0).padStart(3, '0'),
     ascender: val('ascender', 800) || 800, descender: val('descender', -200), capHeight: val('cap height', 700), xHeight: val('x-height', 500),
@@ -998,7 +999,7 @@ export function parseGlyphsFile(text, opts = {}) {
   const updFea = (() => { const v = cp(d.customParameters, 'Update Features'); return v !== undefined && v !== 0 && v !== '0' && v !== false; })(); /* „Update Features“: automatische Features immer neu erzeugen statt den gespeicherten Code zu nehmen */
   for (const f of d.features || []) if (!f.disabled && !(updFea && f.automatic) && (!f.automatic || (f.code && f.code.trim() && !/^#\s*Automatic Code\s*$/i.test(f.code.trim())))) parts.push('feature ' + (f.tag || f.name) + ' {\n' + (f.code || '') + '\n} ' + (f.tag || f.name) + ';');
   for (const f of d.features || []) if (f.notes && String(f.notes).trim()) { project.featureNotes = project.featureNotes || {}; project.featureNotes[f.tag || f.name] = String(f.notes); }
-  for (const f of d.features || []) { const lb = (f.labels || []).find((x) => x.language === 'dflt') || (f.labels || [])[0]; if (lb && /^ss\d\d$/.test(f.tag || '')) { project.ssNames = project.ssNames || {}; project.ssNames[f.tag] = String(lb.value); } }
+  for (const f of d.features || []) { const lb = (f.labels || []).find((x) => x.language === 'dflt') || (f.labels || [])[0]; if (lb && /^ss\d\d$/.test(f.tag || '')) { project.ssNames = project.ssNames || {}; project.ssNames[f.tag] = String(lb.value); const more = (f.labels || []).filter((x) => x !== lb && x.language && x.language !== 'dflt'); if (more.length) { project.ssNameLangs = project.ssNameLangs || {}; project.ssNameLangs[f.tag] = more.map((x) => ({ language: x.language, value: String(x.value) })); } } }
   project.features = parts.join('\n\n');
   if (!updFea && (d.features || []).some((f) => f.automatic)) warnings.push('Automatische Features aus Glyphs: gespeicherter Code übernommen. Wenn du Glyphen ergänzt, lösche das Feature im Features-Tab, dann erzeugt die Automatik es neu.');
 

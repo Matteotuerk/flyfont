@@ -17,7 +17,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Schriftinfo
   await p.keyboard.press('Escape');
   await p.keyboard.down('Control'); await p.keyboard.press('i'); await p.keyboard.up('Control'); await sleep(100);
-  ok(await p.evaluate(() => !document.querySelector('#sheet').hidden), 'Strg+I öffnet Schriftinfo');
+  ok(await p.evaluate(() => !document.querySelector('#fiSheet').hidden), 'Strg+I öffnet Schriftinfo');
   await p.screenshot({ path: '/tmp/ffshots/13-info-font.png' });
   await p.click('[data-page="masters"]'); await sleep(100); await p.screenshot({ path: '/tmp/ffshots/14-info-master.png' });
   await p.click('[data-page="features"]'); await sleep(100);

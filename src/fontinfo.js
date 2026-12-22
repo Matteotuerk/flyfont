@@ -1,5 +1,6 @@
 import { ZONE_KEYS, zonesOf } from './glyphsio.js';
 // Ductus – Schriftinfo (Strg+I): Schrift, Master, Exporte, Features, Sonstiges
+import { isDirty } from './app.js';
 import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.js';
 import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
@@ -10,7 +11,7 @@ import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
-import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix } from './featurespage.js';
+import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix, feaView, setView, viewSet, viewText, viewLine0, viewTag, refreshSide } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let page = 'font', before = null, root = null, selM = 0, selI = 0, cpPick = null, cpSel = null;
@@ -18,22 +19,27 @@ const multi2 = { m: new Set(), i: new Set() }; /* Mehrfachauswahl in den Listen 
 const PAGES = [['font', 'Font'], ['masters', 'Masters'], ['instances', 'Exports'], ['features', 'Features'], ['other', 'Other'], ['notes', 'Notes']];
 
 export function openFontInfo(p) {
-  root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear();
+  /* Handbuch: Font Info ist ein eigenes Fenster – Arbeiten dahinter geht weiter, Klick daneben schließt nicht */
+  root = document.getElementById('fiSheet'); if (!root) { root = document.createElement('div'); root.id = 'fiSheet'; root.hidden = true; document.body.appendChild(root); bindFiWindow(root); }
+  if (!root.hidden) { if (p && p !== page) { page = p; render(); } root.querySelector('.shBox')?.focus(); return; }
+  before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear(); fiActive = true;
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
   root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } 
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
   /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
-  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
+  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; if (!fiActive && !root.contains(e.target) && !root.contains(document.activeElement)) return; /* zuletzt ins Hauptfenster geklickt: Kürzel gehen an die Schrift */ const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
       if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
       if (e.key === 'Escape' && e.target.closest && e.target.closest('.feaFind')) return; /* Suchleiste schließt sich selbst */
       if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
+      if (!ctl && (e.key === 'Backspace' || e.key === 'Delete') && !inField && cpRowSel.size && root.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); deleteCpRows(); return; }
       if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
       if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); const R = window.__ff && window.__ff.runCmd; if (R) R('save'); return; }
       if (k === 'w') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
       if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !inField && cpRowSel.size) { e.preventDefault(); e.stopImmediatePropagation(); deleteCpRows(); return; }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
       if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
       if (k === 'a' && !inField && root.contains(e.target)) return; /* Strg+A in Master-/Instanzliste: die Liste wählt alle (root fängt es ab) */
@@ -46,14 +52,33 @@ export function openFontInfo(p) {
 let fiClip = null;
 function copyPasteRows(k) {
   const p = app.font.project;
-  if (page === 'instances') {
+  if (page === 'instances' && !cpRowSel.size && !(k === 'v' && fiClip && fiClip.kind === 'cp')) {
     if (k === 'c') { const idx = multi2.i.size ? [...multi2.i].sort((a, b) => a - b) : [selI]; fiClip = { kind: 'inst', rows: idx.map((i) => JSON.parse(JSON.stringify(p.instances[i]))).filter(Boolean) }; toast(fiClip.rows.length + ' export(s) copied.', 'ok', 1200); }
     else if (fiClip && fiClip.kind === 'inst') { const names = new Set(p.instances.map((x) => x.name)); for (const r of fiClip.rows) { const c = JSON.parse(JSON.stringify(r)); let n = c.name, k2 = 1; while (names.has(n)) n = c.name + ' ' + ++k2; c.name = n; names.add(n); p.instances.push(c); } selI = p.instances.length - 1; multi2.i.clear(); render(); toast(fiClip.rows.length + ' export(s) pasted.', 'ok', 1200); }
     return; }
   const o = cpOwner(p); if (!o) return;
-  if (k === 'c') { fiClip = { kind: 'cp', rows: JSON.parse(JSON.stringify(o.customParams || [])) }; try { navigator.clipboard.writeText(JSON.stringify(fiClip.rows)); } catch (e) { /* */ } toast(fiClip.rows.length + ' parameter(s) copied.', 'ok', 1200); }
-  else if (fiClip && fiClip.kind === 'cp' && fiClip.rows.length) { o.customParams = (o.customParams || []).concat(JSON.parse(JSON.stringify(fiClip.rows))); render(); toast(fiClip.rows.length + ' parameter(s) pasted.', 'ok', 1200); }
+  /* Glyphs: Strg+C kopiert die gewählten Zeilen (ohne Wahl alle), auch in eine andere Schrift einfügbar */
+  if (k === 'c') { const all = cpRows(p); const pick = cpRowSel.size ? all.filter((r, i) => cpRowSel.has(i)) : all; fiClip = { kind: 'cp', rows: pick.map((r) => ({ name: r.n, value: JSON.parse(JSON.stringify(r.v ?? '')), ...(r.off ? { disabled: true } : {}) })) }; try { navigator.clipboard.writeText(JSON.stringify(fiClip.rows)); } catch (e) { /* */ } toast(fiClip.rows.length + ' parameter(s) copied.', 'ok', 1200); }
+  else if (fiClip && fiClip.kind === 'cp' && fiClip.rows.length) { pasteCpRows(p, o, fiClip.rows); }
+  else if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((t) => { let r = null; try { r = JSON.parse(t); } catch (e) { return; } if (Array.isArray(r) && r.every((x) => x && typeof x.name === 'string')) pasteCpRows(p, o, r); }).catch(() => {});
 }
+/* Einfügen: gleichnamiger Parameter wird ersetzt statt verdoppelt; eingefügte Zeilen sind danach gewählt */
+function pasteCpRows(p, o, rows) {
+  const names = [];
+  for (const r of rows) { const c = cpOf(r.name); const v = JSON.parse(JSON.stringify(r.value));
+    if (cpScope === 'font' && c && c.set && c.get) { c.set(p, v); names.push(r.name); continue; }
+    const L = (o.customParams = o.customParams || []); const j = L.findIndex((x) => x.name === r.name); const e = { name: r.name, value: v, ...(r.disabled ? { disabled: true } : {}) }; if (j >= 0) L[j] = e; else L.push(e); names.push(r.name); }
+  cpRowSel.clear(); cpRows(p).forEach((r, i) => { if (names.includes(r.n)) cpRowSel.add(i); }); render(); root.querySelector('.fiTable.cp .fiTr.sel')?.focus(); toast(rows.length + ' parameter(s) pasted.', 'ok', 1200);
+}
+function deleteCpRows() {
+  const p = P(); const o = cpOwner(p); const rows = cpRows(p).filter((r, i) => cpRowSel.has(i));
+  const idx = rows.filter((r) => r.idx != null).map((r) => r.idx).sort((a, b) => b - a); for (const i of idx) o.customParams.splice(i, 1); if (o.customParams && !o.customParams.length) delete o.customParams;
+  for (const r of rows) if (r.idx == null && cpScope === 'font') { const c = cpOf(r.n); if (c && c.del) c.del(p); }
+  cpRowSel.clear(); render();
+}
+function syncVer() { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(P().version || '1.000')) || [0, '1', '0']; const a = root.querySelector('[data-ver="maj"]'), b = root.querySelector('[data-ver="min"]'); if (a) a.value = m[1]; if (b) b.value = String(+(m[2] || 0)).padStart(3, '0'); }
+/* Erstellungsdatum um Tage verschieben (Format wie Glyphs: „2026-07-17 03:14:15 +0000“) */
+export function stepDate(v, d) { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(v || '')); const t = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : Date.now(); return new Date(t + d * 86400000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); }
 /* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
 export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }
 function pickMulti(set, i, cur, e) {
@@ -83,9 +108,25 @@ function close() {
   if (JSON.stringify(before.project) !== JSON.stringify(app.font.project) || JSON.stringify(before.glyphs) !== JSON.stringify(app.font.glyphs)) recordFont('Font Info', before);
   root.hidden = true; changed('font');
 }
+/* Fenster ziehen (Kopfzeile); Änderungen erscheinen sofort in der Schrift (ein Rückgängig-Schritt beim Schließen) */
+let fiActive = false;
+function bindFiWindow(w) {
+  w.addEventListener('mousedown', (e) => { const box = w.querySelector('.shBox'); if (!box) return; w.classList.remove('behind'); const hd = e.target.closest('.fiHead'); if (!hd || e.target.closest('button, input, select, a, nav')) return;
+    const r = box.getBoundingClientRect(); const dx = e.clientX - r.left, dy = e.clientY - r.top; e.preventDefault();
+    const mv = (ev) => { app.settings.fiPos = { x: Math.max(0, ev.clientX - dx), y: Math.max(0, ev.clientY - dy) }; placeFi(); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); });
+  document.addEventListener('mousedown', (e) => { if (w.hidden) return; const out = !w.contains(e.target) && !e.target.closest('#dialog, .pop, #menuBar, .menuDrop, .ctxMenu, #feaSnipMenu, .feaAc'); if (out) { w.classList.add('behind'); fiActive = false; } else if (w.contains(e.target)) fiActive = true; }, true);
+  let t = 0; w.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { if (!w.hidden) changed('font'); }, 400); });
+  w.addEventListener('change', () => { if (!w.hidden) changed('font'); });
+}
+/* Notes: Markdown-Hervorhebung (Handbuch) – farbige Ebene unter dem Textfeld, gleiche Schrift und Zeilen */
+const mdLine = (l) => { const e = esc(l); if (/^#{1,6}\s/.test(l)) return '<span class="mdH">' + e + '</span>'; let h = e.replace(/^(\s*)([-*+]|\d+\.)(\s)/, '$1<span class="mdL">$2</span>$3');
+  h = h.replace(/(\*\*|__)(?=\S)(.+?)(\1)/g, '<span class="mdM">$1</span><span class="mdB">$2</span><span class="mdM">$3</span>').replace(/(^|[^*])\*(?=\S)([^*]+?)\*(?!\*)/g, '$1<span class="mdM">*</span><span class="mdI">$2</span><span class="mdM">*</span>').replace(/`([^`]+)`/g, '<span class="mdC">`$1`</span>').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="mdA">[$1]($2)</span>'); return h; };
+function notesHL() { const ta = root.querySelector('.fiNotes'), pre = root.querySelector('.fiNotesHL'); if (!ta || !pre) return; const up = () => { pre.innerHTML = ta.value.split('\n').map(mdLine).join('\n') + '\n'; pre.scrollTop = ta.scrollTop; }; ta.addEventListener('input', up); ta.addEventListener('scroll', () => { pre.scrollTop = ta.scrollTop; }); up(); }
+function placeFi() { const box = root && root.querySelector('.shBox'); const P0 = app.settings.fiPos; if (!box || !P0) return; box.style.left = Math.min(P0.x, innerWidth - 80) + 'px'; box.style.top = Math.min(P0.y, innerHeight - 40) + 'px'; box.style.transform = 'none'; }
 const P = () => app.font.project;
 function field(label, key, val, opts = {}) {
-  return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
+  const globe = fiHooks.globe && page === 'font' ? fiHooks.globe(key) : null; /* Handbuch: Globus am lokalisierbaren Feld */
+  return '<label class="fi' + (opts.wide || (globe && globe.open) ? ' wide' : '') + '"><span>' + label + '</span>' + (globe ? '<span class="fiGlobeIn">' : '') + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (globe ? globe.btn + '</span>' : '') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + (globe ? globe.rows : '') + '</label>';
 }
 const chk = (key, on, label, hint) => '<label class="chk"' + (hint ? ' title="' + esc(hint) + '"' : '') + '><input type="checkbox" data-k="' + key + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
 export const fiHooks = { masterSects: [], fontSects: [], gShown: new Set(), generalBtn: null }; // weitere Master-Abschnitte aus eigenen Modulen (z. B. ttzones.js)
@@ -295,8 +336,10 @@ for (const c of CP.concat(CPM, CPI)) if (EXPORT_PARAMS.includes(c.n) || MORE_PAR
 for (const n of ['Import Font', 'Import Master', 'ROS']) for (const c of CP.concat(CPM, CPI)) if (c.n === n) c.fx = 1;
 for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
 let cpScope = 'font'; // font | m | i (folgt der Seite)
-const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
-function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
+const cpRowSel = new Set(); let cpRowKey = '', cpRowAnchor = 0; /* gewählte Parameterzeilen (Strg-/Umschalt-Klick) */
+const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' || cpScope === 'vf' ? CPI : CP);
+function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'vf' ? (p.vfSettings || [])[selVF] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
+let selVF = -1; /* gewählte Variable-Font-Einstellung in der Exportliste (-1 = Instanz) */
 { const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (TrueType files otherwise keep glyphs made only of components as composites.)'; }
 const cpOf = (n) => cpListOf().find((c) => c.n === n) || CP.concat(CPM, CPI).find((c) => c.n === n); /* Parameter aus einer anderen Ebene (z. B. Instanz-Parameter in der Schrift) bleiben erklärt */
 function cpRows(p0) {
@@ -318,13 +361,13 @@ function fontPage(p) {
   const ax = p.axes || [];
   const gShow = (k) => (p[k] != null && p[k] !== '') || fiHooks.gShown.has(k); /* wie Glyphs 4: weitere Felder über „+“ bei General */
   let h = sect('General', fiHooks.generalBtn ? fiHooks.generalBtn(p) : '') + '<div class="fiGrid">' + field('Family Name', 'familyName', p.familyName, { wide: true }) +
-    '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn" id="fiScale" title="Scale all outlines, metrics and kerning to the new size">Scale…</button></div></label>' +
-    field('Version', 'version', p.version, { hint: 'e.g. 1.000 · <button class="verStep" data-ver-step="1" title="Next minor version (↑ in the field)">▲</button><button class="verStep" data-ver-step="-1" title="Previous minor version (↓ in the field)">▼</button>' }) +
-    '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false"><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
+    '<label class="fi"><span>Units per Em</span><div class="fiIn"><input data-k="unitsPerEm" value="' + esc(p.unitsPerEm) + '" inputmode="decimal" spellcheck="false"><button class="pbtn fiIco" id="fiScale" title="Scale the font: outlines, metrics and kerning to a new size"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M6 1 3.5 3.8h5zM6 11 3.5 8.2h5zM5.4 3.5h1.2v5H5.4z" fill="currentColor"/></svg></button></div></label>' +
+    (() => { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(p.version || '1.000')) || [0, '1', '0']; return '<label class="fi"><span>Version</span><div class="fiIn fiVer"><input data-ver="maj" value="' + esc(m[1]) + '" inputmode="numeric" spellcheck="false" title="Major version (↑↓)"><b>.</b><input data-ver="min" value="' + esc(String(+(m[2] || 0)).padStart(3, '0')) + '" inputmode="numeric" spellcheck="false" title="Minor version (↑↓)"><span class="fiStep"><button data-ver-step="1" title="Next minor version">▲</button><button data-ver-step="-1" title="Previous minor version">▼</button></span></div></label>'; })() +
+    '<label class="fi"><span>Creation Date</span><div class="fiIn"><input data-k="date" value="' + esc(p.date || '') + '" placeholder="set on export" spellcheck="false" title="↑↓ change the day"><span class="fiStep"><button data-date-step="1" title="One day later">▲</button><button data-date-step="-1" title="One day earlier">▼</button></span><button class="pbtn" id="fiNow" title="Set to now">Now</button></div></label>' +
     (gShow('designer') ? field('Designer', 'designer', p.designer) : '') + (gShow('designerURL') ? field('Designer URL', 'designerURL', p.designerURL) : '') + (gShow('manufacturer') ? field('Manufacturer', 'manufacturer', p.manufacturer) : '') + (gShow('copyright') ? field('Copyright', 'copyright', p.copyright, { wide: true }) : '') + (gShow('license') ? field('License', 'license', p.license, { wide: true, area: true, rows: 3 }) : '') + '</div>';
   h += fiHooks.fontSects.map((f) => f(p)).join('');
   h += sect('Axes', '<button class="pbtn" id="fiAxMap" title="Axis Mappings: which user value (slider) gives which design value">Mappings…</button><div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
-    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" ' + (ax.length < 2 ? 'disabled' : '') + ' title="Remove axis">−</button></div>').join('') + '</div>';
+    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><div class="fiAxName"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><button class="fiAxPop" data-ax-pop="' + i + '" title="Predefined axes">▾</button>' + (cpPick === 'axpop' + i ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-ax-set="' + i + '" data-name="' + esc(n) + '" data-tag="' + t + '">' + esc(n) + ' <span class="muted">' + t + '</span></button>').join('') + '</div>' : '') + '</div><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" title="Remove axis">−</button></div>').join('') + '</div>';
   h += cpSect(p);
   return h;
 }
@@ -338,9 +381,9 @@ const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regu
 const WIDTHS = [[1, 'Ultra Condensed'], [2, 'Extra Condensed'], [3, 'Condensed'], [4, 'Semi Condensed'], [5, 'Medium (normal)'], [6, 'Semi Expanded'], [7, 'Expanded'], [8, 'Extra Expanded'], [9, 'Ultra Expanded']];
 const mf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-m="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
 const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-inst="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
-function sideList(items, sel, attr, buttons) {
+function sideList(items, sel, attr, buttons, extra = '') {
   const ms = attr === 'sel-m' ? multi2.m : attr === 'sel-i' ? multi2.i : null; const drag = !!ms;
-  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
+  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + extra + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
 // Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Ductus rechnet den Wert beim Export aus (grau angezeigt)
 const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
@@ -360,28 +403,28 @@ function vmetricsSect(p, m, i) {
 }
 // Stems wie Glyphs: beliebig viele benannte waagrechte/senkrechte Stämme, Wert je Master (StemSnap beim Export)
 function stemsSect(p, m, i) {
-  const SD = p.stemDefs || []; if (!SD.length) return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiGrid">' + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div>';
+  const SD = p.stemDefs || []; if (!SD.length) return sect('Stems', '<button class="pbtn add" data-stem-add="v" title="Add a stem (click its arrow to switch vertical / horizontal)">+</button>') + '<div class="fiGrid">' + mf(i, 'Vertical Stem', 'stemV', m.stemV ?? '') + mf(i, 'Horizontal Stem', 'stemH', m.stemH ?? '') + '</div>';
   const vals = m.stemValues || p.stemValues || []; const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal);
   const val = (k) => (k === iH && m.stemH != null ? m.stemH : k === iV && m.stemV != null ? m.stemV : vals[k] ?? '');
-  return sect('Stems', '<button class="pbtn" data-stem-add="v" title="Add a vertical stem">+ V</button><button class="pbtn" data-stem-add="h" title="Add a horizontal stem">+ H</button>') + '<div class="fiTable stems">' +
-    SD.map((st, k) => '<div class="fiTr"><span class="pill" title="' + (st.horizontal ? 'Horizontal stem' : 'Vertical stem') + (st.filter ? ' · ' + esc(st.filter) : '') + '">' + (st.horizontal ? '⇕ ' : '⇔ ') + '<input class="stemName" data-stem-name="' + k + '" value="' + esc(st.name) + '" spellcheck="false"></span><input data-m="' + i + '" data-f="stem:' + k + '" value="' + esc(val(k)) + '"><button class="pbtn' + (st.filter ? ' on' : '') + '" data-stem-scope="' + k + '" title="' + (st.filter ? 'Only for: ' + esc(st.filter) : 'Limit this stem to some glyphs') + '">⋯</button><button class="pbtn" data-stem-del="' + k + '" title="Remove this stem (all masters)">−</button></div>').join('') + '</div>';
+  return sect('Stems', '<button class="pbtn add" data-stem-add="v" title="Add a stem (click its arrow to switch vertical / horizontal)">+</button>') + '<div class="fiTable stems">' +
+    SD.map((st, k) => '<div class="fiTr"><span class="pill" title="' + (st.horizontal ? 'Horizontal stem' : 'Vertical stem') + (st.filter ? ' · ' + esc(st.filter) : '') + '"><button class="stemDir" data-stem-dir="' + k + '" title="' + (st.horizontal ? 'Horizontal – click for vertical' : 'Vertical – click for horizontal') + '">' + (st.horizontal ? '⇕' : '⇔') + '</button><input class="stemName" data-stem-name="' + k + '" value="' + esc(st.name) + '" spellcheck="false"></span><input data-m="' + i + '" data-f="stem:' + k + '" value="' + esc(val(k)) + '"><button class="pbtn' + (st.filter ? ' on' : '') + '" data-stem-scope="' + k + '" title="' + (st.filter ? 'Only for: ' + esc(st.filter) : 'Limit this stem to some glyphs') + '">⋯</button><button class="pbtn" data-stem-del="' + k + '" title="Remove this stem (all masters)">−</button></div>').join('') + '</div>';
 }
 const multi = (p) => (p.masters || []).length > 1 && (p.axes || []).length > 0;
 function cpSect(p) {
   const rows = cpRows(p); let h = sect('Custom Parameters', '<button class="pbtn add" data-cp-add title="Add parameter">+</button>') +
-    (rows.length ? '<div class="fiTable cp">' + rows.map((r) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + '"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span><input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">' + (r.idx != null ? '<input type="checkbox" data-cpon="' + r.idx + '"' + (r.off ? '' : ' checked') + ' title="Active">' : '<span></span>') + (IMPORT_PARAMS.has(r.n) ? '<button class="pbtn" data-cp-file title="Choose the .glyphs file (it is remembered for export)">Choose…</button>' : '') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters' + (cpScope === 'm' ? ' for this master' : cpScope === 'i' ? ' for this instance' : '') + '. Click + to add one; the list explains each.</div>');
-  if (cpPick === 'cp') h += '<div class="fiPick"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
+    (rows.length ? '<div class="fiTable cp">' + rows.map((r, k) => { const c = cpOf(r.n); return '<div class="fiTr' + (r.off ? ' off' : '') + (cpRowSel.has(k) ? ' sel' : '') + '" data-cprow="' + k + '" tabindex="-1"><span class="cpName" title="' + esc(c ? c.d : 'Parameter from the file') + '">' + esc(r.n) + (c && c.fx ? '' : ' <em title="Saved in the file; Ductus does not apply it on export yet">saved only</em>') + '</span>' + (c && c.t === 'bool' ? '<span class="cpBool"><input type="checkbox" data-cpbool data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + (r.v && +r.v !== 0 && r.v !== 'false' ? ' checked' : '') + ' title="Yes / No"></span>' : '<input data-cp="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' value="' + esc(cpText(r.v)) + '" spellcheck="false">') + '<input type="checkbox" ' + (r.idx != null ? 'data-cpon="' + r.idx + '"' : 'data-cponk="' + esc(r.n) + '"') + (r.off ? '' : ' checked') + ' title="Active (uncheck to keep the parameter without using it)">' + (IMPORT_PARAMS.has(r.n) ? '<button class="pbtn" data-cp-file title="Choose the .glyphs file (it is remembered for export)">Choose…</button>' : '') + '<button class="pbtn" data-cp-edit title="Edit in a larger field">…</button><button class="pbtn" data-cp-del="' + esc(r.n) + '"' + (r.idx != null ? ' data-cpi="' + r.idx + '"' : '') + ' title="Remove">−</button></div>'; }).join('') + '</div>' : '<div class="hint">No custom parameters' + (cpScope === 'm' ? ' for this master' : cpScope === 'i' ? ' for this instance' : '') + '. Click + to add one; the list explains each.</div>');
+  if (cpPick === 'cp') h += '<div class="fiPick cpPop"><input id="cpSearch" placeholder="Search parameters…" spellcheck="false"><div class="fiPickList" id="cpList"></div></div>';
   return h;
 }
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
   const side = sideList(p.masters.map((x) => ({ name: x.label || x.name, icon: fiHooks.masterListIcon ? fiHooks.masterListIcon(x.name) : '', sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
     '<div class="fiMenuWrap up"><button class="pbtn" data-add-m-menu title="Add">+</button>' + (cpPick === 'mast' ? '<div class="fiMenu"><button data-add-m>Add Master</button><button data-add-m-font>Add Other Font…</button><button data-dup-m="' + i + '">Duplicate Selected</button></div>' : '') + '</div><button class="pbtn" data-del-m="' + i + '" ' + (p.masters.length < 2 ? 'disabled' : '') + ' title="Remove selected master">−</button><span class="fiCount">' + (i + 1) + ' of ' + p.masters.length + '</span>');
-  const metric = (k, label) => '<div class="fiTr"><span class="pill metEdit" data-met-edit="' + k + '" title="Click to edit type, name and the glyphs this metric applies to">' + label + '</span><input data-m="' + i + '" data-f="' + k + '" value="' + esc(k === 'baseline' ? 0 : m[k] ?? p[k]) + '"' + (k === 'baseline' ? ' disabled' : '') + ' title="Position"><input data-m="' + i + '" data-f="z_' + k + '" value="' + esc(z[k]) + '" title="Overshoot (alignment zone)"></div>';
+  const metric = (k, label) => '<div class="fiTr"><input data-m="' + i + '" data-f="' + k + '" value="' + esc(k === 'baseline' ? 0 : m[k] ?? p[k]) + '"' + (k === 'baseline' ? ' disabled' : '') + ' title="Position"><input data-m="' + i + '" data-f="z_' + k + '" value="' + esc(z[k]) + '" title="Overshoot (alignment zone)"><span class="pill metEdit" data-met-edit="' + k + '" title="Click to edit type, name and the glyphs this metric applies to">' + label + '</span></div>';
   const main = '<div class="fiMain">' + sect('Master') + '<div class="fiGrid fiMName">' + (fiHooks.masterIcon ? fiHooks.masterIcon(p, m, i) : '') + mf(i, 'Master Name', 'name', m.label || m.name, true) + '</div>' +
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => mf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (m.locs || [m.loc])[k] ?? m.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-m="' + i + '" data-f="ext' + k + '" value="' + esc((m.ext || {})[a.name] ?? '') + '" placeholder="' + esc((m.locs || [m.loc])[k] ?? m.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
-    sect('Metrics') + '<div class="fiTable met"><div class="fiTh"><span></span><span>Position</span><span>Overshoot</span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
-    '<div class="fiTr"><span class="pill">Italic Angle</span><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span></div></div>' +
+    sect('Metrics', '<button class="pbtn add" data-met-add title="Add a metric (it appears under Other Metrics)">+</button>') + '<div class="fiTable met"><div class="fiTh"><span>Position</span><span>Overshoot</span><span></span></div>' + ZONE_KEYS.map(([k]) => metric(k, ZL[k])).join('') +
+    '<div class="fiTr"><input data-m="' + i + '" data-f="italicAngle" value="' + esc(m.italicAngle ?? p.italicAngle ?? 0) + '"><span></span><span class="pill">Italic Angle</span></div></div>' +
     stemsSect(p, m, i) +
     numbersSect(p, m) +
     vmetricsSect(p, m, i) + fiHooks.masterSects.map((f) => f(p, m, i)).join('') +
@@ -391,18 +434,24 @@ function mastersPage(p) {
 }
 function instancesPage(p) {
   const ax = p.axes || []; const L = p.instances || []; selI = Math.min(selI, Math.max(0, L.length - 1));
-  const side = sideList(L.map((x) => ({ name: x.name, sub: (x.weightClass ?? 400) + (x.exports === false ? ' · off' : ''), off: x.exports === false })), selI, 'sel-i',
-    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button>' + (L.length ? '<hr><button data-inst-master="' + selI + '">Instance as Master</button>' : '') + '</div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
-  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div>' + vfSection(p) + '</div></div>';
+  const VS = p.vfSettings || []; if (selVF >= VS.length) selVF = -1; const isVF = selVF >= 0;
+  /* Handbuch: Kachel „n“ je Export (Strichstärke nach Weight Class), inaktive grau; Variable-Font-Einstellungen als eigene Einträge */
+  const nTile = (x) => '<i class="fiN" style="font-weight:' + Math.max(100, Math.min(900, Math.round((x.weightClass ?? 400) / 100) * 100)) + (x.isItalic ? ';font-style:italic' : '') + '">n</i>';
+  const vfItems = VS.map((v, k) => '<button data-sel-vf="' + k + '" class="' + (isVF && k === selVF ? 'on' : '') + (v.active === false ? ' off' : '') + '"><span class="fiLIcon"><i class="fiN fiVF">VF</i></span><b>' + esc(v.name || 'Variable') + '</b><em>Variable Font Setting</em></button>').join('');
+  const total = L.length + VS.length, cur = isVF ? L.length + selVF : selI;
+  const side = sideList(L.map((x) => ({ name: x.name, sub: String(x.weightClass ?? 400), icon: nTile(x), off: x.exports === false })), isVF ? -1 : selI, 'sel-i',
+    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button>' + (L.length ? '<hr><button data-dup-i="' + selI + '">Duplicate Selected</button><button data-inst-master="' + selI + '">Instance as Master</button>' : '') + '</div>' : '') + '</div><button class="pbtn" ' + (isVF ? 'data-del-vf="' + selVF + '"' : 'data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled')) + ' title="Remove selected">−</button><span class="fiCount">' + (total ? (cur + 1) + ' of ' + total : '') + '</span>', vfItems);
+  if (isVF) return '<div class="fiSplit">' + side + vfPage(p, selVF) + '</div>';
+  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div></div></div>';
   const i = selI, x = L[i];
   const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
   const main = '<div class="fiMain">' + sect('Instance') + '<label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="exports"' + (x.exports !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid">' + inf(i, 'Style Name', 'name', x.name, true) +
-    '<label class="fi"><span>Weight Class</span><span class="fiPair">' + sel('weightClass', WEIGHTS.some((w) => w[0] === +(x.weightClass ?? 400)) ? WEIGHTS : WEIGHTS.concat([[+x.weightClass, 'Custom']]).sort((a, b) => a[0] - b[0]), x.weightClass ?? 400) + '<input type="number" min="1" max="1000" class="fiNum" title="Any value from 1 to 1000" data-inst="' + i + '" data-f="weightClass" value="' + esc(x.weightClass ?? 400) + '"></span></label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
+    '<label class="fi"><span>Weight Class</span><span class="fiCombo"><input class="fiNum" title="Pick a value or type any number from 1 to 1000" data-inst="' + i + '" data-f="weightClass" value="' + esc(x.weightClass ?? 400) + '" inputmode="numeric"><button class="fiAxPop" data-wc-pop title="Weight classes">▾</button>' + (cpPick === 'wc' ? '<div class="fiMenu">' + WEIGHTS.map(([n, l]) => '<button data-wc-set="' + n + '"' + (+(x.weightClass ?? 400) === n ? ' class="on"' : '') + '>' + n + ' <span class="muted">' + esc(l) + '</span></button>').join('') + '</div>' : '') + '</span></label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-inst="' + i + '" data-f="ext' + k + '" value="' + esc((x.ext || {})[a.name] ?? '') + '" placeholder="' + esc((x.locs || [x.loc])[k] ?? x.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + inf(i, 'Style Name as STAT entry (axis tag)', 'statEntry', x.statEntry || '') + inf(i, 'Elidable STAT Axis Value Name (axis tag)', 'statElidable', x.statElidable || '') + '</div></div>';
-  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + vfSection(p) + instPreview(L.length) + '</div></div>';
+  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + instPreview(L.length) + '</div></div>';
 }
 // Exports + › Instance as Master: new master at the instance's position, outlines interpolated (as in Glyphs)
 async function instanceAsMaster(p, k) { const x = (p.instances || [])[k]; if (!x) return; const { interpolateGlyph, masterLocs } = await import('./layers.js');
@@ -429,6 +478,9 @@ async function drawInstPreview() {
   ctx.fill(path, 'nonzero'); cv.title = bad ? 'Some glyphs are not compatible between masters; the nearest master is shown' : '';
 }
 // Variable Font Settings (Exports +): one variable font file per setting, with its own name and custom parameters
+function vfPage(p, k) { const v = p.vfSettings[k];
+  return '<div class="fiMain">' + sect('Variable Font Setting') + '<label class="chk"><input type="checkbox" data-vf="' + k + '" data-f="active"' + (v.active !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid"><label class="fi wide"><span>Name</span><input data-vf="' + k + '" data-f="name" value="' + esc(v.name || '') + '" placeholder="e.g. Regular" spellcheck="false"></label></div>' +
+    '<div class="fiActsL"><button class="pbtn" data-vfmap="' + k + '" title="Axis Mappings for this variable font">Axis Mappings…</button></div>' + cpSect(p) + '<div class="hint">Each active setting exports its own variable font (File › Export › Variable).</div></div>'; }
 function vfSection(p) {
   const vs = p.vfSettings || []; if (!vs.length) return '';
   return sect('Variable Font Settings') + vs.map((v, k) => '<div class="vfCard"><span class="vfTag">VF</span><label class="chk"><input type="checkbox" data-vf="' + k + '" data-f="active"' + (v.active !== false ? ' checked' : '') + '> Active</label><input data-vf="' + k + '" data-f="name" value="' + esc(v.name || '') + '" placeholder="Name" spellcheck="false"><button class="pbtn" data-del-vf="' + k + '" title="Remove">−</button><button class="pbtn" data-vfmap="' + k + '" title="Axis Mappings only for this variable font">Mappings…' + ((v.customParams || []).some((c) => c.name === 'Axis Mappings') ? ' ✓' : '') + '</button>' +
@@ -461,25 +513,30 @@ function otherPage(p) {
   return sect('Grid') + '<div class="fiGrid">' + field('Grid Spacing', 'gridSpacing', p.gridSpacing ?? 1, { num: true, hint: '1 = whole units; 0 = no grid' }) + field('Subdivision', 'gridSubdivision', p.gridSubdivision ?? 1, { num: true, hint: 'Finer steps inside one grid unit' }) + '</div>' +
     sect('Keyboard Increment') + '<div class="fiGrid">' + field('Arrow keys', 'nudgeStep', p.nudgeStep ?? 1, { num: true }) + field('with Shift', 'shiftStep', p.shiftStep ?? 10, { num: true }) + field('with Ctrl', 'bigStep', p.bigStep ?? 100, { num: true }) + '</div>' +
     sect('Behaviour') + chk('productionNames', !!p.productionNames, 'Use Custom Naming', 'Glyph names stay exactly as typed; no automatic nice names') + chk('autoAlignOff', p.autoAlign === false, 'Disable automatic alignment of components') + chk('keepAlternatesNext', !!p.keepAlternatesNext, 'Keep alternates next to base glyph (Font view)') + chk('previewRemoveOverlap', !!p.previewRemoveOverlap, 'Preview Remove Overlap in Edit view') +
-    sect('Font') + '<div class="fiGrid"><label class="fi"><span>Font Type</span><select data-k="fontType"><option value="default"' + (p.fontType !== 'variable' ? ' selected' : '') + '>Default</option><option value="variable"' + (p.fontType === 'variable' ? ' selected' : '') + '>Variable</option></select></label><label class="fi"><span>File Format Version</span><select id="fiFormat" title="Files are saved in this format"><option value="3" selected>Version 3</option><option value="2" disabled>Version 2 (open only)</option></select></label>' + field('Default Overshoot', 'overshoot', p.overshoot ?? '', { num: true, hint: 'Used where a master has no own overshoots' }) + field('Italic Angle', 'italicAngle', p.italicAngle ?? 0, { num: true }) + '</div>' +
+    sect('Font') + '<div class="fiGrid">' + field('Default Overshoot', 'overshoot', p.overshoot ?? '', { num: true, hint: 'Used where a master has no own overshoots' }) + field('Italic Angle', 'italicAngle', p.italicAngle ?? 0, { num: true }) + '</div>' +
     sect('Export') + chk('removeOverlap', p.removeOverlap !== false, 'Remove overlaps on export') + chk('psHinting', p.psHinting !== false, 'PostScript hinting on export') +
-    sect('File Settings') + '<div class="fiGrid"><label class="fi"><span>File Format Version</span><select id="fiFormat" title="Ductus saves .glyphs files in version 3. Version 2 files can be opened."><option value="3" selected>Version 3</option><option value="2" disabled>Version 2 (open only)</option><option value="4" disabled>Version 4 (open only)</option></select></label></div><div class="hint">Version 4 files open fully; Ductus saves them as version 3, which Glyphs 4 opens in its compatible mode (like new Glyphs 4 files).</div>';
+    sect('Other Settings') + '<div class="fiGrid"><label class="fi"><span>File Format Version</span><select id="fiFormat" data-k="fileFormat" title="Format used when saving the .glyphs file">' + [[2, 'Version 2'], [3, 'Version 3'], [4, 'Version 4']].map(([v, l]) => '<option value="' + v + '"' + ((+p.fileFormat || 3) === v ? ' selected' : '') + (v === 2 ? ' disabled title="Saving in version 2 is not available yet; such files are saved as version 3"' : '') + '>' + l + '</option>').join('') + '</select></label>' + '<label class="fi"><span>Font Type</span><select data-k="fontType"><option value="default"' + (p.fontType !== 'variable' ? ' selected' : '') + '>Default</option><option value="variable"' + (p.fontType === 'variable' ? ' selected' : '') + '>Variable</option></select></label></div>' +
+      '<div class="hint">' + ((+p.fileFormat || 3) === 4 ? 'All features are stored. Glyphs 3 cannot open version 4 files.' : 'Files from older versions stay in their compatible format; choose “Version 4” to store all features. New files are created in version 3.') + '</div>';
 }
 function render() {
-  const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? 'i' : 'font';
+  const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? (selVF >= 0 && (p.vfSettings || [])[selVF] ? 'vf' : 'i') : 'font';
+  const fa = document.activeElement; const keepFocus = root && fa && root.contains(fa) ? (fa.closest('.fiSideList') ? 'side' : fa.closest('.fiTable.cp') ? 'cp' : null) : null;
+  const ck = page + ':' + (page === 'masters' ? selM : page === 'instances' ? selI : ''); if (ck !== cpRowKey) { cpRowKey = ck; cpRowSel.clear(); }
   if (page === 'font') body = fontPage(p);
   else if (page === 'masters') body = mastersPage(p);
   else if (page === 'instances') body = instancesPage(p);
   else if (page === 'features') body = featuresPage2(p, chk);
   else if (page === 'other') body = otherPage(p);
-  else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
+  else if (page === 'notes') body = sect('Notes') + '<div class="fiNotesWrap"><pre class="fiNotesHL" aria-hidden="true"></pre><textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea></div>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
-  root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
-  bind();
-  if (page === 'features') { syncNums(); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...(ta.value.matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
-  if (cpPick === 'cp') cpListRender('');
+  root.innerHTML = '<div class="shBox fiWin" tabindex="-1"><header class="fiHead"><div class="shTitle fiTitle"><b>' + esc(app.fileName || 'Untitled') + '</b><span>' + esc(p.familyName || 'Font') + ' · Font Info' + (isDirty() ? ' — Edited' : '') + '</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div><button class="fiHelp fiHelpBR" id="fiHelp" title="Help for this tab">?</button></div>';
+  bind(); placeFi(); if (page === 'notes') notesHL(); if (fiActive && !root.contains(document.activeElement)) root.querySelector('.shBox')?.focus({ preventScroll: true });
+  if (page === 'features') { syncNums(); if (feaView.z >= 0) showNoteBar(p, viewTag(p.features || '')); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...((P().features || '').matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
+  if (cpPick === 'cp') { cpListRender(''); const pop = root.querySelector('.cpPop'), btn = root.querySelector('[data-cp-add]'), box = root.querySelector('.shBox'); if (pop && btn && box) { const b = btn.getBoundingClientRect(), r = box.getBoundingClientRect(); pop.style.top = Math.min(b.bottom - r.top + 4, r.height - 320) + 'px'; pop.style.left = Math.max(12, Math.min(b.left - r.left - 380, r.width - 460)) + 'px'; root.querySelector('#cpSearch')?.focus(); } }
   if (page === 'instances') drawInstPreview();
   if (page === 'masters' && multi2.m.size > 1) markMultiValues(p);
+  /* Glyphs-Listen: nach dem Neuzeichnen bleibt die Tastatur in der Liste (Strg+A, Entf) */
+  if (keepFocus === 'side') root.querySelector('.fiSideList button.on')?.focus(); else if (keepFocus === 'cp') root.querySelector('.fiTable.cp .fiTr.sel')?.focus();
 }
 /* Handbuch: Werte, die sich bei den gewählten Mastern unterscheiden, grau „Multiple Values“ */
 function markMultiValues(p) {
@@ -537,11 +594,14 @@ function bind() {
   root.querySelector('#fiHelp').onclick = async () => { const { dialog } = await import('./main.js'); const h = HELP[page] || []; dialog((PAGES.find((x) => x[0] === page) || [, ''])[1] + ' · Help', '<div class="fiHelpTxt">' + h.map((x) => '<p>' + x + '</p>').join('') + '</div>', [{ label: 'OK', primary: true }]); };
   root.querySelector('.shTabs').onclick = (e) => { const b = e.target.closest('[data-page]'); if (b) { page = b.dataset.page; cpPick = null; render(); } };
   root.ondblclick = (e) => { if (e.target.closest('[data-cp-sel]')) { const add = root.querySelector('.cpDesc [data-cp-pick]'); if (add && !add.disabled) add.click(); } };
-  if (!root._stems) root._stems = true, root.addEventListener('click', (e) => { const p = app.font.project; const add = e.target.closest('[data-stem-add]'), del = e.target.closest('[data-stem-del]'); if (!add && !del) return; e.stopPropagation();
+  if (!root._stems) root._stems = true, root.addEventListener('click', (e) => { const p = app.font.project; const add = e.target.closest('[data-stem-add]'), del = e.target.closest('[data-stem-del]'), dir = e.target.closest('[data-stem-dir]'); if (!add && !del && !dir) return; e.stopPropagation();
     if (!p.stemDefs || !p.stemDefs.length) { // bisherige zwei Felder in die Liste übernehmen
       p.stemDefs = []; const has = (k) => p[k] != null || p.masters.some((x) => x[k] != null); if (has('stemV')) p.stemDefs.push({ name: 'Vertical', horizontal: false }); if (has('stemH')) p.stemDefs.push({ name: 'Horizontal', horizontal: true });
       for (const m of p.masters) m.stemValues = p.stemDefs.map((x) => +((x.horizontal ? m.stemH ?? p.stemH : m.stemV ?? p.stemV) || 0)); }
     if (add) { const h = add.dataset.stemAdd === 'h'; const n = p.stemDefs.filter((x) => x.horizontal === h).length; p.stemDefs.push({ name: (h ? 'hStem' : 'vStem') + n, horizontal: h }); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); while (m.stemValues.length < p.stemDefs.length) m.stemValues.push(0); } }
+    if (dir) { const k = +dir.dataset.stemDir; const SD = p.stemDefs; const valsOf = (m) => { const vals = m.stemValues || p.stemValues || []; const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal); return SD.map((x, j) => (j === iH && m.stemH != null ? m.stemH : j === iV && m.stemV != null ? m.stemV : vals[j] ?? 0)); };
+      const keep = p.masters.map(valsOf); SD[k].horizontal = !SD[k].horizontal; const iH = SD.findIndex((x) => x.horizontal), iV = SD.findIndex((x) => !x.horizontal);
+      p.masters.forEach((m, j) => { m.stemValues = keep[j].map((v) => +v || 0); if (iH >= 0) m.stemH = m.stemValues[iH]; else delete m.stemH; if (iV >= 0) m.stemV = m.stemValues[iV]; else delete m.stemV; }); }
     if (del) { const k = +del.dataset.stemDel; const sd = p.stemDefs[k]; const first = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal) === k; p.stemDefs.splice(k, 1); for (const m of p.masters) { m.stemValues = (m.stemValues || p.stemValues || []).slice(); m.stemValues.splice(k, 1); if (first) { const nk = p.stemDefs.findIndex((x) => x.horizontal === sd.horizontal); const key = sd.horizontal ? 'stemH' : 'stemV'; if (nk >= 0) m[key] = m.stemValues[nk]; else delete m[key]; } } if (!p.stemDefs.length) delete p.stemDefs; }
     delete p.stemValues; changed('font'); render(); }, true);
   if (!root._numName) root._numName = true, root.addEventListener('change', (e) => { const t = e.target.closest('[data-num-name]'); if (!t) return; const p = app.font.project; const k = +t.dataset.numName; const old = p.numbers[k], nn = t.value.trim().replace(/\s+/g, '');
@@ -553,16 +613,31 @@ function bind() {
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
   bindListDrag();
+  if (!root._cpRowSel) { root._cpRowSel = true; root.addEventListener('mousedown', (e) => { /* Handbuch: Zeilen per Klick, Strg-Klick, Umschalt-Klick wählen */
+    const tr = e.target.closest && e.target.closest('.fiTable.cp .fiTr[data-cprow]'); if (!tr || e.target.closest('input, button, select, textarea')) return; e.preventDefault(); const k = +tr.dataset.cprow;
+    if (e.ctrlKey || e.metaKey) { if (cpRowSel.has(k)) cpRowSel.delete(k); else cpRowSel.add(k); cpRowAnchor = k; }
+    else if (e.shiftKey) { cpRowSel.clear(); for (let i = Math.min(cpRowAnchor, k); i <= Math.max(cpRowAnchor, k); i++) cpRowSel.add(i); }
+    else { cpRowSel.clear(); cpRowSel.add(k); cpRowAnchor = k; }
+    root.querySelectorAll('.fiTable.cp .fiTr[data-cprow]').forEach((x) => x.classList.toggle('sel', cpRowSel.has(+x.dataset.cprow))); tr.focus(); });
+    root.addEventListener('focusin', (e) => { if (cpRowSel.size && e.target.closest && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName) && !e.target.closest('.fiTable.cp .fiTr[data-cprow]')) { cpRowSel.clear(); root.querySelectorAll('.fiTable.cp .fiTr.sel').forEach((x) => x.classList.remove('sel')); } });
+    root.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && e.target.closest && e.target.closest('.fiTable.cp .fiTr[data-cprow]')) { e.preventDefault(); root.querySelectorAll('.fiTable.cp .fiTr[data-cprow]').forEach((x) => { cpRowSel.add(+x.dataset.cprow); x.classList.add('sel'); }); } }); }
   if (!root._listKeys) { root._listKeys = true; root.addEventListener('keydown', (e) => { /* Glyphs: Strg+A wählt alle Einträge der Liste, Entf löscht die gewählten */
     const b = e.target && e.target.closest && e.target.closest('.fiSideList button'); if (!b) return; const kind = b.dataset.selM != null ? 'm' : b.dataset.selI != null ? 'i' : null; if (!kind) return; const p = P();
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const n = kind === 'm' ? p.masters.length : (p.instances || []).length; multi2[kind] = new Set([...Array(n).keys()]); render(); root.querySelector('.fiSideList button.on')?.focus(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const del = root.querySelector(kind === 'm' ? '[data-del-m]' : '[data-del-i]'); if (del) del.click(); } }); }
-  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
-  if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; showNoteBar(P(), featureAtLine(ta.value, ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
-  root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
-    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
+  if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; const d = e.key === 'ArrowUp' ? 1 : -1; const p = P();
+    if (t.dataset.ver === 'min') { e.preventDefault(); e.stopPropagation(); p.version = stepVersion(p.version, d); syncVer(); return; }
+    if (t.dataset.ver === 'maj') { e.preventDefault(); e.stopPropagation(); const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(p.version || '1.000')) || [0, '1', '0']; p.version = Math.max(0, +m[1] + d) + '.' + String(+(m[2] || 0)).padStart(3, '0'); syncVer(); return; }
+    if (t.dataset.k === 'date') { e.preventDefault(); e.stopPropagation(); p.date = stepDate(p.date, d); t.value = p.date; } }, true); }
+  if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; const c0 = P().features || ''; showNoteBar(P(), viewTag(c0) || featureAtLine(c0, viewLine0(c0) + ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
+  root.onclick = async (e) => { const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
+    if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); syncVer(); return; }
+    if (D.metAdd != null) { const b = root.querySelector('[data-exm-add]'); if (b) { b.click(); setTimeout(() => root.querySelector('[data-exm-add]')?.scrollIntoView({ block: 'nearest' }), 50); } return; }
+    if (D.dateStep != null) { p.date = stepDate(p.date, +D.dateStep); const inp = root.querySelector('[data-k="date"]'); if (inp) inp.value = p.date; return; }
+    if (D.axPop != null) { cpPick = cpPick === 'axpop' + D.axPop ? null : 'axpop' + D.axPop; render(); return; }
+    if (D.axSet != null) { const a = p.axes[+D.axSet]; a.name = D.name; a.tag = D.tag; if (+D.axSet === 0) p.axisName = D.name; cpPick = null; render(); return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); root.querySelector('[data-sel-m="' + selM + '"]')?.focus({ preventScroll: true }); return; } /* Fokus bleibt in der Liste: Strg+A/Entf wirken (K221) */
-    if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); root.querySelector('[data-sel-i="' + selI + '"]')?.focus({ preventScroll: true }); return; }
+    if (D.selI != null) { selVF = -1; selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); root.querySelector('[data-sel-i="' + selI + '"]')?.focus({ preventScroll: true }); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }
     if (D.addAx != null) { const tag = D.addAx === 'XXXX' ? 'XXXX' : D.addAx; const def = { wght: 400, wdth: 100, opsz: 12, ital: 0, slnt: 0 }[tag] ?? 0; p.axes.push({ name: D.name === 'Custom' ? 'Custom' : D.name, tag }); for (const m of p.masters) m.locs = (m.locs || [m.loc]).concat([def]); for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([def]); cpPick = null; render(); return; }
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
@@ -573,7 +648,9 @@ function bind() {
     if (D.cpPick != null) { const n = D.cpPick; const c = cpOf(n); const def = c ? (c.t === 'bool' ? 1 : c.t === 'list' ? [] : c.t === 'num' ? 0 : c.t === 'master' ? p.masters[0].name : '') : ''; const o = cpOwner(p); if (cpScope === 'font' && c && c.set) c.set(p, def); else (o.customParams = o.customParams || []).push({ name: n, value: def }); cpPick = null; render(); const inp = [...root.querySelectorAll('[data-cp]')].find((x) => x.dataset.cp === n); if (inp) inp.focus(); return; }
     if (D.cpDel != null) { const c = cpOf(D.cpDel); const o = cpOwner(p); if (D.cpi != null) { o.customParams.splice(+D.cpi, 1); if (!o.customParams.length) delete o.customParams; } else if (cpScope === 'font' && c && c.del) c.del(p); render(); return; }
     if (t.id === 'fiNow') { const d = new Date(); p.date = d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' +0000'); render(); return; }
-    if (t.id === 'fiScale') { const nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old; if (!(nu > 0) || nu === old) { toast('Type the new size into “Units per Em” first, then click Scale.'); render(); return; } scaleTo(nu); render(); return; }
+    if (t.closest && t.closest('#fiScale')) { let nu = +root.querySelector('[data-k="unitsPerEm"]').value; const old = +(before.project.unitsPerEm) || 1000; p.unitsPerEm = old;
+      if (!(nu > 0) || nu === old) { const { dialog } = await import('./main.js'); const r = await dialog('Scale Font', '<label class="fi"><span>New Units per Em</span><input id="fiScaleTo" value="' + old + '" inputmode="numeric"></label><div class="hint">Outlines, metrics, kerning and guides are scaled to the new size.</div>', [{ label: 'Cancel' }, { label: 'Scale', primary: true, value: 'ok' }]); if (r !== 'ok') { render(); return; } nu = +document.getElementById('fiScaleTo').value; if (!(nu > 0) || nu === old) { render(); return; } }
+      scaleTo(nu); render(); return; }
     if (D.addMMenu != null) { cpPick = cpPick === 'mast' ? null : 'mast'; render(); return; }
     if (D.addMFont != null) { cpPick = null; render(); addOtherFont(); return; }
     if (D.addM != null) { cpPick = null; addMasterEmpty(p); render(); changed('font'); return; }
@@ -584,17 +661,23 @@ function bind() {
     if (D.addIMenu != null) { cpPick = cpPick === 'inst' ? null : 'inst'; render(); return; }
     if (D.addI != null) { (p.instances = p.instances || []).push({ name: 'Regular', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); selI = p.instances.length - 1; cpPick = null; render(); return; }
     if (D.instMaster != null) { cpPick = null; instanceAsMaster(p, +D.instMaster); render(); return; }
-    if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); cpPick = null; render(); return; }
-    if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; render(); return; }
+    if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); selVF = p.vfSettings.length - 1; cpPick = null; render(); return; }
+    if (D.wcPop != null) { cpPick = cpPick === 'wc' ? null : 'wc'; render(); return; }
+    if (D.wcSet != null) { p.instances[selI].weightClass = +D.wcSet; cpPick = null; render(); return; }
+    if (D.selVf != null) { selVF = +D.selVf; cpPick = null; render(); return; }
+    if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; selVF = p.vfSettings && p.vfSettings.length ? Math.min(+D.delVf, p.vfSettings.length - 1) : -1; render(); return; }
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.label || m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
     if (D.delI != null) { const idx = multi2.i.size > 1 ? [...multi2.i].sort((a, b) => b - a) : [+D.delI]; for (const i of idx) p.instances.splice(i, 1); multi2.i.clear(); selI = Math.max(0, Math.min(...idx) - 1); render(); return; }
     if (D.vmFill != null) { const m = p.masters[+D.vmFill]; const d = vmetricDefaults(p, m); for (const k in d) if (m[k] === undefined || m[k] === '') m[k] = d[k]; render(); return; }
     if (D.vmClear != null) { const m = p.masters[+D.vmClear]; for (const k in vmetricDefaults(p, m)) delete m[k]; render(); return; }
     if (page === 'features') { const r = featuresClick(t, p); if (r === 'keep') return; if (r) { const ln = D.feaAuto; render(); return; } }
-    if (D.feaLine != null) { if (fea.sel) { fea.sel = null; render(); } gotoLine(+D.feaLine); showNoteBar(p, featureAtLine(p.features || '', +D.feaLine)); return; }
+    if (D.feaLine != null) { fea.sel = null; setView(p.features || '', +D.feaLine); render(); const ta = root.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0; } return; }
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
-    if (t.id === 'feaUpdate') { render(); return; }
+    if (t.id === 'feaUpdate') { /* Handbuch: Update legt die automatischen Features als Einträge an (Code „# Automatic Code“ wird beim Export erzeugt) */
+      if (p.autoFeatures !== false) { const { autoInfo: ai, userFeatures: uf } = await import('./featurespage.js'); const have = new Set(uf(p.features || '').map((f) => f.tag)); const add = (ai(p).tags || []).filter((tg) => !have.has(tg));
+        if (add.length) p.features = ((p.features || '').replace(/\s*$/, '') + '\n\n' + add.map((tg) => 'feature ' + tg + ' {\n    # Automatic Code\n} ' + tg + ';').join('\n\n') + '\n').replace(/^\n+/, ''); }
+      render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };
   /* Handbuch: Master-Eigenschaften für mehrere gewählte Master auf einmal ändern */
@@ -603,13 +686,19 @@ function bind() {
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
     if (t.id === 'instPrevTxt') { instTxt = t.value; drawInstPreview(); return; }
     if (page === 'instances') setTimeout(drawInstPreview, 0);
+    if (t.dataset.ver) { const mj = root.querySelector('[data-ver="maj"]').value.replace(/\D/g, '') || '0', mn = root.querySelector('[data-ver="min"]').value.replace(/\D/g, '') || '0'; p.version = (+mj) + '.' + String(+mn).padStart(3, '0'); return; }
     if (page === 'features' && featuresInput(t, p)) return;
     if (t.dataset.k) { const k = t.dataset.k; let v = t.type === 'checkbox' ? t.checked : t.value;
+      if (k === 'fileFormat') { p.fileFormat = +v; render(); return; }
       if (k === 'autoAlignOff') { if (v) p.autoAlign = false; else delete p.autoAlign; return; }
       if (NUMK.has(k) && v !== '') v = +v; if (k === 'note' || k === 'date') { if (v === '') delete p[k]; else p[k] = v; return; }
-      p[k] = v; if (t.id === 'feaCode') syncNums(); }
-    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
-    if (t.dataset.cpon != null) { const x = cpOwner(p).customParams[+t.dataset.cpon]; if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
+      if (t.id === 'feaCode') { viewSet(p, v); syncNums(); refreshSide(root, p); return; }
+      p[k] = v; }
+    if (t.dataset.cp != null) { const n = t.dataset.cp; const c = cpOf(n); const v = t.dataset.cpbool != null ? (t.checked ? 1 : 0) : cpParse(n, t.value); if (t.dataset.cpi != null) cpOwner(p).customParams[+t.dataset.cpi].value = v; else if (cpScope === 'font' && c && c.set) c.set(p, v); }
+    if (t.dataset.cpon != null) { const o = cpOwner(p); const x = o.customParams[+t.dataset.cpon]; const c = cpOf(x.name);
+      if (t.checked && cpScope === 'font' && c && c.set && c.get && c.get(p) === undefined) { c.set(p, x.value); o.customParams.splice(+t.dataset.cpon, 1); if (!o.customParams.length) delete o.customParams; render(); return; } /* eingebauter Parameter wieder aktiv */
+      if (t.checked) delete x.disabled; else x.disabled = true; t.closest('.fiTr').classList.toggle('off', !t.checked); }
+    if (t.dataset.cponk != null && !t.checked) { const n = t.dataset.cponk; const c = cpOf(n); if (c && c.get && c.del) { const v = c.get(p); c.del(p); (p.customParams = p.customParams || []).push({ name: n, value: JSON.parse(JSON.stringify(v ?? '')), disabled: true }); render(); return; } }
     if (t.dataset.numVal != null) { const m = p.masters[selM]; const n = p.numbers[+t.dataset.numVal]; m.numberValues = m.numberValues || {}; if (t.value === '') delete m.numberValues[n]; else m.numberValues[n] = +t.value || 0; return; }
     if (t.dataset.ax != null) { const a = p.axes[+t.dataset.ax]; if (t.dataset.f === 'hidden') { if (t.checked) a.hidden = true; else delete a.hidden; } else { a[t.dataset.f] = t.value; if (t.dataset.f === 'name' && +t.dataset.ax === 0) p.axisName = t.value; } }
     if (t.dataset.m != null) { const m = p.masters[+t.dataset.m], f = t.dataset.f;
@@ -632,10 +721,12 @@ function bind() {
       if (e.type === 'change' && (t.type === 'checkbox' || t.tagName === 'SELECT' || (f === 'weightClass' && t.tagName === 'INPUT'))) render(); }
   };
   root.onchange = (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox' || (e.target.dataset && e.target.dataset.f === 'weightClass')) root.oninput(e); };
-  const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); P().features = ta.value; } }); }
+  const ta = root.querySelector('#feaCode'); if (ta) { ta.addEventListener('scroll', () => { root.querySelector('#feaNums').scrollTop = ta.scrollTop; }); ta.addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); viewSet(P(), ta.value); } }); }
 }
-function gotoLine(ln) { const ta = root.querySelector('#feaCode'); if (!ta) return; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 4) * lh); }
-function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__paint) ta.__paint(); const n = (ta.value.match(/\n/g) || []).length + 1; root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n'); }
+function gotoLine(ln) { const code = P().features || ''; let off = viewLine0(code); const n = viewText(code).split('\n').length;
+  if (feaView.z >= 0 && (ln <= off || ln > off + n)) { setView(code, null); render(); off = 0; } /* Zeile liegt außerhalb des gezeigten Eintrags: ganzen Code zeigen */
+  const ta = root.querySelector('#feaCode'); if (!ta) return; ln -= off; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); }
+function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__paint) ta.__paint(); const n = (ta.value.match(/\n/g) || []).length + 1; const o = viewLine0(P().features || ''); root.querySelector('#feaNums').textContent = Array.from({ length: n }, (_, i) => i + 1 + o).join('\n'); }
 export function checkFea() {
   const p = P(); const errors = []; const warnings = [];
   const names = app.font.glyphs.map((g) => g.name);
@@ -646,13 +737,13 @@ export function checkFea() {
   for (let i = errors.length - 1; i >= 0; i--) if (/gibt es nicht|does not exist/.test(errors[i].msg) && /[„“][{}\[\];][“”]/.test(errors[i].msg)) errors.splice(i, 1); /* Scheinfehler „}“ */
   for (let i = errors.length - 1; i >= 0; i--) { const m = /(?:Glyphe „(.+)“ gibt es nicht|Glyph “(.+)” does not exist)/.exec(errors[i].msg); if (m) m[1] = m[1] || m[2]; /* Scheinfehler: Feature-/Lookup-Name nach feature, lookup oder } */ if (m && errors[i].line && new RegExp('(feature|lookup|\\})\\s+' + m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(lines[errors[i].line - 1] || '')) errors.splice(i, 1); }
   errors.sort((a, b) => (a.line || 1e9) - (b.line || 1e9));
-  { const ta = root.querySelector('#feaCode'); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line)); }
+  { const ta = root.querySelector('#feaCode'); const o = viewLine0(p.features || ''); if (ta && ta.__setErrors) ta.__setErrors(errors.map((e) => e.line - o).filter((l) => l > 0)); }
   fea.errs = new Map(errors.filter((e) => e.line).map((e) => [e.line, e.msg])); markSide(root, p.features || ''); window.__ffFeaGoto = gotoLine;
   const out = root.querySelector('#feaOut'), ul = root.querySelector('#feaErr'); if (!out || !ul) return errors;
   if (!errors.length && !warnings.length) { out.textContent = 'No errors.'; out.style.color = 'var(--ok)'; ul.innerHTML = ''; return errors; }
   out.textContent = errors.length + ' error(s)' + (warnings.length > errors.length ? ', more notes below' : ''); out.style.color = 'var(--err)';
   const items = errors.map((e) => ({ ...e, kind: 'err' })).concat(warnings.filter((w) => !errors.some((e) => w.includes(e.msg))).map((w) => ({ line: null, msg: w.replace(/^Feature[- ]?[Cc]ode:?\s*/, ''), kind: 'warn' })));
   ul.innerHTML = items.map((e) => '<li class="' + e.kind + '"' + (e.line ? ' data-line="' + e.line + '"' : '') + '>' + (e.line ? '<b>Line ' + e.line + '</b> ' : '') + esc(e.msg) + (e.line ? ' <span class="go">go to line →</span>' : '') + (e.line && fixFor(e.msg) ? ' <button class="pbtn feaFix" data-fix-line="' + e.line + '" data-fix-msg="' + esc(e.msg) + '" title="' + esc(fixFor(e.msg).label) + '"><svg viewBox="0 0 12 12" width="11" height="11"><path d="M8.5 1.5a2.5 2.5 0 0 0-2.4 3.2L1.8 9a.9.9 0 0 0 1.2 1.2l4.3-4.3A2.5 2.5 0 0 0 10.5 3.5L9 5 7 3z" fill="currentColor"/></svg> ' + esc(fixFor(e.msg).label) + '</button>' : '') + '</li>').join('');
-  ul.onclick = (ev) => { const fb = ev.target.closest('[data-fix-line]'); if (fb) { const fx = fixFor(fb.dataset.fixMsg); if (fx) { const ta0 = root.querySelector('#feaCode'); p.features = applyFix(p.features || '', +fb.dataset.fixLine, fx); if (ta0) { ta0.value = p.features; syncNums(); } checkFea(); } return; } const li = ev.target.closest('[data-line]'); if (!li) return; const ta = root.querySelector('#feaCode'); const ln = +li.dataset.line; const lines = ta.value.split('\n'); let pos = 0; for (let i = 0; i < ln - 1; i++) pos += lines[i].length + 1; ta.focus(); ta.setSelectionRange(pos, pos + (lines[ln - 1] || '').length); const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (ln - 5) * lh); };
+  ul.onclick = (ev) => { const fb = ev.target.closest('[data-fix-line]'); if (fb) { const fx = fixFor(fb.dataset.fixMsg); if (fx) { const ta0 = root.querySelector('#feaCode'); p.features = applyFix(p.features || '', +fb.dataset.fixLine, fx); if (ta0) { ta0.value = viewText(p.features); syncNums(); } checkFea(); } return; } const li = ev.target.closest('[data-line]'); if (!li) return; gotoLine(+li.dataset.line); };
   return errors;
 }

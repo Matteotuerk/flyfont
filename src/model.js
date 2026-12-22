@@ -35,7 +35,7 @@ export class Font {
   addGlyph(name, at) {
     if (this.byName.has(name)) return this.byName.get(name);
     const info = GW.glyphInfo(name) || {};
-    const g = { name, unicode: info.unicode != null ? info.unicode : null, layers: {}, keys: {}, leftGroup: '', rightGroup: '' };
+    const um = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))$/.exec(name); const g = { name, unicode: info.unicode != null ? info.unicode : um ? parseInt(um[1] || um[2], 16) : null, layers: {}, keys: {}, leftGroup: '', rightGroup: '' };
     for (const m of this.masters) g.layers[m] = newLayer(this.defaultWidth(g));
     if (at == null) this.glyphs.push(g); else this.glyphs.splice(at, 0, g);
     this.reindex(); this.touch(); return g;

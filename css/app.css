@@ -201,6 +201,28 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 
 /* Schriftinfo / Kerning-Fenster */
 #sheet { position: fixed; inset: 0; z-index: 66; background: rgba(40,80,150,.22); display: grid; place-items: center; }
+#fiSheet { position: fixed; inset: 0; z-index: 64; display: grid; place-items: center; pointer-events: none; }
+#fiSheet[hidden] { display: none; }
+#fiSheet > .shBox { pointer-events: auto; box-shadow: 0 14px 44px rgba(40,80,150,.28), 0 0 0 1px #d5e0f2; }
+#fiSheet > .shBox[style*="left"] { position: fixed; }
+#fiSheet.behind { z-index: 30; }
+#fiSheet .fiHead { cursor: default; }
+.fiTitle { display: flex; flex-direction: column; line-height: 1.2; } .fiTitle b { font-size: 13px; } .fiTitle span { font-size: 11px; color: var(--mut); font-weight: normal; }
+.shBox:focus { outline: none; }
+.fiGlobeIn { display: flex; align-items: center; gap: 4px; } .fiGlobeIn > input, .fiGlobeIn > textarea { flex: 1; min-width: 0; }
+.fiGlobe { border: 1px solid transparent; background: transparent; color: #8fa3c2; border-radius: 5px; width: 24px; height: 24px; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.fiGlobe:hover, .fiGlobe.on { background: #eaf1fd; color: #2f6fdf; } .fiGlobe.has { color: #2f6fdf; }
+.fiGlobeRows { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid #dbe7fb; } .fiGlobeRow { display: flex; gap: 6px; align-items: center; } .fiGlobeRow select { width: 130px; flex: none; } .fiGlobeRow input { flex: 1; min-width: 0; }
+.fiGlobeRows > .pbtn { align-self: flex-start; }
+.fiNotesWrap { position: relative; height: calc(100% - 50px); min-height: 360px; }
+.fiNotesWrap .fiNotes { position: relative; height: 100%; background: transparent; color: transparent; caret-color: #1f2d44; z-index: 1; }
+.fiNotesHL { position: absolute; inset: 0; margin: 0; overflow: hidden; white-space: pre-wrap; word-wrap: break-word; border: 1px solid transparent; border-radius: 8px; padding: 10px; font: 14px/1.5 var(--font); color: #1f2d44; background: #fff; box-sizing: border-box; pointer-events: none; }
+.fiNotesHL .mdH { color: #1f4fa8; text-shadow: .45px 0 0 currentColor; } .fiNotesHL .mdB { text-shadow: .45px 0 0 currentColor; } .fiNotesHL .mdI { color: #3d5c8a; } .fiNotesHL .mdM, .fiNotesHL .mdL { color: #8fa3c2; } .fiNotesHL .mdC { background: #eef3fb; border-radius: 3px; color: #7a3d8a; } .fiNotesHL .mdA { color: #2f6fdf; text-decoration: underline; }
+.fiNotesWrap .fiNotes::selection { background: rgba(47,111,223,.25); color: transparent; }
+.fiVer input { width: 56px; text-align: right; } .fiVer input[data-ver="min"] { text-align: left; } .fiVer b { padding: 0 2px; }
+.fiStep { display: inline-flex; flex-direction: column; margin-left: 4px; } .fiStep button { border: 1px solid #c9d6ec; background: #fff; color: #456; font-size: 7px; line-height: 9px; height: 12px; width: 18px; padding: 0; cursor: pointer; } .fiStep button:first-child { border-radius: 4px 4px 0 0; border-bottom: 0; } .fiStep button:last-child { border-radius: 0 0 4px 4px; } .fiStep button:hover { background: #eaf1fd; }
+.fiIco { display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 0; }
+.fiAxName { position: relative; display: flex; } .fiAxName input { flex: 1; min-width: 0; } .fiAxPop { border: 1px solid #c9d6ec; border-left: 0; background: #fff; border-radius: 0 5px 5px 0; width: 20px; padding: 0; cursor: pointer; color: #456; } .fiAxName .fiMenu { top: 100%; left: 0; }
 .shBox { position: relative; width: min(920px, 94vw); height: min(680px, 90vh); background: #fff; border-radius: 12px; box-shadow: 0 20px 60px rgba(40,80,150,.25); display: flex; overflow: hidden; }
 .shNav { width: 190px; flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
 .shTitle { font-weight: 700; font-size: 15px; padding: 2px 10px 10px; }
@@ -344,7 +366,7 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiSideList button em { font-style: normal; font-size: 11px; color: var(--mut2); }
 .fiSideList button:hover { background: #e3ebf8; }
 .fiSideList button.on { background: var(--accSoft); color: var(--accInk); }
-.fiSideList button.off b { color: var(--mut2); font-weight: 500; text-decoration: line-through; }
+.fiSideList button.off b { color: var(--mut2); font-weight: 500; }
 .fiSideBar { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
 .fiSideBar .pbtn { min-width: 28px; padding: 0 8px; }
 .fiMain { flex: 1; overflow-y: auto; padding: 16px 24px 28px; min-width: 0; }
@@ -363,9 +385,16 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiTr input[type=checkbox] { justify-self: center; }
 .fiTable.cp .fiTr { grid-template-columns: 220px 1fr 30px 30px; }
 .fiTable.cp .fiTr.off { opacity: .5; }
+.fiTable.cp .fiTr[data-cprow] { border-radius: 5px; outline: none; } .fiTable.cp .fiTr.sel { background: #dbe7fb; } .fiTable.cp .fiTr.sel .cpName { color: #1f4fa8; }
 .cpName { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpName em, .fiPickList i { font-style: normal; font-size: 10px; color: var(--warn); border: 1px solid #f0d9b5; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
-.fiTable.met .fiTh, .fiTable.met .fiTr { grid-template-columns: 130px 110px 110px; justify-content: start; }
+.fiTable.met .fiTh, .fiTable.met .fiTr { grid-template-columns: 110px 110px 140px; justify-content: start; }
+.fiN { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 5px; background: #fff; border: 1px solid #d5e0f2; font: 15px/1 Georgia, serif; color: #1f2d44; font-style: normal; }
+.fiN.fiVF { font: 600 9px/1 system-ui, sans-serif; color: #2f6fdf; }
+.fiSideList button.off { color: #9ba1ac; } .fiSideList button.off .fiN { color: #b4bac5; }
+.fiCombo { position: relative; display: flex; } .fiCombo input { flex: 1; min-width: 0; border-radius: 5px 0 0 5px; } .fiCombo .fiMenu { top: 100%; left: 0; max-height: 260px; overflow: auto; }
+.fiActsL { margin: 6px 0; }
+.stemDir { border: 0; background: transparent; color: #2f6fdf; cursor: pointer; padding: 0 4px 0 0; font-size: 13px; }
 .pill { display: inline-block; font-size: 12px; background: #e6edf9; color: #1a6a45; border-radius: 10px; padding: 3px 10px; justify-self: start; }
 .fiMenuWrap { position: relative; } .fiMenuWrap.up .fiMenu { bottom: 34px; top: auto; left: 0; right: auto; }
 .fiMenu { position: absolute; right: 0; top: 28px; z-index: 5; background: #fff; border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 24px rgba(40,80,150,.14); padding: 4px; display: flex; flex-direction: column; min-width: 210px; }
@@ -373,6 +402,8 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiMenu button em { font-style: normal; color: var(--mut2); font-size: 12px; }
 .fiMenu button:hover:not(:disabled) { background: var(--accSoft); } .fiMenu button:disabled { color: var(--mut2); }
 .fiPick { border: 1px solid var(--line2); border-radius: 10px; padding: 8px; margin: 8px 0; background: #fff; box-shadow: 0 6px 20px rgba(40,80,150,.08); }
+.fiPick.cpPop { position: absolute; z-index: 6; width: 440px; max-height: 320px; overflow: auto; margin: 0; box-shadow: 0 12px 36px rgba(40,80,150,.22); }
+.cpBool { display: flex; align-items: center; height: 26px; } .cpBool input { margin: 0; }
 .fiPick input { width: 100%; height: 30px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 8px; font: 13px var(--font); box-sizing: border-box; }
 .fiPickList { max-height: 260px; overflow-y: auto; margin-top: 6px; display: flex; flex-direction: column; }
 .fiPickList button { text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 6px; cursor: pointer; font: 13px var(--font); }
@@ -659,7 +690,7 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .clAddRow { flex-wrap: wrap; gap: 4px; } .clAddRow .pbtn { padding: 2px 7px; font-size: 11px; }
 #btnKernMode { color: #8a97ad; } #btnKernMode.on { color: #2f6fdf; } #btnKernMode.locked { color: #2f6fdf; }
 #infoBox .ib-f.wide input { padding-left: 40px; } /* E312: Beschriftung „Name“ überlappt den Wert nicht */
-#previewStrip .pvBottom .vfBar { order: 0; } #previewStrip .pvBottom .pvOpts { order: 1; } /* L111: Popup links, Invertieren direkt rechts daneben in der Knopfleiste */
+#previewStrip .pvBottom .pvOpts { order: 0; } #previewStrip .pvBottom .vfBar { order: 1; } /* L111: Popup links, Invertieren direkt rechts daneben in der Knopfleiste */
 /* SO10: wie Glyphs steht die Liste der zuletzt geöffneten Dateien links */
 .wcBox.hasRecent { width: min(880px, 94vw); display: grid; grid-template-columns: 210px 1fr; column-gap: 26px; }
 .wcBox.hasRecent > * { grid-column: 2; }
