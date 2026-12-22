@@ -56,6 +56,33 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.keyboard.press('Tab'); await sleep(150); const f2 = await p.evaluate(() => document.activeElement && document.activeElement.id);
   chk(await p.evaluate(() => { const a = window.__ff.app; return Math.round(window.__ff.app.font.bounds('a', a.master).xMin) === 40; }) && f1 && f2 && f1 !== 'ib_lsb' && f2 !== f1 && /^ib_/.test(f1) && /^ib_/.test(f2), 'Tab nach LSB-Eingabe: Wert gesetzt, Fokus wandert weiter (' + f1 + ' → ' + f2 + ')');
   await p.evaluate(() => document.activeElement.blur()); await sleep(80);
+  // 8. Andere Glyphe der Zeile: Einfachklick bleibt, Doppelklick aktiviert
+  await p.evaluate(() => { window.__ff.openEdit(['n', 'h'], false); window.__ff.setTool('select'); const a = window.__ff.app; a.tabs[a.tab].active = 0; window.__ff.changed('active'); window.__ff.runCmd('zoomFit'); }); await sleep(250);
+  { const pos = await p.evaluate(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; const L = window.__ff.layout(t); const it = L.find((x) => x.i === 1), ac = L.find((x) => x.i === t.active); return window.__ff.screenOf([it.x - ac.x + it.w / 2, it.y - ac.y + 420]); });
+    await p.mouse.click(pos[0], pos[1]); await sleep(400); const a1 = await p.evaluate(() => { const a = window.__ff.app; return a.tabs[a.tab].active; });
+    await p.mouse.click(pos[0], pos[1], { count: 2 }); await sleep(250); const a2 = await p.evaluate(() => { const a = window.__ff.app; return a.tabs[a.tab].active; });
+    chk(a1 === 0 && a2 === 1, 'andere Glyphe: Einfachklick bleibt (' + a1 + '), Doppelklick aktiviert (' + a2 + ')'); }
+  // 9. Esc im Zeichenwerkzeug: erst Pfad beenden, dann Textmodus
+  await p.evaluate(() => { window.__ff.setTool('draw'); window.__ff.app.sel.clear(); window.__ff.changed('sel'); }); await sleep(80);
+  { const a = await scr([100, 100]), b2 = await scr([200, 100]); await p.mouse.click(a[0], a[1]); await sleep(60); await p.mouse.click(b2[0], b2[1]); await sleep(60);
+    await p.keyboard.press('Escape'); await sleep(80); const t1 = await p.evaluate(() => window.__ff.app.tool);
+    await p.keyboard.press('Escape'); await sleep(80); const t2 = await p.evaluate(() => window.__ff.app.tool);
+    chk(t1 === 'draw' && t2 === 'text', 'Esc beim Zeichnen: Pfad beenden (' + t1 + '), nochmal Esc → Textmodus (' + t2 + ')'); }
+  await p.evaluate(() => window.__ff.setTool('select'));
+  // 10. Metrikschlüssel im Info-Feld: „=n (Wert)“ in einer Zeile, beim Bearbeiten nur der Schlüssel
+  await p.evaluate(() => { window.__ff.openEdit(['h'], false); const a = window.__ff.app; const g = a.font.glyph('h'); g.keys = { ...(g.keys || {}), lsb: '=n' }; a.sel.clear(); window.__ff.changed('font'); }); await sleep(200);
+  { const v0 = await p.evaluate(() => document.getElementById('ib_lsb').value); await p.focus('#ib_lsb'); await sleep(50); const v1 = await p.evaluate(() => document.getElementById('ib_lsb').value); await p.evaluate(() => document.activeElement.blur()); await sleep(80);
+    chk(/^=n \(-?\d+\)$/.test(v0) && v1 === '=n', 'Schlüssel und Ergebnis in einer Zeile „' + v0 + '“, beim Bearbeiten „' + v1 + '“'); }
+  // 11. Bezugspunkte links im Auswahlteil, Glyphen-/Ebenenfarbe links/rechts
+  await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(150); await setRect(); await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(['n:0:0', 'n:0:1']); const g = a.font.glyph('a'); g.extra = { ...(g.extra || {}), color: 'rot' }; a.font.layer('a', a.master).color = 4; window.__ff.changed('font'); }); await sleep(150);
+  chk(await p.evaluate(() => { const h = document.querySelector('#infoBox .ib-selp .ib-head'); return !!h && h.firstElementChild && h.firstElementChild.classList.contains('ib-ref'); }), 'Bezugspunkte 3×3 links im Auswahlteil');
+  chk(await p.evaluate(() => { const t = document.querySelector('#infoBox .ib-top'); return !!t && /linear-gradient/.test(t.style.backgroundImage) && /50%/.test(t.style.backgroundImage); }), 'Info-Feld: Glyphenfarbe links, Ebenenfarbe rechts');
+  // 12. Select-Werkzeug gedrückt halten: Menü Select / Lasso Select
+  await p.evaluate(() => document.querySelector('#tools [data-tool="select"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))); await sleep(120);
+  const lm = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .lb')].map((x) => x.textContent).join('|'));
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((x) => /Lasso/.test(x.textContent)).click()); await sleep(120);
+  chk(lm === 'Select|Lasso Select' && await p.evaluate(() => window.__ff.app.settings.lasso === true), 'Select gedrückt halten: Menü ' + lm + ', Lasso gewählt');
+  await p.evaluate(() => { window.__ff.app.settings.lasso = false; });
   await p.evaluate(() => window.__ff.runCmd('updateMetricsMasters')); chk(!errs.length, 'Update Metrics for all Masters als Befehl');
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

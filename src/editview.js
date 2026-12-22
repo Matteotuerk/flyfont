@@ -550,7 +550,7 @@ function onDown(e) {
   { const g0 = app.font.glyph(activeGlyphName()); if (g0 && g0.extra && +g0.extra.locked && !/^(hand|zoom|measure|annotate)$/.test(app.tool)) { const it0 = itemAt(e); const a0 = activeItem(); if (!it0 || !a0 || it0.i === a0.i) { toast('This glyph is locked. Glyph › Lock Glyph unlocks it.', 'warn', 2200); return; } } }
   // Klick auf eine andere Glyphe der Zeile → aktivieren (wie Doppelklick in Glyphs; einfacher Klick reicht bei leerer Stelle)
   const it = itemAt(e); const act = activeItem();
-  if (!act || (it && it.i !== act.i && !hit(local(e)))) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; }
+  if (!act) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; } /* Handbuch: eine andere Glyphe der Zeile wird per Doppelklick aktiv (onDbl), ein Einfachklick bleibt bei der aktuellen */
   const p = local(e);
   if (app.tool === 'draw') return penDown(e, p);
   if (app.tool === 'select' || (app.tool === 'measure' && (e.ctrlKey || e.metaKey) && !e.altKey)) return selectDown(e, p, sp); /* wie Glyphs: Strg im Messwerkzeug = vorübergehend Auswahl */
@@ -928,6 +928,7 @@ function penDrag(d, p0, e) {
   changed('layer');
 }
 function constrain45(a, p) { const d = sub(p, a); const ang = Math.round(Math.atan2(d[1], d[0]) / (Math.PI / 4)) * (Math.PI / 4); const l = len(d); return [round(a[0] + Math.cos(ang) * l, 1), round(a[1] + Math.sin(ang) * l, 1)]; }
+export function penBusy() { return !!(ui.pen); } /* Zeichnen: offener Pfad in Arbeit */
 export function penFinish() { ui.pen = null; app.sel.clear(); changed('sel'); }
 
 // ---------- Text-Werkzeug ----------
