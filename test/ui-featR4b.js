@@ -35,6 +35,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   /* C115: TrueType öffnen behält quadratische Kurven */
   const q = await p.evaluate(async (arr) => { await window.__ffx.IM.openFile(new File([new Uint8Array(arr)], 'Q.ttf')); await new Promise((r) => setTimeout(r, 400)); const f = window.__ff.app.font; let quad = 0, curves = 0; for (const g of f.glyphs) for (const L of Object.values(g.layers)) for (const P of L.paths || []) { if (P.pts.some((t) => t.l[0] !== t.a[0] || t.l[1] !== t.a[1])) { curves++; if (P.quad) quad++; } } return { quad, curves, txt: /,q[s)]/.test(window.__ff.glyphsText()) }; }, Array.from(require('fs').readFileSync('/tmp/GlyphsUnitTestSans-Thin.ttf')));
   ok(q.curves > 0 && q.quad === q.curves && q.txt, 'TTF bleibt quadratisch (Pfade quad, .glyphs mit qcurve) ' + JSON.stringify(q));
+  /* C110: gespeicherte Reiter (DisplayStrings, im Paket UIState.plist) kommen beim Öffnen wieder */
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), require('fs').readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
+  const t1 = await p.evaluate(() => ({ tabs: window.__ff.app.tabs.map((t) => (t.type === 'edit' ? t.text.join('') : t.type)), act: window.__ff.app.tab, dom: document.querySelectorAll('#tabs .tab, #tabBar .tab, .tabs .tab').length }));
+  ok(t1.tabs.join('|') === 'font|A|hhhmmmnnnnnn' && t1.act === 0, 'Reiter aus DisplayStrings wiederhergestellt ' + JSON.stringify(t1));
+  const t2 = await p.evaluate(() => { const P = window.__ffPkg; const files = P.packageFiles(window.__ff.glyphsText()); const ui = files.find((f) => f.name === 'UIState.plist'); const m = new Map(files.map((f) => ['X.glyphspackage/' + f.name, f.data.replace(/DisplayStrings = \([^)]*\);\n?/, '')])); m.set('X.glyphspackage/UIState.plist', '{\ndisplayStrings = (\n"/n/m/h",\nhn\n);\n}\n'); return P.openPackageFiles(m).then(() => ({ ui: !!ui, tabs: window.__ff.app.tabs.map((t) => (t.type === 'edit' ? t.text.join(',') : t.type)) })); });
+  ok(t2.ui && t2.tabs.join('|') === 'font|n,m,h|h,n', 'Paket: Reiter aus UIState.plist ' + JSON.stringify(t2));
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

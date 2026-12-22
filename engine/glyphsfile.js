@@ -495,6 +495,8 @@ export function assembleGlyphsPackage(read, list) {
   // Version 4: Kerning, Notiz und Features in eigenen Dateien
   const kern = read('kerning.plist'); if (kern) { const k = parsePlist(kern); for (const key of ['kerningLTR', 'kerningRTL', 'kerningVertical', 'kerningContext', 'kerning', 'vertKerning']) if (k[key] && !d[key]) d[key] = k[key]; }
   const note = read('note.md'); if (note && !d.note) d.note = note;
+  /* UIState.plist: Texte der offenen Edit-Reiter (displayStrings) → beim Öffnen wieder als Reiter */
+  try { const ui = read('UIState.plist'); const u = ui ? parsePlist(ui) : null; if (u && Array.isArray(u.displayStrings) && !d.DisplayStrings) d.DisplayStrings = u.displayStrings; } catch (e) { /* */ }
   const fea = (list('features') || []).filter((n) => /\.fea$/i.test(n));
   if (fea.length && !(d.features || d.classes || d.featurePrefixes)) {
     d.classes = []; d.featurePrefixes = []; d.features = [];

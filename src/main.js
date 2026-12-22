@@ -621,6 +621,9 @@ function copySel(cut, silent) {
 }
 let textClipBuf = '';
 function namesToText(ns) { return ns.map((n) => { if (n === '\n') return '\n'; const g = app.font.glyph(n); return g && g.unicode != null ? String.fromCodePoint(g.unicode) : '/' + n + ' '; }).join(''); }
+/* Handbuch: beim Öffnen kommen die gespeicherten Edit-Reiter (DisplayStrings / UIState.plist) wieder; die Übersicht bleibt vorne */
+window.addEventListener('ff-fontloaded', () => { const f = app.font; if (!f || !Array.isArray(f.displayStrings) || !f.displayStrings.length || app.settings.restoreTabs === false) return;
+  try { for (const s of f.displayStrings.slice(0, 50)) { const text = textToNames(String(s)); if (text.length) app.tabs.push({ type: 'edit', text, active: 0, cursor: text.length, view: null }); } if (app.tabs.length > 1) changed('tabs'); } catch (e) { console.warn(e); } });
 function textToNames(str) { const out = []; const re = /\/([A-Za-z0-9_.\-]+) ?|([\s\S])/gu; let m; while ((m = re.exec(str))) { if (m[1] && app.font.glyph(m[1])) { out.push(m[1]); continue; } const ch = m[2] != null ? m[2] : m[0]; if (ch === '\r') continue; if (ch === '\n') { out.push('\n'); continue; } for (const c of ch) { const cp = c.codePointAt(0); const g = app.font.glyphs.find((x) => x.unicode === cp || (x.moreUnicodes || []).includes(cp)); if (g) out.push(g.name); } } return out; }
 function textClip(cut) { const t = curTab(); const rg = textRange(t); if (!rg) { toast('Select text first (Shift+Arrow keys).', 'info', 1500); return; } const s2 = namesToText(t.text.slice(rg[0], rg[1])); textClipBuf = s2; try { navigator.clipboard && navigator.clipboard.writeText(s2); } catch (e) { /* */ } if (cut) { t.text.splice(rg[0], rg[1] - rg[0]); t.cursor = rg[0]; t.selA = null; changed('text'); } }
 async function paste() {
