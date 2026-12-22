@@ -83,6 +83,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk((await p.evaluate(() => window.__dl)).includes('n.svg'), 'Glyph as Image speichert n.svg');
   await p.evaluate(() => { window.__ff.runCmd('fGlyphImage'); }); await sleep(200); await p.select('#giF', 'png'); await btn(1); await sleep(600);
   chk((await p.evaluate(() => window.__dl)).includes('n.png'), 'Glyph as Image speichert n.png');
+  await p.evaluate(() => { window.__pdf = null; const o = URL.createObjectURL; URL.createObjectURL = (bl) => { if (bl.type === 'application/pdf') window.__pdf = bl; return o(bl); }; window.__ff.runCmd('fGlyphImage'); }); await sleep(200); await p.select('#giF', 'pdf'); await btn(1); await sleep(300);
+  const pdf = await p.evaluate(async () => window.__pdf && (await window.__pdf.text())); fs.writeFileSync('/tmp/n_test.pdf', pdf || '');
+  chk((await p.evaluate(() => window.__dl)).includes('n.pdf') && /^%PDF-1\.4/.test(pdf || '') && / c\n/.test(pdf) && /%%EOF/.test(pdf), 'Glyph as Image speichert n.pdf als Vektor-PDF');
 
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

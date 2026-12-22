@@ -21,7 +21,9 @@ import { registerTTView } from './ttview.js';
 import { registerHangul } from './hangul.js';
 import { registerTTInstruct } from './ttinstruct.js';
 import { registerHinting } from './hinting.js';
-import { clone, pathsBounds } from './model.js';
+import { clone, pathsBounds, compMatrix, transformPath } from './model.js';
+import { mixShapes, orderOf } from './glyphsio.js';
+import { layerLabel } from './layers.js';
 import { transformComponent } from './pathplus.js';
 import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
@@ -174,27 +176,46 @@ function thumb(P, all, key, k, sel) {
   const d = (Q) => { let s = 'M' + T(Q.pts[0].a); const n = Q.closed ? Q.pts.length : Q.pts.length - 1; for (let i = 0; i < n; i++) { const p = Q.pts[i], q = Q.pts[(i + 1) % Q.pts.length]; s += ' C' + T(p.r || p.a) + ' ' + T(q.l || q.a) + ' ' + T(q.a); } return s + (Q.closed ? 'Z' : ''); };
   return '<button class="soCell' + (sel ? ' on' : '') + '" data-so="' + key + '" title="Path ' + (k + 1) + ': ' + P.pts.length + ' points"><svg viewBox="0 0 ' + w.toFixed(1) + ' ' + w.toFixed(1) + '" width="44" height="44">' + all.map((Q) => '<path d="' + d(Q) + '" fill="none" stroke="#c9d6ea" stroke-width="' + (w / 60).toFixed(2) + '"/>').join('') + '<path d="' + d(P) + '" fill="#2f6fdf" fill-opacity=".35" stroke="#2f6fdf" stroke-width="' + (w / 40).toFixed(2) + '"/></svg><span>' + (k + 1) + ' · ' + P.pts.length + '</span></button>';
 }
+/* FT3-044–046 (hb Shape Order): Pfade UND Komponenten aller Ebenen der Glyphe (Master, Zwischen-, Wechsel- und Smart-Ebenen);
+   Formen per Ziehen umordnen (Klick auf zwei Formen tauscht weiterhin); Match First Master ist ein Ductus-Zusatz */
+const soKeys = (L) => mixShapes(L.shOrder, L.paths.map((_, i) => 'p' + i), L.components.map((_, i) => 'k' + i));
+function soApplyOrder(L, rest) {
+  const pMap = {}, paths = [], comps = []; for (const k of rest) { const i = +k.slice(1); if (k[0] === 'p') { pMap[i] = paths.length; paths.push(L.paths[i]); } else comps.push(L.components[i]); }
+  L.paths = paths; L.components = comps; const so = orderOf(rest.map((k) => (k[0] === 'p' ? { nodes: 1 } : {}))); if (so) L.shOrder = so; else delete L.shOrder;
+  const re = (r) => (Array.isArray(r) && typeof r[0] === 'number' && pMap[r[0]] != null ? [pMap[r[0]], ...r.slice(1)] : r);
+  for (const P of L.parts || []) { if (P.at) P.at = P.at.length === 4 ? [...re(P.at.slice(0, 2)), ...re(P.at.slice(2))] : re(P.at); if (P.to) P.to = re(P.to); }
+  for (const h of L.hints || []) for (const f of ['o', 't', 'o2', 't2']) if (h[f]) h[f] = re(h[f]);
+}
 async function shapeOrderDlg() {
   const name = activeGlyphName(); if (!name) return toast('Open a glyph first.', 'warn');
-  const g = app.font.glyph(name); const ms = app.font.masters; const work = {}; for (const m of ms) work[m] = clone((g.layers[m] || { paths: [] }).paths);
+  const g = app.font.glyph(name); const ms = app.font.masters;
+  const keys = [...ms.filter((m) => g.layers[m]), ...Object.keys(g.layers).filter((k) => !ms.includes(k) && g.layers[k].meta && ['brace', 'bracket', 'smart'].includes(g.layers[k].meta.kind))];
+  const work = {}; for (const k of keys) { const L = g.layers[k]; work[k] = clone({ paths: L.paths || [], components: L.components || [], parts: L.parts || [], hints: L.hints || [], shOrder: L.shOrder }); if (work[k].shOrder === undefined) delete work[k].shOrder; }
+  const shapePaths = (k, W, key) => { if (key[0] === 'p') return [W.paths[+key.slice(1)]]; const c = W.components[+key.slice(1)]; const mk = app.font.masterOfKey(name, k); return (app.font.flatPaths(c.ref, mk) || []).map((P) => transformPath(P, compMatrix(c))); };
   let pick = null;
-  const render = () => {
-    const ref = work[ms[0]]; const rows = ms.map((m) => { const ok = work[m].length === ref.length && work[m].every((P, i) => P.pts.length === ref[i].pts.length && P.closed === ref[i].closed);
-      return '<div class="soRow"><div class="soName">' + esc(m) + (ok ? '' : ' <b class="soBad" title="Point counts differ from the first master">!</b>') + '</div><div class="soCells">' + work[m].map((P, k) => thumb(P, work[m], esc(m) + '|' + k, k, pick === m + '|' + k)).join('') + '</div></div>'; }).join('');
-    $('#soBox').innerHTML = rows;
-  };
-  const body = '<p class="ocHint" style="margin-top:0">Shapes must be in the same order in every master. Click two shapes of one master to swap them.</p><div id="soBox" class="soBox"></div>' +
+  const cell = (k, W, key, n, sel) => { const all = soKeys(W).flatMap((x) => shapePaths(k, W, x)); const ps = shapePaths(k, W, key); const isC = key[0] === 'k';
+    const P0 = { closed: true, pts: [] }; const h = thumb(ps[0] || P0, all.length ? all : [P0], esc(k) + '|' + key, n, sel); /* mehrere Pfade einer Komponente: alle hervorheben */
+    const extra = ps.slice(1).map((P) => thumb(P, all, '', 0, false).match(/<path d="[^"]*" fill="#2f6fdf"[^>]*>/g)?.pop() || '').join('');
+    return h.replace('</svg>', extra + '</svg>').replace('<button class="soCell', '<button draggable="true" class="soCell' + (isC ? ' soComp' : '')).replace(/title="Path \d+: \d+ points"/, 'title="' + (isC ? 'Component ' + esc(W.components[+key.slice(1)].ref) : 'Path ' + (+key.slice(1) + 1) + ': ' + W.paths[+key.slice(1)].pts.length + ' points') + '"').replace(/<span>[^<]*<\/span><\/button>$/, '<span>' + (n + 1) + (isC ? ' · ' + esc(W.components[+key.slice(1)].ref) : ' · ' + W.paths[+key.slice(1)].pts.length) + '</span></button>'); };
+  const sig = (W) => soKeys(W).map((x) => (x[0] === 'p' ? 'p' + W.paths[+x.slice(1)].pts.length + (W.paths[+x.slice(1)].closed ? 'c' : 'o') : 'k' + W.components[+x.slice(1)].ref)).join();
+  const render = () => { const ref = sig(work[keys[0]]);
+    $('#soBox').innerHTML = keys.map((k) => { const W = work[k]; const ok = sig(W) === ref; return '<div class="soRow"><div class="soName">' + esc(layerLabel(g, k)) + (ok ? '' : ' <b class="soBad" title="Shapes differ from the first master">!</b>') + '</div><div class="soCells" data-sorow="' + esc(k) + '">' + soKeys(W).map((key, n) => cell(k, W, key, n, pick === k + '|' + key)).join('') + '</div></div>'; }).join(''); };
+  const move = (k, from, to) => { const W = work[k]; const all = soKeys(W); if (from === to || !all.includes(from) || !all.includes(to)) return; const rest = all.filter((x) => x !== from); const ti = rest.indexOf(to) + (all.indexOf(to) > all.indexOf(from) ? 1 : 0); rest.splice(ti, 0, from); soApplyOrder(W, rest); };
+  const body = '<p class="ocHint" style="margin-top:0">Shapes must be in the same order in every layer. Drag a shape to a new place (or click two shapes of one layer to swap them).</p><div id="soBox" class="soBox"></div>' +
     '<div style="margin-top:10px;display:flex;gap:8px"><button class="btn" id="soAuto">Match First Master</button><label class="chk"><input type="checkbox" id="soStart" checked> Also fix start points and direction</label></div>';
   setTimeout(() => {
-    render();
-    $('#soBox').onclick = (e) => { const b = e.target.closest('[data-so]'); if (!b) return; const k = b.dataset.so; if (!pick) { pick = k; render(); return; }
-      const [m1, i1] = pick.split('|'), [m2, i2] = k.split('|'); if (m1 === m2 && i1 !== i2) { const a = work[m1]; [a[+i1], a[+i2]] = [a[+i2], a[+i1]]; } pick = null; render(); };
-    $('#soAuto').onclick = () => { const ref = work[ms[0]]; for (const m of ms.slice(1)) { const ord = F.matchOrder(ref, work[m]); work[m] = ord.map((i) => work[m][i]); if ($('#soStart').checked) work[m] = work[m].map((P, i) => (ref[i] ? F.matchStart(ref[i], P) : P)); } render(); };
+    render(); const box = $('#soBox'); let drag = null;
+    box.addEventListener('dragstart', (e) => { const b = e.target.closest('[data-so]'); if (!b) return; drag = b.dataset.so; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', drag); } catch (er) { /* */ } });
+    box.addEventListener('dragover', (e) => { const b = e.target.closest('[data-so]'); if (b && drag && b.dataset.so.split('|')[0] === drag.split('|')[0]) e.preventDefault(); });
+    box.addEventListener('drop', (e) => { const b = e.target.closest('[data-so]'); if (!b || !drag) return; e.preventDefault(); const [k, from] = drag.split('|'); const [k2, to] = b.dataset.so.split('|'); drag = null; if (k !== k2) return; move(k, from, to); pick = null; render(); });
+    box.onclick = (e) => { const b = e.target.closest('[data-so]'); if (!b) return; const k = b.dataset.so; if (!pick) { pick = k; render(); return; }
+      const [m1, i1] = pick.split('|'), [m2, i2] = k.split('|'); if (m1 === m2 && i1 !== i2) { const W = work[m1]; const all = soKeys(W); const a = all.indexOf(i1), c = all.indexOf(i2); all[a] = i2; all[c] = i1; soApplyOrder(W, all); } pick = null; render(); };
+    $('#soAuto').onclick = () => { const ref = work[keys[0]]; for (const k of keys.slice(1)) { const W = work[k]; if (W.paths.length !== ref.paths.length) continue; const ord = F.matchOrder(ref.paths, W.paths); W.paths = ord.map((i) => W.paths[i]); if ($('#soStart').checked) W.paths = W.paths.map((P, i) => (ref.paths[i] ? F.matchStart(ref.paths[i], P) : P)); } render(); };
   }, 20);
   const r = await dialog('Shape Order', body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }]);
   if (r !== 'ok') return;
-  editFont('Shape Order', (f) => { const G = f.glyph(name); for (const m of ms) if (G.layers[m]) G.layers[m].paths = work[m]; });
-  app.sel.clear(); toast('Shape order applied to ' + ms.length + ' master(s).', 'ok', 1800);
+  editFont('Shape Order', (f) => { const G = f.glyph(name); for (const k of keys) { const L = G.layers[k]; if (!L) continue; const W = work[k]; L.paths = W.paths; L.components = W.components; L.parts = W.parts; L.hints = W.hints; if (W.shOrder) L.shOrder = W.shOrder; else delete L.shOrder; } });
+  app.sel.clear(); toast('Shape order applied to ' + keys.length + ' layer(s).', 'ok', 1800);
 }
 
 // ---------------- Glyph as Image ----------------
@@ -206,11 +227,26 @@ function glyphSVG(name, o) {
   const bg = o.bg ? '<rect width="100%" height="100%" fill="#ffffff"/>' : '';
   return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.round(W * o.size / H) + '" height="' + Math.round(o.size) + '">' + bg + '<path d="' + d + '" fill="' + (o.color || '#000') + '" fill-rule="nonzero"/></svg>', W, H };
 }
+/* Vektor-PDF einer Glyphe: eine Seite in Punkt (1 Einheit = Höhe/(asc−desc)), Umriss als Pfad mit nonzero-Füllung */
+export function glyphPDF(name, o) {
+  const paths = app.font.flatPaths(name, app.master).filter((P) => P.closed !== false && P.pts.length); const L = app.font.layer(name, app.master); const p = app.font.project;
+  const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
+  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = (o.size || 512) / H; const f = (v) => (Math.round(v * 1000) / 1000).toString();
+  const X = (v) => f((v[0] + pad) * k), Y = (v) => f((v[1] - desc + pad) * k);
+  const hex = (o.color || '#000000').replace('#', ''); const rgb = [0, 2, 4].map((i) => f(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
+  let c = ''; if (o.bg) c += '1 1 1 rg 0 0 ' + f(W * k) + ' ' + f(H * k) + ' re f\n'; c += rgb + ' rg\n';
+  for (const P of paths) { c += X(P.pts[0].a) + ' ' + Y(P.pts[0].a) + ' m\n'; for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; const r = a.r || a.a, l = b.l || b.a; c += X(r) + ' ' + Y(r) + ' ' + X(l) + ' ' + Y(l) + ' ' + X(b.a) + ' ' + Y(b.a) + ' c\n'; } c += 'h\n'; }
+  if (paths.length) c += 'f\n';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(W * k) + ' ' + f(H * k) + '] /Contents 4 0 R /Resources << >> >>', '<< /Length ' + c.length + ' >>\nstream\n' + c + 'endstream'];
+  let out = '%PDF-1.4\n'; const off = []; objs.forEach((ob, i) => { off.push(out.length); out += (i + 1) + ' 0 obj\n' + ob + '\nendobj\n'; });
+  const xr = out.length; out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + off.map((x) => String(x).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
+  return out;
+}
 async function glyphImageDlg() {
   const names = isFont() ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []; if (!names.length) return toast('Select or open a glyph first.', 'warn');
   const st = Object.assign({ fmt: 'png', size: 512, pad: 0, bg: false, color: '#000000' }, (app.settings.filters || {}).glyphImage || {});
-  const body = '<div class="ocGrid"><label>Format</label><select id="giF"><option value="png"' + (st.fmt === 'png' ? ' selected' : '') + '>PNG</option><option value="svg"' + (st.fmt === 'svg' ? ' selected' : '') + '>SVG</option></select>' +
-    '<label>Height (px)</label><input type="number" id="giS" value="' + st.size + '"><label>Padding (units)</label><input type="number" id="giP" value="' + st.pad + '">' +
+  const body = '<div class="ocGrid"><label>Format</label><select id="giF"><option value="png"' + (st.fmt === 'png' ? ' selected' : '') + '>PNG</option><option value="pdf"' + (st.fmt === 'pdf' ? ' selected' : '') + '>PDF</option><option value="svg"' + (st.fmt === 'svg' ? ' selected' : '') + '>SVG</option></select>' +
+    '<label>Height (px / pt)</label><input type="number" id="giS" value="' + st.size + '"><label>Padding (units)</label><input type="number" id="giP" value="' + st.pad + '">' +
     '<label>Color</label><input type="color" id="giC" value="' + st.color + '"><span></span><label class="ocChk"><input type="checkbox" id="giB"' + (st.bg ? ' checked' : '') + '> White background</label></div>' +
     '<p class="ocHint">Saves ' + names.length + ' image file(s) of master “' + esc(app.master) + '”, from descender to ascender, with the glyph width.</p>';
   const r = await dialog('Glyph as Image', body, [{ label: 'Cancel' }, { label: 'Save', primary: true, value: 'ok' }]); if (r !== 'ok') return;
@@ -219,6 +255,7 @@ async function glyphImageDlg() {
   for (const n of names) {
     const { svg } = glyphSVG(n, o);
     if (o.fmt === 'svg') { download(n + '.svg', svg, 'image/svg+xml'); continue; }
+    if (o.fmt === 'pdf') { download(n + '.pdf', glyphPDF(n, o), 'application/pdf'); continue; } /* FT3-050: PDF (Vektor) wie in Glyphs */
     /* Farbglyphen (volle Farbe, Farbebenen) mit Verlauf und Schatten als Bild (Handbuch: Shadow nur für PNG) */
     { const g = app.font.glyph(n); const L = app.font.layer(n, app.master); const pr = app.font.project; const m = (pr.masters || []).find((x) => x.name === app.master) || {};
       const asc = +(m.ascender ?? pr.ascender ?? 800), desc = +(m.descender ?? pr.descender ?? -200), pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = o.size / H;

@@ -414,3 +414,4 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .smpWrap textarea { width: 100%; box-sizing: border-box; min-height: 220px; }
 /* FT3-054: Beschriftung „Slant“ als Umschalter auf Cursivy */
 .ocGrid .ocLblSel { border: 0; background: none; font: inherit; color: inherit; padding: 0 2px; cursor: pointer; justify-self: start; text-decoration: underline dotted #9fb3d6; }
+.soCell.soComp svg path:last-child { fill: #8a97ad; stroke: #8a97ad; } /* FT3-044: Komponenten grau */
