@@ -1069,6 +1069,9 @@ export function styleNaming(project, inst, styleName) {
 // opts: { instance: {name, loc, weightClass}, ttf: bool, woff: bool }
 /* Parameter „Propagate Anchors“ = aus: zusammengesetzte Glyphen übernehmen keine Anker ihrer Komponenten */
 const noPropagate = (project) => (project.customParams || []).some((c) => c && c.name === 'Propagate Anchors' && !c.disabled && (c.value === false || c.value === 0 || c.value === '0'));
+/* Handbuch „Propagate Anchors“: eigene Anker der zusammengesetzten Glyphe überschreiben weitergegebene gleichen Namens; mit
+   Parameter aus bleiben nur die eigenen (vorher gingen eigene Anker verloren bzw. alles fiel weg) */
+const compAnchorsOut = (g, prop, project) => { if (g.ownAnchors === undefined) g.ownAnchors = (g.anchors || []).slice(); const own = g.ownAnchors; if (noPropagate(project)) return own.slice(); return prop.filter((a) => !own.some((b) => b.name === a.name)).concat(own); };
 export function buildFont(projectIn, rawGlyphs, opts = {}) {
   setAxisTags(((projectIn && projectIn.axes) || []).map((a) => a.tag || 'wght'));
   GRID = projectIn && projectIn.gridSpacing !== undefined && projectIn.gridSpacing !== '' ? +projectIn.gridSpacing : 1;
@@ -1202,7 +1205,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         contours.push(...c.contours.map((k) => shiftContour(k, x + cm.dx, 0))); compPos.push({ ref: recipe[i], dx: x + cm.dx, dy: 0, side: true });
         x += cm.advance;
       }
-      g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe;
+      g.contours = fixDir(g.name, contours); g.anchors = compAnchorsOut(g, anchors, project); g.isComposite = true; g.components = recipe;
       return;
     }
     for (let i = 1; i < recipe.length; i++) {
@@ -1217,7 +1220,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         else if (idx >= 0 && pos.anchor === 'top') { const mb = bounds(mk.contours); if (mb) anchors[idx] = { name: 'top', x: anchors[idx].x, y: mb.yMax + pos.dy + 40 }; }
       }
     }
-    g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
+    g.contours = fixDir(g.name, contours); g.anchors = compAnchorsOut(g, anchors, project); g.isComposite = true; g.components = recipe; g.compositeOf = recipe[0];
   };
   // Komponenten mit festen Positionen (aus .glyphs-Dateien): je Master gespeichert, für Instanzen interpoliert
   /* Skalierung/Drehung/Schräge der Komponenten mitinterpolieren (gingen hier vorher verloren) */
@@ -1278,7 +1281,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       });
       if (g.ownContours === undefined) g.ownContours = g.contours || []; const own = g.ownContours;
       if (own.length) { g.contours = fixDir(g.name, own.concat(contours)); g.anchors = (g.anchors && g.anchors.length ? g.anchors : anchors); g.isComposite = false; g.mixed = true; }
-      else { g.contours = fixDir(g.name, contours); g.anchors = noPropagate(project) ? [] : anchors; g.isComposite = true; }
+      else { g.contours = fixDir(g.name, contours); g.anchors = compAnchorsOut(g, anchors, project); g.isComposite = true; }
       g.components = list.map((c) => c.ref); g.compPos = compPos; g.compositeOf = list[0].ref;
       dirty.add(n);
     }

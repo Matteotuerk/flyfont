@@ -3,6 +3,7 @@
 // Die Textzeile speichert Glyphennamen; hier werden die Namen der Formen nach jeder Textänderung angepasst.
 import { app, curTab, changed, onChange, cmd, saveSettings } from './app.js';
 import { glyphInfo } from '../engine/fontbuilder.js';
+import { compAnchors } from './compview.js';
 
 const FORMS = ['init', 'medi', 'fina', 'isol'];
 const inR = (u, a, b) => u >= a && u <= b;
@@ -67,9 +68,20 @@ export function mirrorRTL(items) {
 // ---- Mark Cloud (View › Show Mark Cloud): alle Zeichen, die an den Ankern der aktiven Glyphe hängen können ----
 // Basisglyphe: Marks mit _anker an jedem Anker; Mark-Glyphe: alle Basisglyphen mit passendem Anker (blass dahinter).
 let cloudCache = { key: null, list: [] };
+/* BT3-044 (hb Propagate Anchors): Anker einer zusammengesetzten Glyphe wie beim Export – Anker der ersten Komponente, angesetzte
+   Akzente reichen ihr eigenes top/bottom … weiter, eigene Anker überschreiben; Parameter „Propagate Anchors“ aus = nur eigene */
+export const propagateOff = () => (app.font.project.customParams || []).some((c) => c && c.name === 'Propagate Anchors' && !c.disabled && (c.value === false || c.value === 0 || c.value === '0'));
+export function effectiveAnchors(name, master, depth = 0) {
+  const L = app.font.layer(name, master); if (!L) return []; const own = L.anchors || []; if (!L.components || !L.components.length || (L.paths && L.paths.length) || propagateOff() || depth > 5) return own;
+  const out = []; L.components.forEach((c, i) => { const C = app.font.layer(c.ref, master); if (!C) return;
+    const ca = C.components && C.components.length && !(C.paths && C.paths.length) ? compAnchors({ ...c }, master, effectiveAnchors(c.ref, master, depth + 1)) : compAnchors(c, master);
+    if (i === 0) { out.push(...ca); return; } if (!ca.some((a) => a.name.startsWith('_'))) return;
+    for (const a of ca) { if (a.name.startsWith('_') || /^(entry|exit|caret)/.test(a.name)) continue; const k = out.findIndex((b) => b.name === a.name); if (k >= 0) out[k] = a; else if (ca.some((b) => b.name === '_' + a.name)) out.push(a); } });
+  return out.filter((a) => !own.some((b) => b.name === a.name)).concat(own);
+}
 export function markCloud(name, master) {
-  const f = app.font; const L = f.layer(name, master); if (!L || !L.anchors || !L.anchors.length) return [];
-  const key = name + '|' + master + '|' + f.glyphs.length + '|' + (app.font.version || 0) + '|' + JSON.stringify(L.anchors);
+  const f = app.font; const L0 = f.layer(name, master); if (!L0) return []; const L = { ...L0, anchors: effectiveAnchors(name, master) }; if (!L.anchors.length) return [];
+  const key = name + '|' + master + '|' + f.glyphs.length + '|' + (app.font.version || 0) + '|' + (app.font.rev || 0) + '|' + JSON.stringify(L.anchors);
   if (cloudCache.key === key) return cloudCache.list;
   const out = []; const MAX = 80;
   const mine = L.anchors.filter((a) => a.name && !a.name.startsWith('_')), marksOf = L.anchors.filter((a) => a.name && a.name.startsWith('_'));
@@ -116,7 +128,7 @@ export function drawShoulder(ctx, width, T) {
   ctx.save(); ctx.strokeStyle = 'rgba(214,137,16,0.75)'; ctx.setLineDash([5, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], Math.round(A[1]) + 0.5); ctx.lineTo(B[0], Math.round(B[1]) + 0.5); ctx.stroke();
   ctx.setLineDash([]); ctx.fillStyle = 'rgba(160,100,10,0.9)'; ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillText('Shoulder ' + v, B[0] + 4, A[1] - 2); ctx.restore();
 }
-if (typeof window !== 'undefined') window.__ffCJK = { cjkGridOf };
+if (typeof window !== 'undefined') window.__ffCJK = { cjkGridOf }; if (typeof window !== 'undefined') window.__ffAnch = { effectiveAnchors, markCloud };
 
 // ---- Vertical writing (View › Vertical, handbook A255): glyphs top to bottom, columns from right to left ----
 // Vertical advance = layer vertWidth (default ascender − descender), vertOrigin moves the glyph down from the ascender.
