@@ -1,9 +1,12 @@
 // Automatische Devanagari-Features aus den Glyphennamen (wie Glyphs): Halbformen (k-deva), Reph (reph-deva),
 // Rakar (rakar-deva), Akhand-Ligaturen (k_ssa-deva, j_nya-deva) und Konjunkte (k_ka-deva, k_ra-deva …).
 // Liefert Regeln je Feature-Tag; das Zusammensetzen und die Sprachsysteme (dev2, deva) macht autoFeaCode.
-export const DEVA_ORDER = ['nukt', 'akhn', 'rphf', 'rkrf', 'blwf', 'half', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln'];
+export const DEVA_ORDER = ['nukt', 'akhn', 'rphf', 'rkrf', 'pref', 'blwf', 'half', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln'];
 const SUF = '-deva';
 const AKHAND = { k_ssa: ['ka', 'ssa'], j_nya: ['ja', 'nya'] };
+const BELOW = new Set(['uMatra', 'uuMatra', 'rVocalicMatra', 'rrVocalicMatra', 'lVocalicMatra', 'llVocalicMatra']);
+const ABOVE = new Set(['anusvara', 'candraBindu', 'eMatra', 'aiMatra', 'eCandraMatra', 'eShortMatra']);
+const POST = new Set(['aaMatra', 'iiMatra', 'oMatra', 'auMatra', 'oCandraMatra', 'oShortMatra', 'visarga']);
 
 // Grundname ohne Endung und ohne -deva: 'ka-deva.ss01' -> null (nur Grundglyphen), 'k_ssa-deva' -> 'k_ssa'
 const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
@@ -30,13 +33,21 @@ export function devaRules(names) {
   // rkrf/pres: Konsonant + Rakar -> k_ra-deva; Halbformen + voller Konsonant -> Konjunkt (k_ka-deva, s_t_ra-deva …)
   for (const n of names) { const c = core(n); if (!c || !c.includes('_') || AKHAND[c]) continue; const parts = c.split('_'); const last = parts[parts.length - 1], first = parts.slice(0, -1);
     if (!first.every((p) => hasD(p))) continue;
+    /* Handbuch: Basis + Zeichen unten (ra_uMatra) → blws, Zeichen oben (reph_anusvara) → abvs, Zeichen rechts (ja_iiMatra) → psts */
+    if (first.length === 1 && hasD(last) && BELOW.has(last)) { add('blws', 'sub ' + D(first[0]) + ' ' + D(last) + ' by ' + n + ';'); continue; }
+    if (hasD(last) && ABOVE.has(last)) { add('abvs', 'sub ' + first.map(D).join(' ') + ' ' + D(last) + ' by ' + n + ';'); continue; }
+    if (first.length === 1 && hasD(last) && POST.has(last)) { add('psts', 'sub ' + D(first[0]) + ' ' + D(last) + ' by ' + n + ';'); continue; }
     if (last === 'ra' && hasD('rakar')) { // Konsonant mit Rakar: k_ra = ka + rakar
       const full = first.length === 1 && halfOf[first[0]] ? halfOf[first[0]] : null;
+      if (full && hasD(full)) add('vatu', 'sub ' + D(full) + ' ' + D('rakar') + ' by ' + n + ';'); /* vatu: Konsonant + Rakar (nach blwf) */
       if (full && hasD(full)) add('rkrf', 'sub ' + D(full) + ' ' + H + ' ' + D('ra') + ' by ' + n + ';'); // rkrf läuft vor blwf: Folge Konsonant + Halant + ra
       else if (first.length > 1) { const lf = first[first.length - 1]; const fl = halfOf[lf]; if (fl && hasD(fl)) add('pres', 'sub ' + first.slice(0, -1).map(D).join(' ') + ' ' + D(fl) + ' ' + D('rakar') + ' by ' + n + ';'); }
       continue; }
     if (hasD(last)) add('pres', 'sub ' + first.map(D).join(' ') + ' ' + D(last) + ' by ' + n + ';');
+    if (hasD(last) && first.length === 1 && halfOf[first[0]] && hasD(halfOf[first[0]])) add('cjct', 'sub ' + D(halfOf[first[0]]) + ' ' + H + ' ' + D(last) + ' by ' + n + ';'); /* cjct: voller Konjunkt aus Konsonant + Halant + Konsonant */
   }
+  /* pref: Vorbasisform aus Halant + ra, wenn eine Glyphe ra-deva.pref (bzw. raPref) existiert */
+  for (const alt of [D('ra') + '.pref', D('raPref')]) if (has.has(alt) && hasD('ra')) { add('pref', 'sub ' + H + ' ' + D('ra') + ' by ' + alt + ';'); break; }
   // pres zuerst die längeren Folgen
   if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
   return out;
