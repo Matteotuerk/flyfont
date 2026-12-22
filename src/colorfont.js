@@ -95,11 +95,19 @@ export function glyphsRGBA(c) { if (c == null) return null; const v = (Array.isA
 export function fullContours(font, S, m) {
   const out = []; const all = withStrokes(S.paths || []).filter((P) => P.closed !== false); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const P of all) for (const q of P.pts) { x0 = Math.min(x0, q.a[0]); y0 = Math.min(y0, q.a[1]); x1 = Math.max(x1, q.a[0]); y1 = Math.max(y1, q.a[1]); }
-  for (const P0 of S.paths || []) { const at = P0.attr || {}; const col = glyphsRGBA(at.fillColor || at.strokeColor) || { hex: '#000000', a: 1 };
+  for (const P0 of S.paths || []) { const at = P0.attr || {}; const stroked = +at.strokeWidth > 0; const col = glyphsRGBA(at.fillColor || at.strokeColor) || { hex: '#000000', a: 1 };
+    const shd = (o) => { if (!o) return undefined; const c = glyphsRGBA(o.color) || { hex: '#000000', a: 0.5 }; return { hex: c.hex, a: c.a, x: +(o.offsetX ?? 4) || 0, y: +(o.offsetY ?? 4) || 0, blur: +(o.blur ?? 4) || 0 }; }; const shadow = shd(at.shadow), shadowIn = shd(at.shadowIn);
     let gradient; if (at.gradient && isFinite(x0)) { const G = at.gradient; const W = x1 - x0, H = y1 - y0; const st = (G.start || [0, 0]).map(Number), en = (G.end || [1, 1]).map(Number); const pt = (q) => [x0 + W * q[0], y0 + H * q[1]];
       const stops = (G.colors || []).map((x) => { const c = glyphsRGBA(x[0]) || { hex: '#000000', a: 1 }; return { o: +x[1] || 0, color: c.hex, alpha: c.a }; });
       gradient = G.type === 'circle' ? { type: 'radial', start: pt(st), r: Math.max(...[[0, 0], [W, 0], [0, H], [W, H]].map((q) => Math.hypot(q[0] - W * st[0], q[1] - H * st[1]))), stops } : { type: 'linear', start: pt(st), end: pt(en), stops }; }
-    for (const P of withStrokes([P0])) if (P.closed !== false) out.push({ pts: P.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice() })), color: gradient ? (gradient.stops[0] || {}).color || '#000000' : col.hex, alpha: gradient ? undefined : col.a < 1 ? col.a : undefined, gradient }); }
+    const cp = (P) => P.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice() }));
+    /* Handbuch (Attributes): Füllung und Kontur haben eigene Farben. Ohne Konturfarbe (ältere Dateien) bleibt die Kontur in der Füllfarbe und füllt nur mit „fill“. */
+    if (stroked && at.strokeColor) { const fc = glyphsRGBA(at.fillColor); const sc = glyphsRGBA(at.strokeColor) || { hex: '#000000', a: 1 };
+      if (P0.closed !== false && (gradient || (fc && fc.a > 0) || +at.fill === 1)) out.push({ pts: cp(P0), color: gradient ? (gradient.stops[0] || {}).color || '#000000' : (fc || col).hex, alpha: gradient ? undefined : (fc || col).a < 1 ? (fc || col).a : undefined, gradient, shadow, shadowIn });
+      if (sc.a > 0) { const Q = { ...P0, attr: { ...at } }; delete Q.attr.fill; for (const P of withStrokes([Q])) if (P.closed !== false) out.push({ pts: cp(P), color: sc.hex, alpha: sc.a < 1 ? sc.a : undefined, shadow, shadowIn }); }
+      continue; }
+    if (!gradient && col.a === 0) continue;
+    for (const P of withStrokes([P0])) if (P.closed !== false) out.push({ pts: cp(P), color: gradient ? (gradient.stops[0] || {}).color || '#000000' : col.hex, alpha: gradient ? undefined : col.a < 1 ? col.a : undefined, gradient, shadow, shadowIn }); }
   for (const c of S.components || []) { const cg = font.glyph(c.ref); if (!cg) continue; const t = compMatrix(c); const CF = fullColorLayer(cg.layers[m]);
     const src = CF ? fullContours(font, CF, m) : font.flatPaths(c.ref, m).map((P) => ({ pts: P.pts, color: '#000000' })); for (const x of src) out.push({ ...x, pts: transformPath({ pts: x.pts }, t).pts }); }
   return out;
@@ -124,7 +132,7 @@ export function cpalPalettes(project) { const p = getPalettes(project); return p
 export { pathToShape };
 // Anzeige: ist L eine Farbebene, alle Farbebenen des Masters m (Stapel) mit Füllfarbe; sonst null
 export function colorStack(font, FL, L, m) {
-  if (FL && L && L !== FL && extraKind(L) === 'full') return fullContours(font, L, m).map((c) => ({ paths: [{ closed: true, pts: c.pts }], fill: rgba(c.color, c.alpha == null ? 1 : c.alpha) }));
+  if (FL && L && L !== FL && extraKind(L) === 'full') return fullContours(font, L, m).map((c) => ({ paths: [{ closed: true, pts: c.pts }], fill: rgba(c.color, c.alpha == null ? 1 : c.alpha), c }));
   if (!FL || !L || L === FL || !isColorLayer(L)) return null; const pal0 = getPalettes(font.project)[0] || [];
   return colorLayers(FL).map((S) => { const idx = colorIndexOf(S); const c = idx === '*' ? { hex: '#1f2937', a: 1 } : pal0[idx] || { hex: '#9aa3b2', a: 1 };
     const paths = withStrokes(S.paths || []).filter((P) => P.closed !== false);
@@ -136,13 +144,21 @@ const rgba = (hex, a) => { const h = hex.replace('#', ''); return 'rgba(' + pars
 // T: Glyphen- → Bildschirmkoordinaten. Gibt false zurück, wenn die Glyphe keine Farbe hat (dann normal einfarbig zeichnen).
 export function drawColorGlyph(ctx, font, name, m, T, trace) {
   const g = font.glyph(name); if (!g || !g.layers[m]) return false; let cs; try { cs = colorContours(font, g, m); } catch (e) { cs = null; } if (!cs || !cs.length) return false;
-  for (const c of cs) {
-    ctx.beginPath(); trace(ctx, { closed: true, pts: c.pts }, T);
+  for (const c of cs) paintContour(ctx, c, T, trace);
+  return true;
+}
+/* Eine Farbkontur malen: Füllfarbe oder Verlauf, dazu Schatten und Innenschatten (Handbuch: nur Bild-Export/Anzeige, nicht SVG) */
+export function paintContour(ctx, c, T, trace) {
+  const sc = Math.abs(T([1, 0])[0] - T([0, 0])[0]) || 1; const path = () => { ctx.beginPath(); trace(ctx, { closed: true, pts: c.pts }, T); };
+  if (c.shadow && c.shadow.a > 0) { ctx.save(); path(); ctx.shadowColor = rgba(c.shadow.hex, c.shadow.a); ctx.shadowOffsetX = c.shadow.x * sc; ctx.shadowOffsetY = c.shadow.y * sc; ctx.shadowBlur = c.shadow.blur * sc; ctx.fillStyle = rgba(c.color || '#000000', c.alpha == null ? 1 : c.alpha); ctx.fill('nonzero'); ctx.restore(); }
+  {
+    path();
     if (c.gradient && c.gradient.stops && c.gradient.stops.length) { const G = c.gradient; const s = T(G.start); let gr;
       if (G.type === 'radial') { const e = T([G.start[0] + G.r, G.start[1]]); gr = ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], Math.abs(e[0] - s[0])); } else { const e = T(G.end); gr = ctx.createLinearGradient(s[0], s[1], e[0], e[1]); }
       for (const st of G.stops) gr.addColorStop(Math.max(0, Math.min(1, st.o)), rgba(st.color, st.alpha == null ? 1 : st.alpha)); ctx.fillStyle = gr; }
     else ctx.fillStyle = rgba(c.color || '#000000', c.alpha == null ? 1 : c.alpha);
     ctx.fill('nonzero');
   }
-  return true;
+  if (c.shadowIn && c.shadowIn.a > 0) { const I = c.shadowIn; ctx.save(); path(); ctx.clip('nonzero'); ctx.beginPath(); const W = ctx.canvas.width * 4; ctx.rect(-W, -W, 3 * W, 3 * W); trace(ctx, { closed: true, pts: c.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l })) }, T);
+    ctx.shadowColor = rgba(I.hex, I.a); ctx.shadowOffsetX = I.x * sc; ctx.shadowOffsetY = I.y * sc; ctx.shadowBlur = I.blur * sc; ctx.fillStyle = 'rgba(0,0,0,1)'; ctx.fill('evenodd'); ctx.restore(); }
 }

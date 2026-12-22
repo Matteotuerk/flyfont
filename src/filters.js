@@ -2,6 +2,9 @@
 // und eigene Pfad-Befehle am Ende des Menüs „Path“ (Harmonize, Cursivy).
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
+import { registerAttributes } from './attrpal.js';
+import { drawColorGlyph } from './colorfont.js';
+import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
 import { hasStroke, strokeOutline, penOf, setPen } from './monoline.js';
 import { registerColor } from './colorui.js';
@@ -158,6 +161,11 @@ async function glyphImageDlg() {
   for (const n of names) {
     const { svg } = glyphSVG(n, o);
     if (o.fmt === 'svg') { download(n + '.svg', svg, 'image/svg+xml'); continue; }
+    /* Farbglyphen (volle Farbe, Farbebenen) mit Verlauf und Schatten als Bild (Handbuch: Shadow nur für PNG) */
+    { const g = app.font.glyph(n); const L = app.font.layer(n, app.master); const pr = app.font.project; const m = (pr.masters || []).find((x) => x.name === app.master) || {};
+      const asc = +(m.ascender ?? pr.ascender ?? 800), desc = +(m.descender ?? pr.descender ?? -200), pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = o.size / H;
+      const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(o.size); const ctx = c.getContext('2d'); if (o.bg) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+      if (g && drawColorGlyph(ctx, app.font, n, app.master, (v) => [(v[0] + pad) * k, (asc + pad - v[1]) * k], tracePath)) { await new Promise((res) => c.toBlob((bl) => { if (bl) download(n + '.png', bl, 'image/png'); res(); }, 'image/png')); continue; } }
     const img = new Image(); const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     await new Promise((res) => { img.onload = res; img.onerror = res; img.src = url; });
     const c = document.createElement('canvas'); c.width = img.naturalWidth || o.size; c.height = img.naturalHeight || o.size; c.getContext('2d').drawImage(img, 0, 0); URL.revokeObjectURL(url);
@@ -221,7 +229,7 @@ export function registerFilters() {
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
-  registerColor();
+  registerColor(); registerAttributes();
   registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange;
 }
 

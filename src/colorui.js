@@ -6,7 +6,7 @@ import { clone } from './model.js';
 import { dialog } from './main.js';
 import { getPalettes, setPalettes, colorIndexOf, isColorLayer, newColorLayer, colorLayers, newExtraLayer, extraKind, glyphsRGBA } from './colorfont.js';
 import { pickImage, addImageFile } from './editextras.js';
-import { gradientRows, initGradientUI } from './gradientui.js';
+import { initGradientUI } from './gradientui.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -40,22 +40,15 @@ function colorPalette(pal) {
 // Werkzeuge der aktiven Zusatz-Ebene: Füllfarbe (volle Farbe) bzw. Bild (SVG/iColor)
 function extraTools(S) {
   const k = S && S.editable ? extraKind(S) : null; if (!k) return '';
-  if (k === 'full') { const sel = selPaths(S); const P = (S.paths || [])[sel[0]]; const c = (P && glyphsRGBA((P.attr || {}).fillColor)) || { hex: '#000000', a: 1 };
-    return '<div class="prow clFill"><span>Fill' + (sel.length ? ' (' + sel.length + ' selected)' : ' (all shapes)') + '</span><input type="color" data-cl="fill" value="' + c.hex + '" title="Fill color of the selected shapes"><input type="number" min="0" max="100" data-cl="fillA" value="' + Math.round(c.a * 100) + '" title="Opacity %"></div>' + gradientRows(S); }
+  if (k === 'full') return '<div class="muted" style="font-size:11px;margin:4px 0">Stroke, fill, gradient and shadows of the selected paths: Attributes at the bottom of the palette.</div>';
   const im = S.image; return '<div class="prow clFill"><span>' + (im ? esc(im.path || 'picture') : 'No picture yet') + '</span><button class="pbtn" data-cl="img" title="Place a picture in this layer (' + (k === 'svg' ? 'SVG' : 'PNG') + ')">Picture…</button></div>';
 }
 function selPaths(S) { const out = new Set(); for (const key of app.sel) { const x = key.split(':'); if (x[0] === 'n' && S.paths[+x[1]]) out.add(+x[1]); } return [...out]; }
-function setFill(hex, alpha) {
-  const n = activeGlyphName(); const FL = masterLayer(); const si = subIdx(); const S = FL && si != null && FL.assoc[si]; if (!S || extraKind(S) !== 'full') return;
-  const sel = selPaths(S); const idx = sel.length ? sel : S.paths.map((_, i) => i); const h = hex.replace('#', ''); const rgba = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), Math.round(255 * alpha)];
-  editLayer('Fill Color', (L) => { for (const i of idx) { const P = L.paths[i]; if (!P) continue; P.attr = { ...(P.attr || {}), fillColor: rgba }; delete P.attr.gradient; } });
-}
 function editMaster(label, fn) { // Änderung an der Master-Ebene (inkl. Zusatz-Ebenen) mit Rückgängig
   const keep = app.subLayer; app.subLayer = null; try { editLayer(label, fn); } finally { app.subLayer = keep; }
 }
 function onEvent(e) {
   const el = e.target.closest('[data-cl]'); if (!el || !el.closest('[data-pal="colors"]')) return; const k = el.dataset.cl, i = +el.dataset.i;
-  if (e.type === 'change' && (k === 'fill' || k === 'fillA')) { const box = el.closest('.clFill'); setFill(box.querySelector('[data-cl="fill"]').value, Math.max(0, Math.min(100, +box.querySelector('[data-cl="fillA"]').value)) / 100); return; }
   if (e.type === 'change') { if (k === 'idx') { const v = el.value === '*' ? '*' : +el.value; editMaster('Color Layer Color', (L) => { const S = L.assoc && L.assoc[i]; if (!S) return; S.attr = { ...(S.attr || {}), colorPalette: v }; S.name = 'Color ' + v; }); } return; }
   if (e.type !== 'click' || el.tagName === 'SELECT' || e.target.tagName === 'SELECT') return;
   const n = activeGlyphName(); const FL = masterLayer(); if (!FL) return;

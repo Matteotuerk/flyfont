@@ -25,7 +25,7 @@ fs.writeFileSync('/tmp/ffimg/star.svg', '<?xml version="1.0" encoding="UTF-8"?>\
   await p.evaluate(() => window.__ff.openEdit(['a'], false)); await sleep(300);
   await p.click('[data-pal="colors"] [data-cl="addFull"]'); await sleep(250);
   chk(await p.evaluate(() => { const a = window.__ff.app; return !!a.subLayer && +((a.font.layer('a', a.master).assoc[a.subLayer.i].attr || {}).color) === 1; }), '+ Full Color legt Ebene an und wählt sie');
-  await p.evaluate(() => { const el = document.querySelector('[data-pal="colors"] [data-cl="fill"]'); el.value = '#2f6fdf'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(200);
+  await p.evaluate(() => { const el = document.querySelector('[data-pal="attributes"] [data-at="fc"]'); el.value = '#2f6fdf'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(200);
   const fill = await p.evaluate(() => { const a = window.__ff.app; const S = a.font.layer('a', a.master).assoc[a.subLayer.i]; return S.paths.map((P) => (P.attr || {}).fillColor); });
   chk(fill.length && fill.every((c) => c && c[0] === 47 && c[1] === 111 && c[2] === 223), 'Füllfarbe für alle Formen gesetzt ' + JSON.stringify(fill[0]));
   await p.screenshot({ path: '/tmp/ffshots/fullcolor.png' });

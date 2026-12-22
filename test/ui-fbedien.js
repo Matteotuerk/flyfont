@@ -159,6 +159,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].attr.lineCapEnd) === 6, 'Y-Achse gewählt (6)');
   await p.click('[data-pal="stroke"] [data-stk="pct"][data-v="100"]'); await sleep(200);
   chk(await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].attr.strokePos) === 0, 'Position rechts 100 % → strokePos 0');
+  /* P-A08: Stroke-Abschnitt sitzt sichtbar am unteren Rand der Seitenleiste */
+  const pin = await p.evaluate(() => { const sb = document.getElementById('sidebar'); sb.scrollTop = 0; const s = document.querySelector('.palCtx [data-pal="stroke"]'); if (!s) return null; const a = sb.getBoundingClientRect(), r = s.closest('.palCtx').getBoundingClientRect(); return [Math.round(a.bottom), Math.round(r.bottom), Math.round(r.top)]; });
+  chk(pin && Math.abs(pin[0] - pin[1]) < 3 && pin[2] < pin[0], 'Stroke fest unten sichtbar ' + JSON.stringify(pin));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
