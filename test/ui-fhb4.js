@@ -58,6 +58,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const L = a.font.layer('h', a.master); L.assoc = [{ editable: true, attr: { sbixSize: 40 }, image: { data: jpg, x: 0, y: 0, sx: 25, sy: 25 } }, { editable: true, attr: { sbixSize: 80 }, image: { data: jpg, x: 0, y: 0, sx: 25, sy: 25 } }];
       const ex = window.__ff.exportFonts({ otf: true }); const f = ((await ex.files) || ex.files)[0]; const t = await window.__ffSbix.build(new Uint8Array(f.data), [40, 80], a.master); const s = String.fromCharCode(...t); return [s.split('jpg ').length - 1, s.split('png ').length - 1]; });
     chk(r[0] === 1 && r[1] === 1, 'sbix: 40 px bleibt JPEG, 80 px (skaliert) wird PNG ' + JSON.stringify(r)); }
+  // F64: gehintete Liste im Preview Panel
+  { await p.evaluate(() => { window.__ff.openEdit(['h'], false); window.__ff.setTool('ttinstr'); window.__ff.runCmd('previewPanel'); }); await sleep(400);
+    const r = await p.evaluate(() => { const w = document.getElementById('ttWater'); return { inPv: !!(w && w.closest('#pvWin')), rows: w ? w.querySelectorAll('canvas').length : 0, strip: getComputedStyle(document.getElementById('previewStrip')).display }; });
+    chk(r.inPv && r.rows > 5 && r.strip === 'none', 'Preview Panel zeigt im Instructor die gehintete Liste ' + JSON.stringify(r));
+    await p.evaluate(() => { window.__ff.runCmd('previewPanel'); window.__ff.setTool('select'); }); await sleep(300);
+    chk(await p.evaluate(() => { const w = document.getElementById('ttWater'); return !w || w.hidden || !w.closest('#pvWin'); }), 'Panel zu: Liste wieder in der Edit-Ansicht'); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();
