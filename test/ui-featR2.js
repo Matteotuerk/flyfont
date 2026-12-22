@@ -140,6 +140,22 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   ok(await p.evaluate(() => /Color Palettes/.test(document.getElementById('dlgTitle').textContent) && !document.getElementById('dialog').hidden), 'Color Palettes: Klick auf den Wert öffnet den Paletten-Editor');
   await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Cancel').click()); await sleep(150);
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // Runde 3: Tokens beim Compile, Keep Alternates, Zahlenprüfung
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.numbers = ['padding']; P.masters.forEach((m) => { m.numberValues = { padding: 20 }; }); P.features = 'feature kern {\n  pos A a $padding;\n  pos A A ${a:width};\n} kern;\nfeature smcp {\n  sub $[name == "a"] by a.sc;\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'features'); if (b) b.click(); }); await sleep(250);
+  await p.evaluate(() => document.getElementById('feaCheck').click()); await sleep(400);
+  ok(await p.evaluate(() => { const e = document.getElementById('feaErr'); return !e || !/\S/.test(e.textContent) || !/error|Fehler|unknown|not exist/i.test(e.textContent); }), 'Compile: Zahl-, Eigenschafts- und Filter-Tokens ohne falsche Fehler ' + await p.evaluate(() => (document.getElementById('feaErr') || {}).textContent));
+  ok(await p.evaluate(() => !window.__ffx.preflight().some((x) => /feature/i.test(x.msg) && x.level === 'error')), 'Export-Prüfung: Tokens ohne falsche Fehler');
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  { const upm0 = await p.evaluate(() => window.__ff.app.font.project.unitsPerEm); await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-k="unitsPerEm"]'); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+    ok(await p.evaluate((u) => window.__ff.app.font.project.unitsPerEm === u && document.querySelector('#fiSheet [data-k="unitsPerEm"]').value === String(u), upm0), 'UPM „abc“ wird abgelehnt und zurückgesetzt'); }
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  { await p.evaluate(async () => { await window.__ffAddGlyphsText('a.ss01'); const a = window.__ff.app; a.tab = 0; const P = a.font.project; P.keepAlternatesNext = false; window.__ff.changed('font'); }); await sleep(250);
+    const off = await p.evaluate(() => window.__ffFV.visibleNames());
+    await p.evaluate(() => { window.__ff.app.font.project.keepAlternatesNext = true; window.__ff.changed('font'); }); await sleep(250);
+    const on = await p.evaluate(() => window.__ffFV.visibleNames()); const ia = on.indexOf('a');
+    ok(ia >= 0 && on.slice(ia + 1, ia + 3).includes('a.ss01') && off.indexOf('a.ss01') > off.indexOf('a') + 2, 'Keep Alternates Next to Base: a.sc folgt direkt auf a ' + JSON.stringify(on.slice(0, 8)) + ' / ' + JSON.stringify(off.slice(0, 8)));
+    await p.evaluate(() => { window.__ff.app.font.project.keepAlternatesNext = false; window.__ff.changed('font'); }); }
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

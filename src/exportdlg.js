@@ -6,6 +6,7 @@ import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
 import { compileFeatures } from '../engine/otlayout.js';
+import { tokenContext } from './featokens.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
 
@@ -52,7 +53,7 @@ export function preflight(font = app.font) {
   // Feature-Code
   if ((font.project.features || '').trim()) {
     const errors = [], warnings = [];
-    try { compileFeatures(feaVariants(font.project.features)[0], { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    try { let fc = feaVariants(font.project.features)[0]; if (fc && fc.indexOf('$') >= 0) fc = GW.expandTokens(fc, tokenContext()); /* Tokens wie beim Export einsetzen */ compileFeatures(fc, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
     for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
   }
   // Instanzen

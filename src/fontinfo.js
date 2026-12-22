@@ -11,6 +11,7 @@ import { MORE_PARAMS } from '../engine/moreparams.js';
 import { setExt, recomputeAxisMappings } from './axismap.js';
 import { feaVariants } from '../engine/feapre.js';
 import { enhanceFeaEditor } from './feaeditor.js';
+import { tokenContext } from './featokens.js';
 import { featuresPage as featuresPage2, featuresClick, featuresInput, fea, showNoteBar, featureAtLine, markSide, fixFor, applyFix, feaView, setView, viewSet, viewText, viewLine0, viewTag, refreshSide } from './featurespage.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -570,6 +571,7 @@ function scaleTo(newUpm) {
   p.unitsPerEm = newUpm; app.font.reindex && app.font.reindex(); app.font.touch && app.font.touch();
   toast('Font scaled from ' + old + ' to ' + newUpm + ' units per em.', 'ok');
 }
+const METF = new Set(['ascender', 'descender', 'capHeight', 'xHeight', 'italicAngle']);
 const NUMK = new Set(['unitsPerEm', 'gridSpacing', 'gridSubdivision', 'nudgeStep', 'shiftStep', 'bigStep', 'overshoot', 'italicAngle']);
 export function mergeOtherFont(f2, only) { const p = P(); let added = 0, missing = 0;
   for (const m2 of f2.project.masters) { if (only && !only.includes(m2.name)) continue; const m = clone(m2); let n = m.name, k = 2; while (p.masters.some((x) => x.name === n)) n = m2.name + ' ' + k++; m.name = n; p.masters.push(m); added++;
@@ -710,6 +712,11 @@ function bind() {
   };
   /* Handbuch: Master-Eigenschaften für mehrere gewählte Master auf einmal ändern */
   root.oninput = (e) => { const t = e.target; if (t.dataset && t.dataset.m != null && t.dataset.f !== 'name' && multi2.m.size > 1 && multi2.m.has(+t.dataset.m)) { for (const j of multi2.m) inputOne({ type: e.type, target: { dataset: { ...t.dataset, m: String(j) }, value: t.value, checked: t.checked, tagName: t.tagName, type: t.type, id: t.id, closest: (q) => t.closest(q), classList: t.classList } }); t.classList.remove('fiMulti'); t.placeholder = ''; return; } inputOne(e); };
+  /* Handbuch: Zahlenfelder nehmen nur Zahlen (UPM 16–16384); Ungültiges wird markiert und beim Verlassen zurückgesetzt */
+  if (!root._numCheck) { root._numCheck = true; const isNumF = (t) => t && t.tagName === 'INPUT' && t.type !== 'checkbox' && ((t.dataset.k && NUMK.has(t.dataset.k)) || (t.dataset.m != null && METF.has(t.dataset.f)));
+    const bad = (t) => { const v = t.value.trim().replace(',', '.'); if (t.dataset.f === 'italicAngle' && v === '') return false; if (v === '' || isNaN(+v)) return true; if (t.dataset.k === 'unitsPerEm' && (+v < 16 || +v > 16384)) return true; if (t.dataset.k === 'gridSpacing' && +v < 0) return true; return false; };
+    root.addEventListener('input', (e) => { const t = e.target; if (!isNumF(t)) return; const b = bad(t); t.classList.toggle('bad', b); t.title = b ? (t.dataset.k === 'unitsPerEm' ? 'Enter a number from 16 to 16384' : 'Enter a number') : ''; if (b) e.stopImmediatePropagation(); }, true);
+    root.addEventListener('change', (e) => { const t = e.target; if (!isNumF(t) || !bad(t)) return; e.stopImmediatePropagation(); const p = P(); const cur = t.dataset.k ? p[t.dataset.k] : (() => { const m = p.masters[+t.dataset.m]; return m && m[t.dataset.f] !== undefined ? m[t.dataset.f] : p[t.dataset.f]; })(); t.value = cur == null ? '' : String(cur); t.classList.remove('bad'); t.title = ''; toast(t.dataset.k === 'unitsPerEm' ? 'Units per Em must be a number from 16 to 16384.' : 'Please enter a number.', 'warn'); }, true); }
   const inputOne = (e) => { const t = e.target; const p = P();
     if (t.id === 'cpSearch') { cpListRender(t.value); return; }
     if (t.id === 'instPrevTxt') { instTxt = t.value; drawInstPreview(); return; }
@@ -758,7 +765,9 @@ function syncNums() { const ta = root.querySelector('#feaCode'); if (ta && ta.__
 export function checkFea() {
   const p = P(); const errors = []; const warnings = [];
   const names = app.font.glyphs.map((g) => g.name);
-  for (const code of feaVariants(p.features || '')) { const e0 = [], w0 = []; try { compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: w0, errors: e0 }); } catch (e) { e0.push({ line: null, msg: e.message }); } for (const e of e0) if (!errors.some((x) => x.line === e.line && x.msg === e.msg)) errors.push(e); for (const w of w0) if (!warnings.includes(w)) warnings.push(w); }
+  /* Handbuch: Tokens ($zahl, ${a:width}, $[Filter]) werden vor dem Kompilieren eingesetzt – wie beim Export */
+  let tokCtx = null; const tok = (c) => { if (c.indexOf('$') < 0) return c; try { tokCtx = tokCtx || tokenContext(); return GW.expandTokens(c, tokCtx); } catch (e) { errors.push({ line: null, msg: 'Token: ' + e.message }); return c; } };
+  for (const code0 of feaVariants(p.features || '')) { const code = tok(code0); const e0 = [], w0 = []; try { compileFeatures(code, { glyphNames: names, normalize: GW.normalizeName, warnings: w0, errors: e0 }); } catch (e) { e0.push({ line: null, msg: e.message }); } for (const e of e0) if (!errors.some((x) => x.line === e.line && x.msg === e.msg)) errors.push(e); for (const w of w0) if (!warnings.includes(w)) warnings.push(w); }
   // Häufigster Fehler zuerst klar benennen: Regel ohne Semikolon
   const lines = (p.features || '').split('\n');
   lines.forEach((l, i) => { const t = l.replace(/#.*/, '').trim(); if (/^(sub|substitute|pos|position|ignore|rsub|enum)\b/.test(t) && !/;\s*$/.test(t)) errors.unshift({ line: i + 1, msg: 'Missing semicolon “;” at the end of the rule' }); });

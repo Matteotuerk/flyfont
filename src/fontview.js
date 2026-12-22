@@ -120,6 +120,10 @@ function computeList() {
   const ci = new Map(); list.forEach((g) => ci.set(g, secIdx(secOf(g))));
   if (listItems) { const lbl = ((CATS.find((c) => c.id === cat) || CATS.flatMap((c) => c.sub || []).find((c) => c.id === cat)) || {}).label || 'List'; secs = [{ cat: 'list', label: lbl, start: 0, end: list.length }]; if (!list.length) secs = []; layoutSecs(); }
   else list = list.map((g, i) => [g, i]).sort((a, b) => ci.get(a[0]) - ci.get(b[0]) || a[1] - b[1]).map((x) => x[0]);
+  if (app.font.project.keepAlternatesNext && list.length > 1) { /* Handbuch: „Keep Alternates Next to Base Glyph“ – a.ss15, a.alt, a.loclDEU folgen direkt auf a */
+    const by = new Map(list.map((g) => [g.name, g])); const kids = new Map(); const moved = new Set();
+    for (const g of list) { const i = g.name.indexOf('.'); if (i <= 0) continue; const b = by.get(g.name.slice(0, i)); if (!b || b === g || (!listItems && ci.get(b) !== ci.get(g))) continue; if (!kids.has(b)) kids.set(b, []); kids.get(b).push(g); moved.add(g); }
+    if (moved.size) { const out = []; for (const g of list) { if (moved.has(g)) continue; out.push(g); for (const k of kids.get(g) || []) out.push(k); } list = out; } }
   const secLabel = (k) => (k.startsWith('Letter|') ? 'Letter, ' + (k.slice(7) === 'other' ? 'Other' : k.slice(7).replace(/^./, (x) => x.toUpperCase())) : SEC_LABEL[k] || k);
   if (!listItems) { secs = []; for (let i = 0; i < list.length; i++) { const c = secOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: secLabel(c), start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
   layoutSecs(); }
