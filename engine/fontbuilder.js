@@ -902,7 +902,12 @@ export function autoFeatures(names) {
         }
       } else if (KANA(base) && (f === 'pwid' || f === 'vrt2')) { addS(f === 'pwid' ? 'pkna' : 'vkna', base, n); if (f === 'vrt2') addS('vrt2', base, n); }
       else if (f === 'ornm') { if (/^[A-Za-z]$/.test(base) && has.has('bullet')) { addS('ornm', base, n); (alts.__ornm = alts.__ornm || []).push(n); } }
-      else addS(f, base, n);
+      else { addS(f, base, n);
+        /* Handbuch-Tabelle: pnum aus .osf/.lf, lnum aus .lf/.tf, case aus .lf bei Ziffern (eigene .pnum/.lnum/.case haben Vorrang) */
+        const hs = (x) => has.has(base + '.' + x);
+        if (suf === 'lf') { if (!hs('pf') && !hs('pnum')) addS('pnum', base, n); if (!hs('case') && (glyphInfo(base).category === 'Number')) addS('case', base, n); }
+        else if (suf === 'osf') { if (!hs('pf') && !hs('pnum') && !hs('lf')) addS('pnum', base, n); }
+        else if (suf === 'tf') { if (!hs('lnum') && !hs('lf')) addS('lnum', base, n); } }
     } else if ((m = suf.match(/^(alt|salt)\d+$/))) (alts[base] = alts[base] || []).push(n);
   }
   for (const b in alts) alts[b].sort();
