@@ -18,10 +18,13 @@ export function parseRecipe(tok) {
   return parts.length ? { target: m[2], parts } : null;
 }
 export function expandRange(tok) {
-  const m = /^(.+):(.+)$/.exec(tok); if (!m || tok.includes('=')) return null;
+  const m = /^([^:]+):([^:]+)$/.exec(tok); if (!m || tok.includes('=')) return null;
+  /* gleiches Suffix auf beiden Seiten (d.sc:f.sc) = Bereich der Grundglyphen, jeweils mit Suffix */
+  const sp = (x) => { const i = x.indexOf('.', 1); return i > 0 && [...x.slice(0, i)].length >= 1 ? [x.slice(0, i), x.slice(i)] : [x, '']; };
+  let [l, sl] = sp(m[1]), [r, sr] = sp(m[2]); if (sl !== sr) { l = m[1]; r = m[2]; sl = ''; }
   const cp = (s) => { if ([...s].length === 1) return s.codePointAt(0); const c = GW.charFromName(s); return c ? c.codePointAt(0) : null; };
-  const a = cp(m[1]), b = cp(m[2]); if (a == null || b == null || b < a || b - a > 2000) return null;
-  const out = []; for (let c = a; c <= b; c++) { const ch = String.fromCodePoint(c); if (/\p{Cn}|\p{Cc}/u.test(ch)) continue; out.push(app.font.glyphForChar(ch)); } return out;
+  const a = cp(l), b = cp(r); if (a == null || b == null || b < a || b - a > 2000) return null;
+  const out = []; for (let c = a; c <= b; c++) { const ch = String.fromCodePoint(c); if (/\p{Cn}|\p{Cc}/u.test(ch)) continue; out.push(app.font.glyphForChar(ch) + sl); } return out;
 }
 // Glyphe aus Komponenten bauen (alle Master). Marken setzen sich auf passende Anker; ohne Anker: nebeneinander (Ligatur) bzw. mittig darüber
 export function buildRecipe(f, rec) {
@@ -50,18 +53,22 @@ export function buildRecipe(f, rec) {
 }
 // Text aus dem Add-Glyphs-Feld: Rezepte und Bereiche selbst, alles andere wie bisher
 export async function addGlyphsText(txt) {
-  const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [];
+  const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [], bad = [];
   for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; }
     /* Handbuch „Naming Glyphs“: uni00E4 / u1F600 (auch mit Suffix) wird zum lesbaren Namen mit Unicode */
-    const um = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(t); if (um) { const ch = String.fromCodePoint(parseInt(um[1] || um[2], 16)); plain.push(app.font.glyphForChar(ch) + (um[3] || '')); continue; }
+    const um = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(t); if (um) { if (app.font.project.productionNames) { plain.push(t); continue; } /* Use Custom Naming: Namen bleiben, wie getippt */ const ch = String.fromCodePoint(parseInt(um[1] || um[2], 16)); plain.push(app.font.glyphForChar(ch) + (um[3] || '')); continue; }
+    const hx = /^(?:U\+|0x)([0-9A-Fa-f]{4,6})$/.exec(t); if (hx) { const c = parseInt(hx[1], 16); if (c <= 0x10ffff) { plain.push(app.font.glyphForChar(String.fromCodePoint(c))); continue; } } /* U+00E9 / 0x00EA als Unicode-Wert */
+    const cs = /^([^\x00-\x7f])(\.[A-Za-z0-9_.\-]+)$/u.exec(t); if (cs) { plain.push(app.font.glyphForChar(cs[1]) + cs[2]); continue; } /* ü.sc → udieresis.sc */
+    if ([...t].length > 1 && !/^[A-Za-z0-9_.\-]+$/.test(t) && /[\x21-\x7e]/.test(t)) { bad.push(t); continue; } /* Handbuch „Glyph Naming Rules“: nur A–Z a–z 0–9 _ - . */
     plain.push(t); }
+  if (bad.length) toast('Not added – not a valid glyph name (only A–Z, a–z, 0–9, period, underscore, hyphen): ' + bad.slice(0, 4).join('  ') + (bad.length > 4 ? ' …' : ''), 'warn', 5000);
   if (plain.length) await addGlyphsFrom(plain.join(' '), { ask: true });
   if (!recs.length) return;
   // wie Glyphs: gibt es die Glyphe schon, fragen: ersetzen oder behalten
   const dup = recs.filter((r) => app.font.glyph(r.target)); let replace = false;
   if (dup.length) { const a = await dialog('Glyphs Already Exist', '<p>' + dup.length + ' glyph(s) already exist: <b>' + dup.slice(0, 8).map((r) => r.target).join(', ') + (dup.length > 8 ? ' …' : '') + '</b>. Replace them with the new components, or keep them as they are?</p>', [{ label: 'Cancel' }, { label: 'Keep Existing', value: 'keep' }, { label: 'Replace', primary: true, value: 'replace' }]);
     if (a !== 'keep' && a !== 'replace') return; replace = a === 'replace'; if (!replace) { for (const r of dup) recs.splice(recs.indexOf(r), 1); if (!recs.length) return; } }
-  const bad = [], made = [];
+  const made = []; bad.length = 0;
   editFont('Add Glyphs', (f) => { for (const r of recs) { if (replace && f.glyph(r.target)) { const g = f.glyph(r.target); for (const m of f.masters) if (g.layers[m]) { g.layers[m].paths = []; g.layers[m].components = []; g.layers[m].anchors = []; } } const miss = buildRecipe(f, r); if (miss.length) bad.push(r.target + ' (missing: ' + miss.join(', ') + ')'); else made.push(r.target); } });
   if (made.length) { app.fontSel = new Set([...(plain.length ? app.fontSel : []), ...made]); changed('font'); }
   toast((made.length ? made.length + ' glyph(s) built from recipes: ' + made.slice(0, 5).join(', ') + (made.length > 5 ? ' …' : '') : '') + (bad.length ? (made.length ? ' · ' : '') + 'Not built: ' + bad.slice(0, 3).join('; ') : ''), bad.length ? 'warn' : 'ok', 5000);
@@ -128,7 +135,7 @@ export async function batchRenameDlg() {
 let gdCache = null;
 function gdRows() {
   if (gdCache) return gdCache;
-  gdCache = GD_ROWS.map((r) => ({ name: r[0], u: r[1] || '', cat: GD_CATS[r[2] - 1] || '', sub: GD_SUBS[r[3] - 1] || '', cs: GD_CASES[r[4] - 1] || '', sc: GD_SCRIPTS[r[5] - 1] || '' }));
+  gdCache = GD_ROWS.map((r) => ({ name: r[0], u: r[1] || '', cat: GD_CATS[r[2] - 1] || '', sub: GD_SUBS[r[3] - 1] || '', cs: GD_CASES[r[4] - 1] || '', sc: GD_SCRIPTS[r[5] - 1] || '', prod: r[6] === 1 && r[1] ? (r[1].length > 4 ? 'u' : 'uni') + r[1] : typeof r[6] === 'string' ? r[6] : '' }));
   return gdCache;
 }
 function customRows() { return (app.settings.customGlyphData || []).map((r) => ({ name: r.name, u: r.unicode || '', cat: r.category || '', sub: r.subCategory || '', cs: r.case || '', sc: r.script || '', custom: true })); }
@@ -140,7 +147,8 @@ export function searchGlyphData(q, limit = 200) {
   for (const r of all) {
     if ((ch && r.u === ch) || (hex && r.u === hex) || r.name.toLowerCase() === lq) exact.push(r);
     else if (r.name.toLowerCase().startsWith(lq)) starts.push(r);
-    else if (lq.length > 1 && (r.name.toLowerCase().includes(lq) || r.sc === lq || r.cat.toLowerCase() === lq)) has.push(r);
+    else if (r.prod && r.prod.toLowerCase() === lq) exact.push(r); /* Suche auch nach Produktionsnamen (Handbuch: Glyph Info zeigt ihn) */
+    else if (lq.length > 1 && (r.name.toLowerCase().includes(lq) || (r.prod && r.prod.toLowerCase().includes(lq)) || r.sc === lq || r.cat.toLowerCase() === lq)) has.push(r);
     if (exact.length + starts.length > limit) break;
   }
   return exact.concat(starts, has).slice(0, limit);
@@ -148,12 +156,13 @@ export function searchGlyphData(q, limit = 200) {
 /* Window › Glyph Info: eigenes Fenster (bleibt offen), alle Treffer (virtuelle Liste), Zeilen per Klick / Strg / Umschalt wählen */
 const GI = { pick: new Set(), sortK: '', sortD: 1, rows: [], anchor: -1 };
 const GW_RH = 23;
+const compsOf = (r) => { if (r.comp != null) return r.comp; let out = ''; if (r.u) { const c = String.fromCodePoint(parseInt(r.u, 16)); const d = c.normalize('NFD'); if (d !== c && [...d].length > 1) out = [...d].map((x) => GW.glyphNameFor(x) || '').join(' + '); } r.comp = out; return out; };
 function gwPaint() {
   const L = document.getElementById('gwList'); if (!L) return; const rows = GI.rows; const top = L.scrollTop, h = L.clientHeight || 400;
   const a = Math.max(0, Math.floor(top / GW_RH) - 8), b = Math.min(rows.length, Math.ceil((top + h) / GW_RH) + 8);
   let html = '<div class="gwSpace" style="height:' + rows.length * GW_RH + 'px">';
   for (let i = a; i < b; i++) { const r = rows[i]; const inF = !!(app.font && app.font.glyph(r.name)); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
-    html += '<div class="gwRow' + (inF ? ' in' : '') + (GI.pick.has(r.name) ? ' sel' : '') + '" data-gw="' + esc(r.name) + '" data-gwi="' + i + '" style="top:' + i * GW_RH + 'px"><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></div>'; }
+    html += '<div class="gwRow' + (inF ? ' in' : '') + (GI.pick.has(r.name) ? ' sel' : '') + '" data-gw="' + esc(r.name) + '" data-gwi="' + i + '" style="top:' + i * GW_RH + 'px"><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwProd" title="Production name">' + esc(r.prod || r.name) + '</span><span class="gwComp" title="Components (from the Unicode decomposition)">' + esc(compsOf(r)) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></div>'; }
   L.innerHTML = rows.length ? html + '</div>' : '<div class="muted" style="padding:10px">No glyph found.</div>';
 }
 function gwRender() {
@@ -169,18 +178,18 @@ export async function glyphInfoWin() {
   if (!w) {
     w = document.createElement('div'); w.id = 'gwWin'; w.className = 'projWin gwWin'; w.tabIndex = -1; document.body.appendChild(w);
     w.innerHTML = '<div class="pjHead gwTitle"><b>Glyph Info</b><button class="pbtn" type="button" data-gwclose title="Close (Esc)">×</button></div><div class="gwBody"><div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div>' +
-      '<div class="gwHead">' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
+      '<div class="gwHead">' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script'], ['prod', 'Production'], ['comp', 'Components']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
       '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted" id="gwCustomN"></span></button><span class="spacer"></span><span class="muted" id="gwSel"></span><button class="btn primary" id="gwAdd" title="Add the selected glyphs to the font">Add to Font</button></div></div>';
     const L = w.querySelector('#gwList'); L.addEventListener('scroll', () => gwPaint());
     w.querySelector('#gwQ').addEventListener('input', () => { gwRender(); });
     w.addEventListener('mousedown', (e) => { if (e.target.closest('.gwTitle') && !e.target.closest('button')) { const r = w.getBoundingClientRect(); const dx = e.clientX - r.left, dy = e.clientY - r.top;
       const mv = (ev) => { w.style.left = Math.max(0, ev.clientX - dx) + 'px'; w.style.top = Math.max(0, ev.clientY - dy) + 'px'; w.style.transform = 'none'; }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); }
       const row = e.target.closest('.gwRow'); if (!row) return; e.preventDefault(); const i = +row.dataset.gwi, n = row.dataset.gw;
+      if (e.detail === 2 && !e.ctrlKey && !e.shiftKey) { if (!app.font.glyph(n)) { addGlyphsFrom(n); setTimeout(() => { gwPaint(); gwCount(); }, 50); } return; } /* Doppelklick fügt hinzu (die Zeile wird beim ersten Klick neu gezeichnet, dblclick käme ins Leere) */
       if (e.ctrlKey || e.metaKey) { if (GI.pick.has(n)) GI.pick.delete(n); else GI.pick.add(n); GI.anchor = i; }
       else if (e.shiftKey && GI.anchor >= 0) { GI.pick = new Set(); for (let k = Math.min(GI.anchor, i); k <= Math.max(GI.anchor, i); k++) GI.pick.add(GI.rows[k].name); }
       else { GI.pick = new Set([n]); GI.anchor = i; }
       gwPaint(); gwCount(); w.focus({ preventScroll: true }); });
-    w.addEventListener('dblclick', (e) => { const row = e.target.closest('.gwRow'); if (row && !app.font.glyph(row.dataset.gw)) { addGlyphsFrom(row.dataset.gw); gwPaint(); gwCount(); } });
     w.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeGlyphInfoWin(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && e.target.id !== 'gwQ') { e.preventDefault(); GI.pick = new Set(GI.rows.map((r) => r.name)); gwPaint(); gwCount(); }
       if (e.key === 'Enter' && e.target.id !== 'gwQ') { e.preventDefault(); w.querySelector('#gwAdd').click(); } });
