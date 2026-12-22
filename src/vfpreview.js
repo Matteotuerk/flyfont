@@ -52,20 +52,31 @@ export function renderVfBar(strip, redraw) {
     bar.addEventListener('click', (e) => { const eye = e.target.closest('[data-vfeye]'); if (!eye) return; const h = app.settings.vfHidden || (app.settings.vfHidden = []); const n = eye.dataset.vfeye; const k = h.indexOf(n); if (k < 0) h.push(n); else h.splice(k, 1); saveSettings(); bar.dataset.sig = ''; renderVfBar(strip, redraw); redraw(); });
     bar.addEventListener('click', (e) => { const b = e.target.closest('[data-vfplay]'); if (b) togglePlay(bar, +b.dataset.vfplay, redraw); });
     bar.addEventListener('input', (e) => { const s = app.settings.vfPreview || (app.settings.vfPreview = { mode: 'master' });
-      if (e.target.dataset.vfax != null) { s.mode = 'custom'; s.locs = s.locs || axisRanges().map((a) => a.min); s.locs[+e.target.dataset.vfax] = +e.target.value; bar.querySelectorAll('[data-vfax="' + e.target.dataset.vfax + '"]').forEach((x) => { if (x !== e.target) x.value = e.target.value; }); bar.querySelector('select').value = 'custom'; }
+      if (e.target.dataset.vfax != null) { s.mode = 'custom'; s.locs = s.locs || axisRanges().map((a) => a.min); s.locs[+e.target.dataset.vfax] = +e.target.value; bar.querySelectorAll('[data-vfax="' + e.target.dataset.vfax + '"]').forEach((x) => { if (x !== e.target) x.value = e.target.value; }); const sel = document.querySelector('#vfPop select'); if (sel) sel.value = 'custom'; }
       saveSettings(); redraw(); });
-    bar.addEventListener('change', (e) => { if (e.target.tagName !== 'SELECT') return; const s = app.settings.vfPreview || (app.settings.vfPreview = {}); const v = e.target.value;
-      if (v === 'master') s.mode = 'master'; else if (v === 'all') s.mode = 'all'; else if (v === 'custom') { s.mode = 'custom'; s.locs = s.locs || masterLocs(app.font.project.masters.find((m) => m.name === app.master)); } else { s.mode = 'instance'; s.instance = +v.slice(1); s.locs = masterLocs((app.font.project.instances || [])[s.instance]); }
-      saveSettings(); bar.dataset.sig = ''; renderVfBar(strip, redraw); redraw(); }); }
+  }
   const s = app.settings.vfPreview || { mode: 'master' }; const loc = vfLoc() || masterLocs(app.font.project.masters.find((m) => m.name === app.master));
   const sig = JSON.stringify([s.mode, s.instance, app.font.project.instances, app.font.project.masters.map(masterLocs), axes().map((a) => a.tag), app.settings.vfHidden]);
   if (bar.dataset.sig === sig) { bar.querySelectorAll('[data-vfax]').forEach((x) => { if (x !== document.activeElement) x.value = x.type === 'range' ? loc[+x.dataset.vfax] : Math.round(loc[+x.dataset.vfax] * 100) / 100; }); return; } bar.dataset.sig = sig;
   const ins = app.font.project.instances || [];
-  bar.innerHTML = '<select title="Preview at an instance; “-” shows the master used in the Edit view; Custom = anywhere in the design space"><option value="master"' + (s.mode === 'master' || !s.mode ? ' selected' : '') + '>-</option>' +
-    ins.map((x, i) => '<option value="i' + i + '"' + (s.mode === 'instance' && (s.instance | 0) === i ? ' selected' : '') + '>' + esc(x.name || 'Instance ' + (i + 1)) + '</option>').join('') +
-    (multi ? '<option value="custom"' + (s.mode === 'custom' ? ' selected' : '') + '>Custom</option>' : '') + (ins.length ? '<option value="all"' + (s.mode === 'all' ? ' selected' : '') + '>Show All Instances</option>' : '') + '</select>' +
-    (s.mode === 'all' ? '<span class="vfEyes">' + ins.map((x) => { const off = (app.settings.vfHidden || []).includes(x.name || ''); return '<button type="button" class="vfEye' + (off ? '' : ' on') + '" data-vfeye="' + esc(x.name || '') + '" title="' + (off ? 'Show ' : 'Hide ') + esc(x.name || '') + '">' + EYE + esc(x.name || '') + '</button>'; }).join('') + '</span>' : '') +
+  renderVfPop(redraw);
+  bar.innerHTML = (s.mode === 'all' ? '<span class="vfEyes">' + ins.map((x) => { const off = (app.settings.vfHidden || []).includes(x.name || ''); return '<button type="button" class="vfEye' + (off ? '' : ' on') + '" data-vfeye="' + esc(x.name || '') + '" title="' + (off ? 'Show ' : 'Hide ') + esc(x.name || '') + '">' + EYE + esc(x.name || '') + '</button>'; }).join('') + '</span>' : '') +
     (!multi ? '' : axisRanges().map((a, i) => '<label title="' + esc(a.name) + ' axis (' + esc(a.tag || '') + ')"><span>' + esc(a.tag || a.name) + '</span><input type="range" data-vfax="' + i + '" min="' + a.min + '" max="' + a.max + '" step="1" value="' + loc[i] + '"><input class="vfVal" type="number" data-vfax="' + i + '" value="' + Math.round(loc[i] * 100) / 100 + '"><button type="button" class="vfPlay" data-vfplay="' + i + '" title="Play: run this axis back and forth (click again to pause)">' + (play && play.i === i ? PAUSE : PLAY) + '</button></label>').join(''));
+}
+/* Bedien-Abgleich L076 (Handbuch „Previewing Interpolated Instances“): Instanz-Popup unten links direkt neben dem Vorschau-Auge, auch bei geschlossener Vorschau */
+let popRedraw = null;
+export function renderVfPop(redraw) {
+  if (redraw) popRedraw = redraw; const eye = document.getElementById('pvEye'); if (!eye || !app.font) return; let pop = document.getElementById('vfPop');
+  if (!pop) { pop = document.createElement('span'); pop.id = 'vfPop'; pop.className = 'vfPop'; eye.after(pop);
+    pop.addEventListener('change', (e) => { if (e.target.tagName !== 'SELECT') return; const s = app.settings.vfPreview || (app.settings.vfPreview = {}); const v = e.target.value;
+      if (v === 'master') s.mode = 'master'; else if (v === 'all') s.mode = 'all'; else if (v === 'custom') { s.mode = 'custom'; s.locs = s.locs || masterLocs(app.font.project.masters.find((m) => m.name === app.master)); } else { s.mode = 'instance'; s.instance = +v.slice(1); s.locs = masterLocs((app.font.project.instances || [])[s.instance]); }
+      saveSettings(); pop.dataset.sig = ''; const b = document.querySelector('#previewStrip .vfBar'); if (b) b.dataset.sig = ''; renderVfPop(); if (popRedraw) popRedraw(); changed('view'); }); }
+  const t = app.tabs && app.tabs[app.tab]; pop.hidden = !(t && t.type === 'edit');
+  const s = app.settings.vfPreview || { mode: 'master' }; const ins = app.font.project.instances || []; const multi = app.font.masters.length > 1;
+  const sig = JSON.stringify([s.mode, s.instance, ins.map((x) => x.name), multi]); if (pop.dataset.sig === sig) return; pop.dataset.sig = sig;
+  pop.innerHTML = '<select title="Preview at an instance; “-” shows the master used in the Edit view; Custom = anywhere in the design space"><option value="master"' + (s.mode === 'master' || !s.mode ? ' selected' : '') + '>-</option>' +
+    ins.map((x, i) => '<option value="i' + i + '"' + (s.mode === 'instance' && (s.instance | 0) === i ? ' selected' : '') + '>' + esc(x.name || 'Instance ' + (i + 1)) + '</option>').join('') +
+    (multi ? '<option value="custom"' + (s.mode === 'custom' ? ' selected' : '') + '>Custom</option>' : '') + (ins.length ? '<option value="all"' + (s.mode === 'all' ? ' selected' : '') + '>Show All Instances</option>' : '') + '</select>';
 }
 const EYE = '<svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true"><path d="M1.8 10 C4.2 5.6 7 4.2 10 4.2 C13 4.2 15.8 5.6 18.2 10 C15.8 14.4 13 15.8 10 15.8 C7 15.8 4.2 14.4 1.8 10 Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.8" fill="currentColor"/></svg>';
 /* gemeinsame Leiste unten links in der Vorschau: Instanz-Popup, daneben Invertieren/Spiegeln */

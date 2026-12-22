@@ -61,7 +61,7 @@ export function registerExtras() {
   cmd('importUFO', 'File', 'UFO or Glyphs Package Folder…', '', () => IM.openUFOFolder(), { syn: 'import ufo designspace folder glyphspackage package open' });
   cmd('importOutlines', 'File', 'Outlines from SVG, PDF or EPS…', '', () => IM.importOutlinesDialog(), { syn: 'import illustrator svg pdf ai eps paths vector' });
   addToMenu('File', ['importFont', 'importUFO', 'importOutlines'], 'Import');
-  { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
+  { const old = cmdById.get('paste'); const oldRun = old.run; replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', async () => { if (app.tool === 'text' && curTab() && curTab().type === 'edit') return oldRun(); const svg = await IM.clipboardSVG(); if (svg) { try { IM.insertOutlines(IM.svgOutlines(svg), 'Paste'); return; } catch (e) { /* kein SVG, normal einfügen */ } } return oldRun(); }, { enabled: old.enabled }); }
   IM.initDrop();
   import('./importfont.js').then((m) => m.loadImports());
   import('./winapp.js').then((m) => m.initWinApp());

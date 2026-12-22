@@ -336,8 +336,8 @@ function drawActive(it, T) {
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
   if (app.settings.showGuides !== false) (L.guides || []).forEach((gd, k) => {
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)], A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
-    const on = app.sel.has('g:' + k), hot = ui.drag && ui.drag.gSnap === 'l' + k; ctx.strokeStyle = on || hot ? C.sel : 'rgba(26,150,140,0.85)'; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; /* eingerastet: kräftig */ ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-    if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
+    const on = app.sel.has('g:' + k), hot = ui.drag && ui.drag.gSnap === 'l' + k; ctx.strokeStyle = on || hot ? C.sel : 'rgba(47,111,223,0.7)'; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; /* Handbuch: lokale Hilfslinien blau; eingerastet: kräftig */ ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } else drawGuideLock(ctx, Pc[0], Pc[1], ctx.strokeStyle); /* gesperrt: Schloss statt Knauf, nicht wählbar (Handbuch) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
   if (ui.drag && ui.drag.alignLines && ui.drag.alignSel) { ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
@@ -546,12 +546,13 @@ function onDown(e) {
   if (zoomMode) { ui.drag = { kind: 'zoomrect', start: sp, cur: sp, out: zoomMode === 'out' || e.altKey }; return; }
   if (e.button === 1 || ui.space || app.tool === 'hand') { ui.drag = { kind: 'pan', start: sp, ox: t.view.ox, oy: t.view.oy }; ui.spaceUsed = true; return; }
   if (e.button !== 0) return;
-  if (app.tool === 'text') { placeCaret(e); return; }
+  if (app.tool === 'text') { placeCaret(e); ui.drag = { kind: 'textsel', x: e.clientX, y: e.clientY }; return; } /* Bedien-Abgleich E161: Ziehen markiert Text */
   { const g0 = app.font.glyph(activeGlyphName()); if (g0 && g0.extra && +g0.extra.locked && !/^(hand|zoom|measure|annotate)$/.test(app.tool)) { const it0 = itemAt(e); const a0 = activeItem(); if (!it0 || !a0 || it0.i === a0.i) { toast('This glyph is locked. Glyph › Lock Glyph unlocks it.', 'warn', 2200); return; } } }
   // Klick auf eine andere Glyphe der Zeile → aktivieren (wie Doppelklick in Glyphs; einfacher Klick reicht bei leerer Stelle)
   const it = itemAt(e); const act = activeItem();
   if (!act) { if (it) { t.active = it.i; app.sel.clear(); ui.pen = null; changed('active'); } return; } /* Handbuch: eine andere Glyphe der Zeile wird per Doppelklick aktiv (onDbl), ein Einfachklick bleibt bei der aktuellen */
   const p = local(e);
+  if (tempSel(e)) return selectDown(e, p, sp); /* Bedien-Abgleich E108: Strg hält vorübergehend das Auswahlwerkzeug (wie Glyphs ⌘) */
   if (app.tool === 'draw') return penDown(e, p);
   if (app.tool === 'select' || (app.tool === 'measure' && (e.ctrlKey || e.metaKey) && !e.altKey)) return selectDown(e, p, sp); /* wie Glyphs: Strg im Messwerkzeug = vorübergehend Auswahl */
   if (app.tool === 'pivot') { const si = selBox(activeLayer()); if (!si) { toast('Select the points, paths or components to rotate first.', 'warn', 2500); return; }
@@ -559,9 +560,13 @@ function onDown(e) {
     const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: si, piv: pivotOf(si), start: p, startS: sp, clickSet: true, label: 'Rotate' }; return; }
   if (EXTRA_TOOLS.has(app.tool)) { ui.toolActive = true; toolDown(e, p, V().s); draw(); return; }
 }
+const TEMP_SEL = /^(draw|pencil|shape|knife|erase|rotate|scale|pivot|hoi|annotate)$/;
+const tempSel = (e) => !!((e.ctrlKey || e.metaKey) && !e.altKey && TEMP_SEL.test(app.tool));
 function onMove(e) {
+  ui.ctrlSel = tempSel(e);
   if (!isVisible()) return; const r = cv.getBoundingClientRect(); const sp = [e.clientX - r.left, e.clientY - r.top];
   const d = ui.drag; if (d) ui.lastMoveEv = { clientX: e.clientX, clientY: e.clientY };
+  if (d && d.kind === 'textsel') { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3 || d.on) { d.on = true; placeCaret({ clientX: e.clientX, clientY: e.clientY, shiftKey: true }); } return; }
   if (ui.toolActive && EXTRA_TOOLS.has(app.tool)) { toolMove(e, local(e)); draw(); return; }
   if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover) + ui.lockHover; ui.hover = h; ui.mouseS = sp; cursorFor(h); ui.lockHover = h ? null : lockedNodeAt(p); if (ui.lockHover) cv.style.cursor = 'not-allowed'; if (JSON.stringify(h) + ui.lockHover !== prevHover) { draw(); return; } ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
   if (d.kind === 'zoomrect') { d.cur = sp; draw(); return; }
@@ -579,6 +584,7 @@ function onMove(e) {
 function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
   const d = ui.drag; ui.drag = null; ui.lastMoveEv = null; if (!d) return;
+  if (d.kind === 'textsel') return;
   if (d.kind === 'altseg') { altSegClick(d.h, d.shift); changed('sel'); return; }
   if (d.kind === 'move' && d.unsel && !d.moved) { d.unsel.forEach((k) => app.sel.delete(k)); changed('sel'); return; }
   if (d.kind === 'pivot') { draw(); return; }
@@ -622,12 +628,14 @@ export function zoomAt(sp, f) { const t = curTab(); const v = t.view; const ns =
 export function zoomBy(f) { zoomAt([W / 2, H / 2], f); }
 const ROT_CURSOR = 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"white\" stroke-width=\"4\"/><path d=\"M5 15a8 8 0 0 1 12-9\" fill=\"none\" stroke=\"#1f4fae\" stroke-width=\"1.8\"/><path d=\"M14 3l4 3-4 3z M2 12l3 4 3-4z\" fill=\"#1f4fae\" stroke=\"white\" stroke-width=\"0.8\"/></svg>') + '") 12 12, crosshair';
 function cursorFor(h) {
-  const c = EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : ui.space && ui.spaceZoom ? (ui.spaceZoom === 'out' ? 'zoom-out' : 'zoom-in') : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
+  const c = ui.ctrlSel && !ui.space ? (h && h.type !== 'path' ? 'pointer' : 'default') : EXTRA_TOOLS.has(app.tool) && !ui.space ? 'crosshair' : ui.space && ui.spaceZoom ? (ui.spaceZoom === 'out' ? 'zoom-out' : 'zoom-in') : app.tool === 'hand' || ui.space ? 'grab' : app.tool === 'zoom' ? 'zoom-in' : app.tool === 'text' ? 'text' : app.tool === 'draw' ? (h && h.type === 'seg' ? 'copy' : 'crosshair') : h && h.type !== 'path' ? 'pointer' : 'default';
   let cc = c; // Griffe des Auswahlrahmens: Pfeil-Cursor in Zugrichtung (wie Glyphs)
   if (app.tool === 'pivot' && !ui.space) cc = ui.pivotS && ui.mouseS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6 ? 'move' : ROT_CURSOR;
   if (app.tool === 'select' && !ui.space && ui.boxH && ui.mouseS) { if (ui.pivotS && Math.hypot(ui.pivotS.x - ui.mouseS[0], ui.pivotS.y - ui.mouseS[1]) <= 6) cc = 'move'; else if (rotZone(ui.mouseS)) cc = ROT_CURSOR; const bh = ui.boxH.find((b) => Math.hypot(b.x - ui.mouseS[0], b.y - ui.mouseS[1]) <= 4.5); if (bh) cc = bh.ix === 1 ? 'ns-resize' : bh.iy === 1 ? 'ew-resize' : (bh.ix === 0) === (bh.iy === 0) ? 'nwse-resize' : 'nesw-resize'; }
   cv.style.cursor = cc;
 }
+/* Schloss-Symbol an gesperrten Hilfslinien (Handbuch „Lock Guides“) */
+export function drawGuideLock(ctx, x, y, col) { ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(x - 4, y - 1.5, 8, 6); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y - 1.5, 2.6, Math.PI, 0); ctx.stroke(); ctx.restore(); }
 function snap(p) { const g = gridStep(); return [round(p[0], g), round(p[1], g)]; }
 
 // ---------- Auswählen und Bewegen ----------
@@ -641,7 +649,9 @@ function selectDown(e, p, sp) {
   if (ui.pivotS && Math.hypot(ui.pivotS.x - sp[0], ui.pivotS.y - sp[1]) <= 6) { ui.drag = { kind: 'pivot', box: ui.pivotS.box }; return; }
   if (ui.boxH) { const rz = rotZone(sp); if (rz) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'rotate', name, master: app.master, before, orig: clone(before), box: rz.box, piv: e.altKey ? [(rz.box.x0 + rz.box.x1) / 2, (rz.box.y0 + rz.box.y1) / 2] : pivotOf(rz.box), /* Alt: um die Auswahlmitte (Handbuch) */ start: local(e), label: 'Rotate' }; return; } } // Drehpunkt gehört zur Auswahl: neue Auswahl = Mitte, mit Rotate around Point verstellt bleibt er auch fürs Drehen an den Ecken
   if (ui.boxH) { const bh = ui.boxH.find( /* Alt am Griff: von der Mitte aus skalieren (Handbuch) */(b) => Math.hypot(b.x - sp[0], b.y - sp[1]) <= 4.5); if (bh) { const name = activeGlyphName(); const before = snapshotLayer(name, app.master); ui.drag = { kind: 'scale', name, master: app.master, before, orig: clone(before), box: bh.box, ix: bh.ix, iy: bh.iy, start: local(e), label: 'Scale' }; return; } }
-  const L = activeLayer(); const h = hit(p);
+  const L = activeLayer(); let h = hit(p);
+  /* Bedien-Abgleich E024 (Handbuch „Click a point or a segment to select it“): Einfachklick in die Fläche wählt nichts, sondern beginnt ein Auswahlrechteck; ein schon ganz gewählter Pfad lässt sich an der Fläche ziehen */
+  if (h && h.type === 'path' && !(L.paths[h.ci] && L.paths[h.ci].pts.length && L.paths[h.ci].pts.every((_, i) => app.sel.has('n:' + h.ci + ':' + i)))) h = null;
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey && !(app.sel.has('n:' + h.ci + ':' + h.i) && app.sel.has('n:' + h.ci + ':' + ((h.i + 1) % L.paths[h.ci].pts.length)))) { /* gewähltes Segment: Alt-Ziehen dupliziert (unten) */ ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
   /* wie Glyphs: gewählte Hilfslinie außerhalb des Knaufs ziehen = um den Knauf drehen (Umschalt: 15°-Schritte) */
@@ -660,7 +670,7 @@ function selectDown(e, p, sp) {
   /* wie Glyphs: Alt-Ziehen an einer bestehenden Auswahl (mehrere Punkte, ganzer Pfad, Komponente) dupliziert sie */
   const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && (Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i)) || selRuns(Pp, ci).length))); /* Handbuch: Alt-Ziehen an Teilpfaden dupliziert die gewählten Segmente */
   if (dupSel) mode = 'dup';
-  else if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
+  else if (curveSeg && al && !e.shiftKey) { mode = 'segKeep'; extra = { ci: h.ci, i: h.i, t: h.t }; } /* Handbuch E049: Ziehen am Segment verschiebt beide Punkte samt Griffen; Alt-Ziehen ändert die Grifflängen bei gleichen Winkeln */
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
   else if (al && h.type === 'node') mode = L.paths[h.ci].pts[h.i].smooth ? 'slide' : 'noHandles';
   else if (al && h.type === 'handle') mode = 'keepDir';
@@ -970,8 +980,10 @@ export function textKey(e) {
     if (best) { if (e.shiftKey) { if (t.selA == null) t.selA = t.cursor; } else t.selA = null; t.cursor = best.pos; syncActiveFromCaret(t); changed('active'); } return true; }
   if (e.key === 'ArrowLeft') { t.cursor = Math.max(0, t.cursor - 1); syncActiveFromCaret(t); changed('active'); return true; }
   if (e.key === 'ArrowRight') { t.cursor = Math.min(t.text.length, t.cursor + 1); syncActiveFromCaret(t); changed('active'); return true; }
-  if (e.key === 'Home') { t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }
-  if (e.key === 'End') { t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); return true; }
+  /* Bedien-Abgleich K111 (Handbuch „Change the Current Glyph“): Pos1/Ende wechseln die Glyphe (Umschalt: wie in der Übersicht sichtbar); Strg+Pos1/Ende springt an Textanfang/-ende */
+  if ((e.key === 'Home' || e.key === 'End') && !e.ctrlKey && !e.metaKey) { runCmd((e.key === 'Home' ? 'prevGlyph' : 'nextGlyph') + (e.shiftKey ? 'F' : '')); return true; }
+  if (e.key === 'Home') { if (e.shiftKey && t.selA == null) t.selA = t.cursor; else if (!e.shiftKey) t.selA = null; t.cursor = 0; syncActiveFromCaret(t); changed('active'); return true; }
+  if (e.key === 'End') { if (e.shiftKey && t.selA == null) t.selA = t.cursor; else if (!e.shiftKey) t.selA = null; t.cursor = t.text.length; syncActiveFromCaret(t); changed('active'); return true; }
   if ((e.key === 'Backspace' || e.key === 'Delete') && delRange(t)) { syncActiveFromCaret(t); changed('text'); return true; }
   if (e.key === 'Backspace') { if (t.cursor > 0) { t.text.splice(t.cursor - 1, 1); t.cursor--; syncActiveFromCaret(t); changed('text'); } return true; }
   if (e.key === 'Delete') { if (t.cursor < t.text.length) { t.text.splice(t.cursor, 1); syncActiveFromCaret(t); changed('text'); } return true; }

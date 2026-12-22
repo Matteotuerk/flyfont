@@ -26,6 +26,7 @@ import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
+import { initCharPicker } from './charpicker.js';
 import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
@@ -63,7 +64,7 @@ import { initGenerateInstances } from './geninstances.js';
 import { initShapesPalette } from './shapespal.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
-import { vfLoc, glyphAt, renderVfBar, allInstancesItems } from './vfpreview.js';
+import { vfLoc, glyphAt, renderVfBar, renderVfPop, allInstancesItems } from './vfpreview.js';
 import { previewOpts, renderPreviewOpts, previewMirror } from './previewopts.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1051,9 +1052,9 @@ function registerCommands() {
   // Edit
   cmd('undo', 'Edit', () => 'Undo' + (canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
   cmd('redo', 'Edit', () => 'Redo' + (canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => redo());
-  cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: E });
-  cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: E });
-  cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: E });
+  cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: () => E() || (isEdit() && app.tool === 'text') });
+  cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Text-Werkzeug: auch ohne aktive Glyphe Text kopieren */
+  cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Bedien-Abgleich K196: auch in einen geleerten Text einfügen */
   cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? deleteGlyphs() : deleteSel()));
   cmd('deleteAllM', '', 'Delete in All Masters', 'Alt+Delete,Alt+Backspace', () => allM(deleteSel), { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSel', '', 'Delete and Break Path', 'Shift+Delete,Shift+Backspace', breakSel, { enabled: () => isEdit() && app.sel.size > 0 });
@@ -1747,7 +1748,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }
