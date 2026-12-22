@@ -141,11 +141,11 @@ let pmTab = 'plugins', pmQuery = '', pmState = 'all'; const pmUpdates = new Map(
    Python-Skriptsammlungen (laufen mit dem GlyphsApp-Modul von Ductus). Plug-in-Bündel für macOS lassen sich hier nicht ausführen. */
 export const PM_DIRECTORY = 'https://raw.githubusercontent.com/schriftgestalt/glyphs-packages/glyphs3/packages.plist';
 async function installPackage(x, btn) {
-  const api = 'https://api.github.com/repos/' + x.owner + '/' + x.name; const tr = await fetch(api + '/git/trees/HEAD?recursive=1'); if (!tr.ok) throw new Error('GitHub answered ' + tr.status);
-  const files = ((await tr.json()).tree || []).filter((f) => f.type === 'blob' && /\.py$/i.test(f.path) && !/(^|\/)\./.test(f.path) && !/(^|\/)(tests?|setup)\b/i.test(f.path)); if (!files.length) throw new Error('no Python scripts in this package');
+  const api = 'https://api.github.com/repos/' + x.owner + '/' + x.name; const tr = await fetch(api + '/git/trees/HEAD?recursive=1'); if (!tr.ok) throw new Error('GitHub answered ' + tr.status); const tj = await tr.json();
+  const files = (tj.tree || []).filter((f) => f.type === 'blob' && /\.py$/i.test(f.path) && !/(^|\/)\./.test(f.path) && !/(^|\/)(tests?|setup)\b/i.test(f.path)); if (!files.length) throw new Error('no Python scripts in this package');
   let done = 0; const q = files.slice(); const one = async () => { while (q.length) { const f = q.shift(); const r = await fetch('https://raw.githubusercontent.com/' + x.owner + '/' + x.name + '/HEAD/' + f.path.split('/').map(encodeURIComponent).join('/')); if (r.ok) await store.write('Scripts', x.name + '/' + f.path, await r.text()); done++; if (btn) btn.textContent = 'Installing… ' + done + '/' + files.length; } };
   await Promise.all([one(), one(), one(), one(), one(), one()]);
-  app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [x.name]: { url: x.url, title: x.title, files: files.length } }); saveSettings(); return files.length;
+  app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [x.name]: { url: x.url, title: x.title, files: files.length, sha: tj.sha || '' } }); saveSettings(); return files.length;
 }
 async function removePackage(name) { const all = await store.list('Scripts'); for (const f of all) if (f.name.startsWith(name + '/')) await store.remove('Scripts', f.name); const P = Object.assign({}, app.settings.pmPackages); delete P[name]; app.settings.pmPackages = P; saveSettings(); }
 /* Settings › Addons › Alternate Plugin Repositories: Einträge (JSON-Liste oder Glyphs packages.plist) für „Not Installed“ */
@@ -239,6 +239,11 @@ export async function autoUpdateExtensions(force) {
   const [sc, pl] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
   for (const [key, u] of Object.entries(app.settings.pmSources || {})) { const [kind, name] = key.split('|'); const f = (kind === 'Plugins' ? pl : sc).find((x) => x.name === name); if (!f) continue;
     try { const res = await fetch(u, { cache: 'no-store' }); if (!res.ok) continue; const code = await res.text(); if (code && code !== f.code) { await store.write(kind, name, code); pmUpdates.delete(key); n++; } } catch (er) { /* offline */ } }
+  /* Handbuch: auch Skriptpakete aktualisieren sich von selbst (neuer Stand im Repository → neu installieren) */
+  for (const [nm, v] of Object.entries(app.settings.pmPackages || {})) { const m = v && /github\.com\/([^/]+)\/([^/#?]+)/.exec(v.url || ''); if (!m) continue;
+    try { const r = await fetch('https://api.github.com/repos/' + m[1] + '/' + nm + '/git/trees/HEAD', { cache: 'no-store' }); if (!r.ok) continue; const sha = (await r.json()).sha; if (!sha || sha === v.sha) continue;
+      if (!v.sha) { app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [nm]: { ...v, sha } }); saveSettings(); continue; } /* ältere Installation: Stand nur merken */
+      await removePackage(nm); await installPackage({ pkg: true, name: nm, owner: m[1], url: v.url, title: v.title }); n++; } catch (er) { /* offline */ } }
   if (n) { await reloadScripts(true); toast(n + ' extension' + (n === 1 ? '' : 's') + ' updated automatically.', 'ok', 4000); }
   return n;
 }
