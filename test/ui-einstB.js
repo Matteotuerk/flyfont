@@ -18,5 +18,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await ev(() => document.querySelector('img.pmShot').click()); await sleep(150);
   ok(await ev(() => !!document.querySelector('.pmShotBig img')), 'Klick vergrößert das Bild');
   await ev(() => document.querySelector('.pmShotBig').click()); await sleep(100); ok(await ev(() => !document.querySelector('.pmShotBig')), 'Klick schließt es wieder');
+  // FE3-220: kompilierte Schrift nur zum Ansehen
+  await ev(() => { const a = window.__ff.app; a.font.viewOnly = true; window.__ff.openEdit(['A']); }); await sleep(250);
+  const w0 = await ev(() => { const a = window.__ff.app; return JSON.stringify(a.font.layer('A', a.master)); });
+  await ev(() => { window.__ff.runCmd('selectAll'); window.__ff.runCmd('reversePaths'); window.__ff.addGlyphsFrom('zqx'); }); await sleep(300);
+  ok(await ev(() => !window.__ff.app.font.glyph('zqx')), 'Ansicht: Add Glyphs legt nichts an');
+  ok(await ev((w0) => { const a = window.__ff.app; return JSON.stringify(a.font.layer('A', a.master)) === w0; }, w0), 'Ansicht: Pfadbefehl ändert nichts');
+  ok(await ev(() => [...document.querySelectorAll('.toast')].some((t) => /view-only/.test(t.textContent))), 'Hinweis auf File › Save As');
+  await ev(() => { delete window.__ff.app.font.viewOnly; });
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.join('\n'));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0); })();
