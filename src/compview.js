@@ -43,7 +43,7 @@ export function compAnchors(c, master, list) { /* list: andere Ankerliste der Ko
   const C = app.font.layer(c.ref, master); if (!C) return [];
   const m = compMatrix(c); const flipV = m[0] * m[3] - m[1] * m[2] < 0 && m[3] < 0;
   /* Handbuch „Anchor Propagation“: ein Komposit ohne eigene Anker erbt die seiner Komponenten (auch über mehrere Stufen), außer „Propagate Anchors“ = aus */
-  const prop = C.components && C.components.length && !(app.font.project.customParams || []).some((x) => x && x.name === 'Propagate Anchors' && !x.disabled && (x.value === false || x.value === 0 || x.value === '0'));
+  const prop = !list && C.components && C.components.length && !(app.font.project.customParams || []).some((x) => x && x.name === 'Propagate Anchors' && !x.disabled && (x.value === false || x.value === 0 || x.value === '0'));
   return (list || (prop ? flatAnchors(app.font, c.ref, master) : C.anchors)).map((a) => { const q = ap(m, [a.x, a.y]); return { name: flipV ? SWAP(a.name) : a.name, x: q[0], y: q[1] }; });
 }
 // Lage einer Komponente, damit ihr Anker „want“ (bzw. _want) auf host liegt; berücksichtigt die eigene Transformation

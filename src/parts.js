@@ -214,12 +214,14 @@ function flipParts(ax) { const ks = selParts(); editLayer('Flip ' + (ks.length >
 // Kopieren/Einfügen wie Glyphs: gewähltes Bauteil kopieren, Punkte bzw. Segmente wählen, einfügen
 let partClip = null;
 function pasteParts() {
-  const L = activeLayer(); let n = 0; const corners = selNodes(), pairs = selPairs(true);
-  editLayer('Paste ' + (partClip.length > 1 ? 'Parts' : 'Part'), (LL) => { LL.parts = LL.parts || [];
+  let n = 0, first = true; const corners = selNodes(), pairs = selPairs(true);
+  /* wie Hinzufügen: in allen kompatiblen Master-Ebenen (Runde 3 BT3-074) */
+  const nl = everyLayer('Paste ' + (partClip.length > 1 ? 'Parts' : 'Part'), (LL) => { const cnt = first; first = false; LL.parts = LL.parts || [];
     for (const c of partClip) {
-      if (c.type === 'corner') for (const at of corners) { if (LL.parts.some((p) => p.type === 'corner' && JSON.stringify(p.at) === JSON.stringify(at))) continue; LL.parts.push({ type: 'corner', name: c.name, at: at.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); n++; }
-      else for (const [a, b] of pairs) { LL.parts.push({ type: c.type, name: c.name, at: a.slice(), to: b.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); n++; }
+      if (c.type === 'corner') for (const at of corners) { if (LL.parts.some((p) => p.type === 'corner' && JSON.stringify(p.at) === JSON.stringify(at))) continue; LL.parts.push({ type: 'corner', name: c.name, at: at.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); if (cnt) n++; }
+      else for (const [a, b] of pairs) { LL.parts.push({ type: c.type, name: c.name, at: a.slice(), to: b.slice(), ...(c.raw ? { raw: clone(c.raw) } : {}) }); if (cnt) n++; }
     } if (!LL.parts.length) delete LL.parts; });
+  if (n) { changed('layer'); if (nl > 1) toast('Pasted in ' + nl + ' layers (all compatible masters).', 'ok', 2500); }
   if (!n) toast(partClip.some((c) => c.type === 'corner') ? 'Select the points that should get the corner component, then paste.' : 'Select the segments (both points of each) that should get the part, then paste.', 'info', 3500);
   return true;
 }

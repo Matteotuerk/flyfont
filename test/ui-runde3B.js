@@ -120,6 +120,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.mouse.move(sc151b[0][0], sc151b[0][1]); await p.mouse.down(); await p.mouse.move(sc151b[1][0], sc151b[1][1], { steps: 6 }); await p.mouse.up(); await sleep(200);
   ok(await ev(() => { const f = window.__ff.app.font; return f.layer('X2', f.masters[1]).paths[0].pts[0].a[0] === 30; }), 'im zweiten Master getauscht (Ende der Verbindungslinie gezogen)');
   await ev(() => { window.__ff.app.settings.showMasters = false; window.__ff.changed('view'); });
+  // BT3-074: Ecke kopieren und einfügen gilt in allen kompatiblen Mastern
+  await ev(() => { const a = window.__ff.app, f = a.font; const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); for (const m of f.masters) { const L = f.layer('X2', m); L.components = []; L.parts = [{ type: 'corner', name: '_corner.a', at: [0, 0] }]; L.paths = [{ closed: true, pts: [pt(0, 0), pt(100, 0), pt(100, 100), pt(0, 100)] }]; }
+    a.master = f.masters[0]; window.__ff.openEdit(['X2']); window.__ff.setTool('select'); a.sel.clear(); a.sel.add('p:0'); window.__ff.changed('sel'); window.__ff.runCmd('copy'); a.sel.clear(); a.sel.add('n:0:2'); window.__ff.changed('sel'); window.__ff.runCmd('paste'); }); await sleep(200);
+  ok(await ev(() => { const f = window.__ff.app.font; return f.masters.every((m) => (f.layer('X2', m).parts || []).some((P) => P.type === 'corner' && P.at[1] === 2)); }), 'eingefügte Ecke in allen Mastern');
+  await ev(() => window.__ff.runCmd('undo')); await sleep(100);
+  ok(await ev(() => { const f = window.__ff.app.font; return f.masters.every((m) => (f.layer('X2', m).parts || []).length === 1); }), 'Rückgängig nimmt sie in allen Mastern zurück');
   // BT3-193: Generate Instances öffnet neue Dokumente
   const nd0 = await ev(() => window.__ffDocs.allDocs().length);
   p.evaluate(() => { window.__ff.runCmd('generateInstances'); }); await sleep(250);
