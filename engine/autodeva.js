@@ -2,16 +2,15 @@
 // Rakar (rakar-deva), Akhand-Ligaturen (k_ssa-deva, j_nya-deva) und Konjunkte (k_ka-deva, k_ra-deva …).
 // Liefert Regeln je Feature-Tag; das Zusammensetzen und die Sprachsysteme (dev2, deva) macht autoFeaCode.
 export const DEVA_ORDER = ['nukt', 'akhn', 'rphf', 'rkrf', 'pref', 'blwf', 'half', 'vatu', 'cjct', 'pres', 'abvs', 'blws', 'psts', 'haln'];
-const SUF = '-deva';
 const AKHAND = { k_ssa: ['ka', 'ssa'], j_nya: ['ja', 'nya'] };
 const BELOW = new Set(['uMatra', 'uuMatra', 'rVocalicMatra', 'rrVocalicMatra', 'lVocalicMatra', 'llVocalicMatra']);
 const ABOVE = new Set(['anusvara', 'candraBindu', 'eMatra', 'aiMatra', 'eCandraMatra', 'eShortMatra']);
 const POST = new Set(['aaMatra', 'iiMatra', 'oMatra', 'auMatra', 'oCandraMatra', 'oShortMatra', 'visarga']);
 
 // Grundname ohne Endung und ohne -deva: 'ka-deva.ss01' -> null (nur Grundglyphen), 'k_ssa-deva' -> 'k_ssa'
-const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
 
-export function devaRules(names) {
+export function devaRules(names, SUF = '-deva') {
+  const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
   const has = new Set(names); const D = (x) => x + SUF; const hasD = (x) => has.has(D(x));
   const out = {}; const add = (t, l) => { (out[t] = out[t] || []).push(l); };
   if (!hasD('halant')) return out;
@@ -51,4 +50,12 @@ export function devaRules(names) {
   // pres zuerst die längeren Folgen
   if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
   return out;
+}
+// Handbuch: dieselben Auslöser in den anderen südasiatischen Schriften (Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam)
+export const INDIC = [['-deva', 'dev2', 'deva'], ['-beng', 'bng2', 'beng'], ['-gurmukhi', 'gur2', 'guru'], ['-gujarati', 'gjr2', 'gujr'], ['-oriya', 'ory2', 'orya'], ['-tamil', 'tml2', 'taml'], ['-telugu', 'tel2', 'telu'], ['-kannada', 'knd2', 'knda'], ['-malayalam', 'mlm2', 'mlym']];
+export function indicRules(names) {
+  const out = {}; const langsys = [];
+  for (const [suf, t2, t1] of INDIC) { if (!names.some((n) => n.endsWith(suf))) continue; const r = devaRules(names, suf); if (!Object.keys(r).length) continue; langsys.push([t2, 'dflt'], [t1, 'dflt']); for (const t in r) (out[t] = out[t] || []).push(...r[t]); }
+  if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
+  return { rules: out, langsys };
 }

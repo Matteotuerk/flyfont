@@ -3,6 +3,7 @@
 // Die Textzeile speichert Glyphennamen; hier werden die Namen der Formen nach jeder Textänderung angepasst.
 import { app, curTab, changed, onChange, cmd, saveSettings } from './app.js';
 import { glyphInfo } from '../engine/fontbuilder.js';
+import { vertKernValue, vertKernEntry } from './model.js';
 import { compAnchors } from './compview.js';
 
 const FORMS = ['init', 'medi', 'fina', 'isol'];
@@ -137,11 +138,12 @@ export function vertMetrics(name, master) {
   return { adv: L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : dflt, vo: L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0 };
 }
 export function vertLayout(items, masterOf) {
-  const p = app.font.project; const upm = +p.unitsPerEm || 1000; const colW = upm * 1.25; let col = 0, T = p.ascender;
+  const p = app.font.project; const upm = +p.unitsPerEm || 1000; const colW = upm * 1.25; let col = 0, T = p.ascender, prevV = null;
   for (const it of items) {
-    if (it.nl) { it.x = col; it.y = T - p.ascender; it.top = T; it.col = col; col -= colW; T = p.ascender; continue; }
+    if (it.nl) { it.x = col; it.y = T - p.ascender; it.top = T; it.col = col; col -= colW; T = p.ascender; prevV = null; continue; }
     const m = vertMetrics(it.missing ? null : it.name, masterOf ? masterOf(it) : app.master);
-    it.kern = 0; it.col = col; it.top = T; it.x = col + (upm - it.w) / 2; it.y = T - p.ascender + m.vo; T -= m.adv;
+    const vk = prevV && !it.missing ? vertKernValue(app.font, prevV, it.name, masterOf ? masterOf(it) : app.master) : 0; T -= vk; /* senkrechtes Kerning: negativ = enger (wie waagrecht) */
+    it.kern = vk; it.col = col; it.top = T; it.x = col + (upm - it.w) / 2; it.y = T - p.ascender + m.vo; T -= m.adv; prevV = it.missing ? null : it.name;
   }
   items.end = { x: col, y: T - p.ascender, top: T, col }; items.vertical = true; return items;
 }

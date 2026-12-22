@@ -36,7 +36,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     const c2 = await p.evaluate(() => { const c = window.__ff.app.font.glyph('I').layers.Regular.components[0]; return [c.piece && c.piece.Width, c.sx || 1, c.x]; }); const b1 = await box();
     ok(c2[1] === 1 && c2[0] > 215 && Math.abs(b1[0] - b0[0]) < 1.5 && Math.abs((b1[1] - b0[1]) - (c2[0] - 200)) < 1.5, 'Rahmen rechts ziehen: Width ' + c2[0] + ' statt Skalierung, linke Kante bleibt (' + b0 + ' → ' + b1 + ')'); }
   else ok(false, 'Rahmen-Griffe der Smart-Komponente fehlen');
-  await p.evaluate(() => { window.__ff.runCmd('undo'); const a = window.__ff.app; const c = a.font.glyph('I').layers.Regular.components[0]; c.piece = { Width: 250 }; c.x = 50; a.font.touch(); window.__ff.changed('layer'); }); await sleep(150);
+  await p.evaluate(() => { window.__ff.runCmd('undo'); const a = window.__ff.app; const c = a.font.glyph('I').layers.Regular.components[0]; c.piece = { Width: 250 }; c.x = 50; c.alignment = -1; /* Handbuch: Position wirkt nur ohne automatische Ausrichtung */ a.font.touch(); window.__ff.changed('layer'); }); await sleep(150);
   // Smart Handle: Griff an Anker „Width“ ziehen
   const hs = await p.evaluate(() => window.__ffSH.smartHandles(window.__ff.app.font.glyph('I').layers.Regular, 'Regular'));
   ok(hs.length === 1 && hs[0].axis === 'Width' && Math.round(hs[0].at[0]) === 300, 'Griff an der rechten Kante ' + JSON.stringify(hs.map((h) => h.at)));

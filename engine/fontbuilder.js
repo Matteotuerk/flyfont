@@ -1,6 +1,6 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
-import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { devaRules, DEVA_ORDER, indicRules } from './autodeva.js';
 import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { parseROS, toCIDKeyed, post3 } from './cidcff.js';
@@ -645,12 +645,12 @@ function makeVarStore(regions /* [{start, peak, end}] */) {
   };
 }
 const varDevice = (inner) => { const w = new W(); w.u16(0); w.u16(inner); w.u16(0x8000); return w.bytes(); };
-function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */, rtl) { /* rtl: Wert als <v 0 v 0> (XPlacement + XAdvance, wie ufo2ft) */
+function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */, rtl) { const vert = rtl === 'vert'; if (vert) { rtl = false; devOf = null; } /* vert: senkrechtes Kerning (vkrn), Wert als YAdvance */ /* rtl: Wert als <v 0 v 0> (XPlacement + XAdvance, wie ufo2ft) */
   const byLeft = new Map();
   for (const [l, r, v] of pairs) { if (!byLeft.has(l)) byLeft.set(l, []); byLeft.get(l).push([r, v]); }
   const lefts = [...byLeft.keys()].sort((a, b) => a - b);
   for (const l of lefts) byLeft.get(l).sort((a, b) => a[0] - b[0]);
-  const recSz = rtl ? (devOf ? 10 : 6) : (devOf ? 6 : 4);
+  const recSz = vert ? 4 : rtl ? (devOf ? 10 : 6) : (devOf ? 6 : 4);
   const chunks = []; let cur = [], size = 0;
   for (const l of lefts) { const sz = 6 + byLeft.get(l).length * (recSz + (devOf ? 6 : 0)); if (size + sz > 40000 && cur.length) { chunks.push(cur); cur = []; size = 0; } cur.push(l); size += sz; }
   if (cur.length) chunks.push(cur);
@@ -665,7 +665,7 @@ function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */, rtl) { /* rt
     const pairSets = ls.map((l, k) => { const b = new W(); const list = byLeft.get(l); b.u16(list.length); for (const [r, v] of list) { b.u16(r); if (rtl) b.i16(v); b.i16(v); if (devOf) { const o = devOff(l, r, v); if (rtl) b.u16(o ? o - psOffs[k] : 0); b.u16(o ? o - psOffs[k] : 0); } } return b.bytes(); });
     if (off > 65535) throw new Error('Kerning table too large');
     const w = new W();
-    w.u16(1); w.u16(covOff); w.u16(rtl ? (devOf ? 0x0055 : 0x0005) : (devOf ? 0x0044 : 0x0004)); w.u16(0); w.u16(ls.length);
+    w.u16(1); w.u16(covOff); w.u16(vert ? 0x0008 : rtl ? (devOf ? 0x0055 : 0x0005) : (devOf ? 0x0044 : 0x0004)); w.u16(0); w.u16(ls.length);
     psOffs.forEach((o) => w.u16(o)); pairSets.forEach((p) => w.raw(p)); w.raw(cov); devs.forEach((d) => w.raw(d));
     return w.bytes();
   });
@@ -911,7 +911,12 @@ export function autoFeatures(names) {
         }
       } else if (KANA(base) && (f === 'pwid' || f === 'vrt2')) { addS(f === 'pwid' ? 'pkna' : 'vkna', base, n); if (f === 'vrt2') addS('vrt2', base, n); }
       else if (f === 'ornm') { if (/^[A-Za-z]$/.test(base) && has.has('bullet')) { addS('ornm', base, n); (alts.__ornm = alts.__ornm || []).push(n); } }
-      else addS(f, base, n);
+      else { addS(f, base, n);
+        /* Handbuch-Tabelle: pnum aus .osf/.lf, lnum aus .lf/.tf, case aus .lf bei Ziffern (eigene .pnum/.lnum/.case haben Vorrang) */
+        const hs = (x) => has.has(base + '.' + x);
+        if (suf === 'lf') { if (!hs('pf') && !hs('pnum')) addS('pnum', base, n); if (!hs('case') && (glyphInfo(base).category === 'Number')) addS('case', base, n); }
+        else if (suf === 'osf') { if (!hs('pf') && !hs('pnum') && !hs('lf')) addS('pnum', base, n); }
+        else if (suf === 'tf') { if (!hs('lnum') && !hs('lf')) addS('lnum', base, n); } }
     } else if ((m = suf.match(/^(alt|salt)\d+$/))) (alts[base] = alts[base] || []).push(n);
   }
   for (const b in alts) alts[b].sort();
@@ -970,8 +975,8 @@ export function autoFeaCode(names, userCode, skipTags) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
-  if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
+  const ir = indicRules(names); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
@@ -1598,6 +1603,11 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   if (kpMark.length) lookups.push({ feature: 'kern', type: 2, subtables: kernSubtables(kpMark, kernDev), ext: kExt }); }
   /* Rechts-nach-links-Kerning: eigenes Lookup mit <v 0 v 0> (wie ufo2ft), Marken wie oben übersprungen */
   if (kernPairsR.length) lookups.push({ feature: 'kern', type: 2, flag: 8, subtables: kernSubtables(kernPairsR, kernDevR, true), ext: kExt });
+  /* senkrechtes Kerning (Glyphs kerningVertical) → vkrn: obere Glyphe über ihre untere Gruppe, untere über ihre obere Gruppe */
+  if ((project.vertKerning || []).length) { const vl = project.vertKerning.map((k) => ({ left: k.left, right: k.right, value: kernValueAt(k, masters, instLocs || instLoc) }));
+    const vk = expandKerning({ ...project, kerning: vl }, names, (n) => { const st = (map[n] && map[n].settings) || {}; return { rightGroup: st.bottomGroup, leftGroup: st.topGroup }; });
+    const vp = []; for (const [k, { value }] of vk) { const [t, b] = k.split('|'); if (gid(t) >= 0 && gid(b) >= 0 && value) vp.push([gid(t), gid(b), value]); }
+    if (vp.length) lookups.push({ feature: 'vkrn', type: 2, subtables: kernSubtables(vp, null, 'vert'), ext: kExt }); }
   const anchorNames = new Set();
   for (const g of exported) for (const a of g.anchors) if (a.name.startsWith('_')) anchorNames.add(a.name.slice(1));
   const markGids = new Set();

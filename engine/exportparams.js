@@ -166,15 +166,22 @@ export function applyExportParams(bytes, project, opts = {}) {
   return touched ? writeTables(flavor, tables) : bytes;
 }
 // Text-Tokens wie Glyphs: {{{familyName}}}, {{{styleName}}}, {{{fullName}}}, {{{versionMajor}}} …, Zahlwerte ({{{stem}}}) und {{{zero:width}}}
+/* Programmversion und Build-Nummer (beim Bauen eingesetzt; Tests und Node: Platzhalter) */
+const APP_VER = typeof __DUCTUS_VERSION__ !== 'undefined' ? __DUCTUS_VERSION__ : '0', APP_BUILD = typeof __DUCTUS_BUILD__ !== 'undefined' ? __DUCTUS_BUILD__ : '0';
 export function expandTextTokens(text, project, opts = {}) {
   const inst = opts.instance || {}; const fam = inst.familyName || project.familyName || ''; const style = inst.name || project.styleName || 'Regular';
   const [maj, min] = String(project.version || '1.000').split('.');
   const nums = {}; { const ms = project.masters || []; const loc = inst.loc != null ? +inst.loc : null; const m = loc == null ? ms[0] : ms.slice().sort((a, b) => Math.abs(+a.loc - loc) - Math.abs(+b.loc - loc))[0]; Object.assign(nums, project.masterNumberValues || {}, (m && m.numberValues) || {}); }
-  const V = { familyName: fam, styleName: style, fullName: (fam + ' ' + style).trim(), name: style, postscriptFontName: inst.postscriptFontName || (fam + '-' + style).replace(/\s+/g, ''), versionMajor: String(+maj || 0), versionMinor: String(+(min || 0)), versionString: 'Version ' + (+maj || 0) + '.' + String(+(min || 0)).padStart(3, '0'), buildNumber: '1',
+  const V = { familyName: fam, styleName: style, fullName: (fam + ' ' + style).trim(), name: style, postscriptFontName: inst.postscriptFontName || (fam + '-' + style).replace(/\s+/g, ''), versionMajor: String(+maj || 0), versionMinor: String(+(min || 0)), versionString: APP_VER /* Handbuch: Programmversion */, fontVersionString: 'Version ' + (+maj || 0) + '.' + String(+(min || 0)).padStart(3, '0'), buildNumber: APP_BUILD,
     designer: project.designer || '', designerURL: project.designerURL || '', manufacturer: project.manufacturer || '', manufacturerURL: project.manufacturerURL || '', copyright: project.copyright || '', license: project.license || '', licenseURL: project.licenseURL || '', unitsPerEm: String(project.unitsPerEm || 1000), date: project.date || '', year: String(new Date(project.date || Date.now()).getFullYear() || new Date().getFullYear()), weightClass: String(inst.weightClass || 400), widthClass: String(inst.widthClass || 5) };
   return String(text).replace(/\{\{\{\s*([^}]+?)\s*\}\}\}/g, (all, k) => {
     const gm = /^([^:]+):(width|LSB|RSB)$/.exec(k); if (gm) { const m = opts.metrics && opts.metrics[gm[1]]; if (!m) return all; return String(Math.round(gm[2] === 'width' ? m.advance : gm[2] === 'LSB' ? m.lsb : m.rsb)); }
-    if (k in V) return V[k]; if (k in nums) return String(nums[k]); if (project[k] != null && typeof project[k] !== 'object') return String(project[k]); return all; });
+    if (k in V) return V[k]; if (k in nums) return String(nums[k]);
+    /* Handbuch: Key-Path auf Instanz bzw. Schrift (z. B. {{{weightClass}}}, {{{axes.0.name}}}, {{{font.familyName}}}) */
+    const walk = (o, path) => { let x = o; for (const part of path) { if (x == null) return undefined; x = Array.isArray(x) && /^\d+$/.test(part) ? x[+part] : x[part]; } return x; };
+    const parts = k.split('.'); const roots = parts[0] === 'font' ? [[project, parts.slice(1)]] : parts[0] === 'instance' ? [[inst, parts.slice(1)]] : [[inst, parts], [project, parts]];
+    for (const [o, pth] of roots) { const v = walk(o, pth); if (v != null && typeof v !== 'object') return String(v); }
+    return all; });
 }
 // Liste lokalisierter Werte → [{lid, value}]; Sprache als OT-Tag (DEU), „dflt“ = Englisch
 function locList(v) {

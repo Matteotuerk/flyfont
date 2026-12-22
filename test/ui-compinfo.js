@@ -14,7 +14,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.screenshot({ path: '/tmp/ffshots/compinfo.png' });
   const setF = async (id, v) => { await p.evaluate((id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, id, v); await sleep(120); };
   const c = () => p.evaluate(() => window.__ff.app.font.layer('Adieresis', window.__ff.app.master).components[1]);
-  const y0 = (await c()).y; await setF('ib_cy', String(y0 + 20)); ok((await c()).y === y0 + 20, 'Y-Versatz der Komponente ändern');
+  const y0 = (await c()).y; await setF('ib_cy', String(y0 + 20)); ok((await c()).y === y0, 'Handbuch: Position einer automatisch ausgerichteten Komponente wirkt nicht');
+  await p.evaluate(() => { window.__ff.app.font.layer('Adieresis', window.__ff.app.master).components[1].alignment = -1; }); await setF('ib_cy', String(y0 + 20)); ok((await c()).y === y0 + 20, 'Y-Versatz der Komponente ändern (Ausrichtung aus)');
   await setF('ib_csx', '50%'); ok((await c()).sx === 0.5 && (await c()).sy === 1, 'Breite 50 % skaliert die Komponente');
   await setF('ib_cang', '15'); ok((await c()).angle === 15, 'Drehung 15°');
   const txt = await p.evaluate(() => window.__ff.glyphsText()); ok(/angle = 15;/.test(txt) && /scale = \(0\.5,1\);/.test(txt), '.glyphs speichert angle und scale');

@@ -1112,9 +1112,129 @@ def _collect():
     return json.dumps(out)
 
 
+# ---------- Zeichnen für Reporter-, Werkzeug- und Paletten-Erweiterungen ----------
+# Zeichenbefehle werden gesammelt und von Ductus in der Edit-Ansicht ausgegeben (Koordinaten in Font-Einheiten).
+_DRAW = []
+_PEN = {'fill': 'rgba(0,0,0,1)', 'stroke': 'rgba(0,0,0,1)'}
+
+
+class NSColor:
+    def __init__(self, r=0, g=0, b=0, a=1):
+        self.r, self.g, self.b, self.a = float(r), float(g), float(b), float(a)
+
+    def _css(self):
+        return 'rgba(%d,%d,%d,%g)' % (round(self.r * 255), round(self.g * 255), round(self.b * 255), self.a)
+
+    @classmethod
+    def colorWithRed_green_blue_alpha_(cls, r, g, b, a):
+        return cls(r, g, b, a)
+    colorWithCalibratedRed_green_blue_alpha_ = colorWithRed_green_blue_alpha_
+    colorWithDeviceRed_green_blue_alpha_ = colorWithRed_green_blue_alpha_
+
+    @classmethod
+    def colorWithWhite_alpha_(cls, w, a):
+        return cls(w, w, w, a)
+    colorWithCalibratedWhite_alpha_ = colorWithWhite_alpha_
+
+    def colorWithAlphaComponent_(self, a):
+        return NSColor(self.r, self.g, self.b, a)
+
+    def set(self):
+        _PEN['fill'] = _PEN['stroke'] = self._css()
+
+    def setFill(self):
+        _PEN['fill'] = self._css()
+
+    def setStroke(self):
+        _PEN['stroke'] = self._css()
+
+
+for _n, _c in (('blackColor', (0, 0, 0)), ('whiteColor', (1, 1, 1)), ('grayColor', (.5, .5, .5)), ('lightGrayColor', (.67, .67, .67)), ('redColor', (1, 0, 0)),
+               ('greenColor', (0, .7, 0)), ('blueColor', (0, 0, 1)), ('orangeColor', (1, .5, 0)), ('purpleColor', (.5, 0, .5)), ('yellowColor', (1, .85, 0)), ('cyanColor', (0, .8, .9)), ('brownColor', (.6, .4, .2))):
+    setattr(NSColor, _n, classmethod(lambda cls, _c=_c: cls(*_c)))
+
+
+class NSBezierPath:
+    def __init__(self):
+        self.ops = []
+        self.lineWidth = 1.0
+
+    @classmethod
+    def bezierPath(cls):
+        return cls()
+
+    @classmethod
+    def bezierPathWithRect_(cls, r):
+        p = cls(); x, y, w, h = r.origin.x, r.origin.y, r.size.width, r.size.height
+        p.ops += [['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']]
+        return p
+
+    @classmethod
+    def bezierPathWithOvalInRect_(cls, r):
+        p = cls(); p.ops.append(['O', r.origin.x, r.origin.y, r.size.width, r.size.height])
+        return p
+
+    def moveToPoint_(self, pt):
+        self.ops.append(['M'] + list(_xy(pt)))
+
+    def lineToPoint_(self, pt):
+        self.ops.append(['L'] + list(_xy(pt)))
+
+    def curveToPoint_controlPoint1_controlPoint2_(self, pt, c1, c2):
+        self.ops.append(['C'] + list(_xy(c1)) + list(_xy(c2)) + list(_xy(pt)))
+
+    def closePath(self):
+        self.ops.append(['Z'])
+
+    def appendBezierPath_(self, other):
+        self.ops += other.ops
+
+    def setLineWidth_(self, w):
+        self.lineWidth = float(w)
+
+    def fill(self):
+        _DRAW.append({'t': 'fill', 'ops': self.ops, 'c': _PEN['fill']})
+
+    def stroke(self):
+        _DRAW.append({'t': 'stroke', 'ops': self.ops, 'c': _PEN['stroke'], 'w': self.lineWidth})
+
+
+def _layerBezier(layer):
+    p = NSBezierPath()
+    for path in layer.paths:
+        nodes = list(path.nodes)
+        if not nodes:
+            continue
+        on = [i for i, n in enumerate(nodes) if n.type != GSOFFCURVE]
+        if not on:
+            continue
+        s = on[0]; p.ops.append(['M', nodes[s].x, nodes[s].y]); pend = []
+        order = nodes[s + 1:] + nodes[:s + 1] if path.closed else nodes[s + 1:]
+        for n in order:
+            if n.type == GSOFFCURVE:
+                pend.append(n); continue
+            if len(pend) == 2:
+                p.ops.append(['C', pend[0].x, pend[0].y, pend[1].x, pend[1].y, n.x, n.y])
+            else:
+                p.ops.append(['L', n.x, n.y])
+            pend = []
+        if path.closed:
+            p.ops.append(['Z'])
+    return p
+
+
+if not hasattr(GSLayer, 'bezierPath'):
+    GSLayer.bezierPath = property(lambda self: _layerBezier(self))
+    GSLayer.completeBezierPath = property(lambda self: _layerBezier(self))
+
+
+def _drawText(text, x, y, size=10, color=None, align='bottomleft'):
+    _DRAW.append({'t': 'text', 's': str(text), 'x': float(x), 'y': float(y), 'size': float(size), 'c': (color._css() if isinstance(color, NSColor) else _PEN['fill']), 'align': align})
+
+
 __all__ = ['Glyphs', 'GSFont', 'GSGlyph', 'GSLayer', 'GSPath', 'GSNode', 'GSAnchor', 'GSComponent', 'GSFontMaster', 'GSInstance', 'GSAxis',
            'GSLINE', 'GSCURVE', 'GSOFFCURVE', 'GSQCURVE', 'GSSHARP', 'GSSMOOTH', 'LTR', 'RTL', 'NSPoint', 'NSMakePoint', 'NSRect', 'NSMakeRect',
-           'NSMinX', 'NSMaxX', 'NSMinY', 'NSMaxY', 'NSMidX', 'NSMidY', 'Message', 'GSEditViewController']
+           'NSMinX', 'NSMaxX', 'NSMinY', 'NSMaxY', 'NSMidX', 'NSMidY', 'Message', 'GSEditViewController', 'NSColor', 'NSBezierPath']
 `;
 export const PY_PLUGINS = String.raw`# Ductus: Grundklassen für Erweiterungen (Filter, allgemeine Plug-ins) im Stil der bekannten Plug-in-Vorlagen.
 # Eine Erweiterung ist eine .py-Datei mit einer Unterklasse; Ductus findet sie über _REGISTRY und hängt sie
@@ -1158,6 +1278,72 @@ class FilterWithDialog(FilterWithoutDialog):
 
 class GeneralPlugin(_Base):
     def run(self):
+        raise NotImplementedError
+
+
+
+# ---------- Weitere Erweiterungsarten (Handbuch: Reporter, Werkzeug, Palette, Dateiformat) ----------
+# Zeichnen: NSBezierPath/NSColor aus GlyphsApp; Koordinaten in Font-Einheiten. getScale() = Zoom der Edit-Ansicht.
+import GlyphsApp as _GA
+
+_SCALE = [1.0]
+
+
+class _Drawing(_Base):
+    def getScale(self):
+        return _SCALE[0]
+
+    def drawTextAtPoint(self, text, textPosition, fontSize=10.0, fontColor=None, align='bottomleft'):
+        x, y = _GA._xy(textPosition)
+        _GA._drawText(text, x, y, fontSize, fontColor, align)
+
+    def foreground(self, layer):
+        pass
+
+    def background(self, layer):
+        pass
+
+
+class ReporterPlugin(_Drawing):
+    # View-Menü: „Show <menuName>“; foreground/background zeichnen über bzw. unter der aktiven Glyphe,
+    # inactiveLayerForeground/inactiveLayerBackground für die übrigen Glyphen der Zeile
+    def inactiveLayerForeground(self, layer):
+        pass
+
+    def inactiveLayerBackground(self, layer):
+        pass
+
+
+class SelectTool(_Drawing):
+    # Werkzeug am Ende der Werkzeugleiste. Maus-Ereignisse kommen mit der aktiven Ebene und der Position in Font-Einheiten.
+    toolName = None
+
+    def mouseDown(self, layer, x, y):
+        pass
+
+    def mouseDragged(self, layer, x, y):
+        pass
+
+    def mouseUp(self, layer, x, y):
+        pass
+
+
+class PalettePlugin(_Base):
+    # Abschnitt in der Palette: update(layer) liefert den Text; buttons = [('key', 'Label')] ruft buttonClicked(key, layer)
+    buttons = []
+
+    def update(self, layer):
+        return ''
+
+    def buttonClicked(self, key, layer):
+        pass
+
+
+class FileFormatPlugin(_Base):
+    # File › Export <menuName>… ruft export(font) (Rückgabe str oder bytes); mit read(data, font) auch File › Import
+    fileExtension = 'txt'
+
+    def export(self, font):
         raise NotImplementedError
 
 
