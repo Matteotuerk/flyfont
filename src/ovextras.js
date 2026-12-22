@@ -168,6 +168,8 @@ export function initOverviewExtras() {
   for (const c of CATS) if (!c.group && !c.userGroup && c.id !== 'all') { customItems.set(c.id, () => catItems(c.id)); for (const sb of c.sub || []) customItems.set(sb.id, () => catItems(sb.id)); }
   // Strg+C / Strg+V in der Übersicht: ganze Glyphen
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
+  { const ox = cmdById.get('cut'); if (ox) replaceCmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => { if (!isFont()) return ox.run(); copyGlyphs(); const ns = [...app.fontSel]; const used = app.font.glyphs.some((g) => !ns.includes(g.name) && Object.values(g.layers).some((L) => (L.components || []).some((c) => ns.includes(c.ref))));
+      if (used) { const d = cmdById.get('deleteGlyphs'); if (d) d.run(); return; } editFont('Cut', (f) => { for (const n of ns) f.removeGlyph(n); }); app.fontSel = new Set(); refreshFont(); }, { enabled: () => (isFont() ? app.fontSel.size > 0 : !ox.enabled || ox.enabled()) }); } /* Übersicht: Glyphen ausschneiden */
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
   if (op) replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', () => (isFont() ? pasteGlyphs('new') : op.run()), { enabled: () => (isFont() ? true : !op.enabled || op.enabled()) });
   replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+V', /* Glyphs ⌘⌥V; in der Edit-Ansicht bleibt Strg+Alt+V = Flip Vertically */ pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });

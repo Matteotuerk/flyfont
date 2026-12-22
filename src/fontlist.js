@@ -116,7 +116,7 @@ function paint(force) {
       if (c.edit && sel) return '<span class="' + (c.num ? 'num' : '') + '"><input data-fe="' + c.k + '" value="' + esc(v) + '" spellcheck="false"></span>';
       return '<span class="' + (c.num ? 'num' : '') + (c.k === 'char' ? ' flCh' : '') + '">' + esc(v) + '</span>'; }).join('') + '</div>'; }
   el.querySelector('.flRows').innerHTML = html;
-  const cnt = $('#fontCount'); if (cnt && app.fontSel.size > 1) cnt.textContent = rows.length + ' glyphs · ' + app.fontSel.size + ' selected';
+  const cnt = $('#fontCount'); if (cnt && app.fontSel.size) cnt.textContent = (rows.length === app.font.glyphs.length ? rows.length + ' glyphs' : rows.length + ' of ' + app.font.glyphs.length + ' glyphs') + ' · ' + app.fontSel.size + ' selected';
 }
 function onDown(e) {
   const r = e.target.closest('[data-row]'); if (!r || e.target.closest('input')) return; const n = r.dataset.row; const idx = rows.findIndex((g) => g.name === n);
@@ -346,6 +346,10 @@ export function initFontList() {
   window.__ffInstallFilters = () => { installFilters(); refreshFont(); }; window.__ffVisible = visibleNames;
   installFilters(); initFilterUI(); ensureDom();
   afterRefresh.push(() => { if (isList()) { if ($('#fontList').hidden) show(); else build(); } });
+  /* Auswahl von außen (Tippen eines Buchstabens, Deselect All, Invert …): Zeilen-Markierung folgt, gewählte Zeile wird sichtbar */
+  let selKey = ''; const follow = (scroll) => { if (!isList() || $('#fontList').hidden) return; const k = [...app.fontSel].join('\u0001'); if (k === selKey && !scroll) return; selKey = k; paint(true);
+    if (scroll && app.fontSel.size === 1) { const i = rows.findIndex((g) => app.fontSel.has(g.name)); const body = $('#fontList .flBody'); if (i >= 0 && body && (i * RH < body.scrollTop || (i + 1) * RH > body.scrollTop + body.clientHeight)) { body.scrollTop = Math.max(0, i * RH - body.clientHeight / 2); paint(true); } } };
+  window.addEventListener('ff-fontsel', () => follow(true)); setInterval(() => follow(false), 200);
   window.addEventListener('ff-fontloaded', () => { if (isList()) setTimeout(show, 0); });
   show();
   /* Listenansicht: Pfeil hoch/runter = nächste/vorige Zeile (Umschalt erweitert), Enter öffnet */

@@ -38,6 +38,28 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
     a.fontSel = new Set(['uni00E4', 'A']); window.__ff.runCmd('updateGlyphInfo'); return { n: !!F.glyph('adieresis') && !F.glyph('uni00E4'), u: F.glyph('adieresis') && F.glyph('adieresis').unicode, c: (F.glyph('A').extra || {}).category, sel: [...a.fontSel].join() }; });
   ok(r.n && r.u === 0xE4, 'Update Glyph Info benennt uni00E4 → adieresis ' + JSON.stringify(r));
   ok(!r.c && /adieresis/.test(r.sel), 'eigene Kategorie zurückgesetzt, Auswahl folgt dem neuen Namen');
+  // U5: Add Glyphs mit vorhandenem Namen fragt Replace / Keep Existing / Cancel; L128: Zähler zeigt auch „1 selected“
+  await p.evaluate(() => { const a = window.__ff.app; a.font.layer('A', a.master).paths = [{ closed: true, pts: [[0, 0], [10, 0], [10, 10]].map((q) => ({ a: q, l: q, r: q })) }]; });
+  p.evaluate(() => { window.__ff.runCmd('addGlyphs'); }).catch(() => {}); await sleep(300);
+  await p.evaluate(() => { document.getElementById('dlgAdd').value = 'A zzq'; document.querySelector('#dlgBtns .primary').click(); }); await sleep(300);
+  ok(await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].map((b) => b.textContent).join() === 'Cancel,Replace,Keep Existing'), 'Add Glyphs: Nachfrage bei vorhandener Glyphe');
+  await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].find((b) => b.textContent === 'Keep Existing').click()); await sleep(300);
+  ok(await p.evaluate(() => { const a = window.__ff.app; return !!a.font.glyph('zzq') && a.font.layer('A', a.master).paths.length === 1; }), 'Keep Existing: neue angelegt, A unverändert');
+  await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(['zzq']); window.__ff.changed('sel'); window.__ff.runCmd('deselect'); a.fontSel = new Set(['zzq']); window.__ff.runCmd('invertSel'); window.__ff.runCmd('invertSel'); }); await sleep(200);
+  ok(await p.evaluate(() => / · 1 selected$/.test(document.getElementById('fontCount').textContent)), 'Zähler zeigt „1 selected“ und folgt Invert Selection: ' + await p.evaluate(() => document.getElementById('fontCount').textContent));
+  // R11: Umschalt+Pfeil erweitert und verkleinert wieder; Z11: kleinste Größe ohne Namen
+  await p.keyboard.press('Escape'); await sleep(100);
+  { const R = await p.evaluate(() => { const r = document.getElementById('fontCanvas').getBoundingClientRect(); return [r.left + 40, r.top + 60]; }); await p.mouse.click(R[0], R[1]); await sleep(450); }
+  for (let i = 0; i < 3; i++) { await p.keyboard.down('Shift'); await p.keyboard.press('ArrowRight'); await p.keyboard.up('Shift'); await sleep(60); }
+  const s3 = await p.evaluate(() => window.__ff.app.fontSel.size);
+  await p.keyboard.down('Shift'); await p.keyboard.press('ArrowLeft'); await p.keyboard.up('Shift'); await sleep(80);
+  const s2 = await p.evaluate(() => window.__ff.app.fontSel.size);
+  ok(s3 === 4 && s2 === 3, 'Umschalt+→ ×3 = 4 gewählt, Umschalt+← = 3 (' + s3 + ', ' + s2 + ')');
+  // K016: Ausschneiden in der Übersicht
+  await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(['zzq']); window.__ff.runCmd('cut'); }); await sleep(200);
+  ok(await p.evaluate(() => !window.__ff.app.font.glyph('zzq')), 'Strg+X schneidet die Glyphe aus');
+  await p.evaluate(() => window.__ff.runCmd('paste')); await sleep(400);
+  ok(await p.evaluate(() => !!window.__ff.app.font.glyph('zzq')), 'Strg+V fügt sie wieder ein');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

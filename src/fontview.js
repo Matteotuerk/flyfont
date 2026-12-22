@@ -90,6 +90,12 @@ export function initFontView() {
 }
 // Erweiterungen: eigene Seitenleisten-Filter (id -> Prüffunktion), Aufrufe nach jedem Neuaufbau (Listenansicht)
 export const customMatchers = new Map(); export const afterRefresh = []; export const tileHooks = []; export const tileUnderHooks = []; /* tileUnderHooks: (ctx, g, T, s, r) – unter der Glyphe (z. B. Bilder) */ // tileHooks: (ctx, g, rect, cell, sel) – Markierungen in den Kacheln
+let lastCs = false;
+/* Handbuch: Zähler unten mittig – sichtbar/gesamt und gewählt (auch „1 selected“), folgt jeder Auswahländerung */
+function updateCount() { const el = document.getElementById('fontCount'); if (!el || !app.font) return; const t = curTab(); if (app.settings.fontListView === true && t && t.type === 'font' && document.querySelector('#fontList:not([hidden])')) return;
+  const sel = app.fontSel.size ? ' · ' + app.fontSel.size + ' selected' : '';
+  if (lastCs) { const have = list.filter((g) => !g.missing).length; el.textContent = list.length + ' glyphs · ' + have + ' in font' + sel; return; }
+  el.textContent = (list.length === app.font.glyphs.length ? list.length + ' glyphs' : list.length + ' of ' + app.font.glyphs.length + ' glyphs') + sel; }
 export function refresh() { renderCats(); computeList(); resize(); renderInfo(true); for (const f of afterRefresh) try { f(); } catch (e) { console.error(e); } }
 function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim();
@@ -112,8 +118,7 @@ function computeList() {
   const secLabel = (k) => (k.startsWith('Letter|') ? 'Letter, ' + (k.slice(7) === 'other' ? 'Other' : k.slice(7).replace(/^./, (x) => x.toUpperCase())) : SEC_LABEL[k] || k);
   if (!listItems) { secs = []; for (let i = 0; i < list.length; i++) { const c = secOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: secLabel(c), start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
   layoutSecs(); }
-  if (csCat) { const have = list.filter((g) => !g.missing).length; document.getElementById('fontCount').textContent = list.length + ' glyphs · ' + have + ' in font' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
-  document.getElementById('fontCount').textContent = list.length + (list.length === app.font.glyphs.length ? ' glyphs' : ' of ' + app.font.glyphs.length + ' glyphs') + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : '');
+  lastCs = csCat; updateCount();
 }
 function renderCats() {
   const box = document.getElementById('fontCats'); const counts = {}; const all = app.font.glyphs;
@@ -126,7 +131,7 @@ function renderCats() {
   const row = (c, lvl) => {
     const subs = lvl && !(c.custom && c.sub) ? [] : (c.sub || []).map((s) => s.id);
     if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + on(c.id) + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add.">' + tw(c.id, []) + icon(c, lvl) + '<span>' + c.label + '</span>' + badge(c.id, have, it.length) + '</button>'; }
-    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return '';
+    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && c.group && (c.group !== 'Filters' || c.hideEmpty)) return ''; /* Kategorien bleiben auch mit 0 stehen (Glyphs 4) */
     const li = (!lvl || c.groupsPlist) && customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
     const ce = lvl && !c.custom ? catExpected(c.id) : null; const ceHave = ce ? ce.filter((g) => !g.missing).length : 0;
     return '<button class="cat' + (lvl ? ' sub' : '') + on(c.id) + '" data-cat="' + c.id + '"' + (c.custom ? ' draggable="true"' : '') + '>' + (lvl && !(c.custom && c.sub) ? '' : tw(c.id, subs)) + icon(c, lvl) + '<span class="catL">' + escH(c.label.replace(/^▸ /, '')) + '</span>' + (li && lHave < li.length ? badge(c.id, lHave, li.length) : ce && ce.length ? badge(c.id, ceHave, ce.length) : '<b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b>') + '</button>'; };
@@ -172,7 +177,7 @@ function layoutSecs() {
 function resize() {
   if (!scroller || !scroller.clientWidth) return;
   dpr = window.devicePixelRatio || 1; W = scroller.clientWidth; H = scroller.clientHeight;
-  cell = app.settings.fontCellSize; cols = Math.max(1, Math.floor((W - 16) / cell));
+  cell = app.settings.fontCellSize; labelH = cell <= 52 ? 0 : 18; /* Handbuch: kleinste Größe nur Umrisse, ohne Namen */ cols = Math.max(1, Math.floor((W - 16) / cell));
   if (!list.length && app.font.glyphs.length) computeList();
   layoutSecs();
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
@@ -182,7 +187,7 @@ const pad = 8;
 function cellRect(idx) { const S = secs[secOf[idx]]; const j = idx - S.start; const r = Math.floor(j / cols), c = j % cols; const cw = (W - pad * 2) / cols; return { x: pad + c * cw, y: S.yi + r * (cell + labelH) - scroller.scrollTop, w: cw, h: cell + labelH }; }
 export function draw() {
   if (!ctx || curTab().type !== 'font') return;
-  queueMicrotask(() => renderInfo()); /* Inspector folgt jeder Auswahländerung (Deselect All, Invert …) */
+  queueMicrotask(() => { renderInfo(); updateCount(); }); /* Inspector folgt jeder Auswahländerung (Deselect All, Invert …) */
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const p = app.font.project; const asc = p.ascender, desc = p.descender, upm = asc - desc;
   const m = app.master;
@@ -212,7 +217,7 @@ export function draw() {
     // Name
     ctx.fillStyle = sel ? '#1f4fa8' : g.missing ? '#9ba1ac' : '#545962'; ctx.font = '11px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     let nm = g.name; const maxW = r.w - 8; while (ctx.measureText(nm).width > maxW && nm.length > 2) nm = nm.slice(0, -2) + '…';
-    ctx.fillText(nm, r.x + r.w / 2, r.y + cell + labelH / 2 - 2);
+    if (labelH) ctx.fillText(nm, r.x + r.w / 2, r.y + cell + labelH / 2 - 2);
     for (const fn of tileHooks) { try { fn(ctx, g, r, cell, sel); } catch (e) { /* */ } }
     ctx.strokeStyle = sel ? '#bcd0f3' : '#e2eaf8'; ctx.beginPath(); ctx.moveTo(r.x + 1, Math.round(r.y + cell) + 0.5); ctx.lineTo(r.x + r.w - 1, Math.round(r.y + cell) + 0.5); ctx.stroke();
   }
@@ -250,9 +255,10 @@ function onDown(e) {
 function onDbl(e) { clearTimeout(onDown.t); clearTimeout(onDown.nt); onDown.dbl = false; const g = at(e); if (!g) return; if (g.missing) { addMissing([g.name]); return; } openSelected(e.ctrlKey || e.metaKey); }
 function addMissing(names) { const n2 = names.filter((n) => !app.font.glyph(n)); if (!n2.length) return; editFont('Add Glyphs', (f) => { for (const n of n2) f.addGlyph(n); }); toast(n2.length === 1 ? 'Glyph “' + n2[0] + '” added.' : n2.length + ' glyphs added.', 'ok'); refresh(); }
 export function openSelected(newTab) { const names = list.filter((g) => app.fontSel.has(g.name)).map((g) => g.name); if (names.length) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names, newTab } })); }
+let shiftRun = null;
 export function fontKey(e) {
   if (!list.length) return false;
-  const cur = list.findIndex((g) => g.name === anchor); const go = (d) => { let i = cur < 0 ? 0 : Math.max(0, Math.min(list.length - 1, cur + d)); const g = list[i]; if (e.shiftKey) app.fontSel.add(g.name); else app.fontSel = new Set([g.name]); anchor = g.name; scrollTo(i); computeList(); draw(); window.dispatchEvent(new CustomEvent('ff-fontsel')); };
+  const cur = list.findIndex((g) => g.name === anchor); const go = (d) => { let i = cur < 0 ? 0 : Math.max(0, Math.min(list.length - 1, cur + d)); const g = list[i]; if (e.shiftKey) { /* wie macOS: Umschalt+Pfeil erweitert vom Ausgangspunkt aus, zurück verkleinert wieder */ if (!shiftRun || shiftRun.cursor !== anchor) shiftRun = { pivot: cur < 0 ? i : cur, base: new Set(app.fontSel) }; const a = Math.min(shiftRun.pivot, i), b = Math.max(shiftRun.pivot, i); const S = new Set(shiftRun.base); for (let k = 0; k < list.length; k++) if (k >= a && k <= b) S.add(list[k].name); else if (!shiftRun.base.has(list[k].name)) S.delete(list[k].name); app.fontSel = S; shiftRun.cursor = g.name; } else { shiftRun = null; app.fontSel = new Set([g.name]); } anchor = g.name; scrollTo(i); computeList(); draw(); window.dispatchEvent(new CustomEvent('ff-fontsel')); };
   if (e.key === 'ArrowRight') { go(1); return true; } if (e.key === 'ArrowLeft') { go(-1); return true; }
   // hoch/runter: nächste Zeile in derselben Spalte, auch über Überschriften hinweg
   const vert = (dir) => { if (cur < 0) return go(0); const R = cellRect(cur); let best = -1, by = null, bd = 1e9;

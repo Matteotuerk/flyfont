@@ -52,7 +52,7 @@ export function buildRecipe(f, rec) {
 export async function addGlyphsText(txt) {
   const toks = txt.split(/\s+/).filter(Boolean); const recs = [], plain = [];
   for (const t of toks) { const r = parseRecipe(t); if (r) { recs.push(r); continue; } const rg = expandRange(t); if (rg) { plain.push(...rg); continue; } plain.push(t); }
-  if (plain.length) addGlyphsFrom(plain.join(' '));
+  if (plain.length) await addGlyphsFrom(plain.join(' '), { ask: true });
   if (!recs.length) return;
   // wie Glyphs: gibt es die Glyphe schon, fragen: ersetzen oder behalten
   const dup = recs.filter((r) => app.font.glyph(r.target)); let replace = false;
