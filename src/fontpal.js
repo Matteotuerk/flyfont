@@ -2,7 +2,9 @@
 // In der Übersicht wirken Spiegeln, Skalieren, Drehen, Schrägstellen und Union auf alle gewählten Glyphen (aktueller Master;
 // mit „All masters“ auf alle Master). Remove Overlap, Round Coordinates, Reverse Contours und Decompose arbeiten dort ebenso.
 import { app, editFont, onChange, toast, cmdById, curTab, changed } from './app.js';
-import { pathsBounds } from './model.js';
+import { pathsBounds, compMatrix, transformPath } from './model.js';
+import { fitCurve } from '../engine/curvetools.js';
+import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { transformComponent } from './pathplus.js';
 import * as GW from '../engine/fontbuilder.js';
 import { evalMetric, keyFor } from './metrics.js';
@@ -14,11 +16,20 @@ const masters = () => (app.settings.fpAllMasters ? app.font.masters : [app.maste
 const r2 = (v) => Math.round(v * 100) / 100;
 const reverseP = (P) => { const pts = P.pts.slice().reverse().map((q) => ({ ...q, l: q.r, r: q.l })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; };
 
-export function fontPaletteHTML(pal, transform) {
+// Übersicht-Palette wie Glyphs 4 (Bild der Übersicht): Dimensions, Fit Curve, Layers, Transformations
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function layersHTML() {
+  const ns = sel(); const g = ns.length === 1 ? app.font.glyph(ns[0]) : null;
+  const rows = app.font.masters.map((m, i) => '<div class="layerRow' + (m === app.master ? ' on' : '') + '" data-fpmaster="' + i + '"><span class="dot"' + (m === app.master ? ' style="background:#2f6fdf"' : '') + '></span><span>' + esc(m) + '</span><span class="k">' + (g && g.layers[m] ? Math.round(+g.layers[m].width || 0) : '') + '</span></div>').join('');
+  const extra = g ? Object.keys(g.layers).filter((k) => !app.font.masters.includes(k)) : [];
+  return '<div class="fpLayers">' + rows + extra.map((k) => '<div class="layerRow sub"><span class="dot"></span><span>' + esc((g.layers[k].meta && g.layers[k].meta.name) || k) + '</span></div>').join('') + '</div>' +
+    '<div class="fpInfo muted">' + (g ? 'Click a master to show it for all glyphs.' : 'Click a master to show it for all glyphs. Select one glyph to see its layers.') + '</div>';
+}
+export function fontPaletteHTML(pal, transform, more = {}) {
   const n = sel().length;
   const head = '<div class="fpInfo muted">' + (n ? 'Applies to ' + n + ' selected glyph' + (n === 1 ? '' : 's') : 'Select glyphs in the grid') + '</div>' +
     '<label class="fpAll"><input type="checkbox" id="fpAll"' + (app.settings.fpAllMasters ? ' checked' : '') + '> All masters</label>';
-  return pal('transform', 'Transformations', head + transform);
+  return (more.dims ? pal('dims', 'Dimensions', more.dims) : '') + (more.fit ? pal('fit', 'Fit Curve', more.fit) : '') + pal('layers', 'Layers', layersHTML()) + pal('transform', 'Transformations', head + transform);
 }
 // Transformation (fn(p, origin, box)) auf die gewählten Glyphen; Ursprung je Glyphe aus ihrem Umriss
 export function transformFonts(label, fn, originOf) {
@@ -57,8 +68,35 @@ function wrapUpdateMetrics() {
   c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
   for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; setTimeout(() => { menuAlt = false; }, 50); }, true); }
 }
+// ---- Übersicht: Ausrichten, Subtract/Intersect und Fit Curve auf die gewählten Glyphen (je Glyphe wie „alles gewählt“) ----
+const conv = (P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l, r: q.r })) });
+const back = (c) => ({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(r2), l: (q.l || q.a).map(r2), r: (q.r || q.a).map(r2), smooth: false })) });
+function shapesOf(f, L, m) { const out = []; L.paths.forEach((P, i) => { const b = pathsBounds([P]); if (b) out.push({ kind: 'p', i, b }); });
+  L.components.forEach((c, i) => { const b = pathsBounds(f.flatPaths(c.ref, f.masterOfKey ? f.masterOfKey(c.ref, m) || m : m).map((P) => transformPath(P, compMatrix(c)))); if (b) out.push({ kind: 'c', i, b }); }); return out; }
+export function alignGlyphs(mode) {
+  batch('Align', (L, f, nm, m) => { const sh = shapesOf(f, L, m); if (sh.length < 2) return; const U = { xMin: Math.min(...sh.map((s) => s.b.xMin)), xMax: Math.max(...sh.map((s) => s.b.xMax)), yMin: Math.min(...sh.map((s) => s.b.yMin)), yMax: Math.max(...sh.map((s) => s.b.yMax)) };
+    for (const s of sh) { const b = s.b; let dx = 0, dy = 0;
+      if (mode === 'left') dx = U.xMin - b.xMin; else if (mode === 'right') dx = U.xMax - b.xMax; else if (mode === 'cx') dx = (U.xMin + U.xMax) / 2 - (b.xMin + b.xMax) / 2;
+      else if (mode === 'top') dy = U.yMax - b.yMax; else if (mode === 'bottom') dy = U.yMin - b.yMin; else if (mode === 'cy') dy = (U.yMin + U.yMax) / 2 - (b.yMin + b.yMax) / 2;
+      if (s.kind === 'p') { for (const q of L.paths[s.i].pts) for (const k of ['a', 'l', 'r']) q[k] = [r2(q[k][0] + dx), r2(q[k][1] + dy)]; } else { const c = L.components[s.i]; c.x = r2((+c.x || 0) + dx); c.y = r2((+c.y || 0) + dy); } } });
+}
+export function pathOpGlyphs(kind) {
+  batch(kind === 'subtract' ? 'Subtract' : 'Intersect', (L) => { const closed = L.paths.map((P, i) => [P, i]).filter(([P]) => P.closed); if (closed.length < 2) return; const [mask, mi] = closed[closed.length - 1];
+    const base = closed.filter(([, i]) => i !== mi).map(([P]) => P), open = L.paths.filter((P) => !P.closed); const fn = kind === 'subtract' ? subtractContours : intersectContours;
+    L.paths = fn(base.map(conv), [conv(mask)]).map(back).concat(open); });
+}
+export function fitGlyphs(pc) { batch('Fit Curve', (L) => { L.paths = L.paths.map((P) => ({ ...P, pts: fitCurve(P.pts, P.closed, null, pc).pts })); }); }
+function wrapOverviewTools() {
+  const wrap = (id, run) => { const x = cmdById.get(id); if (!x) return; const en = x.enabled, r0 = x.run; x.enabled = () => (isFont() ? sel().length > 0 : (en ? en() : true)); x.run = (...a) => (isFont() ? run() : r0(...a)); };
+  for (const [id, mode] of [['alignLeft', 'left'], ['alignCenterX', 'cx'], ['alignRight', 'right'], ['alignTop', 'top'], ['alignCenterY', 'cy'], ['alignBottom', 'bottom']]) wrap(id, () => alignGlyphs(mode));
+  wrap('pathSubtract', () => pathOpGlyphs('subtract')); wrap('pathIntersect', () => pathOpGlyphs('intersect'));
+  import('./main.js').then((M) => { for (let i = 1; i <= 8; i++) wrap('fitCurve' + i, () => { const [lo, hi] = M.fitRange(); fitGlyphs(lo + (hi - lo) * (i - 1) / 7); }); });
+  // Layers-Palette der Übersicht: Klick auf einen Master zeigt ihn (wie die Master-Knöpfe)
+  document.addEventListener('click', (e) => { const r = e.target.closest && e.target.closest('[data-fpmaster]'); if (!r || !isFont()) return; import('./main.js').then((M) => M.setMaster(+r.dataset.fpmaster)); }, true);
+}
 export function initFontPal() {
   wrapUpdateMetrics();
+  setTimeout(wrapOverviewTools, 0);
   // Palette in die gerade sichtbare Ansicht hängen (sie steht im Edit-Bereich)
   const sb = document.getElementById('sidebar'), grip = document.getElementById('sideGrip'); if (!sb) return; const home = sb.parentNode;
   const place = () => { const fv = document.getElementById('fontView'); const want = isFont() ? fv : home; if (want && sb.parentNode !== want) { if (grip) want.appendChild(grip); want.appendChild(sb); } };

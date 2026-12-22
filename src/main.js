@@ -437,7 +437,7 @@ function renderSidebar() {
     (() => { const tv = selTension(); return tv ? '<div class="fitCur muted" title="Handle length of the selected curve(s) in percent of the way to where both handles meet (like Glyphs)">Current: ' + tv + '</div>' : ''; })() +
     '<div class="prow"><button class="pbtn" data-cmd="balanceHandles" title="Make both handles of each selected curve equally tense (shape stays almost the same)">Balance</button></div>';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
-  if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform); return; }
+  if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform, { dims, fit }); return; }
   sb.innerHTML = pal('case', 'Change Case', caseP) + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + (smartPaletteHTML() ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('transform', 'Transformations', transform) + pal('anchors', 'Anchors', anchors) + hooks.palettes.map((f) => f(pal)).join('');
 }
 
@@ -458,7 +458,7 @@ function selTension() {
 function previewProject() { const p = app.font.project; const a = cpOf('Preview Ascender'), d = cpOf('Preview Descender'); if (!(a > 0) && !(d < 0)) return p; return Object.assign(Object.create(p), a > 0 ? { ascender: a } : {}, d < 0 ? { descender: d } : {}); }
 /* Fit Curve: Parameter „Fit Curve Panel Settings“ (Master oder Schrift, z. B. "56;75") gilt vor der eigenen Einstellung; Ändern im Panel schreibt ihn dann um */
 function fitParam() { const p = app.font.project; const pm = (p.masters || []).find((m) => m.name === app.master); for (const l of [pm && pm.customParams, p.customParams]) { const x = (l || []).find((c) => c && c.name === 'Fit Curve Panel Settings' && !c.disabled); if (x) return x; } return null; }
-function fitRange() { const x = fitParam(); if (x) { const v = String(Array.isArray(x.value) ? x.value.join(';') : x.value).split(/[;,\s]+/).map(Number).filter((n) => !isNaN(n)); if (v.length >= 2) return [v[0], v[1]]; } return [app.settings.fitLo ?? 56, app.settings.fitHi ?? 75]; }
+export function fitRange() { const x = fitParam(); if (x) { const v = String(Array.isArray(x.value) ? x.value.join(';') : x.value).split(/[;,\s]+/).map(Number).filter((n) => !isNaN(n)); if (v.length >= 2) return [v[0], v[1]]; } return [app.settings.fitLo ?? 56, app.settings.fitHi ?? 75]; }
 function setFitParam(k, v) { const x = fitParam(); if (!x) return false; const r = fitRange(); r[k] = v; x.value = r.join(';'); changed('font'); return true; }
 function drawPreview() {
   if (!app.settings.preview || !isEdit()) return; const cv = $('#previewCanvas'); const w = cv.clientWidth, h = cv.clientHeight; const dpr = devicePixelRatio || 1; if (!w) return;
