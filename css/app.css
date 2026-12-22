@@ -377,7 +377,8 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiTable.cp .fiTr[data-cprow] { border-radius: 5px; outline: none; } .fiTable.cp .fiTr.sel { background: #dbe7fb; } .fiTable.cp .fiTr.sel .cpName { color: #1f4fa8; }
 .cpName { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpName em, .fiPickList i { font-style: normal; font-size: 10px; color: var(--warn); border: 1px solid #f0d9b5; border-radius: 4px; padding: 0 4px; margin-left: 4px; }
-.fiTable.met .fiTh, .fiTable.met .fiTr { grid-template-columns: 130px 110px 110px; justify-content: start; }
+.fiTable.met .fiTh, .fiTable.met .fiTr { grid-template-columns: 110px 110px 140px; justify-content: start; }
+.stemDir { border: 0; background: transparent; color: #2f6fdf; cursor: pointer; padding: 0 4px 0 0; font-size: 13px; }
 .pill { display: inline-block; font-size: 12px; background: #e6edf9; color: #1a6a45; border-radius: 10px; padding: 3px 10px; justify-self: start; }
 .fiMenuWrap { position: relative; } .fiMenuWrap.up .fiMenu { bottom: 34px; top: auto; left: 0; right: auto; }
 .fiMenu { position: absolute; right: 0; top: 28px; z-index: 5; background: #fff; border: 1px solid var(--line2); border-radius: 8px; box-shadow: 0 8px 24px rgba(40,80,150,.14); padding: 4px; display: flex; flex-direction: column; min-width: 210px; }

@@ -15,7 +15,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => { const b = document.querySelector('[data-page="masters"]'); if (b) b.click(); }); await sleep(200);
   const rows = await p.evaluate(() => document.querySelectorAll('.fiTable.stems .fiTr').length);
   chk(rows === P.defs.length, 'Font Info › Masters › Stems: ' + rows + ' Zeilen');
-  await p.evaluate(() => document.querySelector('[data-stem-add="h"]').click()); await sleep(150);
+  await p.evaluate(() => document.querySelector('[data-stem-add]').click()); await sleep(150);
+  await p.evaluate(() => { const d = [...document.querySelectorAll('.fiTable.stems [data-stem-dir]')].pop(); d.click(); }); await sleep(150); /* Richtung am Eintrag umschalten (Handbuch) */
+  chk(await p.evaluate(() => { const p = window.__ff.app.font.project; return p.stemDefs[p.stemDefs.length - 1].horizontal === true; }), 'Klick auf den Pfeil macht den neuen Stamm waagrecht');
   const inp = await p.$('.fiTable.stems .fiTr:last-child input[data-f^="stem:"]'); await inp.click({ clickCount: 3 }); await inp.type('44'); await p.keyboard.press('Tab'); await sleep(150);
   const after = await p.evaluate(() => { const p = window.__ff.app.font.project; return { n: p.stemDefs.length, v: p.masters[0].stemValues[p.stemDefs.length - 1] }; });
   chk(after.n === P.defs.length + 1 && after.v === 44, 'Stamm hinzugefügt und Wert gesetzt ' + JSON.stringify(after));
