@@ -19,6 +19,8 @@ export class Font {
     this.reindex();
   }
   get masters() { return this.project.masters.map((m) => m.name); }
+  /* angezeigter Master-Name: m.name ist der eindeutige interne Schlüssel (wie die Master-ID in Glyphs), m.label der Name, der doppelt vorkommen darf */
+  masterLabel(k) { const m = (this.project.masters || []).find((x) => x.name === k); return (m && m.label) || k; }
   reindex() { this.byName = new Map(this.glyphs.map((g) => [g.name, g])); this.byUni = new Map(); for (const g of this.glyphs) { if (g.unicode != null) this.byUni.set(g.unicode, g); for (const u of g.moreUnicodes || []) if (!this.byUni.has(u)) this.byUni.set(u, g); } }
   glyph(name) { return this.byName.get(name); }
   layer(name, master) { const g = this.byName.get(name); if (!g) return null; if (!g.layers[master]) { if (!this.masters.includes(master)) return null; g.layers[master] = newLayer(this.defaultWidth(g)); } return g.layers[master]; }

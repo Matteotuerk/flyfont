@@ -138,7 +138,7 @@ export function repairLayer(R, M) {
 }
 export function glyphIssues(name) {
   const g = app.font.glyph(name); if (!g) return []; const R = g.layers[activeKey()] || g.layers[app.master]; const out = [];
-  for (const m of app.font.masters) { if (!g.layers[m] || g.layers[m] === R) continue; out.push(...issuesOf(R, g.layers[m], m).map((x) => ({ ...x, master: m }))); }
+  for (const m of app.font.masters) { if (!g.layers[m] || g.layers[m] === R) continue; out.push(...issuesOf(R, g.layers[m], app.font.masterLabel(m)).map((x) => ({ ...x, master: m }))); }
   for (const k in g.layers) { const L = g.layers[k]; if (!L.meta || L.meta.kind !== 'brace' || L === R) continue; out.push(...issuesOf(R, L, k).map((x) => ({ ...x, master: k }))); }
   return out;
 }

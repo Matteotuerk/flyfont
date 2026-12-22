@@ -29,7 +29,7 @@ function render() {
   if (!el) return; const ms = app.font.masters; el.hidden = ms.length < 2 || !(curTab() && (curTab().type === 'edit' || curTab().type === 'font'));
   if (el.hidden) return; const n = curTab().type === 'edit' && activeGlyphName(); const gA = n && app.font.glyph(n); const sA = gA && gA.layers[app.master] && layerStruct(gA.layers[app.master]);
   const sig = JSON.stringify([ms, app.master, app.font.rev, n, (app.font.project.masters || []).map((m) => [m.iconName, m.customParams])]); if (el.dataset.sig === sig) return; el.dataset.sig = sig;
-  el.innerHTML = ms.map((m, i) => { const bad = gA && gA.layers[m] && sA && layerStruct(gA.layers[m]) !== sA; return '<button class="mBtn' + (m === app.master ? ' on' : '') + (bad ? ' bad' : '') + '" data-mbi="' + i + '" title="' + esc(m) + (i < 9 ? ' (Ctrl+' + (i + 1) + ')' : '') + (bad ? ' – not compatible with the active master' : '') + '">' + masterIconFor(m, 18) + '</button>'; }).join('');
+  el.innerHTML = ms.map((m, i) => { const bad = gA && gA.layers[m] && sA && layerStruct(gA.layers[m]) !== sA; return '<button class="mBtn' + (m === app.master ? ' on' : '') + (bad ? ' bad' : '') + '" data-mbi="' + i + '" title="' + esc(app.font.masterLabel(m)) + (i < 9 ? ' (Ctrl+' + (i + 1) + ')' : '') + (bad ? ' – not compatible with the active master' : '') + '">' + masterIconFor(m, 18) + '</button>'; }).join('');
 }
 export function initMasterBar() {
   const tb = document.getElementById('toolbar'); if (!tb || document.getElementById('masterIcons')) return;
