@@ -1,7 +1,7 @@
 // Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
 import { app, curTab, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';
-import { snapYs } from './editview.js';
+import { snapYs, evApi } from './editview.js';
 import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 
@@ -268,4 +268,6 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keyup', (e) => { if (tempPrev != null && (!e.ctrlKey || !e.altKey)) tempOff(); }, true);
   window.addEventListener('keydown', (e) => { if (tempPrev != null && e.key !== 'Control' && e.key !== 'Alt' && e.key.toLowerCase() !== 'g') tempOff(); }, true); /* andere Taste (z. B. Strg+Alt+Pfeil): Kürzel normal */
   window.addEventListener('blur', tempOff);
+  /* Strg+Alt-Ziehen an einem Punkt/Griff bleibt beim Werkzeug (Nudge u. a.); nur auf freier Fläche misst das Lineal */
+  window.addEventListener('pointerdown', (e) => { if (tempPrev == null || e.button !== 0 || e.target !== evApi.canvas()) return; let h = null; try { h = evApi.hitAt(e); } catch (x) { h = null; } if (h) { app.tool = tempPrev; tempPrev = null; } }, true);
 }

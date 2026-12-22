@@ -155,7 +155,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const yb = await p.evaluate(() => window.__ff.app.font.bounds('A', window.__ff.app.master).yMax); chk(yb > 405, 'Butt-Ende schräg über 400: ' + yb);
   await p.click('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); await sleep(250);
   const ya = await p.evaluate(() => window.__ff.app.font.bounds('A', window.__ff.app.master).yMax); chk(Math.abs(ya - 400) < 0.6, 'Ende an X-Achse ausgerichtet: yMax 400 = ' + ya);
-  const ph = await p.$('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); const r = await ph.boundingBox(); await p.mouse.move(r.x + 5, r.y + 5); await p.mouse.down(); await sleep(650); await p.mouse.up(); await sleep(150);
+  const ph = await p.$('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); await ph.evaluate((e) => e.scrollIntoView({ block: 'center' })); await sleep(100); const r = await ph.boundingBox(); await p.mouse.move(r.x + 5, r.y + 5); await p.mouse.down(); await sleep(650); await p.mouse.up(); await sleep(150);
   chk(await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].some((e) => e.textContent.includes('Y Axis'))), 'Gedrückt halten → Achsen-Menü');
   await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.includes('Y Axis')).click()); await sleep(250);
   chk(await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].attr.lineCapEnd) === 6, 'Y-Achse gewählt (6)');
