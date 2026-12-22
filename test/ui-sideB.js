@@ -82,7 +82,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     document.querySelector('#fontCats [data-cat="cg:Compatibility/Windows"]').click(); await sl(150); const v1 = window.__ffFV.visibleNames().join(' ');
     document.querySelector('#fontCats [data-cat="lang:cg_Esperanto"]').click(); await sl(150); const v2 = window.__ffFV.visibleNames().join(' ');
     a.settings.sidebarGroups = []; window.__ffGroups.installGroups(); window.__ffInstallFilters(); return rows.join(',') + '|' + v1 + '|' + v2; });
-  ok(/cg:Compatibility,cg:Compatibility\/Web,cg:Compatibility\/Windows,lang:cg_Esperanto/.test(gp) && /\|A a\|/.test(gp) && /Ccircumflex/.test(gp.split('|')[2]), 'Groups.plist: eigene Kategorie mit Unterpunkten und eigene Sprache in der Seitenleiste (' + gp + ')');
+  ok(/cg:Compatibility,cg:Compatibility\/Web,cg:Compatibility\/Windows,lang:cg_Esperanto/.test(gp) && /\|A a\|/.test(gp) && /\bn a\b/.test(gp.split('|')[2]) && !/Ccircumflex/.test(gp.split('|')[2]), 'Groups.plist: eigene Kategorie mit Unterpunkten und eigene Sprache in der Seitenleiste; Sprache filtert nur Vorhandene, Fehlende über den Badge (Runde 2 L5) (' + gp + ')');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

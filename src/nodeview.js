@@ -104,7 +104,7 @@ function hookTop(ctx, S) {
 }
 
 // ---------- context menu: only commands that fit ----------
-const NODE_ONLY = new Set(['toggleSmooth', 'setStart', 'connectNodes', 'reconnectNodes', 'openCorner', 'sharpenCorner', 'compFromSel']); /* Hints: auch auf der leeren Fläche (Stamm an der Klickstelle, Handbuch) */
+const NODE_ONLY = new Set(['toggleSmooth', 'setStart', 'connectNodes', 'reconnectNodes', 'openCorner', 'sharpenCorner']); /* compFromSel auch bei gewählter Komponente (E255; enabled prüft das) */ /* Hints: auch auf der leeren Fläche (Stamm an der Klickstelle, Handbuch) */
 export function fitMenu(d, ids) {
   if (d.where !== 'edit') return ids; const L = activeLayer(); const nodes = [...app.sel].filter((k) => k[0] === 'n').length;
   const hasPaths = !!(L && L.paths.length);

@@ -505,7 +505,7 @@ function renderSidebar() {
     '';
   const caseP = '<div class="caseBtns">' + [['caseUpper', 'Uppercase'], ['caseLower', 'Lowercase'], ['caseTitle', 'Title Case']].map(([c, l]) => '<button class="btn" data-cmd="' + c + '">' + l + '</button>').join('') + '</div>';
   if (isFont()) { sb.innerHTML = fontPaletteHTML(pal, transform, { dims, fit }); return; }
-  sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ '<div class="palScroll">' + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + (() => { /* Kontext-Regler (CTX_PAL) sitzen fest am unteren Rand der Palette und erscheinen nur mit View › Show Info */ const pf = (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)); const h = hooks.palettes.map((f) => f(pf)); const fix = h.filter((x) => [...CTX_PAL].some((c) => x.includes('data-pal="' + c + '"'))); return h.filter((x) => !fix.includes(x)).join('') + '</div>' + (fix.length ? '<div class="palCtx">' + fix.join('') + '</div>' : ''); })();
+  sb.innerHTML = /* Handbuch: Dimensions, Fit Curve, Layers, Transformations zuerst; Eigenes danach */ '<div class="palScroll">' + pal('dims', 'Dimensions', dims) + pal('fit', 'Fit Curve', fit) + pal('layers', 'Layers', layers) + pal('transform', 'Transformations', transform) + (smartPaletteHTML() && app.settings.infoBox ? pal('smart', 'Smart Component', smartPaletteHTML()) : '') + (L && ((L.parts && L.parts.length) || app.font.glyphs.some((x) => /^_(corner|cap|segment|brush)\./.test(x.name))) ? pal('parts', 'Parts', partsPaletteHTML()) : '') + pal('anchors', 'Anchors', anchors) + pal('case', 'Change Case', caseP) + (() => { /* Kontext-Regler (CTX_PAL) sitzen fest am unteren Rand der Palette und erscheinen nur mit View › Show Info */ const pf = (id, t, b) => (CTX_PAL.has(id) && !app.settings.infoBox ? '' : pal(id, t, b)); const h = hooks.palettes.map((f) => f(pf)); const fix = h.filter((x) => [...CTX_PAL].some((c) => x.includes('data-pal="' + c + '"'))).sort((x, y) => (y.includes('data-pal="attributes"') ? 1 : 0) - (x.includes('data-pal="attributes"') ? 1 : 0)); /* Attributes zuerst (P-J06) */ return h.filter((x) => !fix.includes(x)).join('') + '</div>' + (fix.length ? '<div class="palCtx">' + fix.join('') + '</div>' : ''); })();
 }
 /* Handbuch „Show Info“: Kontext-Regler unten in der Palette (Stroke, Farb-Attribute, Komponente, Anker-Kontext) nur bei View › Show Info */
 const CTX_PAL = new Set(['stroke', 'colors', 'component', 'anchorctx', 'attributes']);
@@ -1055,7 +1055,7 @@ function registerCommands() {
   cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: E });
   cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: E });
   cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: E });
-  cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? deleteGlyphs() : deleteSel()));
+  cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? toast('To remove glyphs, press Ctrl+Delete (Glyph › Remove Glyph).', 'info', 2200) : deleteSel())); /* K038: in der Übersicht entfernt nur Strg+Entf (Handbuch) */
   cmd('deleteAllM', '', 'Delete in All Masters', 'Alt+Delete,Alt+Backspace', () => allM(deleteSel), { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSel', '', 'Delete and Break Path', 'Shift+Delete,Shift+Backspace', breakSel, { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSelAllM', '', 'Delete and Break Path in All Masters', 'Alt+Shift+Delete,Alt+Shift+Backspace', () => allM(breakSel), { enabled: () => isEdit() && app.sel.size > 0 });
@@ -1098,7 +1098,7 @@ function registerCommands() {
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
   cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
-  cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
+  cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && (selNodes().length > 0 || [...app.sel].some((x) => x.startsWith('k:'))), syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
   cmd('autoAnchors', 'Glyph', 'Set Anchors', 'Ctrl+U', autoAnchors, { enabled: E });
   cmd('resetAnchors', 'Glyph', 'Reset Anchors', 'Ctrl+Shift+U', resetAnchors, { enabled: E });
@@ -1476,7 +1476,7 @@ async function offsetCurveDlg() {
     '<p class="ocHint">' + (only ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.') + ' Open paths are always stroked.</p>';
   setTimeout(() => { preview(); const lb = $('#ocL'); if (!lb) return; const sync = () => { const on = lb.classList.contains('on'); $('#ocV').disabled = on; if (on) $('#ocV').value = $('#ocH').value; };
     lb.onclick = () => { lb.classList.toggle('on'); sync(); preview(); }; $('#ocH').addEventListener('input', sync); }, 30);
-  const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { onInput: () => { $('#ocPv').textContent = $('#ocP').value + ' %'; preview(); } });
+  const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { side: true, onInput: () => { $('#ocPv').textContent = $('#ocP').value + ' %'; preview(); } }); /* FL04: neben der Glyphe ohne Abdunkeln */
   const o = $('#ocH') ? read() : st; L0.paths = before; drawEdit();
   if (r !== 'ok') return;
   app.settings.offsetCurve = o; saveSettings();
@@ -1484,7 +1484,7 @@ async function offsetCurveDlg() {
   run(); lastFilter = run; lastFilterName = 'Offset Curve';
 }
 async function compFromSelDlg() {
-  const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); if (!cis.length) return toast('Select at least one point of a path first.', 'warn');
+  const L0 = activeLayer(); if (!L0) return; const cis = [...new Set(selNodes().map(([ci]) => ci))].filter((ci) => L0.paths[ci]).sort((a, b) => a - b); const kis = [...app.sel].filter((x) => x.startsWith('k:')).map((x) => +x.split(':')[1]).filter((k) => L0.components[k]).sort((a, b) => a - b); /* E255: auch gewählte Komponenten */ if (!cis.length && !kis.length) return toast('Select a path or a component first.', 'warn');
   const src = activeGlyphName(); const info = GW.glyphInfo(src) || {}; let guess = '_part.' + src.split('.')[0]; for (let i = 1; app.font.glyph(guess); i++) guess = '_part.' + src.split('.')[0] + '.' + i;
   const r = await dialog('Component from Selection', '<p>Name of the new component glyph. It gets the selected paths, and “' + esc(src) + '” uses it as a component. This applies to all masters.</p><input type="text" id="dlgCfs" placeholder="e.g. dotaccentcomb" value="' + esc(guess) + '" spellcheck="false"><div class="hint">Names starting with an underscore are not exported.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const nm = ($('#dlgCfs').value || '').trim();
@@ -1494,8 +1494,8 @@ async function compFromSelDlg() {
   editFont('Component from Selection', (f) => {
     const g = f.addGlyph(nm, f.glyphs.findIndex((x) => x.name === src) + 1);
     for (const m of f.masters) { const L = f.layer(src, m); const ok = m === app.master || layerStruct(L) === s0; if (!ok) { skipped.push(m); continue; }
-      const N = g.layers[m]; N.paths = cis.map((ci) => clone(L.paths[ci])); N.width = L.width;
-      L.paths = L.paths.filter((_, ci) => !cis.includes(ci)); L.components.push({ ref: nm, x: 0, y: 0 }); }
+      const N = g.layers[m]; N.paths = cis.map((ci) => clone(L.paths[ci])); N.components = kis.map((k) => clone(L.components[k])).filter(Boolean); N.width = L.width;
+      L.paths = L.paths.filter((_, ci) => !cis.includes(ci)); L.components = L.components.filter((_, k) => !kis.includes(k)); L.components.push({ ref: nm, x: 0, y: 0 }); }
   });
   app.sel.clear(); const L = activeLayer(); app.sel.add('k:' + (L.components.length - 1)); changed('layer');
   toast('“' + nm + '” created and placed as a component.' + (skipped.length ? ' Not compatible, left as is: ' + skipped.join(', ') : ''), skipped.length ? 'warn' : 'ok', 4000);
