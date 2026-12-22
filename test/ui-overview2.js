@@ -17,8 +17,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const n2 = await search('A'); ok(n2 < n1, 'Match Case: weniger Treffer (' + n2 + ')');
   await F(() => { const c = document.querySelector('#searchMenu [data-so="regex"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(60);
   const n3 = await search('^[an]$'); ok(n3 === 2, 'Regex ^[an]$ → 2 (' + n3 + ')');
-  await F(() => { window.__ff.app.font.glyph('n').extra = { note: 'Probe-Notiz' }; const c = document.querySelector('#searchMenu [data-so="note"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(60);
-  const n4 = await search('Probe-Notiz'); ok(n4 === 1, 'Suche in Notizen (' + n4 + ')');
+  await F(() => { window.__ff.app.font.glyph('n').extra = { note: 'Probe-Notiz' }; const c = document.querySelector('#searchMenu [data-sf="note"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(60);
+  const n4 = await search('Probe-Notiz'); ok(n4 === 1, 'Suche in Notizen (' + n4 + ')'); ok(await F(() => document.querySelectorAll('#searchMenu [data-sf]').length === 3 && !document.querySelector('#searchMenu [data-so="tags"]')), 'genau ein Feld: Name, Unicode oder Note (Glyphs 4)');
   await F(() => { window.__ff.app.settings.searchOpts = {}; document.getElementById('searchMenu')?.remove(); }); await search('');
   // Copy Glyph Names
   await F(() => { window.__ff.app.fontSel = new Set(['A', 'n']); window.__ff.changed('sel'); });

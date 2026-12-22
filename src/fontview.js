@@ -248,7 +248,7 @@ function nameEdit(g) {
   inp.addEventListener('blur', () => fin(true));
 }
 function onDown(e) {
-  { const g0 = at(e); if (g0 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.detail === 1 && app.fontSel.size === 1 && app.fontSel.has(g0.name) && !g0.missing) { const r = cellRect(list.indexOf(g0)); const cy = e.clientY - cv.getBoundingClientRect().top; if (cy > r.y + r.h - labelH) { clearTimeout(onDown.nt); onDown.nt = setTimeout(() => nameEdit(g0), 350); return; } } }
+  { const g0 = at(e); if (g0 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.detail === 1 && !g0.missing) { const r = cellRect(list.indexOf(g0)); const cy = e.clientY - cv.getBoundingClientRect().top; if (cy > r.y + r.h - labelH) { /* R9: ein Klick auf den Namen bearbeitet ihn direkt (wählt die Zelle mit) */ if (!(app.fontSel.size === 1 && app.fontSel.has(g0.name))) { app.fontSel = new Set([g0.name]); anchor = list.indexOf(g0); changed('sel'); } clearTimeout(onDown.nt); onDown.nt = setTimeout(() => nameEdit(g0), 350); return; } } }
   const g = at(e); if (!g) { if (!e.shiftKey && !e.ctrlKey) { app.fontSel.clear(); computeList(); draw(); } return; }
   if (e.shiftKey && anchor != null) { clearTimeout(onDown.t); const a = list.findIndex((x) => x.name === anchor), b = list.indexOf(g); const [lo, hi] = a < b ? [a, b] : [b, a]; if (!e.ctrlKey) app.fontSel.clear(); for (let k = lo; k <= hi; k++) app.fontSel.add(list[k].name); }
   else if (e.ctrlKey || e.metaKey) { clearTimeout(onDown.t); /* späteres Einzelwählen eines vorigen Klicks verwerfen */ if (app.fontSel.has(g.name)) app.fontSel.delete(g.name); else app.fontSel.add(g.name); anchor = g.name; }

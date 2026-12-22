@@ -364,3 +364,5 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .giTags input[data-gi-tagin] { flex: 1; min-width: 50px; border: 0; outline: 0; font: 12px var(--font); height: 20px; padding: 0 2px; }
 .giSortRow { display: flex; align-items: center; gap: 4px; text-transform: none !important; letter-spacing: 0 !important; } .giSortRow input[type=text], .giSortRow input:not([type]) { flex: 1; min-width: 0; height: 26px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); }
 .giF select { height: 26px; border: 1px solid var(--line2); border-radius: 5px; font: 12px var(--font); background: #fff; min-width: 0; }
+/* L123/S1: Suchfeld der Übersicht oben links über der Seitenleiste */
+.fsSearch { padding: 8px 8px 4px; position: sticky; top: 0; background: var(--panel); z-index: 2; } .fsSearch .search { width: 100%; box-sizing: border-box; } .fsSearch .search input { flex: 1; min-width: 0; }

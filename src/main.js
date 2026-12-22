@@ -1054,7 +1054,7 @@ function registerCommands() {
   cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: E });
   cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: E });
   cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: E });
-  cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? deleteGlyphs() : deleteSel()));
+  cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? toast('To remove glyphs, press Ctrl+Delete (Glyph › Remove Glyph).', 'info', 2200) : deleteSel())); /* K038: in der Übersicht entfernt nur Strg+Entf (Handbuch) */
   cmd('deleteAllM', '', 'Delete in All Masters', 'Alt+Delete,Alt+Backspace', () => allM(deleteSel), { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSel', '', 'Delete and Break Path', 'Shift+Delete,Shift+Backspace', breakSel, { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSelAllM', '', 'Delete and Break Path in All Masters', 'Alt+Shift+Delete,Alt+Shift+Backspace', () => allM(breakSel), { enabled: () => isEdit() && app.sel.size > 0 });
