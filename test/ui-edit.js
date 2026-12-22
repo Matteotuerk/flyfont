@@ -75,7 +75,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => window.__ff.app.tabs[1].text[1] === 'a.alt' && !!window.__ff.app.font.glyph('a.alt')), 'Umbenennen passt Reiter-Text an');
   // Speichern als .glyphs und wieder öffnen
   const rt = await p.evaluate(() => { const f = window.__ff; const t = f.glyphsText(); f.openText(t, 'Test.glyphs'); const L = f.app.font.layer('h', f.app.master); return { len: t.length, paths: L.paths.length, w: L.width, n: f.app.font.glyphs.length, alt: !!f.app.font.glyph('a.alt') }; });
-  ok(rt.paths === 2 && rt.alt && rt.n > 60, 'Speichern + wieder öffnen: ' + JSON.stringify(rt));
+  ok(rt.paths === 1 && rt.alt && rt.n > 60, 'Speichern + wieder öffnen (Remove Overlap entfernt offene Pfade wie im Handbuch): ' + JSON.stringify(rt));
   // Export
   const ex = await p.evaluate(() => { try { const r = window.__ff.exportFonts({ otf: true, ttf: true, woff: true }); return { files: r.files.map((x) => x.name + ':' + x.data.length), w: r.warnings.length }; } catch (e) { return 'ERR ' + e.message; } });
   ok(ex.files && ex.files.length === 3, 'Export OTF/TTF/WOFF: ' + JSON.stringify(ex));

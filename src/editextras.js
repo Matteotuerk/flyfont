@@ -1,6 +1,6 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
-import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks, saveSettings } from './app.js';
+import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, cmd, hooks, saveSettings } from './app.js';
 import { evHooks, evApi, insertText, layout, ctxPoint, drawGuideLock } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
@@ -336,6 +336,9 @@ function toggleGlobal() {
 }
 /* Rechtsklick auf eine gewählte globale Hilfslinie: Make Guide Local (Handbuch) */
 hooks.ctx.push((d, ids) => (d.where !== 'font' && isEdit() && sel.kind === 'mg' ? ['guideGlobal'] : ids));
+/* HS3-220: im Kontextmenü zwei Einträge wie Glyphs – „Make Global Guide“ bzw. „Make Local Guide“ statt eines Umschalters (nach den übrigen Haken eingehängt) */
+setTimeout(() => { cmd('guideMakeGlobal', 'Path', 'Make Global Guide', '', () => toggleGlobal(), { hidden: true, syn: 'guide global master' }); cmd('guideMakeLocal', 'Path', 'Make Local Guide', '', () => toggleGlobal(), { hidden: true, syn: 'guide local' });
+  hooks.ctx.push((d, ids) => (Array.isArray(ids) && ids.includes('guideGlobal') ? ids.map((x) => (x === 'guideGlobal' ? (sel.kind === 'mg' ? 'guideMakeLocal' : 'guideMakeGlobal') : x)) : ids)); }, 0);
 function onKey(e) {
   { const ae = document.activeElement; const typing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
     if (!typing && isEdit() && app.tool === 'annotate') { const L = activeLayer();
@@ -402,6 +405,7 @@ export function initEditExtras() {
   /* Handbuch: gesperrte Hilfslinie – Rechtsklick auf das Schloss › Unlock Guide (lokal und global) */
   hooks.ctx.push((d, ids) => { if (d.where === 'font' || curTab().type !== 'edit') return ids; const p = ctxPoint(); const L = activeLayer(); if (!p || !L) return ids; const s = (curTab().view || {}).s || 1; const tol = 8 / s;
     const lk = (L.guides || []).findIndex((g) => g.locked && Math.hypot(g.x - p[0], g.y - p[1]) < tol); const mg = (app.font.project.masterGuides || {})[app.master] || []; const gk = mg.findIndex((g) => g.locked && Math.hypot(g.x - p[0], g.y - p[1]) < tol);
+    if (ids.some((x) => x && x.label === 'Unlock Guide')) return ids; /* HS3-219: nur ein Eintrag */
     if (lk >= 0) return [{ label: 'Unlock Guide', run: () => editLayer('Unlock Guide', (L2) => { if (L2.guides[lk]) delete L2.guides[lk].locked; }) }, '-'].concat(ids);
     if (gk >= 0) return [{ label: 'Unlock Guide', run: () => editFont('Unlock Guide', (F) => { const g = F.project.masterGuides[app.master][gk]; if (g) delete g.locked; }) }, '-'].concat(ids);
     return ids; });

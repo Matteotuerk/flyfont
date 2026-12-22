@@ -728,3 +728,8 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .psHint .phDir button:first-child { border-radius: 4px 0 0 4px; } .psHint .phDir button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .psHint .phDir button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
 .psHint .phFree { font-size: 11px; color: var(--mut); }
 .fiTable.cp input.cpVm { cursor: pointer; }
+/* TT-Info-Feld: Rundung als Symbolknöpfe (FT3-163) */
+.ttHint .thR { display: inline-flex; } .ttHint .thR button { width: 24px; height: 22px; padding: 0; border: 1px solid var(--line2); background: #fff; color: #3a4356; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.ttHint .thR button + button { border-left: 0; } .ttHint .thR button:first-child { border-radius: 4px 0 0 4px; } .ttHint .thR button:last-child { border-radius: 0 4px 4px 0; }
+.ttHint .thR button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
+.ttWater { width: 230px; touch-action: none; user-select: none; } .ttwR { gap: 3px; white-space: nowrap; } .ttwR canvas.act { outline: 1px solid rgba(47,111,223,.35); }

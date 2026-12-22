@@ -22,7 +22,7 @@ export function simulateHints(paths, hints, ppem, upm, stemVal, ctx) {
         if (z) { const zp = z.pos * s + zoneThr(ctx, z); set(h.o, rnd(ppem < (ctx.ovs || 0) || Math.abs(zp - org(h.o)) <= 17 / 16 ? zp : org(h.o), r ?? 0)); } else set(h.o, rnd(org(h.o), r ?? 0)); continue; }
       if (h.tt === 'delta') continue;
       if (h.tt === 'stem') { if (!ok(h.t)) continue; if (!isT(h.o)) set(h.o, Math.round(org(h.o)));
-        const d0 = org(h.t) - org(h.o); const sv = h.stem != null && h.stem >= 0 && stemVal ? stemVal(h.stem) : 0; let w = sv > 0 ? sv * s : Math.abs(d0);
+        const d0 = org(h.t) - org(h.o); if (h.stem === -1) { set(h.t, get(h.o) + d0); continue; } /* No Stem: nur den Abstand halten */ const sv = h.stem != null && h.stem >= 0 && stemVal ? stemVal(h.stem) : 0; let w = sv > 0 ? sv * s : Math.abs(d0);
         if ((r ?? 0) !== 4) w = Math.max(ctx ? ctx.minDist : 1, rnd(w, r ?? 0)); set(h.t, get(h.o) + (d0 < 0 ? -w : w)); continue; }
       if (h.tt === 'shift') { if (!ok(h.t)) continue; let v = org(h.t) + (get(h.o) - org(h.o)); if ((r ?? 4) !== 4) v = rnd(v, r); set(h.t, v); continue; }
       if (h.tt === 'ip') { if (!ok(h.t) || !ok(h.p)) continue; const a0 = org(h.o), b0 = org(h.t), a1 = get(h.o), b1 = get(h.t);

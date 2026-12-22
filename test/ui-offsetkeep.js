@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(JSON.stringify(r.n) === JSON.stringify(n0), 'Keep Compatible: gleiche Punktzahl ' + JSON.stringify(n0) + ' → ' + JSON.stringify(r.n));
   chk(r.xs[1] - r.xs[0] > xs0[1] - xs0[0] + 15, 'Umriss ist breiter geworden ' + JSON.stringify(xs0) + ' → ' + JSON.stringify(r.xs));
   chk(await p.evaluate(() => { window.__ff.runCmd('fOffset'); return true; }), 'Dialog erneut'); await sleep(250);
-  chk(await p.evaluate(() => { const c = document.getElementById('ocC'); return !!c && c.options.length === 4 && c.disabled; }), 'Cap Style mit 4 Arten, nur bei Make Stroke aktiv');
+  chk(await p.evaluate(() => { const c = document.getElementById('ocC'); return !!c && c.options.length === 5 && c.disabled; }), 'Cap Style mit 5 Arten (Glyphs 4 inkl. Aligned to Axis), nur bei Make Stroke aktiv');
   await p.click('#dlgBtns [data-i="0"]'); await sleep(100);
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

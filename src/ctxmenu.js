@@ -57,7 +57,7 @@ const G3 = ['addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'ps
 const DROP = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'showInFontView', 'copyNames', 'selectAll']);
 const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus', 'addPenPoint', 'removePenPoint']);
 function glyphsOrder(d, ids) {
-  if (d.items || d.where !== 'edit' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids;
+  if (d.items || d.where !== 'edit' || app.tool === 'ttinstr' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids; /* TT-Instructor hat ein eigenes Menü (ttinstrtool.js) */
   if (app.sel.size && [...app.sel].every((k) => k[0] === 'a')) { d.tail = ['showInFontView', COPY]; const lk = activeLayer() && activeLayer().paths.some((P) => P.locked); return lk && !ids.includes('unlockPaths') ? ids.concat(['-', 'unlockPaths']) : ids; } /* nur Anker: eigenes Anker-Menü (anchoredit.js) */
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
@@ -103,6 +103,6 @@ function guideCtx() {
     const lk = (L.guides || []).findIndex((g) => g.locked && gDist(g, p) < tol); if (lk >= 0) { lockedCtx = lk; return; }
     const mg = (app.font.project.masterGuides || {})[app.master] || []; const gk = mg.findIndex((g) => guideShown(g) && gDist(g, p) < tol);
     if (gk >= 0) { app.sel.clear(); exSel.kind = 'mg'; exSel.k = gk; } }, true);
-  hooks.ctx.push((d, ids) => { if (d.where !== 'edit' || d.items || lockedCtx < 0) return ids; const k = lockedCtx;
+  hooks.ctx.push((d, ids) => { if (d.where !== 'edit' || d.items || lockedCtx < 0 || ids.some((x) => x && x.label === 'Unlock Guide')) return ids; const k = lockedCtx; /* HS3-219: nicht doppelt */
     return [{ label: 'Unlock Guide', run: () => editLayer('Unlock Guide', (L2) => { if (L2.guides && L2.guides[k]) delete L2.guides[k].locked; }) }, '-', ...ids]; });
 }
