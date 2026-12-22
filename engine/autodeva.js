@@ -9,10 +9,12 @@ const POST = new Set(['aaMatra', 'iiMatra', 'oMatra', 'auMatra', 'oCandraMatra',
 
 // Grundname ohne Endung und ohne -deva: 'ka-deva.ss01' -> null (nur Grundglyphen), 'k_ssa-deva' -> 'k_ssa'
 
-export function devaRules(names, SUF = '-deva') {
+export function devaRules(names, SUF = '-deva', opts = {}) {
   const core = (n) => (n.endsWith(SUF) && !n.includes('.') ? n.slice(0, -SUF.length) : null);
   const has = new Set(names); const D = (x) => x + SUF; const hasD = (x) => has.has(D(x));
-  const out = {}; const add = (t, l) => { (out[t] = out[t] || []).push(l); };
+  const out = {}; const add0 = (t, l) => { (out[t] = out[t] || []).push(l); };
+  /* Haken für Custom Parameter (z. B. „Keep UI-Font Bounding Box“ bei Oriya, Filter-Strang): opts.rule(tag, zeile, SUF) → Zeile, null (weglassen) oder unverändert */
+  const add = (t, l) => { const r = opts.rule ? opts.rule(t, l, SUF, opts) : l; if (r) add0(t, r); };
   if (!hasD('halant')) return out;
   const H = D('halant');
   // Halbform k-deva gehört zu ka-deva (Konsonant ohne inhärentes a); auch Nukta-Formen (qa-deva -> q-deva)
@@ -53,9 +55,9 @@ export function devaRules(names, SUF = '-deva') {
 }
 // Handbuch: dieselben Auslöser in den anderen südasiatischen Schriften (Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam)
 export const INDIC = [['-deva', 'dev2', 'deva'], ['-beng', 'bng2', 'beng'], ['-gurmukhi', 'gur2', 'guru'], ['-gujarati', 'gjr2', 'gujr'], ['-oriya', 'ory2', 'orya'], ['-tamil', 'tml2', 'taml'], ['-telugu', 'tel2', 'telu'], ['-kannada', 'knd2', 'knda'], ['-malayalam', 'mlm2', 'mlym']];
-export function indicRules(names) {
+export function indicRules(names, opts = {}) {
   const out = {}; const langsys = [];
-  for (const [suf, t2, t1] of INDIC) { if (!names.some((n) => n.endsWith(suf))) continue; const r = devaRules(names, suf); if (!Object.keys(r).length) continue; langsys.push([t2, 'dflt'], [t1, 'dflt']); for (const t in r) (out[t] = out[t] || []).push(...r[t]); }
+  for (const [suf, t2, t1] of INDIC) { if (!names.some((n) => n.endsWith(suf))) continue; const r = devaRules(names, suf, opts); if (!Object.keys(r).length) continue; langsys.push([t2, 'dflt'], [t1, 'dflt']); for (const t in r) (out[t] = out[t] || []).push(...r[t]); }
   if (out.pres) out.pres.sort((a, b) => b.split(' ').length - a.split(' ').length);
   return { rules: out, langsys };
 }

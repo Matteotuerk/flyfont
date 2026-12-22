@@ -927,7 +927,7 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'afrc', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hlig', 'hist', 'titl', 'ornm', 'fwid', 'hwid', 'pwid', 'qwid', 'twid', 'hkna', 'vkna', 'pkna', 'hojo', 'ital', 'ruby', 'vrt2', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode, skipTags) {
+export function autoFeaCode(names, userCode, skipTags, opts = {}) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
   for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
@@ -975,7 +975,7 @@ export function autoFeaCode(names, userCode, skipTags) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const ir = indicRules(names); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  const ir = indicRules(names, opts.indic || {}); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
   if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
