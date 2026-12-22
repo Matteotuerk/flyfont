@@ -43,6 +43,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   { /* F137: SVG-Tabelle aus Farbebenen mit Verlauf */ const d2 = await p.evaluate(() => { window.__ff.app.font.project.svgTable = true; return Array.from(window.__ff.exportFonts({ ttf: true }).files[0].data); }); fs.writeFileSync('/tmp/ffshots/grad2.ttf', Buffer.from(d2));
     const o2 = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/grad2.ttf')\nprint(f['SVG '].docList[0][0][:600])"]).toString();
     chk(/<(radial|linear)Gradient id="g\d+_\d+" gradientUnits="userSpaceOnUse"/.test(o2) && /<stop offset=/.test(o2) && /fill="url\(#g/.test(o2), 'SVG-Tabelle mit Verlauf ' + o2.slice(0, 160)); }
+  { /* F136/F135: Glyph as Image als SVG und PDF in Farbe mit Verlauf */ await p.evaluate(() => { window.__blobs = []; const o = URL.createObjectURL; URL.createObjectURL = (bl) => { window.__blobs.push(bl); return o(bl); }; HTMLAnchorElement.prototype.click = function () {}; });
+    for (const fm of ['svg', 'pdf']) { await p.evaluate(() => { window.__ff.runCmd('fGlyphImage'); }); await sleep(250); await p.select('#giF', fm); await p.click('#dlgBtns [data-i="1"]'); await sleep(400); }
+    const [sv, pd] = await p.evaluate(async () => Promise.all(window.__blobs.slice(-2).map((b) => b.text())));
+    chk(/<(radial|linear)Gradient id="gr\d+"/.test(sv) && /fill="url\(#gr\d+\)"/.test(sv), 'Glyph as Image SVG mit Verlauf');
+    require('fs').writeFileSync('/tmp/ffshots/grad.pdf', pd); chk(/\/ShadingType [23]/.test(pd) && /\/Sh0 sh/.test(pd), 'Glyph as Image PDF mit Verlauf (Shading)'); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();
