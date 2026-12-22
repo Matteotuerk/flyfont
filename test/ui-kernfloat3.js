@@ -30,7 +30,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Paar im Nutzertab vorhanden → dorthin springen statt neuem Tab
   await p.evaluate(() => { window.__ff.app.tab = 0; }); await p.evaluate(() => { const T = window.__ff.app.tabs; const i = T.findIndex((t) => t.type === 'edit' && !t.kfTab); window.__ff.app.tab = i; T[i].text = ['x', 'h', 'A']; T[i].active = 0; window.__ff.changed('tab'); }); await sleep(150);
   const n2 = await p.evaluate(() => window.__ff.app.tabs.length);
-  await (await (await rowOf(/^A/)).$('span')).click(); await sleep(200);
+  await (await (await rowOf(/^h/)).$('span')).click(); await sleep(200);
   ok(/^x h A\|1$/.test(await txt()) && await p.evaluate(() => window.__ff.app.tabs.length) === n2, 'Paar im eigenen Text: Cursor springt hin: ' + await txt());
   // Handbuch „Editing Kerning Pairs“: Wert erst nach Doppelklick bearbeitbar
   { const inp = await p.$('#kernFloat .kfR input[data-kv]'); const ro0 = await inp.evaluate((x) => x.readOnly); const bb = await inp.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2, { count: 2 }); await sleep(100);

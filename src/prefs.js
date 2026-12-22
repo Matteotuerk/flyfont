@@ -120,7 +120,7 @@ function addonsPage() {
   return '<div class="fiSec"><h3>Addons</h3></div><label class="fi"><span>Python version</span><select id="pfPy"><option selected>Python 3 (Pyodide, built in)</option></select></label><div class="hint" id="pfPyV">Scripts and plug-ins run in a built-in Python 3; it loads the first time a script runs.</div>' +
     ck('scriptConsole', 'Use system console for script output', 'Script output goes to the developer console (F12) instead of the Macro Panel') +
     '<label class="chk" title="Window › Plugin Manager lists the script packages of the public package directory under “Not Installed”"><input type="checkbox" data-set="pmDirectory"' + (app.settings.pmDirectory !== false ? ' checked' : '') + '> Show packages from the central directory</label>' +
-    '<div class="fiSec"><h3>Alternate Plugin Repositories</h3></div><textarea id="pfRepos" rows="4" spellcheck="false" placeholder="https://…/packages.json (one address per line)">' + esc2(repos) + '</textarea><div class="hint">Window › Plugin Manager lists the plug-ins and scripts of these repositories under “Not Installed”. A repository is a JSON list or a Glyphs packages.plist.</div>';
+    '<div class="fiSec"><h3>Alternate Plugin Repositories</h3></div><textarea id="pfRepos" rows="4" spellcheck="false" placeholder="https://…/packages.json (one address per line)">' + esc2(repos) + '</textarea><div class="hint">Window › Plugin Manager lists the plug-ins and scripts of these repositories under “Not Installed”. A repository is a JSON list or a Glyphs packages.plist. For a password-protected server write https://name:password@host/… (sent as Basic Auth).</div>';
 }
 /* PR11 (hb Sample Strings): Gruppenliste links mit + / −, Textfeld rechts mit den Texten der gewählten Gruppe.
    Gespeichert bleibt die flache Liste (Gruppenkopf = Zeile „# Name“), die Select Sample Text und die angeheftete Liste lesen. */
@@ -187,7 +187,7 @@ function render() {
     if (t.dataset && t.dataset.dc) { app.settings.drawColors = Object.assign({}, app.settings.drawColors, { [t.dataset.dc]: t.value }); saveSettings(); changed('view'); }
     if (t.id === 'pfNode') { app.settings.nodeSize = +t.value; root.querySelector('#pfNodeV').textContent = t.value + ' %'; saveSettings(); changed('view'); }
     if (t.id === 'pfCell') { app.settings.fontCellSize = +t.value; root.querySelector('#pfCellV').textContent = t.value; const cs = document.getElementById('cellSize'); if (cs) cs.value = t.value; saveSettings(); }
-    if (t.id === 'pfList') { app.settings.fontListView = t.checked; saveSettings(); }
+    if (t.id === 'pfList') { if (!!app.settings.fontListView !== t.checked) { const c = cmdById.get('toggleListView'); if (c) c.run(); else { app.settings.fontListView = t.checked; saveSettings(); } } } /* wirkt in beide Richtungen sofort (wie View › Font View as List) */
     if (t.id === 'pfUni') { app.settings.cellUnicode = t.checked; saveSettings(); if (window.__ff) window.__ff.changed('font'); }
     if (t.dataset && t.dataset.set) { app.settings[t.dataset.set] = t.checked; saveSettings(); if (t.dataset.set === 'markCloud') changed('view'); if (t.dataset.set === 'externalPreview' && window.__ffShare) window.__ffShare.toggle(t.checked).then(render); }
     if (t.id === 'pfUpdUrl') { app.settings.updateURL = t.value.trim(); saveSettings(); }

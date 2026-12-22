@@ -149,7 +149,7 @@ export function draw() {
   }
   // Metriklinien (über die ganze Breite, an der aktiven Zeile)
   const lineY = act ? act.y : 0;
-  const mlines = metricLines();
+  const mlines = app.settings.showMetrics === false ? [] : metricLines(); /* View › Show Metrics (Strg+Umschalt+M): Linien, Zonen und Namen aus */
   ctx.lineWidth = 1;
   for (const m of preview ? [] : mlines) { // Leertaste: Vorschau ohne Linien
     const y = Math.round(v.oy - (m.y + lineY) * v.s) + 0.5;
@@ -168,7 +168,7 @@ export function draw() {
     if (it.missing) { drawMissing(it, T); continue; }
     const isAct = act && it.i === act.i && !preview;
     if (!preview) drawCompatBar(ctx, it.name, T); /* roter Balken bei nicht kompatiblen Mastern (compat.js) */
-    if (isAct) drawActive(it, T);
+    if (isAct && !/^(text|hand|zoom)$/.test(app.tool)) drawActive(it, T); /* Handbuch: mit Text, Hand und Zoom ist auch die aktuelle Glyphe gefüllt */
     else {
       const fp = app.font.flatPaths(it.name, itemKey(it));
       if (!fp.length) { drawGhost(it, T); continue; }
@@ -276,7 +276,7 @@ function drawActive(it, T) {
   const LF = app.font.layer(it.name, activeKey()) || app.font.layer(it.name, app.master); const L = activeLayer() || LF; const p = P(); const v = V();
   // Glyphenkasten
   const a = T([0, p.ascender]), b = T([LF.width, p.descender]);
-  if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
+  if (app.settings.showMetrics === false) { /* Show Metrics aus: auch keine Seitenlinien */ } else if (italicAngle()) drawItalicFrame(ctx, T, LF.width, p.ascender, p.descender, C.glyphBox); else { // kursiv: schräger Rahmen (nodeview.js)
   ctx.fillStyle = C.glyphBox; ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
   ctx.strokeStyle = '#bbc1cc'; ctx.lineWidth = 1; ctx.beginPath();
   for (const x of [a[0], b[0]]) { ctx.moveTo(Math.round(x) + 0.5, a[1]); ctx.lineTo(Math.round(x) + 0.5, b[1]); } ctx.stroke(); }
@@ -312,7 +312,7 @@ function drawActive(it, T) {
   const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
   if (cstack) for (const s of cstack) { if (s.c) { paintContour(ctx, s.c, T, tracePath); continue; } ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
   ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T);
-  ctx.fillStyle = cstack ? 'rgba(0,0,0,0)' : C.fillActive; ctx.fill('nonzero');
+  /* Handbuch (Fill Preview): die aktuelle Glyphe wird beim Bearbeiten nicht gefüllt (nur Text, Hand und Zoom zeigen sie gefüllt) */
   if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = '#b4b8c0'; ctx.lineWidth = 1; ctx.stroke(); /* FT3-081: Ausgangspfad hellgrau, der Konturumriss schwarz */ ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
@@ -381,11 +381,12 @@ function drawActive(it, T) {
   if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
     const r = (on ? 4.5 : 3.8) * NS(); ctx.beginPath();
+    const isEnd = !Pp.closed && Pp.pts.length > 1 && (i === 0 || i === Pp.pts.length - 1); /* Handbuch: Enden offener Pfade nur als kurze blaue Querstriche */
+    if (isEnd) { openEndMark(ctx, Pp, i, T, on ? col : C.node, r + (on ? 1.5 : 0), on ? 3 : 1.8); if (i === 0) startMark(Pp, T, '#8db4f0'); if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); } return; }
     if (q.smooth && q.g2) { starPath(ctx, A, r * 1.45); } else if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); // Stern = Super Smooth (G2)
     ctx.fillStyle = on ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke();
     if (i === 0) startMark(Pp, T, col);
     if (app.settings.nodeLabels) { ctx.fillStyle = '#5e646d'; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(fmt(q.a[0]) + ', ' + fmt(q.a[1]), A[0] + 6, A[1] + 5); }
-    if (!Pp.closed && (i === 0 || i === Pp.pts.length - 1)) openEndMark(ctx, Pp, i, T, col, r);
   }));
   // Auswahlrahmen wie Glyphs: gepunktetes Rechteck mit 8 hohlen Kreisgriffen (Ziehen skaliert; Umschalt proportional, Alt von der Mitte)
   ui.boxH = null;
@@ -883,10 +884,12 @@ function bandSelect(d, shift, nodesOnly) {
   const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
   const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
   app.sel = new Set(shift ? d.base : []);
-  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
-  L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
+  /* Handbuch: mit Umschalt erweitert ODER verringert der Rahmen die Auswahl – schon Gewähltes im Rahmen wird abgewählt */
+  const tog = (k) => { if (shift && d.base && d.base.has(k)) app.sel.delete(k); else app.sel.add(k); };
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) tog('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) tog('h:' + ci + ':' + i + ':' + s); }));
+  L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) tog('a:' + k); });
   if (!nodesOnly && L.paths.length) return; /* Glyphs: Rahmen-Ziehen ignoriert Komponenten außer mit Alt (bzw. wenn es nur Komponenten gibt) */
-  L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
+  L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) tog('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben
 function fixSel(ci, at, delta) {
@@ -906,6 +909,17 @@ function penDown(e, p0) {
       Pp.closed = true; if (cur.end === 0) { /* Anfang gezeichnet: nichts */ }
       ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), closing: true, label: 'Close Path' }; ui.pen = null; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('layer'); return;
     }
+    if (cur && h.ci === cur.ci && h.i === (cur.end === 0 ? 0 : Pp.pts.length - 1)) { /* eigener letzter Punkt nochmal: kein zweiter Punkt an derselben Stelle, Ziehen formt nur die Griffe */
+      ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), label: 'Zeichnen' }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
+    if (cur && h.ci !== cur.ci && !Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1)) { /* Ende eines ANDEREN offenen Pfads: beide Pfade verbinden */
+      const rev = (pts) => pts.slice().reverse().map((q) => ({ ...q, l: q.r, r: q.l }));
+      const nB = Pp.pts.length; const bFirst = h.i === 0;
+      const join = (LX) => { const A0 = LX.paths[cur.ci], P2 = LX.paths[h.ci]; const A = cur.end === 0 ? rev(A0.pts) : A0.pts; const B = bFirst ? P2.pts : rev(P2.pts); const ji = A.length; A0.pts = A.concat(B); LX.paths.splice(h.ci, 1); return ji; };
+      let others = null; if (app.settings.allMasters && !app.bgEdit && activeKey() === app.master) { const g = app.font.glyph(name); others = {}; /* alle Master: dieselbe Verbindung in jedem kompatiblen Master */
+        for (const M of app.font.masters) { const LM = g.layers[M]; if (M === app.master || !LM || layerStruct(LM) !== layerStruct(before) || !LM.paths[h.ci] || LM.paths[h.ci].pts.length !== nB) continue; others[M] = clone(LM); join(LM); } }
+      const ji = join(L); const ci2 = cur.ci > h.ci ? cur.ci - 1 : cur.ci; const A0 = L.paths[ci2];
+      ui.pen = null; app.sel.clear(); app.sel.add('n:' + ci2 + ':' + ji);
+      ui.drag = { kind: 'pen', name, master: app.master, before, others, ci: ci2, i: ji, start: A0.pts[ji].a.slice(), closing: true, label: 'Connect Paths' }; changed('layer'); return; }
     if (!Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1) && !cur) { ui.pen = { ci: h.ci, end: h.i === 0 && Pp.pts.length > 1 ? 0 : 1 }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
     if (!cur && !e.altKey && !e.shiftKey) { /* wie Glyphs: Klick mit dem Zeichenwerkzeug auf einen Punkt öffnet den Pfad dort (geschlossen → offen, offen → zwei Pfade) */
       const n = Pp.pts.length; const cl = (q) => ({ ...q, a: q.a.slice(), l: q.l.slice(), r: q.r.slice() });
@@ -930,7 +944,7 @@ function penDown(e, p0) {
 function penDrag(d, p0, e) {
   if (d.kind !== 'pen') return; const L = activeLayer(); const Pp = L.paths[d.ci]; if (!Pp) return; const q = Pp.pts[d.i];
   let p = snap(p0);
-  if (d.spaceMove) { if (d.spaceLast) { const dd = sub(p, d.spaceLast); for (const k of ['a', 'l', 'r']) q[k] = add(q[k], dd); d.start = add(d.start, dd); if (d.frozen) d.frozen = add(d.frozen, dd); changed('layer'); } d.spaceLast = p; return; } d.spaceLast = null; // Leertaste: neuen Punkt samt Griffen verschieben if (e.shiftKey) p = constrain45(d.start, p);
+  if (d.spaceMove) { if (d.spaceLast) { const dd = sub(p, d.spaceLast); for (const k of ['a', 'l', 'r']) q[k] = add(q[k], dd); d.start = add(d.start, dd); if (d.frozen) d.frozen = add(d.frozen, dd); changed('layer'); } d.spaceLast = p; return; } d.spaceLast = null; /* Leertaste: neuen Punkt samt Griffen verschieben */ if (e.shiftKey) p = constrain45(d.start, p);
   const dv = sub(p, d.start); if (len(dv) * V().s < 3) return;
   // Ziehen = Griffe: in Zeichenrichtung r (am Ende) bzw. l (am Anfang)
   const forward = !(ui.pen && ui.pen.end === 0) || d.closing;

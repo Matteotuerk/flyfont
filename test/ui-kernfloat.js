@@ -12,13 +12,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     window.__ff.openEdit(['T', 'O', 'V', 'A'], false); window.__ff.setTool('text'); const a = window.__ff.app; const t = a.tabs[a.tab]; t.cursor = 1; t.active = 0; window.__ff.changed('font'); }); await sleep(200);
   await F(() => { window.__ff.runCmd('kerning'); }); await sleep(200);
   ok(await F(() => !document.getElementById('kernFloat').hidden && document.getElementById('sheet').hidden !== false), 'schwebendes Fenster, kein Blatt davor');
-  ok(await F(() => [...document.querySelectorAll('.kfL')].map((x) => x.textContent.replace(/[▼▶]/g, '').replace(/\d+$/, '')).join(',') === 'T,@V'), 'Baum nach linker Seite (Glyphen vor Gruppen)');
-  ok(await F(() => !!document.querySelector('.kfL .kfG') && !!document.querySelector('.kfL .kfN')), 'Gruppen und Glyphen unterschiedlich gefärbt');
-  ok(await F(() => { const r = document.querySelector('.kfR.on'); return r && r.textContent.startsWith('@O'); }), 'Cursor-Paar T|O → T @O markiert');
+  ok(await F(() => [...new Set([...document.querySelectorAll('.kfR')].map((x) => x.querySelector('span').textContent))].join(',') === 'T,@V'), 'flache Liste nach linker Seite sortiert (Glyphen vor Gruppen)');
+  ok(await F(() => !!document.querySelector('.kfR .kfG') && !!document.querySelector('.kfR .kfN')), 'Gruppen und Glyphen unterschiedlich gefärbt');
+  ok(await F(() => { const r = document.querySelector('.kfR.on'); return r && r.textContent.startsWith('T') && r.textContent.includes('@O'); }), 'Cursor-Paar T|O → T @O markiert');
   ok(await F(() => /3 Pairs/.test(document.querySelector('.kfFoot').textContent)), 'Zähler „3 Pairs“');
   // weiterkernen im Text: Cursor auf V|A, Wert ändern
   await F(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; t.cursor = 3; window.__ff.changed('active'); }); await sleep(120);
-  ok(await F(() => { const r = document.querySelector('.kfR.on'); return r && r.textContent.startsWith('A') && r.closest('.kfList') && true; }), 'Markierung läuft mit (V|A → @V A)');
+  ok(await F(() => { const r = document.querySelector('.kfR.on'); return r && r.textContent.startsWith('@V') && /A$/.test(r.querySelectorAll('span')[1].textContent) && r.closest('.kfList') && true; }), 'Markierung läuft mit (V|A → @V A)');
   await F(() => { window.__ff.runCmd('kernMinus') || null; }); await sleep(50);
   await F(() => { const a = window.__ff.app; const k = a.font.project.kerning.find((x) => x.left === '@V'); k.value = -90; k.mv = { [a.master]: -90 }; window.__ff.changed('font'); }); await sleep(150);
   ok(await F(() => document.querySelector('.kfR.on input').value === '-90'), 'Wert läuft live mit');
@@ -33,6 +33,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => !!document.querySelector('#kfMenu [data-g="table"]')), 'Zahnrad-Menü mit Table View');
   await F(() => document.querySelector('#kfMenu [data-g="table"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))); await sleep(120);
   ok(await F(() => !!document.querySelector('.kwTable')), 'Tabellen-Ansicht bleibt erreichbar');
+  // FE3-198: Ausnahme mit Schloss im schwebenden Fenster
+  await F(() => { const f = window.__ff.app.font; f.glyph('T').rightGroup = 'T'; f.project.kerning.push({ left: 'T', right: 'O', value: -20, mv: {} }, { left: '@T', right: '@O', value: -70, mv: {} }); const q = document.getElementById('kfQ'); if (q) { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); } window.__ff.changed('font'); }); await sleep(300);
+  ok(await F(() => [...document.querySelectorAll('#kernFloat .kfExc')].some((x) => x.closest('.kfR').textContent.replace(/\s|×/g, '') === 'TO') && ![...document.querySelectorAll('#kernFloat .kfR')].some((r) => r.textContent.startsWith('@T') && r.querySelector('.kfExc'))), 'Ausnahme T–O zeigt das Schloss, das Gruppenpaar nicht');
+  await F(() => document.querySelector('#kernFloat .kfExc').click()); await sleep(200);
+  ok(await F(() => !window.__ff.app.font.project.kerning.some((k) => k.left === 'T' && k.right === 'O' && (k.mv[window.__ff.app.master] ?? k.value))), 'Klick aufs Schloss entfernt die Ausnahme');
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.slice(0, 2).join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

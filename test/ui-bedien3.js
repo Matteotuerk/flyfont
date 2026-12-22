@@ -65,7 +65,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Kerning-Fenster: Spaltenköpfe sortieren, Show All Glyphs im Aktionsmenü
   await p.evaluate(() => { const f = window.__ff.app.font; f.project.kerning = [{ left: 'A', right: 'a', value: -30, mv: Object.fromEntries(f.masters.map((m) => [m, -30])) }, { left: 'A', right: 'n', value: 10, mv: Object.fromEntries(f.masters.map((m) => [m, 10])) }, { left: 'a', right: 'h', value: -50, mv: Object.fromEntries(f.masters.map((m) => [m, -50])) }]; f.rev++; window.__ff.runCmd('kerning'); window.__ff.changed('font'); }); await sleep(250);
   const order = () => p.evaluate(() => [...document.querySelectorAll('#kernFloat .kfR input[data-kv]')].map((i) => i.value).join(','));
-  ok(await p.evaluate(() => [...document.querySelectorAll('#kernFloat .kfCols [data-ksort]')].map((b) => b.textContent.replace(/[▲▼ ]/g, '')).join(',') === 'Left,Right,Value'), 'Kerning-Fenster: Spaltenköpfe Left/Right/Value');
+  ok(await p.evaluate(() => [...document.querySelectorAll('#kernFloat .kfCols [data-ksort]')].map((b) => b.textContent.replace(/[▲▼ ]/g, '')).join(',') === 'Left,Value,Right'), 'Kerning-Fenster: Spaltenköpfe Left/Value/Right (Handbuch)');
   await p.click('#kernFloat [data-ksort="value"]'); await sleep(120); const o1 = await order();
   await p.click('#kernFloat [data-ksort="value"]'); await sleep(120); const o2 = await order();
   ok(o1 !== o2 && o1.split(',').length === 3, 'Klick sortiert nach Wert, zweiter Klick kehrt um (' + o1 + ' / ' + o2 + ')');

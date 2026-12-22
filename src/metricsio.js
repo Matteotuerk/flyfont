@@ -96,10 +96,19 @@ export function applyMetrics(font, master, src, opt = {}) {
 }
 
 async function pickFile() { return new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.afm,.metrics,.json,.glyphs,.ufoz,.zip'; i.onchange = () => res(i.files[0] || null); i.click(); }); }
+/* Handbuch (Import Metrics): Quellen Metrics, AFM, Glyphs, UFO – ein UFO ist ein Ordner, deshalb zusätzlich die Ordnerwahl */
+async function pickSource() {
+  if (!('showDirectoryPicker' in window)) return pickFile();
+  const r = await dialog('Import Metrics', '<p>Choose a .metrics, .afm, .glyphs or zipped UFO file – or a UFO folder.</p>', [{ label: 'Cancel' }, { label: 'UFO Folder…', value: 'dir' }, { label: 'File…', primary: true, value: 'file' }]);
+  if (r === 'file') return pickFile();
+  if (r === 'dir') { try { const d = await window.showDirectoryPicker({ id: 'ductus-metrics-ufo' }); const IM = await import('./importer.js'); return { name: d.name, folder: await IM.walkDir(d, d.name) }; } catch (e) { return null; } }
+  return null;
+}
 export async function importMetricsDlg(file) {
-  if (!app.font) return; if (!file) file = await pickFile(); if (!file) return;
+  if (!app.font) return; if (!file) file = await pickSource(); if (!file) return;
   const n = file.name.toLowerCase(); let src;
   try {
+    if (file.folder) { const IM = await import('./importer.js'); src = metricsFromFont(await IM.fontFromFolder(file.folder), app.master); } else
     if (n.endsWith('.afm')) src = parseAFM(await file.text());
     else if (n.endsWith('.glyphs')) { const { loadFontFromText } = await import('./io.js'); src = metricsFromFont(loadFontFromText(await file.text(), file.name), app.master); }
     else if (/\.(ufoz|zip)$/.test(n)) { const IM = await import('./importer.js'); const z = IM.unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, { text: async () => new TextDecoder().decode(d) }])); src = metricsFromFont(await IM.fontFromFolder(m), app.master); }
