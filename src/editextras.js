@@ -166,24 +166,24 @@ evHooks.over.push((ctx, S) => {
     ctx.fillStyle = c + '0.13)'; ctx.fillRect(Math.min(a[0], b[0]), b[1], Math.abs(b[0] - a[0]), a[1] - b[1]);
     ctx.fillStyle = c + '0.9)'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(fmt(it.kern), (a[0] + b[0]) / 2, a[1] + 3); }
   for (const it of items) { if (!it.ph) continue; const a = T(it, [0, p.descender]), b = T(it, [it.w, p.descender]); ctx.strokeStyle = 'rgba(47,111,223,0.7)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1] + 14); ctx.lineTo(b[0], b[1] + 14); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = 'rgba(47,111,223,0.85)'; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('Placeholder', (a[0] + b[0]) / 2, a[1] + 17); }
-  if (act && app.settings.showGroups) drawGroups(ctx, act, v);
   measureLine(ctx, S);
 });
 function membersOf(side, grp) { return app.font.glyphs.filter((g) => (side === 'L' ? g.leftGroup : g.rightGroup) === grp).map((g) => g.name); }
-function drawGroups(ctx, act, v) {
-  /* wie Glyphs: Mitglieder der Kerning-Gruppen im Hintergrund der aktiven Glyphe – linke Gruppe am linken Rand,
-     rechte Gruppe am rechten Rand ausgerichtet */
-  const g = app.font.glyph(act.name); if (!g) return; const p = app.font.project; const LA = app.font.layer(act.name, app.master); if (!LA) return;
-  ctx.save(); ctx.lineWidth = 1; let ly = 0;
-  for (const [side, grp, lbl, col] of [['L', g.leftGroup, 'Left group', 'rgba(47,111,223,0.45)'], ['R', g.rightGroup, 'Right group', 'rgba(26,158,117,0.5)']]) {
-    if (!grp) continue; const ms = membersOf(side, grp).filter((n) => n !== act.name);
-    for (const n of ms) { const fp = app.font.flatPaths(n, app.master); const w = (app.font.layer(n, app.master) || { width: 0 }).width;
-      const x = side === 'L' ? act.x : act.x + LA.width - w; const T = (q) => [v.ox + (x + q[0]) * v.s, v.oy - (act.y + q[1]) * v.s];
-      ctx.beginPath(); for (const P of fp) tracePath(ctx, P, T); ctx.strokeStyle = col; ctx.stroke(); }
-    const S0 = [v.ox + (side === 'L' ? act.x : act.x + LA.width) * v.s, v.oy - (act.y + p.ascender) * v.s - 14 - ly]; ctx.fillStyle = col.replace(/[\d.]+\)$/, '0.95)'); ctx.font = '600 10px system-ui, sans-serif';
-    ctx.textAlign = side === 'L' ? 'left' : 'right'; ctx.textBaseline = 'bottom'; ctx.fillText(lbl + ' @' + grp + ' (' + (ms.length + 1) + ')', S0[0], S0[1]); ly += 13; }
+/* Handbuch „Show Group Members“: im Hintergrund, nur für die aktuelle Glyphe und die davor – bei der aktuellen die Mitglieder ihrer LINKEN
+   Gruppe (am linken Rand), bei der vorigen die ihrer RECHTEN Gruppe (an deren rechtem Rand) */
+evHooks.activeUnder.push((ctx, it, T, L) => {
+  if (!app.settings.showGroups || !it || !L) return; const t = curTab(); const p = app.font.project;
+  const prevName = t && t.text && t.active > 0 ? t.text[t.active - 1] : null; const prev = prevName && prevName !== '\n' && app.font.glyph(prevName) ? prevName : null;
+  ctx.save(); ctx.lineWidth = 1;
+  const show = (name, side, x0, w0, col) => { const g = app.font.glyph(name); if (!g) return; const grp = side === 'L' ? g.leftGroup : g.rightGroup; if (!grp) return; const ms = membersOf(side, grp).filter((n) => n !== name);
+    for (const n of ms) { const fp = app.font.flatPaths(n, app.master); const w = (app.font.layer(n, app.master) || { width: 0 }).width; const dx = side === 'L' ? x0 : x0 + w0 - w;
+      ctx.beginPath(); for (const P of fp) tracePath(ctx, P, (q) => T([q[0] + dx, q[1]])); ctx.fillStyle = col.replace(/[\d.]+\)$/, '0.06)'); ctx.fill('nonzero'); ctx.strokeStyle = col; ctx.stroke(); }
+    const S0 = T([side === 'L' ? x0 : x0 + w0, p.ascender]); ctx.fillStyle = col.replace(/[\d.]+\)$/, '0.95)'); ctx.font = '600 10px system-ui, sans-serif'; ctx.textAlign = side === 'L' ? 'left' : 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText((side === 'L' ? 'Left group' : 'Right group') + ' @' + grp + ' (' + (ms.length + 1) + ')', S0[0], S0[1] - (side === 'L' ? 14 : 27)); };
+  show(it.name, 'L', 0, L.width, 'rgba(47,111,223,0.45)');
+  if (prev) { const PL = app.font.layer(prev, app.master); if (PL) { const kern = it.kern || 0; show(prev, 'R', -kern - PL.width, PL.width, 'rgba(26,158,117,0.5)'); } }
   ctx.restore();
-}
+});
 // horizontal line × outline: x positions where the line at height y crosses the paths
 function crossings(paths, y) {
   const xs = [];

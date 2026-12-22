@@ -257,7 +257,7 @@ export function installFilters() {
   const parentOf = (fd) => (fd.includes('/') ? fd.slice(0, fd.lastIndexOf('/')) : '');
   const folderItem = (fd) => { const id = 'cfd:' + fd; const kids = list.map((flt, i) => [flt, i]).filter(([flt]) => flt.folder === fd); const deep = list.filter((flt) => flt.folder && (flt.folder === fd || flt.folder.startsWith(fd + '/')));
     customMatchers.set(id, (g) => deep.some((flt) => filterMatch(flt, g)));
-    return { id, label: '▸ ' + fd.slice(fd.lastIndexOf('/') + 1), group: 'Filters', custom: true, hideEmpty: false, sub: folders.filter((x) => parentOf(x) === fd).map(folderItem).concat(kids.map(([flt, i]) => item(flt, i))) }; };
+    return { id, label: fd.slice(fd.lastIndexOf('/') + 1), group: 'Filters', custom: true, hideEmpty: false, sub: folders.filter((x) => parentOf(x) === fd).map(folderItem).concat(kids.map(([flt, i]) => item(flt, i))) }; };
   folders.filter((fd) => !parentOf(fd) || !folders.includes(parentOf(fd))).forEach((fd) => { CATS.splice(at++, 0, folderItem(fd)); });
 }
 function saveFilters(list) { app.settings.customFilters = list; saveSettings(); installFilters(); refreshFont(); }
@@ -281,17 +281,6 @@ export async function filterDlg(index, preset, opts = {}) {
   if (r !== 'ok') return; flt.name = (flt.name || '').trim() || 'Filter'; if (index != null) L[index] = flt; else L.push(flt); if (opts.replaces) app.settings.hiddenBuiltin = [...new Set([...(app.settings.hiddenBuiltin || []), opts.replaces])]; saveFilters(L);
   app.settings.category = 'cf:' + (index != null ? index : L.length - 1); saveSettings(); refreshFont();
 }
-const isFontTab = () => { const t = app.tabs && app.tabs[app.tab]; return t && t.type === 'font'; };
-/* Filter oder Ordner direkt in der Seitenleiste umbenennen */
-export function renameEntry(id) {
-  const btn = document.querySelector('#fontCats [data-cat="' + CSS.escape(id) + '"]'); const sp = btn && btn.querySelector('span'); if (!sp) return;
-  const L = app.settings.customFilters || []; const isF = id.startsWith('cf:'); const fd = isF ? null : id.slice(4); const old = isF ? (L[+id.slice(3)] || {}).name : fd.slice(fd.lastIndexOf('/') + 1); if (old == null) return;
-  const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'cfRename'; inp.value = old; inp.spellcheck = false; sp.replaceWith(inp); inp.focus(); inp.select();
-  let done = false; const fin = (ok) => { if (done) return; done = true; const v = inp.value.trim().replace(/\//g, '-'); if (!ok || !v || v === old) { refreshFont(); return; }
-    if (isF) { const N = L.slice(); N[+id.slice(3)] = { ...N[+id.slice(3)], name: v }; saveFilters(N); return; }
-    const par = fd.includes('/') ? fd.slice(0, fd.lastIndexOf('/') + 1) : ''; const nu = par + v; movePath(fd, nu); app.settings.category = 'cfd:' + nu; saveFilters(app.settings.customFilters || []); };
-  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') fin(true); else if (e.key === 'Escape') fin(false); }); inp.addEventListener('blur', () => fin(true)); inp.addEventListener('click', (e) => e.stopPropagation());
-}
 /* Ordnerpfad umbenennen/verschieben (mit Unterordnern und Filtern) */
 function movePath(from, to) { const re = (x) => (x === from ? to : x.startsWith(from + '/') ? to + x.slice(from.length) : x);
   app.settings.filterFolders = [...new Set((app.settings.filterFolders || []).map(re))]; app.settings.customFilters = (app.settings.customFilters || []).map((f) => (f.folder ? { ...f, folder: re(f.folder) } : f)); }
@@ -311,17 +300,7 @@ export function dropFilter(src, dst) {
     if (String(app.settings.category) === src) app.settings.category = 'cfd:' + nu; app.settings.catMulti = null; saveFilters(app.settings.customFilters || []); return true; }
   return false;
 }
-function initFilterDrag() {
-  const box = $('#fontCats'); let drag = null, suppress = false;
-  box.addEventListener('pointerdown', (e) => { const c = e.target.closest('[data-cat^="cf"]'); if (!c || e.button !== 0 || e.target.closest('input')) return; drag = { id: c.dataset.cat, x: e.clientX, y: e.clientY, on: false }; });
-  window.addEventListener('pointermove', (e) => { if (!drag) return; if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return; drag.on = true; document.body.classList.add('cfDragging');
-    box.querySelectorAll('.cfDrop').forEach((x) => x.classList.remove('cfDrop')); const t = document.elementFromPoint(e.clientX, e.clientY); const r = t && t.closest && (t.closest('#fontCats [data-cat^="cf"]') || t.closest('#fontCats .catHead')); if (r) r.classList.add('cfDrop'); });
-  window.addEventListener('pointerup', (e) => { const d = drag; drag = null; document.body.classList.remove('cfDragging'); box.querySelectorAll('.cfDrop').forEach((x) => x.classList.remove('cfDrop')); if (!d || !d.on) return; suppress = true; setTimeout(() => { suppress = false; }, 0);
-    const t = document.elementFromPoint(e.clientX, e.clientY); const r = t && t.closest && t.closest('#fontCats [data-cat^="cf"]'); const h = t && t.closest && t.closest('#fontCats .catHead');
-    dropFilter(d.id, r ? r.dataset.cat : h && /Filters/.test(h.textContent) ? 'top' : null); });
-  box.addEventListener('click', (e) => { if (suppress) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-  if (typeof window !== 'undefined') window.__ffFilters = { dropFilter, renameEntry };
-}
+if (typeof window !== 'undefined') window.__ffFilters = { dropFilter };
 function initFilterUI() {
   const side = $('#fontSide'); if (!side || $('#cfAddBtn')) return; const b = document.createElement('button'); b.id = 'cfAddBtn'; b.className = 'cfAddBtn'; b.textContent = '+ Filter'; b.title = 'Add your own filter or glyph list to the sidebar. Double-click a filter of yours to edit it.'; side.insertBefore(b, $('#fontInfo'));
   b.onclick = (e) => { e.stopPropagation(); filterMenu(b); };
@@ -336,9 +315,9 @@ function initFilterUI() {
   cats.addEventListener('keydown', (e) => { const id = String(app.settings.category || ''); if ((e.key === 'Enter' || e.key === 'F2') && (id.startsWith('cf:') || id.startsWith('cfd:'))) { e.preventDefault(); e.stopPropagation(); renameFilter(id); } });
   /* eigene Filter ziehen: Reihenfolge ändern */
   let dragId = null;
-  cats.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); if (!c) { e.preventDefault(); return; } dragId = c.dataset.cat; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
-  cats.addEventListener('dragover', (e) => { if (!dragId) return; const c = e.target.closest('[data-cat^="cf:"]'); if (c) { e.preventDefault(); cats.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); c.classList.add('dropB'); } });
-  cats.addEventListener('drop', (e) => { const c = e.target.closest('[data-cat^="cf:"]'); cats.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); if (!c || !dragId) return; e.preventDefault(); moveFilter(+dragId.slice(3), +c.dataset.cat.slice(3)); dragId = null; });
+  cats.addEventListener('dragstart', (e) => { const c = e.target.closest('[data-cat^="cf"]'); if (!c) { e.preventDefault(); return; } dragId = c.dataset.cat; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); });
+  cats.addEventListener('dragover', (e) => { if (!dragId) return; const c = e.target.closest('[data-cat^="cf"]'); if (c) { e.preventDefault(); cats.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); c.classList.add('dropB'); } });
+  cats.addEventListener('drop', (e) => { const c = e.target.closest('[data-cat^="cf"]'); const hd = e.target.closest('.catHead'); cats.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); if (dragId && !c && hd && /Filters/.test(hd.textContent)) { e.preventDefault(); dropFilter(dragId, 'top'); dragId = null; return; } if (!c || !dragId) return; e.preventDefault(); if (dragId.startsWith('cfd:') || c.dataset.cat.startsWith('cfd:')) { dropFilter(dragId, c.dataset.cat); dragId = null; return; } moveFilter(+dragId.slice(3), +c.dataset.cat.slice(3)); dragId = null; });
   cats.addEventListener('dragend', () => { dragId = null; cats.querySelectorAll('.dropB').forEach((x) => x.classList.remove('dropB')); });
 }
 
@@ -355,9 +334,9 @@ export function moveFilter(from, to) {
 function renameFilter(id) {
   const el = document.querySelector('#fontCats [data-cat="' + id + '"]'); if (!el) return; const sp = el.querySelector('.catL') || el.querySelector('span'); if (!sp) return;
   const isFolder = id.startsWith('cfd:'); const old = isFolder ? id.slice(4) : ((app.settings.customFilters || [])[+id.slice(3)] || {}).name; if (old == null) return;
-  const inp = document.createElement('input'); inp.className = 'catRename'; inp.value = old; inp.spellcheck = false; sp.replaceWith(inp); inp.focus(); inp.select(); let done = false;
-  const fin = (ok) => { if (done) return; done = true; const v = inp.value.trim(); if (!ok || !v || v === old) { refreshFont(); return; }
-    if (isFolder) { app.settings.filterFolders = (app.settings.filterFolders || []).map((x) => (x === old ? v : x)); const L = (app.settings.customFilters || []).map((f) => (f.folder === old ? { ...f, folder: v } : f)); if (app.settings.category === id) app.settings.category = 'cfd:' + v; saveFilters(L); }
+  const inp = document.createElement('input'); inp.className = 'catRename'; const shown = isFolder ? old.slice(old.lastIndexOf('/') + 1) : old; inp.value = shown; inp.spellcheck = false; sp.replaceWith(inp); inp.focus(); inp.select(); let done = false;
+  const fin = (ok) => { if (done) return; done = true; const v = inp.value.trim(); if (!ok || !v || v === shown) { refreshFont(); return; }
+    if (isFolder) { /* Ordner im Ordner: nur der letzte Teil des Pfads wird umbenannt, Unterordner und Filter wandern mit */ const par = old.includes('/') ? old.slice(0, old.lastIndexOf('/') + 1) : ''; const nu = par + v.replace(/\//g, '-'); movePath(old, nu); if (app.settings.category === id) app.settings.category = 'cfd:' + nu; saveFilters(app.settings.customFilters || []); }
     else { const L = (app.settings.customFilters || []).slice(); L[+id.slice(3)] = { ...L[+id.slice(3)], name: v }; saveFilters(L); } };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') fin(true); if (e.key === 'Escape') fin(false); });
   inp.addEventListener('click', (e) => e.stopPropagation()); inp.addEventListener('blur', () => fin(true));

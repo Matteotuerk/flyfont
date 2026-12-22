@@ -20,7 +20,9 @@ const findPix = (L, c) => L.components.findIndex((k) => k.ref === PIX && Math.ab
 let D = null;
 function down(e, p) {
   const g = gridOf(); if (!g) { toast('Set a Grid Spacing above 1 first (Font Info › Other). The pixel size is one grid cell.', 'warn', 4500); return; }
-  ensurePixelGlyph(g); const name = activeGlyphName(); const L = activeLayer(); if (!L) return;
+  /* Handbuch „Pixel Tool“: fehlt die Glyphe „pixel“, fragt Ductus erst, ob sie angelegt werden soll */
+  if (!app.font.glyph(PIX)) { dialog('Add Pixel Glyph', '<div>The Pixel tool draws components of a glyph named “pixel”. The font has no such glyph yet.</div><div class="hint">It will be a square of the grid spacing (' + g + ' units) and does not export. Change its shape to change every pixel.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'add' }]).then((r) => { if (r === 'add') ensurePixelGlyph(g); }); return; }
+  const name = activeGlyphName(); const L = activeLayer(); if (!L) return;
   const c = cellOf(p, g); const k = findPix(L, c);
   D = { name, master: app.master, before: snapshotLayer(name, app.master), mode: k >= 0 ? 'erase' : 'paint', done: new Set() };
   apply(L, c); changed('layer');

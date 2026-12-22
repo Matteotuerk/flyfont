@@ -53,7 +53,8 @@ function charsetChars(enc) {
 function langChars(id) { const [l, sub] = id.slice(5).split('/'); const L = LANGS.find((x) => x.id === l); if (!L) return []; return sub ? [...(L.sub.find((x) => x.id === sub) || { chars: '' }).chars] : [...new Set(L.sub.flatMap((x) => [...x.chars]))]; }
 // Glyphen eines Zeichensatzes/einer Sprache: vorhandene oder Platzhalter für fehlende
 export const customItems = new Map(); /* eigene Listen-Filter: erwartete Glyphen (für Missing Glyphs) */
-export function setItems(cat) { const C = CATS.find((c) => c.id === cat && c.charset); if (C) return charsetItems(C.charset); if (cat && cat.startsWith('lang:')) return charItems(langChars(cat)); return null; }
+export const setItemsHooks = []; /* (cat) → Liste oder null, z. B. Sprachen aus Groups.plist */
+export function setItems(cat) { for (const h of setItemsHooks) { const r = h(cat); if (r) return r; } const C = CATS.find((c) => c.id === cat && c.charset); if (C) return charsetItems(C.charset); if (cat && cat.startsWith('lang:')) return charItems(langChars(cat)); return null; }
 function charItems(chars) { const f = app.font; const seen = new Set(); return chars.map((ch) => { const n = f.glyphForChar(ch); if (seen.has(n)) return null; seen.add(n); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }).filter(Boolean); }
 function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((ch) => { const n = f.glyphForChar(ch); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }); }
 export const isIncompat = (g) => { const ms = app.font.masters; if (ms.length < 2) return false; const s0 = layerStruct(g.layers[ms[0]]); return ms.some((m) => layerStruct(g.layers[m]) !== s0); };
@@ -119,22 +120,25 @@ function renderCats() {
   const count = (id) => (counts[id] ??= all.filter((g) => matches(g, id)).length);
   let html = '', grp = '';
   const sel = selCats(); const on = (id) => (sel.includes(id) ? ' on' : '');
-  const icon = (c, lvl) => { if (lvl) return ''; if (c.custom) return '<i class="catIc svg">' + (c.sub ? LISTIC : c.listType ? LISTIC : GEAR) + '</i>'; if (c.group) return '<i class="catIc svg">' + GEAR + '</i>'; return '<i class="catIc">' + (CAT_IC[c.id] || '\u2022') + '</i>'; };
+  const icon = (c, lvl) => { if (lvl && !(c.custom && c.sub)) return ''; if (c.custom) return '<i class="catIc svg">' + (c.sub ? LISTIC : c.listType ? LISTIC : GEAR) + '</i>'; if (c.group) return '<i class="catIc svg">' + GEAR + '</i>'; return '<i class="catIc">' + (CAT_IC[c.id] || '\u2022') + '</i>'; };
   const tw = (id, subs) => (subs.length ? '<i class="catTw' + (isOpen(id, subs) ? ' open' : '') + '" data-tw="' + id + '">' + TW + '</i>' : '<i class="catTw none"></i>');
   const badge = (id, have, all) => (have >= all ? '<b class="cnt ok" data-missing="' + id + '" title="Complete (' + all + ')">' + CHECK + '</b>' : '<b class="cnt miss" data-missing="' + id + '" title="Click or right-click to see and generate the ' + (all - have) + ' missing glyphs">' + have + '/' + all + '</b>');
   const row = (c, lvl) => {
-    const subs = lvl ? [] : (c.sub || []).map((s) => s.id);
+    const subs = lvl && !(c.custom && c.sub) ? [] : (c.sub || []).map((s) => s.id);
     if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + on(c.id) + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add.">' + tw(c.id, []) + icon(c, lvl) + '<span>' + c.label + '</span>' + badge(c.id, have, it.length) + '</button>'; }
     const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return '';
-    const li = customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
-    return '<button class="cat' + (lvl ? ' sub' : '') + on(c.id) + '" data-cat="' + c.id + '"' + (c.custom ? ' draggable="true"' : '') + '>' + (lvl ? '' : tw(c.id, subs)) + icon(c, lvl) + '<span class="catL">' + escH(c.label.replace(/^▸ /, '')) + '</span>' + (li && lHave < li.length ? badge(c.id, lHave, li.length) : '<b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b>') + '</button>'; };
+    const li = (!lvl || c.groupsPlist) && customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
+    const ce = lvl && !c.custom ? catExpected(c.id) : null; const ceHave = ce ? ce.filter((g) => !g.missing).length : 0;
+    return '<button class="cat' + (lvl ? ' sub' : '') + on(c.id) + '" data-cat="' + c.id + '"' + (c.custom ? ' draggable="true"' : '') + '>' + (lvl && !(c.custom && c.sub) ? '' : tw(c.id, subs)) + icon(c, lvl) + '<span class="catL">' + escH(c.label.replace(/^▸ /, '')) + '</span>' + (li && lHave < li.length ? badge(c.id, lHave, li.length) : ce && ce.length ? badge(c.id, ceHave, ce.length) : '<b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b>') + '</button>'; };
   const langRow = (id, label, sub, subs) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; const L0 = sub ? null : LANGS.find((x) => 'lang:' + x.id === id); const ic = L0 ? '<i class="catIc">' + escH(([...((L0.sub[0] || {}).chars || '')].find((ch) => /\p{Lu}/u.test(ch)) || L0.label[0])) + '</i>' : ''; return '<button class="cat' + (sub ? ' sub' : '') + on(id) + '" data-cat="' + id + '">' + (sub ? '' : tw(id, subs || [])) + ic + '<span>' + label + '</span>' + badge(id, have, it.length) + '</button>'; };
   const hidL = app.settings.hiddenLangs || [];
   for (const c of CATS) {
     if (c.group === 'Filters' && grp !== 'Filters' && grp !== 'Languages') { html += '<div class="catHead">Languages<button class="catPlus" data-langplus title="Show or hide scripts in the sidebar">+</button></div>'; for (const L of LANGS) { if (hidL.includes(L.id)) continue; if (L.other && !hidL.length && !setItems('lang:' + L.id).some((g) => !g.missing) && !(app.settings.shownLangs || []).includes(L.id)) continue; const subs = L.sub.map((sb) => 'lang:' + L.id + '/' + sb.id); html += langRow('lang:' + L.id, L.label, false, subs); if (isOpen('lang:' + L.id, subs)) for (const sb of L.sub) html += langRow('lang:' + L.id + '/' + sb.id, sb.label, true); } grp = 'Languages'; }
     if (c.group && c.group !== grp) { grp = c.group; html += '<div class="catHead">' + grp + '</div>'; }
     if (!c.group && !grp && c.id === 'all') html += '<div class="catHead">Categories</div>';
-    html += row(c, 0); if (c.sub && isOpen(c.id, c.sub.map((s) => s.id))) for (const s of c.sub) if (count(s.id) || s.custom) html += row(s, 1);
+    html += row(c, 0); /* Ordner in Ordnern (Handbuch „Managing Filters“): tiefer eingerückt */
+    const subRows = (cc, lvl) => { if (cc.sub && isOpen(cc.id, cc.sub.map((s) => s.id))) for (const s of cc.sub) if (count(s.id) || s.custom || s.groupsPlist) { const h = row(s, lvl); html += lvl > 1 ? h.replace('<button class="cat', '<button style="padding-left:' + (lvl * 14) + 'px" class="cat') : h; if (s.custom && s.sub) subRows(s, lvl + 1); } };
+    subRows(c, 1);
   }
   box.innerHTML = html;
   box.tabIndex = -1;
@@ -271,7 +275,6 @@ const escH = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&':
 let infoSig = '';
 const TAGS = (g) => { const t = g.extra && g.extra.tags; return (Array.isArray(t) ? t : t ? String(t).split(/[\s,]+/) : []).filter(Boolean).join(', '); };
 const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
-const VTOG = '<button type="button" class="giVTog" data-gi-vert title="Switch between horizontal and vertical metrics"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 5h10M9.5 2.5 12 5 9.5 7.5M12 9H2M4.5 6.5 2 9l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>';
 export const infoTargets = new Set(); /* weitere Ziele, z. B. das Fenster „Selection Info“ */
 export function renderInfo(force, target) {
   if (!target) for (const t of infoTargets) if (t.isConnected && !t.closest('[hidden]')) renderInfo(force, t);
@@ -302,9 +305,8 @@ export function renderInfo(force, target) {
   const lsb = b ? b.xMin : null, rsb = b && L ? L.width - b.xMax : null; const c = colorOf(g); const kv = (k, v) => { const key = shownKey(app.font, g.name, m, k); return key ? key + ' (' + fmt(v) + ')' : fmt(v); }; // Schlüssel + Ergebnis wie im Glyphs-Video
   const f = (id, label, val, opts = '') => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val) + '" spellcheck="false" ' + opts + '></label>';
   box.innerHTML = '<div class="giRow">' + f('name', 'Name', g.name, 'class="giName"') + f('unicode', 'Unicode', uniText(g), 'placeholder="–"') + '</div>' +
-    (app.settings.giVert ? (() => { const P = app.font.project; const vw = L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : P.ascender - P.descender, vo = L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0; const top = P.ascender - vo; /* Handbuch: Symbol zwischen den Seitenwerten wechselt zu den senkrechten Metriken */
-      return '<div class="giRow three vert">' + f('tsb', 'TSB', b ? fmt(top - b.yMax) : '', b ? '' : 'disabled') + f('vertWidth', 'Height', fmt(vw)) + f('bsb', 'BSB', b ? fmt(b.yMin - (top - vw)) : '', b ? '' : 'disabled') + VTOG + '</div><div class="giRow">' + f('vertOrigin', 'Vert. Origin', fmt(vo)) + '</div>'; })()
-      : '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + VTOG + '</div>') +
+    (app.settings.giVert ? (() => { const V = vertOf(g.name, m, b); return '<div class="giRow three giVert">' + f('tsb', 'TSB', fmt(V.tsb), b ? '' : 'disabled') + f('vorigin', 'Origin', fmt(V.vo)) + f('bsb', 'BSB', fmt(V.bsb), b ? '' : 'disabled') + '<button class="giMetSw" data-gi-metsw title="Show horizontal metrics (LSB, width, RSB)">⇆</button></div><div class="giRow giVert"><span></span>' + f('vwidth', 'Height', fmt(V.adv)) + '<span></span></div>'; })()
+      : '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + '<button class="giMetSw" data-gi-metsw title="Show vertical metrics (TSB, BSB, vertical origin and width)">⇅</button></div>') +
     '<div class="giRow">' + f('leftGroup', 'Left Group', g.leftGroup || '', 'placeholder="–"') + f('rightGroup', 'Right Group', g.rightGroup || '', 'placeholder="–"') + '</div>' +
     '<label class="chk giEx"><input type="checkbox" data-gi-export' + (isExported(g) ? ' checked' : '') + '> Export</label>' + dots(c ? c[0] : '') +
     '<label class="giF wide"><span>Tags</span><input data-gi="tags" value="' + escH(TAGS(g)) + '" placeholder="–" spellcheck="false"></label>' +
@@ -315,9 +317,18 @@ export function renderInfo(force, target) {
     '<label class="giF wide"><span>Note</span><textarea data-gi="note" rows="2" placeholder="–">' + escH((g.extra && g.extra.note) || '') + '</textarea></label>';
   bindInfo(box, gs, miss);
 }
+/* senkrechte Metrik (Handbuch „Metrics“: TSB, BSB, vertical origin, vertical width) – Oberkante = Oberlänge − Ursprung */
+export function vertOf(name, m, b) { const p = app.font.project; const L = app.font.layer(name, m); const adv = L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : p.ascender - p.descender; const vo = L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0;
+  const top = p.ascender - vo, bot = top - adv; b = b === undefined ? app.font.bounds(name, m) : b; return { adv, vo, top, bot, tsb: b ? top - b.yMax : null, bsb: b ? b.yMin - bot : null }; }
+export function setVert(name, m, k, n) { const p = app.font.project; editFont(k === 'tsb' ? 'Top Sidebearing' : k === 'bsb' ? 'Bottom Sidebearing' : k === 'vorigin' ? 'Vertical Origin' : 'Vertical Width', (f) => { const L = f.layer(name, m); if (!L) return; const V = vertOf(name, m); const b = f.bounds(name, m);
+  if (k === 'vorigin') L.vertOrigin = n; else if (k === 'vwidth') L.vertWidth = n;
+  else if (k === 'tsb' && b) { L.vertOrigin = Math.round((p.ascender - (b.yMax + n)) * 100) / 100; }
+  else if (k === 'bsb' && b) { L.vertWidth = Math.round((V.top - (b.yMin - n)) * 100) / 100; }
+  if (L.vertOrigin === 0) delete L.vertOrigin; if (L.vertWidth === p.ascender - p.descender) delete L.vertWidth; }); }
 function bindInfo(box, gs, miss) {
   { const d = box.querySelector('.giMore'); if (d) d.ontoggle = () => { app.settings.giMore = d.open; saveSettings(); }; }
   box.onclick = (e) => { const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.giMetsw != null) { app.settings.giVert = !app.settings.giVert; saveSettings(); renderInfo(true); return; }
     if (t.dataset.giAdd != null) { addMissing(miss); return; }
     if (t.dataset.giVert != null) { app.settings.giVert = !app.settings.giVert; saveSettings(); renderInfo(true); return; }
     if (t.dataset.giColor != null && e.altKey) { const v = t.dataset.giColor; const ci = COLORS.findIndex((c) => c[0] === v); editFont('Layer Color', (f) => { for (const g of gs) { const L = f.layer(g.name, app.master); if (!L) continue; if (ci >= 0) L.color = ci; else delete L.color; } }); draw(); renderInfo(true); return; } /* Alt-Klick: Farbe der aktuellen Ebene (wie Glyphs) */
@@ -340,19 +351,26 @@ function bindInfo(box, gs, miss) {
     if (['productionName', 'script', 'category', 'subCategory', 'case', 'sortName'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
     if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
-    if (['tsb', 'bsb', 'vertWidth', 'vertOrigin'].includes(k)) { const n = parseFloat(v); if (isNaN(n) && v !== '') { renderInfo(true); return; } const P = app.font.project; const b = app.font.bounds(g.name, app.master);
-      editFont('Vertical Metrics', (F) => { const L = F.layer(g.name, app.master); if (!L) return; const vo = L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0; const vw = L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : P.ascender - P.descender;
-        if (k === 'vertWidth' || k === 'vertOrigin') { if (v === '') delete L[k]; else L[k] = n; }
-        else if (k === 'tsb' && b) L.vertOrigin = Math.round(P.ascender - b.yMax - n);
-        else if (k === 'bsb' && b) L.vertWidth = Math.round(n - b.yMin + P.ascender - vo); }); draw(); renderInfo(true); return; }
+    if (['tsb', 'bsb', 'vorigin', 'vwidth'].includes(k)) { const n = parseFloat(v); if (v === '' || isNaN(n)) { renderInfo(true); return; } setVert(g.name, app.master, k, n); draw(); renderInfo(true); return; }
     if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { renderInfo(true); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); draw(); renderInfo(true); } // Zahl oder Schlüssel wie im Info-Feld
   };
   box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { renderInfo(true); e.target.blur && e.target.blur(); } };
 }
 
 // ---- Missing Glyphs: Liste mit Häkchen, „Generate“ legt an und baut Akzente aus Komponenten ----
+/* Handbuch B157: Unterkategorien zeigen fehlende Glyphen (grauer Zähler / Häkchen), soweit Ductus sie aus den Schriften der Schrift ableiten kann:
+   erwartet = alle Zeichen der Sprachen-Listen der vorhandenen Schriften, die zu dieser Unterkategorie gehören */
+let ceCache = { key: '', map: new Map() };
+export function catExpected(id) {
+  if (!id || !id.includes('/') || id.startsWith('lang:') || id.startsWith('cf')) return null; const key = app.font.glyphs.length + ':' + (app.font.rev || 0);
+  if (ceCache.key !== key) ceCache = { key, map: new Map() }; if (ceCache.map.has(id)) return ceCache.map.get(id);
+  const seen = new Set(); const out = [];
+  for (const L of LANGS) { const it = setItems('lang:' + L.id) || []; if (!it.some((g) => !g.missing)) continue; for (const g of it) { if (seen.has(g.name)) continue; seen.add(g.name); if (matches(g, id)) out.push(g); } }
+  for (const g of app.font.glyphs) if (!seen.has(g.name) && matches(g, id)) { seen.add(g.name); out.push(g); }
+  const r = out.some((g) => g.missing) || out.length ? out : null; ceCache.map.set(id, r && r.some((g) => g.missing) ? r : r && r.length ? r : null); return ceCache.map.get(id);
+}
 export function showMissing(cat, anchorEl) {
-  document.getElementById('ffMissing')?.remove(); const it = (customItems.has(cat) ? customItems.get(cat)() : setItems(cat)) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
+  document.getElementById('ffMissing')?.remove(); const it = (customItems.has(cat) ? customItems.get(cat)() : setItems(cat) || catExpected(cat)) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
   const d = document.createElement('div'); d.id = 'ffMissing'; d.className = 'missPop'; d.tabIndex = -1;
   d.innerHTML = '<div class="missHead">Missing Glyphs <b>' + miss.length + '</b></div><div class="missList">' + miss.map((g) => '<label><input type="checkbox" checked value="' + escH(g.name) + '"><span class="ch">' + (g.unicode != null ? escH(String.fromCodePoint(g.unicode)) : '') + '</span>' + escH(g.name) + '</label>').join('') + '</div><div class="missActs"><button class="btn" data-ms="none">None</button><button class="btn" data-ms="cancel">Cancel</button><button class="btn primary" data-ms="gen">Generate</button></div>';
   document.body.appendChild(d); const r = anchorEl.getBoundingClientRect(); d.style.left = Math.round(r.right + 8) + 'px'; d.style.top = Math.max(8, Math.min(window.innerHeight - d.offsetHeight - 8, r.top - 20)) + 'px';

@@ -4,12 +4,12 @@ import { remapPartsReversed } from './parts.js';
 // mit „All masters“ auf alle Master). Remove Overlap, Round Coordinates, Reverse Contours und Decompose arbeiten dort ebenso.
 import { app, editFont, onChange, toast, cmdById, cmd, curTab, changed } from './app.js';
 import { pathsBounds, compMatrix, transformPath } from './model.js';
-import { fitCurve } from '../engine/curvetools.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { transformComponent } from './pathplus.js';
 import * as GW from '../engine/fontbuilder.js';
 import { evalMetric, keyFor } from './metrics.js';
 import { applyMetricValue } from './editview.js';
+import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 
 const isFont = () => { const t = curTab(); return !!t && t.type === 'font'; };
 const sel = () => [...app.fontSel].filter((n) => app.font.glyph(n));
@@ -99,7 +99,16 @@ function wrapOverviewTools() {
   wrap('pathSubtract', () => pathOpGlyphs('subtract')); wrap('pathIntersect', () => pathOpGlyphs('intersect'));
   import('./main.js').then((M) => { for (let i = 1; i <= 8; i++) wrap('fitCurve' + i, () => { const [lo, hi] = M.fitRange(); fitGlyphs(lo + (hi - lo) * (i - 1) / 7); }); });
 }
-export function initFontPal() {
+/* Handbuch B149: Balance auch in der Übersicht – auf alle Kurven der gewählten Glyphen (aktiver Master bzw. alle Master); Fit Curve übernimmt wrapOverviewTools */
+function curveBatch(label, fn) { const ns = sel(); if (!ns.length) return toast('Select glyphs in the grid first.', 'info'); let n = 0;
+  editFont(label, (f) => { for (const nm of ns) for (const m of masters()) { const L = f.layer(nm, m); if (!L) continue; for (const P of L.paths) { const r = fn(P.pts, P.closed, null); n += r.changed; r.pts.forEach((q, k) => { P.pts[k].l = q.l.map(Math.round); P.pts[k].r = q.r.map(Math.round); }); } } });
+  toast(label + ': ' + n + ' curve segment(s) in ' + ns.length + ' glyph(s).', 'ok', 2500); }
+function wrapCurveCmds() {
+  const wrap = (id, run) => { const c = cmdById.get(id); if (!c || c.fvWrapped) return; const r0 = c.run, e0 = c.enabled; c.run = (...a) => (isFontTab() ? run() : r0(...a)); c.enabled = () => (isFontTab() ? sel().length > 0 : (e0 ? e0() : true)); c.fvWrapped = true; };
+  wrap('balanceHandles', () => curveBatch('Balance Handles', (pts, cl, s) => balanceHandles(pts, cl, s)));
+}
+const isFontTab = () => { const t = curTab(); return t && t.type === 'font'; };
+export function initFontPal() { wrapCurveCmds();
   wrapUpdateMetrics();
   setTimeout(wrapOverviewTools, 0);
   // Palette in die gerade sichtbare Ansicht hängen (sie steht im Edit-Bereich)

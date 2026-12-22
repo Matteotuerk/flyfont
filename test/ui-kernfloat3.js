@@ -32,6 +32,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const n2 = await p.evaluate(() => window.__ff.app.tabs.length);
   await (await (await rowOf(/^A/)).$('span')).click(); await sleep(200);
   ok(/^x h A\|1$/.test(await txt()) && await p.evaluate(() => window.__ff.app.tabs.length) === n2, 'Paar im eigenen Text: Cursor springt hin: ' + await txt());
+  // Handbuch „Editing Kerning Pairs“: Wert erst nach Doppelklick bearbeitbar
+  { const inp = await p.$('#kernFloat .kfR input[data-kv]'); const ro0 = await inp.evaluate((x) => x.readOnly); const bb = await inp.boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2, { count: 2 }); await sleep(100);
+    const ro1 = await p.evaluate(() => { const a = document.activeElement; return a && a.dataset.kv != null ? a.readOnly : 'kein Fokus'; }); await p.keyboard.press('Escape'); await p.evaluate(() => document.activeElement && document.activeElement.blur());
+    ok(ro0 === true && ro1 === false, 'Kerning-Wert: nur Anzeige, Doppelklick macht ihn bearbeitbar (' + ro0 + ' → ' + ro1 + ')'); }
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();

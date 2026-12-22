@@ -50,6 +50,26 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     const RL = a.font.layer(ref, a.master); RL.anchors = (RL.anchors || []).filter((x) => x.name !== 'origin').concat([{ name: 'origin', x: 40, y: 10 }]); L.components.push({ ref, x: 0, y: 0 }); const ci = L.components.length - 1; const q = L.paths[0].pts[0].a.slice();
     a.sel = new Set(['n:0:0', 'k:' + ci]); window.__ff.runCmd('alignSel'); const c = a.font.layer('A', a.master).components[ci]; const r = [c.x, c.y, q[0] - 40, q[1] - 10]; window.__ff.runCmd('undo'); L.components.splice(ci, 1); RL.anchors = RL.anchors.filter((x) => x.name !== 'origin'); return r; });
   ok(d92[0] === d92[2] && d92[1] === d92[3], 'Punkt + Komponente: der Anker „origin“ landet auf dem Punkt (' + d92 + ')');
+  // B99/D3: senkrechte Metrik – Info-Feld in senkrechter Schreibrichtung zeigt TSB/BSB/Höhe; Glyph-Info schaltet um
+  const vm = await p.evaluate(async () => { const a = window.__ff.app; const sl = (ms) => new Promise((r) => setTimeout(r, ms)); window.__ff.openEdit(['A'], true); window.__ff.setTool('select'); a.settings.infoBox = true; window.__ff.runCmd('textVertical'); await sl(200);
+    const has = !!document.getElementById('ib_tsb') && !!document.getElementById('ib_bsb') && !!document.getElementById('ib_vw') && !document.getElementById('ib_lsb');
+    const b = a.font.bounds('A', a.master); const asc = a.font.project.ascender; const i = document.getElementById('ib_tsb'); i.value = '100'; i.dispatchEvent(new Event('change', { bubbles: true })); await sl(150);
+    const L = a.font.layer('A', a.master); const vo = L.vertOrigin; const tsb = asc - (L.vertOrigin || 0) - b.yMax; const j = document.getElementById('ib_bsb'); j.value = '50'; j.dispatchEvent(new Event('change', { bubbles: true })); await sl(150);
+    const top = asc - (L.vertOrigin || 0); const bsb = b.yMin - (top - L.vertWidth); document.activeElement && document.activeElement.blur(); window.__ff.runCmd('undo'); window.__ff.runCmd('undo'); window.__ff.runCmd('textVertical'); await sl(150);
+    const L2 = a.font.layer('A', a.master); return { has, tsb, bsb, back: L2.vertOrigin == null && L2.vertWidth == null }; });
+  ok(vm.has && Math.abs(vm.tsb - 100) < 0.01 && Math.abs(vm.bsb - 50) < 0.01 && vm.back, 'senkrecht: Info-Feld mit TSB/BSB/Höhe setzt vertikalen Ursprung/Breite (' + JSON.stringify(vm) + ')');
+  // B123: Umbenennen – neuer Grundname übernimmt die Eigenschaften, nur Suffix nicht
+  const rn = await p.evaluate(() => { const a = window.__ff.app; const f = a.font; const g = f.addGlyph ? f.addGlyph('eacute') : null; if (!g) return null; g.unicode = 0xe9; f.reindex && f.reindex();
+    window.__ff.renameGlyph('eacute', 'plus'); const u1 = f.glyph('plus').unicode; window.__ff.renameGlyph('plus', 'plus.sc'); const u2 = f.glyph('plus.sc').unicode; window.__ff.renameGlyph('plus.sc', 'plus.pc'); const u3 = f.glyph('plus.pc').unicode; return [u1, u2, u3]; });
+  ok(rn && rn[0] === 0x2b && rn[2] === rn[1], 'eacute → plus: Unicode folgt dem Namen (2B); plus.sc → plus.pc ändert nichts (' + JSON.stringify(rn) + ')');
+  // D27: kleines Info-Feld der vorigen Glyphe im Text-Werkzeug (Name, Schloss, rechte Gruppe)
+  const d27 = await p.evaluate(async () => { const sl = (ms) => new Promise((r) => setTimeout(r, ms)); const a = window.__ff.app, f = a.font; f.glyph('h').rightGroup = 'h'; f.glyph('n').leftGroup = 'n'; f.project.kerning = [{ left: '@h', right: '@n', value: -30, mv: {} }]; a.settings.infoBox = true; window.__ff.changed('font');
+    window.__ff.openEdit(['h', 'n'], false); a.tabs[a.tab].active = 1; window.__ff.setTool('text'); window.__ff.changed('active'); await sl(300);
+    const b = document.getElementById('ibPrev'); if (!b || b.hidden) return 'kein Feld'; const txt = b.querySelector('.ibpName').textContent + '|' + b.querySelector('#ibp_rg').value;
+    b.querySelector('[data-pvlock]').click(); await sl(250); const exc = f.project.kerning.some((k) => k.left === 'h' && k.right === '@n');
+    const i = b.querySelector('#ibp_rg'); i.value = 'hh'; i.dispatchEvent(new Event('change', { bubbles: true })); await sl(100); const grp = f.glyph('h').rightGroup;
+    window.__ff.setTool('select'); await sl(150); const hid = b.hidden; return txt + '|' + exc + '|' + grp + '|' + hid; });
+  ok(d27 === 'h|h|true|hh|true', 'Text-Werkzeug: kleines Feld der vorigen Glyphe mit Name, Schloss (Ausnahme) und Gruppe (' + d27 + ')');
   // B51: Ecken-Bauteile beim Spiegeln (Stichprobe aus CornerComponents.glyphs)
   await p.evaluate((t) => window.__ff.openText(t, 'C.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/CornerComponents.glyphs', 'utf8')); await sleep(300);
   const r51 = await p.evaluate(() => { const a = window.__ff.app; const names = a.font.glyphs.filter((g) => !/expectation|^_|^real_/.test(g.name) && Object.values(g.layers).some((L) => L.parts && L.parts.length)).map((g) => g.name); let good = 0, n = 0;

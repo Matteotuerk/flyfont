@@ -45,6 +45,9 @@ function build() {
   el.addEventListener('input', (e) => { if (e.target.id === 'kfQ') { q = e.target.value; const pos = e.target.selectionStart; render(); const n = el.querySelector('#kfQ'); n.focus(); n.setSelectionRange(pos, pos); } });
   el.addEventListener('change', (e) => { const t = e.target; if (t.dataset.kv == null) return; const k = K()[+t.dataset.kv]; if (!k) return; const v = Math.round(+t.value || 0);
     editFont('Kerning', () => { k.mv = k.mv || {}; k.mv[app.master] = v; if (app.master === app.font.masters[0]) k.value = v; }); });
+  /* Handbuch „Editing Kerning Pairs“: Doppelklick auf einen Eintrag bearbeitet ihn (vorher nur Anzeige) */
+  el.addEventListener('dblclick', (e) => { const t = e.target; if (t.dataset && t.dataset.kv != null) { t.readOnly = false; t.focus(); t.select(); } });
+  el.addEventListener('focusout', (e) => { const t = e.target; if (t.dataset && t.dataset.kv != null) t.readOnly = true; });
   el.addEventListener('click', (e) => { const T = e.target;
     if (T.closest('.kfOpt')) { const o = kfo(); const set = (k, v) => { app.settings.kfOpt = { ...kfo(), [k]: v }; saveSettings(); render(); }; const r = T.getBoundingClientRect();
       const it = (lab, k, v) => ({ label: lab, checked: o[k] === v, run: () => set(k, v) });
@@ -54,7 +57,7 @@ function build() {
     const tw = T.closest('[data-tw]'); if (tw) { const l = tw.dataset.tw; if (closedL.has(l)) closedL.delete(l); else closedL.add(l); render(); return; }
     const d = T.closest('[data-kdel]'); if (d) { deletePairs([+d.dataset.kdel], e.altKey); return; }
     if (T.closest('.kfMinus')) { deletePairs([...selRows], e.altKey); return; }
-    const row = T.closest('.kfR'); if (row && !T.closest('input,button')) { const i = +row.dataset.row; const rows = [...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row);
+    const row = T.closest('.kfR'); if (row && !T.closest('button') && !(T.dataset.kv != null && !T.readOnly)) { if (T.dataset.kv != null) T.blur(); const i = +row.dataset.row; const rows = [...el.querySelectorAll('.kfR')].map((r) => +r.dataset.row);
       if (e.ctrlKey || e.metaKey) { if (selRows.has(i)) selRows.delete(i); else selRows.add(i); } else if (e.shiftKey && lastRow != null && rows.includes(lastRow)) { const a = rows.indexOf(lastRow), b = rows.indexOf(i); selRows = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); } else selRows = new Set([i]);
       lastRow = i; paintSel(); if (!e.ctrlKey && !e.metaKey && !e.shiftKey) showPair(K()[i]); const L = el.querySelector('.kfList'); if (L) L.focus({ preventScroll: true }); return; }
     if (T.closest('.kfGear')) { gearMenu(T.closest('.kfGear')); return; } });
@@ -87,7 +90,7 @@ function render(scroll) {
   const side = (s, sd, i) => '<span class="' + (s[0] === '@' ? 'kfG' : 'kfN') + '"' + (s[0] === '@' ? ' data-gname="' + esc(s.slice(1)) + '" data-gside="' + sd + '" data-grow="' + (i ?? -1) + '" title="Double-click to rename the group"' : '') + '>' + esc(s) + '</span>';
   const body = lefts.map((l) => { const items = byL.get(l).sort(itemCmp); n += items.length; const open = !closedL.has(l) || (cur && cur.left === l);
     return '<div class="kfL' + (cur && cur.left === l ? ' cur' : '') + '"><button class="kfTw" data-tw="' + esc(l) + '">' + (open ? '▼' : '▶') + '</button>' + side(l, 'L') + '<span class="muted">' + items.length + '</span></div>' +
-      (open ? items.map(({ k, i }) => '<div class="kfR' + (k === cur ? ' on' : '') + (selRows.has(i) ? ' sel' : '') + '" data-row="' + i + '">' + side(k.right, 'R', i) + '<input data-kv="' + i + '" value="' + val(k) + '" inputmode="numeric"><button class="kfDel" data-kdel="' + i + '" title="Delete pair in this master (Alt: in all masters)">×</button></div>').join('') : ''); }).join('');
+      (open ? items.map(({ k, i }) => '<div class="kfR' + (k === cur ? ' on' : '') + (selRows.has(i) ? ' sel' : '') + '" data-row="' + i + '">' + side(k.right, 'R', i) + '<input data-kv="' + i + '" value="' + val(k) + '" inputmode="numeric" readonly title="Double-click to edit"><button class="kfDel" data-kdel="' + i + '" title="Delete pair in this master (Alt: in all masters)">×</button></div>').join('') : ''); }).join('');
   el.innerHTML = '<div class="kfHead"><b>Kerning</b><span class="muted">' + esc(app.master) + '</span>' + (rtlNow ? '<span class="kfDir" title="Right-to-left kerning (writing direction of the current tab)">RTL</span>' : '') + '<span class="spacer"></span><button class="kfX" title="Close">×</button></div>' +
     '<div class="kfSearch"><input id="kfQ" placeholder="Search glyph or @group" value="' + esc(q) + '" spellcheck="false"><button class="kfOpt' + (JSON.stringify(kfo()) !== JSON.stringify({ mode: 'contains', side: 'both', kind: 'any', fsel: false }) ? ' on' : '') + '" title="Search options">⋯</button></div>' +
     '<div class="kfCols">' + [['left', 'Left'], ['right', 'Right'], ['value', 'Value']].map(([c, l]) => '<button data-ksort="' + c + '" class="' + (so.c === c ? 'on' : '') + '">' + l + (so.c === c ? (so.d > 0 ? ' ▲' : ' ▼') : '') + '</button>').join('') + '</div>' +
