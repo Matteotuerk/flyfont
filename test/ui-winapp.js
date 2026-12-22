@@ -21,7 +21,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(st.name === 'Probe Sans.glyphs' && st.path === 'C:\\Fonts\\Probe Sans.glyphs', 'Kommandozeile öffnet die Datei: ' + st.name);
   ok(st.calls.includes('read_text_file:C:\\Scripts\\hello.py'), '--script wird gelesen und ausgeführt');
   ok(st.noPl === true, 'Umschalt beim Start → ohne Plug-ins');
-  ok(await p.evaluate(() => JSON.stringify(window.__ffWin.parseArgs(['a.glyphs', '--no-plugins', '--script=x.py']))) === JSON.stringify({ files: ['a.glyphs'], script: 'x.py', noPlugins: true }), 'parseArgs');
+  ok(await p.evaluate(() => JSON.stringify(window.__ffWin.parseArgs(['a.glyphs', '--no-plugins', '--script=x.py']))) === JSON.stringify({ files: ['a.glyphs'], script: 'x.py', noPlugins: true, links: [] }), 'parseArgs');
   /* Show in Explorer */
   await p.evaluate(() => { window.__calls.length = 0; window.__ff.runCmd('showInExplorer'); }); await sleep(200);
   ok(await p.evaluate(() => window.__calls.some((c) => c[0] === 'reveal_path' && c[1].path === 'C:\\Fonts\\Probe Sans.glyphs')), 'Show in Explorer zeigt die Datei');
