@@ -26,6 +26,8 @@ import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
+import { initAutoAlign } from './autoalign.js';
+import { initDecompose } from './decomp.js';
 import { initDocs, closeCurrentDoc, nextUntitled, markBlank } from './docs.js';
 import { initCharPicker } from './charpicker.js';
 import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
@@ -968,7 +970,7 @@ async function addComponentDlg() {
 // Glyphen, in denen diese Glyphe Basis-Komponente ist und eine weitere Komponente am Anker hängt
 function anchorUsers(base, anchorNames) {
   const out = []; const want = new Set(anchorNames.map((a) => '_' + a));
-  for (const g of app.font.glyphs) { const L = g.layers[app.master]; if (!L || !L.components.length) continue; const ci = L.components.findIndex((c) => c.ref === base); if (ci < 0) continue;
+  for (const g of app.font.glyphs) { const L = g.layers[app.master]; if (!L || !L.components.length) continue; if (isAutoAligned(L, L.components[0])) continue; /* automatisch ausgerichtete folgen sofort (autoalign.js) */ const ci = L.components.findIndex((c) => c.ref === base); if (ci < 0) continue;
     if (L.components.some((c, k) => k !== ci && (app.font.glyph(c.ref)?.layers[app.master]?.anchors || []).some((a) => want.has(a.name)))) out.push(g.name); }
   return out;
 }
@@ -1757,7 +1759,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); initDocs(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); initDocs(); initAutoAlign(); initDecompose(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

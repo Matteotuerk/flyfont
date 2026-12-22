@@ -79,7 +79,9 @@ export function compInfoChange(id, v) {
         if (ax) { const dim = (v) => { const bb = compBounds({ ...c, piece: { ...(c.piece || {}), [ax.name]: v } }); return bb ? (key === 'bw' ? bb.xMax - bb.xMin : bb.yMax - bb.yMin) : null; };
           const d0 = dim(+ax.bottom), d1 = dim(+ax.top); if (d0 != null && d1 != null && Math.abs(d1 - d0) > 0.01) { const v = +ax.bottom + (num - d0) / (d1 - d0) * (+ax.top - +ax.bottom); c.piece = { ...(c.piece || {}), [ax.name]: Math.round(v * 100) / 100 }; const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; return; } } }
       if (c.sx == null) { c.sx = 1; c.sy = 1; }
-      if (key === 'bw') c.sx = Math.round(c.sx * fct * 100000) / 100000; else c.sy = Math.round(c.sy * fct * 100000) / 100000;
+      /* gedrehte Komponente: die sichtbare Breite/Höhe gehört zur Achse, die nach dem Drehen waagrecht/senkrecht liegt (90° → W ändert sy) */
+      { const a = (+c.angle || 0) * Math.PI / 180; const swap = Math.abs(Math.sin(a)) > Math.abs(Math.cos(a)); const ax = (key === 'bw') !== swap ? 'sx' : 'sy';
+        let f2 = fct; for (let it = 0; it < 8; it++) { c[ax] = Math.round(c[ax] * f2 * 100000) / 100000; const bb = compBounds(c); if (!bb) break; const now = key === 'bw' ? bb.xMax - bb.xMin : bb.yMax - bb.yMin; if (Math.abs(now - num) < 0.05 || now < 0.01) break; f2 = num / now; } }
       if (c.sx === 1 && c.sy === 1) { delete c.sx; delete c.sy; }
       const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; // Bezugspunkt bleibt stehen
     }
