@@ -1026,7 +1026,7 @@ function selBox(L) { // Rahmen nur bei mehreren Punkten oder Komponenten (wie Gl
   if (n < 2 && !comp) return null; const si = selectionInfo(); if (!si || (si.x1 - si.x0 < 0.5 && si.y1 - si.y0 < 0.5)) return null; return si; }
 // Drehpunkt der Auswahl: frei gesetzt (gilt, solange dieselbe Auswahl besteht), sonst Mitte des Rahmens
 function setPivotAt(p, b, alt) { let q = p; if (alt) { const cand = []; for (const x of [b.x0, (b.x0 + b.x1) / 2, b.x1]) for (const y of [b.y0, (b.y0 + b.y1) / 2, b.y1]) cand.push([x, y]); q = cand.reduce((m, c) => (Math.hypot(c[0] - p[0], c[1] - p[1]) < Math.hypot(m[0] - p[0], m[1] - p[1]) ? c : m)); }
-  ui.pivot = { p: [q[0], q[1]], sig: selSig() }; draw(); }
+  ui.pivot = { p: [q[0], q[1]], sig: selSig() }; ui.refPoint = [q[0], q[1]]; /* Bezugspunkt der Transformations-Palette (torigin.js) */ draw(); }
 function selSig() { return [...app.sel].sort().join('|'); }
 function pivotOf(b) { return ui.pivot && ui.pivot.sig === selSig() ? ui.pivot.p : [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]; }
 // Drehzone: knapp außerhalb eines Eckgriffs (wie in Zeichenprogrammen)

@@ -206,7 +206,7 @@ export function readZones(d, font) {
   });
 }
 // Dimensions palette (stem widths per master), stored like Glyphs: userData › GSDimensionPlugin.Dimensions › masterId › {HV, HH, …}
-export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH'];
+export const DIM_KEYS = ['HV', 'HH', 'OV', 'OH', 'nV', 'nd', 'oV', 'oH', 'tH', 'arAlef', 'arBar']; /* arAlef/arBar: arabische Felder (Glyphs-Dateien) */
 export function readDims(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && fm.iconName) m.iconName = String(fm.iconName); }); /* Master-Symbol (Font Info › Masters) */
   const all = (d.userData || {})['GSDimensionPlugin.Dimensions']; if (!all) return;
