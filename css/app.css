@@ -624,7 +624,7 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Auswahlabhängige Regler fest am unteren Rand der Palette (Handbuch) */
 /* Seitenleiste: oben rollbarer Bereich, unten feste Kontext-Regler (überdecken nichts) */
 #sidebar:has(> .palScroll) { display: flex; flex-direction: column; overflow: hidden; } .palScroll { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
-.palCtx { flex: 0 1 auto; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgba(47,111,223,.07); max-height: 55%; overflow-y: auto; }
+.palCtx { flex: 0 1 auto; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgba(47,111,223,.07); max-height: 45%; overflow-y: auto; }
 /* Attributes (Ebene mit voller Farbe) */
 .pal[data-pal="attributes"] { position: relative; } .atPlus { position: absolute; right: 30px; top: 5px; width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--acc, #2f6fdf); font-weight: 600; line-height: 16px; padding: 0; cursor: pointer; }
 .atHead { display: flex; align-items: center; gap: 6px; margin: 6px 0 3px; font-size: 12px; font-weight: 600; } .atHead span { flex: 1; } .atHead .atW { width: 52px; font-weight: 400; }
@@ -655,3 +655,4 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #tabbar .tab.add { flex: 0 0 auto; padding: 0 9px; }
 /* Alt bei offenem Menü: Alternativ-Einträge (Paste Special, Force Extremes, …) */
 #menuPop .mi.altOn, #ctxMenu .mi.altOn { display: none; } #menuPop.alt .mi.altOn, #ctxMenu.alt .mi.altOn { display: flex; } #menuPop.alt .mi.altOff, #ctxMenu.alt .mi.altOff { display: none; }
+.clAddRow { flex-wrap: wrap; gap: 4px; } .clAddRow .pbtn { padding: 2px 7px; font-size: 11px; }

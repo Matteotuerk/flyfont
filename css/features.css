@@ -347,3 +347,5 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .feaSysRow select { flex: 1; height: 24px; border: 1px solid var(--line2); border-radius: 5px; background: #fff; font: 12px var(--font); }
 /* Übersicht: Zähler unten mittig (Glyphs 4) */
 .fontMain .bottombar { position: relative; } .fontMain #fontCount { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; white-space: nowrap; }
+/* KN13: Zahnrad-Menü des schwebenden Kerning-Fensters liegt vor dem Fenster */
+#kfMenu { z-index: 75; }

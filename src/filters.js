@@ -7,6 +7,7 @@ import { registerErase } from './erasetool.js';
 import { registerImageTools } from './imagetools.js';
 import { registerToolExtras } from './toolextras.js';
 import { drawColorGlyph } from './colorfont.js';
+import { fullLayer } from './gradientui.js';
 import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
 import { hasStroke, strokeOutline, penOf, setPen } from './monoline.js';
@@ -241,7 +242,7 @@ export function registerFilters() {
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------
 const CAPS = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset']]; // Werte wie Glyphs lineCap
-const JOINS = [[0, 'Miter'], [1, 'Round'], [2, 'Bevel']]; // Werte wie Glyphs lineJoin
+const JOINS = [[0, 'Miter'], [1, 'Round'], [2, 'Bevel'], [3, 'Round Full']]; // Werte wie Glyphs lineJoin
 // Pen Points: gewählte Knoten an Pfaden mit Kontur
 const penNodesSel = (L) => (isEdit() && L ? selNodes().filter(([ci, i]) => L.paths[ci] && hasStroke(L.paths[ci]) && L.paths[ci].pts[i]) : []);
 function penSect(L) {
@@ -271,13 +272,14 @@ const delPen = () => editPens('Remove Pen Point', (q) => setPen(q, null));
 function strokeTargets() { const L = activeLayer(); if (!L) return { L: null, idx: [] }; const s = selPaths(); return { L, idx: L.paths.map((_, i) => i).filter((i) => !s || s.has(i)) }; }
 /* Symbole (eigene Zeichnungen) für Ecken und Enden */
 const IC = (d) => '<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">' + d + '</svg>';
-const JOIN_IC = { 0: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="miter"/>'), 1: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round"/>'), 2: IC('<path d="M2 12 L9 3 L16 12" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linejoin="bevel"/>') };
+/* Ecken als umrissene dicke Linie: die Form der Außenecke ist so deutlich zu sehen; Round Full rundet auch innen */
+const JOIN_IC = { 0: IC('<path d="M2 13 L9 3.5 L16 13" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="miter"/><path d="M2 13 L9 3.5 L16 13" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="miter"/>'), 1: IC('<path d="M2 13 L9 3.5 L16 13" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><path d="M2 13 L9 3.5 L16 13" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="round"/>'), 2: IC('<path d="M2 13 L9 3.5 L16 13" fill="none" stroke="currentColor" stroke-width="6" stroke-linejoin="bevel"/><path d="M2 13 L9 3.5 L16 13" fill="none" stroke="#fff" stroke-width="3.4" stroke-linejoin="bevel"/>'), 3: IC('<path d="M2 13 Q9 1 16 13" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M2 13 Q9 1 16 13" fill="none" stroke="#fff" stroke-width="3.4"/>') };
 const CAP_IC = { 0: IC('<path d="M2 7 H12" stroke="currentColor" stroke-width="6" stroke-linecap="butt"/><path d="M12 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 1: IC('<path d="M2 7 H11" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><path d="M11 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 2: IC('<path d="M2 7 H11" stroke="currentColor" stroke-width="6" stroke-linecap="square"/><path d="M11 1 V13" stroke="#9fb3d6" stroke-width="1"/>'),
   3: IC('<path d="M2 4 H12 A3 3 0 0 0 12 10 H2 Z" fill="currentColor"/><path d="M12 1 V13" stroke="#9fb3d6" stroke-width="1"/>'), 4: IC('<path d="M2 4 H14 L10 10 H2 Z" fill="currentColor"/><path d="M15 1 L9 13" stroke="#9fb3d6" stroke-width="1"/>') };
 const CAPS5 = [[0, 'Butt'], [1, 'Round'], [2, 'Square'], [3, 'Round Inset'], [4, 'Aligned to axis (hold for X or Y)']];
 function strokePalette(pal) {
-  if (!isEdit() || !activeLayer()) return '';
-  const { L, idx } = strokeTargets(); if (!idx.length) return pal('stroke', 'Stroke', '<div class="muted" style="font-size:12px">Draw a path first. Open paths get a stroke here (monoline).</div>');
+  if (!isEdit() || !activeLayer() || fullLayer()) return ''; /* Ebene mit voller Farbe: Kontur steht unter Attributes (P-J06) */
+  const { L, idx } = strokeTargets(); if (!idx.length) return ''; /* ohne Pfad kein Block (P-A08: Fuß bleibt niedrig) */
   const P = idx.map((i) => L.paths[i]).find(hasStroke); const at = (P && P.attr) || {};
   const scope = selPaths() ? idx.length + ' selected path(s)' : 'all ' + idx.length + ' path(s)';
   /* Handbuch (Masking): gewählter Pfad mit „Mask“ schneidet alle Formen darunter aus */
