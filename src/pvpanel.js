@@ -37,5 +37,6 @@ function mirror() {
 }
 export function initPreviewPanel() {
   cmd('previewPanel', 'Window', 'Preview Panel', '', () => toggle(), { checked: previewPanelOpen });
-  onChange(() => { if (!win || win.hidden) return; const s = strip(); const empty = win.querySelector('.pvEmpty'); empty.hidden = !!(s && !s.hidden); });
+  const upd = () => { if (!win || win.hidden) return; const s = strip(); const empty = win.querySelector('.pvEmpty'); const t = app.tabs && app.tabs[app.tab]; empty.hidden = !!(t && t.type === 'edit') || !!(s && !s.hidden); };
+  onChange(() => { upd(); requestAnimationFrame(upd); }); /* L115: nach dem Öffnen ist die Vorschau erst einen Takt später sichtbar – nicht „Open an Edit tab…“ zeigen, wenn einer offen ist */
 }

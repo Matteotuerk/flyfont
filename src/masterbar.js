@@ -34,7 +34,7 @@ function render() {
 export function initMasterBar() {
   const tb = document.getElementById('toolbar'); if (!tb || document.getElementById('masterIcons')) return;
   el = document.createElement('div'); el.id = 'masterIcons'; el.setAttribute('role', 'toolbar'); el.setAttribute('aria-label', 'Masters');
-  const vb = document.getElementById('viewBtns'); vb.before(el);
+  const vb = document.getElementById('viewBtns'); vb.after(el); /* L006/L007/L010: wie Glyphs-4-Bild hinter ⓘ, Raster, Liste */
   el.addEventListener('click', (e) => { const b = e.target.closest('[data-mbi]'); if (b) setMaster(+b.dataset.mbi); });
   onChange(render); render();
 }

@@ -16,10 +16,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const s0 = await scan(); ok(s0.bg[0] === 255 && s0.ink > 100, 'Vorschau: schwarz auf weiß (' + s0.ink + ' Pixel)');
   ok(await p.$('.pvOpts input[type=range]') && (await p.$$('.pvOpts button')).length === 3, 'Bedienleiste: Größenregler + 3 Knöpfe');
   // Größe
-  await p.evaluate(() => { const r = document.querySelector('.pvOpts input'); r.value = 120; r.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(150);
+  await p.evaluate(() => { const r = document.querySelector('.pvOpts [data-pv="size"]'); r.value = 120; r.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(150);
   const s1 = await scan(); ok(s1.maxY - s1.minY > (s0.maxY - s0.minY) * 1.5, 'Regler 120 px: Schrift größer (' + (s0.maxY - s0.minY) + ' → ' + (s1.maxY - s1.minY) + ')');
   ok(await p.evaluate(() => document.querySelector('.pvSz').textContent === '120 px' && window.__ff.app.settings.previewOpts.px === 120), 'Größe angezeigt und gemerkt');
-  await p.evaluate(() => document.querySelector('.pvOpts input').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await sleep(150);
+  await p.evaluate(() => document.querySelector('.pvOpts [data-pv="size"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await sleep(150);
   const s2 = await scan(); ok(Math.abs((s2.maxY - s2.minY) - (s0.maxY - s0.minY)) <= 1, 'Doppelklick auf Regler: wieder automatische Größe');
   // Weiß auf Schwarz
   await p.click('.pvOpts button[data-pv="invert"]'); await sleep(150);

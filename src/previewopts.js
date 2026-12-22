@@ -12,14 +12,13 @@ const ICON = {
 export function renderPreviewOpts(strip, redraw, size) {
   if (!strip) return; let bar = strip.querySelector('.pvOpts'); const o = previewOpts();
   if (!bar) {
-    bar = document.createElement('div'); bar.className = 'pvOpts'; pvBottom(strip).appendChild(bar); /* Glyphs 4: neben dem Instanz-Popup */
-    bar.innerHTML = '<label title="Preview size (double-click: automatic)"><span class="pvSz"></span><input type="range" min="12" max="400" step="1" data-pv="size"></label>' + '<label title="Blur: how the letters read from far away (like Glyphs)"><span class="pvBl">Blur</span><input type="range" min="0" max="8" step="0.5" data-pv="blur" style="width:56px"></label>' +
-      ['invert', 'flipH', 'flipV'].map((k) => '<button type="button" data-pv="' + k + '" title="' + { invert: 'White on black', flipH: 'Mirror horizontally', flipV: 'Flip (show the preview upside down)' }[k] + '">' + ICON[k] + '</button>').join('');
+    bar = document.createElement('div'); bar.className = 'pvOpts'; pvBottom(strip).appendChild(bar); /* L111/L114 Handbuch: rechts neben dem Instanz-Popup zuerst Invertieren, dann Spiegeln/Flip, daneben Blur, zuletzt Größe */
+    bar.innerHTML = ['invert', 'flipH', 'flipV'].map((k) => '<button type="button" data-pv="' + k + '" title="' + { invert: 'White on black', flipH: 'Mirror horizontally', flipV: 'Flip (show the preview upside down)' }[k] + '">' + ICON[k] + '</button>').join('') + '<label title="Blur: how the letters read from far away (like Glyphs)"><span class="pvBl">Blur</span><input type="range" min="0" max="8" step="0.5" data-pv="blur" style="width:56px"></label>' + '<label title="Preview size (double-click: automatic)"><span class="pvSz"></span><input type="range" min="12" max="400" step="1" data-pv="size"></label>';
     bar.addEventListener('input', (e) => { if (e.target.dataset.pv === 'blur') { previewOpts().blur = +e.target.value; saveSettings(); redraw(); return; } if (e.target.dataset.pv !== 'size') return; previewOpts().px = +e.target.value; saveSettings(); redraw(); });
     bar.addEventListener('dblclick', (e) => { if (e.target.dataset.pv !== 'size') return; delete previewOpts().px; saveSettings(); redraw(); });
     bar.addEventListener('click', (e) => { const b = e.target.closest('button[data-pv]'); if (!b) return; const op = previewOpts(); op[b.dataset.pv] = !op[b.dataset.pv]; saveSettings(); redraw(); });
   }
-  const r = bar.querySelector('input'); if (r !== document.activeElement) r.value = Math.round(size); { const bl = bar.querySelector('[data-pv="blur"]'); if (bl !== document.activeElement) bl.value = o.blur || 0; } bar.querySelector('.pvSz').textContent = Math.round(size) + ' px';
+  const r = bar.querySelector('[data-pv="size"]'); if (r !== document.activeElement) r.value = Math.round(size); { const bl = bar.querySelector('[data-pv="blur"]'); if (bl !== document.activeElement) bl.value = o.blur || 0; } bar.querySelector('.pvSz').textContent = Math.round(size) + ' px';
   bar.querySelectorAll('button[data-pv]').forEach((b) => b.classList.toggle('on', !!o[b.dataset.pv]));
   strip.classList.toggle('pvDark', !!o.invert);
 }

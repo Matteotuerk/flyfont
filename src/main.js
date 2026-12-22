@@ -99,13 +99,13 @@ const ICON = {
   preview: '<svg viewBox="0 0 20 20" width="16" height="16"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 11.5 H17" stroke="currentColor" stroke-width="1.5"/></svg>',
 };
 const TOOLS = [
-  { id: 'select', label: () => (app.settings.lasso ? 'Lasso Select' : 'Select'), key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B' },
+  { id: 'select', label: () => (app.settings.lasso ? 'Lasso Select' : 'Select'), key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B', run: () => { app.settings.pencilKind = 'pencil'; saveSettings(); setTool('pencil'); } /* K116: B = Bleistift, auch nach X (Pixel) */ },
   { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
   { id: 'rotate', label: 'Rotate (click sets the origin · drag rotates · Shift = 90° steps)', key: 'R' }, { id: 'pivot', label: 'Rotate around Point (click sets the pivot · Alt snaps it to corners and edge midpoints · double-click: back to center · drag rotates, Shift = 15° steps)', key: 'Shift+R' }, { id: 'scale', label: 'Scale (click sets the origin · drag scales · Shift = proportional)', key: 'S' }, { id: 'erase', label: () => (app.settings.cutKind === 'knife' ? 'Knife (drag a line across a path)' : 'Erase (drag over outlines · [ ] brush width)') + ' · Shift+E: ' + (app.settings.cutKind === 'knife' ? 'Erase' : 'Knife'), key: 'E', run: () => setTool(app.settings.cutKind === 'knife' ? 'knife' : 'erase') },
   { id: 'annotate', label: 'Annotation (Text, Arrow, Circle, Plus, Minus)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
-  { id: 'measure', label: 'Measurement (Shift = 45° steps)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
+  { id: 'measure', label: 'Measurement (Shift = horizontal or vertical)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
-TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr = TT_ICON; TOOLS.push(HOI_TOOL); ICON.hoi = HOI_ICON; // eigenes Werkzeug am Ende (hinttool.js)
+TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr = TT_ICON; TOOLS.push(HOI_TOOL); ICON.hoi = HOI_ICON; { /* L017: Reihenfolge wie die Glyphs-4-Werkzeugleiste: Auswahl, Zeichnen, Messer/Radierer, Bleistift, Formen, Drehen, Skalieren, Text, Annotation, Hand, Zoom, Messen, TT; eigene (Drehpunkt hinter Drehen, Hint) am Ende */ const ORD = ['select', 'draw', 'erase', 'pencil', 'shape', 'rotate', 'pivot', 'scale', 'text', 'annotate', 'hand', 'zoom', 'measure', 'ttinstr', 'hoi', 'hint']; TOOLS.sort((a, b) => (ORD.indexOf(a.id) + 1 || 99) - (ORD.indexOf(b.id) + 1 || 99)); } // eigenes Werkzeug am Ende (hinttool.js)
 function renderTools() {
   /* Werkzeuggruppen (Handbuch): ein Knopf, Symbol und Tipp zeigen die aktive Variante; Eck-Dreieck = Menü (halten oder Rechtsklick) */
   if (app.tool === 'hoi' || app.tool === 'ttinstr') app.settings.iKind = app.tool; if (app.tool === 'knife' || app.tool === 'erase') app.settings.cutKind = app.tool; /* Gruppen merken die zuletzt benutzte Variante */
@@ -316,7 +316,7 @@ function renderInfo() {
   if (t.vertical) { /* senkrechte Schreibrichtung (Glyphs 3): oben/unten statt links/rechts, Höhe statt Breite */ const V = vertOf(name, app.master);
     html = html.replace(/<span class="ib-mx"><input id="ib_lsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_tsb" value="' + (V.tsb == null ? '' : fmt(V.tsb)) + '" title="Top sidebearing (moves the vertical origin)"></span>').replace(/<span class="ib-mx"><input id="ib_rsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_bsb" value="' + (V.bsb == null ? '' : fmt(V.bsb)) + '" title="Bottom sidebearing (changes the vertical width)"></span>').replace('title="Left and right sidebearing">⌖', 'title="Top and bottom sidebearing">⌖'); }
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    (t.vertical ? '<span class="ib-mx wide"><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
+    (t.vertical ? '<span class="ib-mx"><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><span class="ib-mx wide"><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
@@ -398,7 +398,7 @@ function infoChange(e) {
     return;
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
-  if (id === 'ib_tsb' || id === 'ib_bsb' || id === 'ib_vw') { const n = parseFloat(v); if (!isNaN(n)) setVert(name, app.master, id === 'ib_vw' ? 'vwidth' : id.slice(3), n); return renderInfo(); }
+  if (id === 'ib_tsb' || id === 'ib_bsb' || id === 'ib_vw' || id === 'ib_vo') { const n = parseFloat(v); if (!isNaN(n)) setVert(name, app.master, id === 'ib_vw' ? 'vwidth' : id === 'ib_vo' ? 'vorigin' : id.slice(3), n); return renderInfo(); }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { const v2 = v.replace(/\s*\(-?[\d.]+\)\s*$/, ''); if (/^auto$/i.test(v2)) return renderInfo(); setMetric(id.slice(3), v2); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
@@ -774,6 +774,7 @@ function arrowKey(e) {
   const name = activeGlyphName(); if (!name) return false;
   if (e.ctrlKey && e.altKey && app.tool === 'text' && curTab().kern === false) { toast('Kerning is off in this tab (button at the bottom).', 'info', 1800); return true; }
   if (!(e.ctrlKey && e.altKey) && (e.altKey || e.ctrlKey) && curTab().kern === 'locked') { toast('Kerning is locked in this tab: spacing shortcuts are off (button at the bottom).', 'info', 2000); return true; }
+  if (e.ctrlKey && e.altKey && app.tool === 'text' && e.getModifierState && e.getModifierState('AltGraph')) { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c), b = nameAt(t, c + 1); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; } /* Handbuch ⌥⌘ = rechtes Paar (aktuelle + rechte Glyphe), → erhöht. Windows: AltGr (rechts auf der Tastatur) = rechtes Paar, Strg+Alt (links) = linkes Paar – wie Glyphs' Merkhilfe „links/rechts auf der Tastatur“ */
   if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, -dir * step); return true; } /* Handbuch: ← erhöht, → verringert (linke Seite) */
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
@@ -1087,7 +1088,7 @@ function registerCommands() {
   toggle('allMasters', 'Edit', 'Edit All Masters at Once', 'Ctrl+Alt+Shift+M', 'allMasters', () => toast(app.settings.allMasters ? 'Edits now apply to all masters.' : 'Edits apply to the active master only.'), { syn: 'masters together sync' });
   // Glyph
   cmd('addGlyphs', 'Glyph', 'Add Glyphs…', 'Ctrl+Shift+G', addGlyphsDlg, { syn: 'new create characters' });
-  cmd('newGlyph', 'Glyph', 'New Glyph', 'Ctrl+Alt+Shift+N', newGlyphDlg);
+  cmd('newGlyph', 'Glyph', 'New Glyph', 'Ctrl+Alt+Shift+N', newGlyphDlg, { enabled: isFont }); /* K248: in der Edit-Ansicht ausgegraut wie Glyphs */
   cmd('deleteGlyphs', 'Glyph', 'Remove Glyph', 'Ctrl+Backspace,Ctrl+Delete', deleteGlyphs, { enabled: G });
   cmd('duplicateGlyph', 'Glyph', 'Duplicate Glyph', 'Ctrl+D', () => (isEdit() && app.sel.size ? runCmd('duplicate') : duplicateGlyphs()), { enabled: G });
   cmd('updateGlyphInfo', 'Glyph', 'Update Glyph Info', '', updateGlyphInfo, { enabled: G, syn: 'unicode name' });
@@ -1167,7 +1168,7 @@ function registerCommands() {
     reconnectNodes('Sharpen Corner'); }, { enabled: () => S() && selNodes().length >= 1 });
   todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' });
   cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
-  cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
+  cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+Shift+V' /* K019: Strg+Alt+V gehört Paste Special (⌘⌥V) */, () => flipDir('Flip', 'y'), { enabled: E });
   cmd('rotL', 'Path', 'Rotate 90° Left', '', () => rotate(90), { enabled: E });
   cmd('rotR', 'Path', 'Rotate 90° Right', '', () => rotate(-90), { enabled: E });
   cmd('scaleSel', 'Path', 'Scale…', '', () => { const v = +($('#scalePct') || {}).value || 100; app.settings.scalePct = v; saveSettings(); transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * v / 100, c[1] + (p[1] - c[1]) * v / 100]); }, { enabled: E });
@@ -1277,7 +1278,7 @@ function registerCommands() {
     cmd(id, 'Kerning', lbl + ' (at text cursor)', keys, () => { const pr = kernPair(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: kernOK, disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor between two glyphs.' });
   const kernPairR = () => { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c), b = nameAt(t, c + 1); return a && b && a !== '\n' && b !== '\n' ? [a, b] : null; };
   for (const [id, lbl, d] of [['kernRPlus1', 'Kerning right side +1', 1], ['kernRMinus1', 'Kerning right side −1', -1], ['kernRPlus', 'Kerning right side +10', 10], ['kernRMinus', 'Kerning right side −10', -10]])
-    cmd(id, 'Kerning', lbl + ' (current and right glyph)', '', () => { const pr = kernPairR(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: () => isEdit() && app.tool === 'text' && !!kernPairR(), disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor before a glyph that has a right neighbour.' });
+    cmd(id, 'Kerning', lbl + ' (current and right glyph; key: AltGr+' + (d > 0 ? '→' : '←') + (Math.abs(d) === 10 ? ' with Shift' : '') + ')', '', () => { const pr = kernPairR(); if (pr) adjustKern(pr[0], pr[1], d); }, { enabled: () => isEdit() && app.tool === 'text' && !!kernPairR(), disabledMsg: 'Kerning: choose the Text tool (T) and place the cursor before a glyph that has a right neighbour.' });
   cmd('openGlyph', 'Glyph', 'Open in Tab', 'Enter', () => openSelected(false), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('openGlyphNewTab', 'Glyph', 'Open in New Tab', 'Ctrl+Enter,Ctrl+ArrowDown', () => openSelected(true), { enabled: () => isFont() && app.fontSel.size > 0 });
   cmd('tool_lasso', 'Tool', 'Lasso Select (Shift+V switches between rectangle and lasso)', 'Shift+V', () => { app.settings.lasso = app.tool === 'select' ? !app.settings.lasso : true; setTool('select'); toast(app.settings.lasso ? 'Lasso selection' : 'Rectangle selection'); }, { enabled: () => isEdit(), tool: true });
@@ -1299,7 +1300,7 @@ export const MENU_SPEC = {
   View: ['zoomIn', 'zoomOut', 'zoomFit', 'zoomActual', '-', 'newTab', 'closeTab', { sub: 'Navigation', items: ['fontTab', 'nextTab', 'prevTab', '-', 'nextGlyph', 'prevGlyph', 'nextInLine', 'prevInLine', '-', 'master1', 'master2', 'master3', 'master4', 'master5', 'master6', 'master7', 'master8', 'master9'] }, '-', { sub: 'Show Nodes', items: ['nodesFg', 'nodesBg', 'extraNodes', 'nodeLabels', '-', 'showHandles'] }, 'toggleMetrics', 'showMetricNames', 'showHints', 'showAnchors', 'toggleInfo', 'showBackground', 'showImage', 'showGuides', 'showMeasure', 'showAnnotations', 'showBBox', 'fillPreview', '-', 'showMasters', 'showPixel', 'showGroups', 'showSpeedPunk', 'showStems', 'fullscreen', '-', 'showGrid', 'gridSettings', '-', 'fixCompat', '-', 'textRTL', 'arabicForms', 'showMarkCloud', 'ttView', 'ttPointIdx', '-', 'showPathErrors', '-', 'metricMagnet', 'guideSnap', 'showAngled', 'shapeOrder'],
   Script: ['installPython', '-', 'runLastScript', 'scriptsFolder'],
   Window: ['minimize', 'zoomWindow', '-', 'glyphInfoWin', 'macroPanel', 'toggleSidebar', 'kerning', 'welcome2', 'glyphPanel', 'pluginManager', 'previewPanel', 'textPreview', '-', 'colorPalettes', 'hintingPreview', 'ttfAutohint', '-', 'wordOMat'],
-  Help: ['shortcuts', 'palette2'],
+  Help: ['palette2', '-', 'shortcuts'], /* K265: Suche oben im Help-Menü wie Glyphs */
 };
 function recentItems() { const r = app.settings.recent || []; return r.length ? r.map((n) => ({ label: n, run: () => openRecent(n) })).concat(['-', { label: 'Clear Menu', run: () => { app.settings.recent = []; saveSettings(); } }]) : [{ label: 'No recent files', disabled: true }]; }
 // ---- File ----
@@ -1549,9 +1550,10 @@ async function showShortcuts() {
 function comboOf(e) {
   let k = e.key; if (k === '+') k = 'Plus'; else if (k === '-') k = 'Minus'; else if (k === ',') k = 'Comma'; else if (k.length === 1) k = k.toUpperCase();
   if (e.code && /^Digit\d$/.test(e.code) && e.ctrlKey) k = e.code.slice(5);
+  if (e.ctrlKey && e.altKey && !/^[a-z]$/i.test(k) && e.code && /^Key[A-Z]$/.test(e.code)) k = e.code.slice(3); /* K042: Strg+Alt = AltGr auf deutscher Tastatur liefert µ, €, @ … – dann zählt die Taste */
   return (e.ctrlKey || e.metaKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && !(k.length === 1 && !/[A-Z0-9]/.test(k)) ? 'Shift+' : '') + k;
 }
-function keyMap() { const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
+function keyMap() { { const mp = commands.find((c) => c.id === 'macroPanel'); if (mp && !mp.keys && !mp._k) { mp._k = 1; mp.keys = 'Ctrl+Alt+M'; } } /* K072: Glyphs ⌘⌥M; teilt sich Strg+Alt+M mit Update Metrics (⌃⌘M): in der Edit-Ansicht gewinnt Update Metrics, sonst öffnet sich das Macro Panel */ const m = new Map(); for (const c of commands) for (const k of c.keys.split(',').filter(Boolean)) { if (!m.has(k)) m.set(k, []); m.get(k).push(c); } return m; }
 let KEYS = null;
 export function resetKeyMap() { KEYS = null; }
 function onKey(e) {
@@ -1559,6 +1561,8 @@ function onKey(e) {
   if (!$('#palette').hidden) return palKey(e);
   if (!$('#welcome').hidden) { if (e.key === 'Escape') hideWelcome(); return; }
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (inField && e.key.length === 1 && e.getModifierState && e.getModifierState('AltGraph')) return; /* AltGr-Zeichen (@ € µ …) tippen, nicht als Kürzel */
+  if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === 'KeyP' && document.activeElement.closest && document.activeElement.closest('#textPreviewWin .tpFind')) { const pb = document.getElementById('tpPat'); if (pb) { e.preventDefault(); pb.click(); return; } } /* K028: Glyphs ⌘⌥⌃P = Insert Pattern im Suchen-Feld; sonst bleibt Strg+Alt+P die Palette (⌘⌥P) */
   if (inField) { if (e.key === 'Escape') document.activeElement.blur(); const inInput = document.activeElement.tagName === 'INPUT' && !document.activeElement.closest('#dialog,#sheet,#palette'); /* Handbuch: Menü-Kürzel wirken auch im Zahlenfeld, außer den Textkürzeln */ if (!(e.ctrlKey && (/^[ksoe]$/i.test(e.key) || (document.activeElement.tagName === 'TEXTAREA' && /^[\/\[\]g]$/i.test(e.key)) || (inInput && !/^(a|c|v|x|z|y|Arrow\w+|Backspace|Delete|Home|End|Control|Alt|Shift)$/i.test(e.key))))) return; }
   if (!$('#menuPop').hidden || !$('#ctxMenu').hidden) { if (e.key === 'Escape') { closePops(); e.preventDefault(); return; } }
   const combo = comboOf(e);
@@ -1583,6 +1587,9 @@ function onKey(e) {
   if (c.tool && (e.ctrlKey || e.altKey)) return;
   e.preventDefault(); runCmd(c.id);
 }
+/* eigenes Symbol: zwei Stämme mit Doppelpfeil (an), durchgestrichen (aus), mit Schloss (gesperrt) */
+function kernModeIcon(km) { const st = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
+  return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 4 V16 M17 4 V16" ' + st + '/><path d="M6 10 H14 M8 8 L6 10 L8 12 M12 8 L14 10 L12 12" ' + st + '/>' + (km === false ? '<path d="M4 17 L16 3" ' + st + '/>' : km === 'locked' ? '<rect x="11.5" y="12.5" width="6.5" height="5" rx="1" fill="currentColor"/><path d="M12.8 12.5 V11 a2 2 0 0 1 4 0 V12.5" ' + st + '/>' : '') + '</svg>'; }
 function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
 function tabNode(d) {
   { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && (cur[0][0] === 'a' || cur[0][0] === 'g')) { /* wie Glyphs: Tab/Umschalt+Tab läuft durch Anker bzw. Hilfslinien */
@@ -1611,7 +1618,7 @@ function palKey(e) {
 async function showWelcome() {
   const auto = await getAutosave(); const w = $('#welcome');
   const ago = auto ? Math.round((Date.now() - auto.time) / 60000) : 0;
-  w.innerHTML = '<div class="wcBox"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
+  w.innerHTML = '<div class="wcBox' + ((app.settings.recent || []).length ? ' hasRecent' : '') + '"><h1><svg viewBox="0 0 24 24" width="30" height="30"><path d="M3.5 19.5 C8 19.5 9 4.5 15 4.5 C18.6 4.5 20.3 7.4 19 10.6 L17.3 10 C18.2 7.8 17.2 6.4 15 6.4 C11 6.4 10.6 21.4 3.5 21.4 Z" fill="currentColor"/><circle cx="18.6" cy="14.2" r="1.9" fill="currentColor"/></svg>Ductus</h1><p>Design fonts – draw, space, export.</p><div class="wcCards">' +
     (auto ? '<button class="wcCard first" data-w="restore"><b>Continue</b><span>' + esc(auto.fileName) + ' · ' + (ago < 60 ? ago + ' min ago' : Math.round(ago / 60) + ' h ago') + ' · autosaved</span></button>' : '') +
     '<button class="wcCard' + (auto ? '' : ' first') + '" data-w="new"><b>New Font</b><span>With A–Z, a–z, figures and punctuation</span></button>' +
     '<button class="wcCard" data-w="open"><b>Open File</b><span>.glyphs (versions 2, 3, 4) – or drop it here</span></button>' +
@@ -1636,14 +1643,14 @@ function tips() {
 
 // =============== Status ===============
 function renderStatus() {
-  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); { const df = $('#docFile'); if (df) { df.textContent = app.fileName || 'Untitled'; $('#docSub').textContent = (app.font.project.familyName || '') + (isDirty() ? ' — Edited' : ''); $('#docTitle').title = app.fileName + (isDirty() ? ' (unsaved changes)' : ''); } } /* Handbuch-Bild: Dateiname und Familie samt „Edited“ in der Werkzeugleiste */ document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
+  $('#fileLabel').textContent = app.fileName + (isDirty() ? ' •' : ''); { const df = $('#docFile'); if (df) { df.textContent = app.font.project.familyName || app.fileName || 'Untitled'; $('#docSub').textContent = (app.master || '') + (isDirty() ? ' — Edited' : ''); /* T6: wie Glyphs-Bild #14: Familienname, darunter Master und „Edited“ */ $('#docTitle').title = app.fileName + (isDirty() ? ' (unsaved changes)' : ''); } } /* Handbuch-Bild: Dateiname und Familie samt „Edited“ in der Werkzeugleiste */ document.title = (isDirty() ? '• ' : '') + app.fileName + ' – Ductus';
   const n = activeGlyphName(); const L = activeLayer();
   $('#selLabel').textContent = isEdit() && n ? n + ' · ' + app.font.masterLabel(app.master) + (app.sel.size ? ' · ' + app.sel.size + ' selected' : '') + (L ? ' · ' + L.paths.length + ' path(s)' + (L.components.length ? ', ' + L.components.length + ' component(s)' : '') : '') : isFont() ? app.font.glyphs.length + ' glyphs · ' + app.font.masters.length + ' master(s)' : '';
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.font.masterLabel(app.master)) + '<span class="caret">▾</span></button>'; }
   else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(app.font.masterLabel(m)) + '</button>'; }).join('');
-  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
+  $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.innerHTML = kernModeIcon(km); kb.title = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning on'; kb.setAttribute('aria-label', kb.title); /* L077: Symbol unten rechts wie Glyphs */ kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }
 }
@@ -1711,6 +1718,8 @@ function bind() {
     if (e.target.closest('[data-tlock]')) { app.settings.tScaleX = tNum('tScaleX', 110); app.settings.tLock = app.settings.tLock === false; saveSettings(); renderSidebar(); return; }
     const a = e.target.closest('[data-anchor]'); if (a) { app.sel = new Set(['a:' + a.dataset.anchor]); changed('sel'); }
   });
+  /* P-F01: eingetippte Werte der Transformations-Palette sofort merken, damit ein Neuzeichnen sie nicht zurücksetzt */
+  $('#sidebar').addEventListener('input', (e) => { const t = e.target; if (!t.id || !/^t(ScaleX|ScaleY|Rot|SlantX|SlantY)$/.test(t.id)) return; const v = parseFloat(String(t.value).replace(',', '.')); if (!isNaN(v)) { app.settings[t.id] = v; saveSettings(); } });
   $('#sidebar').addEventListener('change', (e) => {
     const d = e.target.dataset && e.target.dataset.dim;
     if (d) { const v = e.target.value.trim().replace(',', '.'); /* Bedien-Abgleich P-B08: Dezimalkomma und Nachkommastellen */ editFont('Dimensions', (F) => { const M = F.project.masters.find((x) => x.name === app.master); if (!M) return; M.dims = M.dims || {}; if (v === '' || isNaN(+v)) delete M.dims[d]; else M.dims[d] = Math.round(+v * 100) / 100; }); changed('font'); renderSidebar(); return; }
@@ -1730,7 +1739,7 @@ function bind() {
     if (t.dataset.dim || t.id === 'fitLo' || t.id === 'fitHi') t.dispatchEvent(new Event('change', { bubbles: true })); else if (t.id) { app.settings[t.id] = nv; saveSettings(); } }, true);
   $('#infoBox').addEventListener('change', infoChange);
   $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
-  $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
+  $('#infoBox').addEventListener('keydown', (e) => { if (!((e.ctrlKey || e.metaKey) && !/^(a|c|v|x|z|y|Arrow\w+|Backspace|Delete|Home|End|Tab|Control|Alt|Shift)$/i.test(e.key))) e.stopPropagation(); /* K212: Menükürzel (Strg+S, Strg+T …) wirken auch aus dem Info-Feld */
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * ((e.ctrlKey || e.metaKey) ? 100 : e.shiftKey ? 10 : 1); /* Handbuch: Umschalt 10, Strg (⌘) 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
     /* Handbuch: Tab / Umschalt+Tab springt ins nächste / vorige Feld – auch nach LSB, Breite, RSB, wenn der Wert das Feld neu aufbaut */
