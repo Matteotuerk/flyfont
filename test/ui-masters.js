@@ -29,7 +29,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await key(['Control'], 'z');
   // Neuer Pfad mit dem Zeichenstift
   await p.evaluate(() => window.__ff.setTool('draw'));
-  for (const [x, y] of [[100, 100], [200, 100], [200, 200], [100, 200], [100, 100]]) { const s = await p.evaluate((x, y) => window.__ff.screenOf([x, y]), x, y); await p.mouse.click(s[0], s[1]); await sleep(40); }
+  for (const [x, y] of [[100, -150], [200, -150], [200, -250], [100, -250], [100, -150]]) { const s = await p.evaluate((x, y) => window.__ff.screenOf([x, y]), x, y); await p.mouse.click(s[0], s[1]); await sleep(40); }
   s1 = await st(); ok(s1.every((m, i) => m.np === s0[i].np + 1), 'Neuer Pfad landet in allen Mastern: ' + JSON.stringify(s1.map((m) => m.np)));
   await p.evaluate(() => window.__ff.setTool('select'));
   // ausgeschaltet: nur aktiver Master, Warnzeichen bei Aufbau-Unterschied

@@ -913,10 +913,13 @@ function penDown(e, p0) {
       ui.drag = { kind: 'pen', name, master: app.master, before, ci: h.ci, i: h.i, start: Pp.pts[h.i].a.slice(), label: 'Zeichnen' }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
     if (cur && h.ci !== cur.ci && !Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1)) { /* Ende eines ANDEREN offenen Pfads: beide Pfade verbinden */
       const rev = (pts) => pts.slice().reverse().map((q) => ({ ...q, l: q.r, r: q.l }));
-      const A0 = L.paths[cur.ci]; const A = cur.end === 0 ? rev(A0.pts) : A0.pts; const B = h.i === 0 ? Pp.pts : rev(Pp.pts);
-      const lo = Math.min(cur.ci, h.ci); const ji = A.length; A0.pts = A.concat(B); L.paths.splice(h.ci, 1); const ci2 = cur.ci > h.ci ? cur.ci - 1 : cur.ci; void lo;
+      const nB = Pp.pts.length; const bFirst = h.i === 0;
+      const join = (LX) => { const A0 = LX.paths[cur.ci], P2 = LX.paths[h.ci]; const A = cur.end === 0 ? rev(A0.pts) : A0.pts; const B = bFirst ? P2.pts : rev(P2.pts); const ji = A.length; A0.pts = A.concat(B); LX.paths.splice(h.ci, 1); return ji; };
+      let others = null; if (app.settings.allMasters && !app.bgEdit && activeKey() === app.master) { const g = app.font.glyph(name); others = {}; /* alle Master: dieselbe Verbindung in jedem kompatiblen Master */
+        for (const M of app.font.masters) { const LM = g.layers[M]; if (M === app.master || !LM || layerStruct(LM) !== layerStruct(before) || !LM.paths[h.ci] || LM.paths[h.ci].pts.length !== nB) continue; others[M] = clone(LM); join(LM); } }
+      const ji = join(L); const ci2 = cur.ci > h.ci ? cur.ci - 1 : cur.ci; const A0 = L.paths[ci2];
       ui.pen = null; app.sel.clear(); app.sel.add('n:' + ci2 + ':' + ji);
-      ui.drag = { kind: 'pen', name, master: app.master, before, ci: ci2, i: ji, start: A0.pts[ji].a.slice(), closing: true, label: 'Connect Paths' }; changed('layer'); return; }
+      ui.drag = { kind: 'pen', name, master: app.master, before, others, ci: ci2, i: ji, start: A0.pts[ji].a.slice(), closing: true, label: 'Connect Paths' }; changed('layer'); return; }
     if (!Pp.closed && (h.i === 0 || h.i === Pp.pts.length - 1) && !cur) { ui.pen = { ci: h.ci, end: h.i === 0 && Pp.pts.length > 1 ? 0 : 1 }; app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); changed('sel'); return; }
     if (!cur && !e.altKey && !e.shiftKey) { /* wie Glyphs: Klick mit dem Zeichenwerkzeug auf einen Punkt öffnet den Pfad dort (geschlossen → offen, offen → zwei Pfade) */
       const n = Pp.pts.length; const cl = (q) => ({ ...q, a: q.a.slice(), l: q.l.slice(), r: q.r.slice() });
