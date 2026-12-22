@@ -278,6 +278,10 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   { const r = await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = ''; const it = P.instances[0]; const keep = it.customParams; it.customParams = (it.customParams || []).concat([{ name: 'Scale to UPM', value: 2048 }]);
       const res = window.__ff.exportFonts({ otf: true, instances: [it] }); it.customParams = keep; const t = window.__ffx.readTables(res.files[0].data).tables; const dv = new DataView(t.head.buffer, t.head.byteOffset); return dv.getUint16(18); });
     ok(r === 2048, 'Scale to UPM 2048 → head.unitsPerEm ' + r); }
+  // R4 C130: Strichstärke aus PDF wird Stroke-Stil
+  { const r = await p.evaluate(() => { const IM = window.__ffx.IM; const st = '5 w 10 10 m 100 100 l S 0 0 m 50 0 l 50 50 l h f'; const pdf = '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >> endobj\n4 0 obj << /Length ' + st.length + ' >>\nstream\n' + st + '\nendstream\nendobj\ntrailer << /Root 1 0 R >>\n%%EOF';
+      const res = IM.pdfOutlines(new TextEncoder().encode(pdf)); return res.paths.map((P) => (P.attr ? P.attr.strokeWidth : 0)); });
+    ok(JSON.stringify(r) === '[5,0]', 'PDF: Linie mit Strichstärke 5, Fläche ohne ' + JSON.stringify(r)); }
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

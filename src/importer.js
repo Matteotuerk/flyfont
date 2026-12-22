@@ -415,12 +415,14 @@ export function epsOutlines(u8) {
 }
 function pdfOps(s) {
   const toks = s.replace(/%[^\n\r]*/g, ' ').match(/\[|\]|\(.*?\)|<<|>>|\/[^\s/\[\]()<>]+|[-+]?(?:\d*\.\d+|\d+\.?)|[A-Za-z*'"]+/g) || []; const st = []; let ctm = [1, 0, 0, 1, 0, 0]; const stack = [];
-  const out = []; let cur = [], c = null, x = 0, y = 0; const flush = (keep) => { if (keep) out.push(...contoursToPaths(cur, ctm)); cur = []; c = null; };
+  const out = []; let cur = [], c = null, x = 0, y = 0, lw = 1; const lwStack = [];
+  const flush = (keep, stroke) => { if (keep) { const ps = contoursToPaths(cur, ctm); if (stroke) { const sc = Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2])) || 1; const w = Math.round(lw * sc * 100) / 100; if (w > 0) for (const P of ps) P.attr = { strokeWidth: w }; } out.push(...ps); } cur = []; c = null; }; /* Handbuch: Strichstärke aus der PDF wird Stroke-Stil */
   for (const t of toks) {
     if (/^[-+]?(\d|\.)/.test(t)) { st.push(+t); continue; }
     const a = st.splice(0);
     switch (t) {
-      case 'q': stack.push(ctm.slice()); break; case 'Q': ctm = stack.pop() || [1, 0, 0, 1, 0, 0]; break;
+      case 'q': stack.push(ctm.slice()); lwStack.push(lw); break; case 'Q': ctm = stack.pop() || [1, 0, 0, 1, 0, 0]; lw = lwStack.length ? lwStack.pop() : lw; break;
+      case 'w': if (a.length) lw = +a[a.length - 1]; break;
       case 'cm': if (a.length >= 6) ctm = mul(ctm, a.slice(-6)); break;
       case 'm': c = { closed: false, start: [a[0], a[1]], segs: [] }; cur.push(c); x = a[0]; y = a[1]; break;
       case 'l': if (c) c.segs.push([[a[0], a[1]]]); x = a[0]; y = a[1]; break;
@@ -430,7 +432,7 @@ function pdfOps(s) {
       case 'h': if (c) c.closed = true; break;
       case 're': { const [rx, ry, w, h] = a; cur.push({ closed: true, start: [rx, ry], segs: [[[rx + w, ry]], [[rx + w, ry + h]], [[rx, ry + h]]] }); c = null; break; }
       case 'f': case 'F': case 'f*': case 'B': case 'B*': case 'b': case 'b*': for (const k of cur) k.closed = true; flush(true); break;
-      case 'S': case 's': if (t === 's') for (const k of cur) k.closed = true; flush(true); break;
+      case 'S': case 's': if (t === 's') for (const k of cur) k.closed = true; flush(true, true); break;
       case 'n': flush(false); break; // Schnittmaske
       default: break;
     }
@@ -442,7 +444,7 @@ export function placeOutlines(res, L) {
   let paths = res.paths; if (!paths.length) return 0;
   const b = pathsBounds(paths); const box = res.box || { x: b.xMin, y: res.yDown ? b.yMin : b.yMin, w: b.xMax - b.xMin, h: b.yMax - b.yMin };
   const fx = (p) => (res.yDown ? [p[0] - box.x, box.y + box.h - p[1]] : [p[0] - box.x, p[1] - box.y]);
-  paths = paths.map((P) => ({ closed: P.closed, pts: P.pts.map((q) => ({ a: P2(fx(q.a)), l: P2(fx(q.l)), r: P2(fx(q.r)), smooth: q.smooth })) }));
+  paths = paths.map((P) => ({ closed: P.closed, pts: P.pts.map((q) => ({ a: P2(fx(q.a)), l: P2(fx(q.l)), r: P2(fx(q.r)), smooth: q.smooth })), ...(P.attr ? { attr: { ...P.attr } } : {}) }));
   if (res.yDown) for (const P of paths) { P.pts.reverse(); for (const q of P.pts) { const t = q.l; q.l = q.r; q.r = t; } if (P.closed && P.pts.length) P.pts.unshift(P.pts.pop()); }
   const start = L.paths.length; L.paths.push(...paths); app.sel.clear(); for (let ci = start; ci < L.paths.length; ci++) L.paths[ci].pts.forEach((_, i) => app.sel.add('n:' + ci + ':' + i));
   return paths.length;
