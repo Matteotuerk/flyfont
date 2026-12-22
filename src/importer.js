@@ -449,8 +449,14 @@ export function placeOutlines(res, L) {
 }
 export function insertOutlines(res, label) {
   if (!activeLayer()) { toast('Open a glyph first (double-click it in the font view), then paste or import the outlines.', 'warn', 5000); return 0; }
-  let n = 0; editLayer(label || 'Paste Outlines', (L) => { n = placeOutlines(res, L); });
-  toast(n ? n + ' path(s) inserted. They sit on the baseline at x 0 – move them with the arrow keys or the Scale tool.' : 'No outlines found.', n ? 'ok' : 'warn', 5000); return n;
+  let n = 0, start = 0; editLayer(label || 'Paste Outlines', (L) => { start = L.paths.length; n = placeOutlines(res, L); });
+  if (!n) { toast('No outlines found.', 'warn', 5000); return 0; }
+  /* Handbuch: liegt das Eingefügte weit außerhalb der Glyphenbox, bietet Glyphs an, die Lage zu korrigieren */
+  const L0 = activeLayer(); const p = app.font.project; const upm = +p.unitsPerEm || 1000; const b = pathsBounds(L0.paths.slice(start)); const w = L0.width || upm;
+  const far = b && (b.xMax < -upm || b.xMin > w + upm || b.yMax < (p.descender || -200) - upm || b.yMin > (p.ascender || 800) + upm);
+  if (far) { import('./main.js').then(async ({ dialog }) => { const r = await dialog('Correct Bounds?', '<p>The pasted outlines lie far outside the glyph box (at x ' + Math.round(b.xMin) + ', y ' + Math.round(b.yMin) + ').</p><p>Move them onto the baseline at the left sidebearing?</p>', [{ label: 'Keep Position' }, { label: 'Correct', primary: true, value: 'ok' }]);
+    if (r !== 'ok') return; editLayer('Correct Bounds', (L) => { const dx = -b.xMin, dy = -b.yMin; for (const P of L.paths.slice(start)) for (const q of P.pts) for (const k of ['a', 'l', 'r']) { q[k] = [q[k][0] + dx, q[k][1] + dy]; } }); toast(n + ' path(s) moved into the glyph box.', 'ok'); }); return n; }
+  toast(n + ' path(s) inserted. They sit on the baseline at x 0 – move them with the arrow keys or the Scale tool.', 'ok', 5000); return n;
 }
 export async function importOutlinesFile(file) {
   const n = lower(file.name);

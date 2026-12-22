@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await setup(); await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(100); await drag(300, 0); chk(await n() === 1, 'einzelner Punkt mit Alt: kein Duplikat');
   // ⓘ
   await p.click('#viewBtns [data-cmd="fontInfo"]'); await sleep(300);
-  chk(await p.evaluate(() => { const s = document.getElementById('sheet'); return s && !s.hidden && /Font|Masters/.test(s.textContent); }), 'ⓘ öffnet die Schriftinfo');
+  chk(await p.evaluate(() => { const s = document.getElementById('fiSheet'); return s && !s.hidden && /Font|Masters/.test(s.textContent); }), 'ⓘ öffnet die Schriftinfo');
   chk(await p.evaluate(() => !!document.querySelector('#viewBtns [data-cmd="toggleInfo"]')), 'eigener Schalter für das Info-Feld');
   chk(!errs.length, 'keine Fehler ' + errs.join(' | '));
   console.log(ok ? 'ALLES OK' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

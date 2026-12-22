@@ -45,7 +45,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => document.querySelector('.gwRow .gwName').textContent === 'adieresis'), 'Suche „ä“ findet adieresis');
   await F(() => { const el = document.querySelector('#gwQ'); el.value = '0416'; el.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(100);
   ok(await F(() => /Zhe-cy/.test(document.querySelector('.gwRow .gwName').textContent)), 'Suche 0416 findet Zhe-cy');
-  await p.click('.gwRow input'); await sleep(40); await p.screenshot({ path: '/tmp/ffshots/gl-info.png' }); await p.click('#dlgBtns .primary'); await sleep(150);
+  await p.click('.gwRow'); await sleep(40); await p.screenshot({ path: '/tmp/ffshots/gl-info.png' }); await p.click('#gwAdd'); await sleep(150);
   ok(await F(() => !!window.__ff.app.font.glyph('Zhe-cy')), 'Add to Font legt Zhe-cy an');
   // Eigene GlyphData
   const xml = '<?xml version="1.0"?><glyphData><glyph name="Flylogo" unicode="E001" category="Symbol" subCategory="Other"/><glyph name="aacute" unicode="E0E1" category="Letter" case="lower"/></glyphData>';
