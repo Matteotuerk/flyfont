@@ -77,7 +77,7 @@ export function initFontView() {
   renderCats();
 }
 // Erweiterungen: eigene Seitenleisten-Filter (id -> Prüffunktion), Aufrufe nach jedem Neuaufbau (Listenansicht)
-export const customMatchers = new Map(); export const afterRefresh = []; export const tileHooks = []; // tileHooks: (ctx, g, rect, cell, sel) – Markierungen in den Kacheln
+export const customMatchers = new Map(); export const afterRefresh = []; export const tileHooks = []; export const tileUnderHooks = []; /* tileUnderHooks: (ctx, g, T, s, r) – unter der Glyphe (z. B. Bilder) */ // tileHooks: (ctx, g, rect, cell, sel) – Markierungen in den Kacheln
 export function refresh() { renderCats(); computeList(); resize(); renderInfo(true); for (const f of afterRefresh) try { f(); } catch (e) { console.error(e); } }
 function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim();
@@ -148,6 +148,7 @@ export function draw() {
     // Glyphe
     const L = g.layers[m]; const paths = app.font.flatPaths(g.name, m);
     const s = (cell - 14) / upm; const w = (L ? L.width : 600) * s; const ox = r.x + (r.w - w) / 2, oy = r.y + 7 + asc * s;
+    if (tileUnderHooks.length && !g.missing) { ctx.save(); ctx.beginPath(); ctx.rect(r.x + 1, r.y + 1, r.w - 2, cell - 1); ctx.clip(); for (const fn of tileUnderHooks) { try { fn(ctx, g, (q) => [ox + q[0] * s, oy - q[1] * s], s, r, paths.length > 0); } catch (e) { /* */ } } ctx.restore(); }
     if (paths.length) {
       ctx.beginPath(); for (const Pp of paths) tracePath(ctx, Pp, (q) => [ox + q[0] * s, oy - q[1] * s]); ctx.fillStyle = !isExported(g) ? '#8d939e' : '#17171a'; ctx.fill('nonzero');
     } else if (g.unicode != null) { // Platzhalter wie ein Schatten

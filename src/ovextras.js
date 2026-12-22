@@ -109,16 +109,20 @@ export function setTags(names, tags, mode = 'set') {
 export const allTags = () => [...new Set(app.font.glyphs.flatMap(tagsOf))].sort();
 
 // ---------- Markierungen in den Kacheln ----------
+const CUSTOM_KEYS = ['category', 'subCategory', 'script', 'productionName', 'case', 'direction', 'sortName', 'sortNameKeep'];
+function customProps(g) { const X = g.extra || {}; return CUSTOM_KEYS.some((k) => X[k] != null && X[k] !== ''); }
 function tileMarks(ctx, g, r, cell, sel) {
   if (g.missing) return; const x1 = r.x + r.w - 4; let y = r.y + 4;
   const dot = (color, title) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x1 - 3, y + 3, 3, 0, Math.PI * 2); ctx.fill(); y += 9; };
   // Notiz: kleines Blatt-Symbol
-  if (g.extra && g.extra.note) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
+  /* Handbuch: gelbe Notiz = Anmerkung auf der aktiven Master-Ebene (dazu weiterhin die Glyph-Notiz); schwarzes „i“ = eigene Glyph-Eigenschaften */
+  const LA = g.layers && g.layers[app.master]; if ((LA && LA.annotations && LA.annotations.length) || (g.extra && g.extra.note)) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
+  if (customProps(g)) { ctx.fillStyle = '#17171a'; ctx.beginPath(); ctx.arc(x1 - 3.5, y + 3.5, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 3, 1.1, 2.8); ctx.fillRect(x1 - 4, y + 1.3, 1.1, 1.1); y += 10; }
   // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
   // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
-  const st = metricState(g); if (st === 'stale') { ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(x1 - 7, y + 7); ctx.lineTo(x1 - 3.5, y); ctx.lineTo(x1, y + 7); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 2.4, 1, 2.6); ctx.fillRect(x1 - 4, y + 5.6, 1, 0.9); y += 10; } else if (st === 'orphan') dot('#1fb5b0');
+  const st = metricState(g); if (st === 'orphan') dot('#1fb5b0'); /* veraltet: Warndreieck oben rechts zeichnet fontview.js */
   // Master nicht kompatibel
-  if (isIncompat(g)) { ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x1 - 6, y + 6); ctx.lineTo(x1 - 3, y); ctx.lineTo(x1, y + 6); ctx.closePath(); ctx.stroke(); y += 10; }
+  /* nicht kompatibel: rote Ecke oben links zeichnet fontview.js (Handbuch) */
   // Tags: kleines Etikett links oben
   /* Unicode-Wert oben links (Einstellung „Display Unicode value“) */
   let ty = r.y + 4; if (app.settings.cellUnicode && g.unicode != null && cell >= 48) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + 5, ty + 1); ty += 13; }
@@ -146,7 +150,7 @@ export function initOverviewExtras() {
   replaceCmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => copyNamesAs('slash'), { enabled: () => app.fontSel.size > 0, syn: 'names list python comma unicodes' });
   replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
   hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, { sub: 'Tags', items: () => tagItems() }] : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
-  tileHooks.push(tileMarks);
+  tileHooks.push(tileMarks); if (typeof window !== "undefined") window.__ffOv = { tileMarks, customProps };
   // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
   { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
     if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }

@@ -22,6 +22,7 @@ import { openKerning, adjustKern, setKern, delKern, findEntry } from './kerning.
 import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
+import { initOverviewImages } from './ovimages.js';
 import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
@@ -29,7 +30,7 @@ import { DIM_KEYS } from './glyphsio.js';
 import { registerFilters } from './filters.js';
 import { registerExtras } from './extras.js';
 import { layersPaletteHTML, initLayers, registerLayerCommands, showAllMasters } from './layers.js';
-import { initParts, partsPaletteHTML, registerPartCommands, partInfoHTML } from './parts.js';
+import { initParts, partsPaletteHTML, registerPartCommands, partInfoHTML, remapPartsReversed } from './parts.js';
 import { initSmart, smartPaletteHTML, registerSmartCommands } from './smart.js';
 import { initAnchors } from './anchors.js';
 import { initBgOps } from './bgops.js';
@@ -593,7 +594,7 @@ function transformSel(label, fn) {
 }
 function scaleSelection(L, sx, sy, origin) { const nodeSel = new Set(selNodes().map((x) => x.join(':'))); const f = (p) => [origin[0] + (p[0] - origin[0]) * sx, origin[1] + (p[1] - origin[1]) * sy]; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (nodeSel.has(ci + ':' + i)) { q.a = f(q.a); q.l = f(q.l); q.r = f(q.r); } })); }
 function flipDir(label, axis) { undoGroup(label, () => flipDir0(label, axis)); } /* Bedien-Abgleich P-E09: ein Spiegeln = ein Rückgängig-Schritt */
-function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { for (const ci of (app.sel.size ? selPathIdx() : imageSelected(L) ? [] : L.paths.map((_, i) => i))) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; }); }
+function flipDir0(label, axis) { transformSel(label, (p, c) => (axis === 'x' ? [2 * c[0] - p[0], p[1]] : [p[0], 2 * c[1] - p[1]])); if (isFont()) return; editLayer('Direction', (L) => { const cis = app.sel.size ? selPathIdx() : imageSelected(L) ? [] : L.paths.map((_, i) => i); for (const ci of cis) L.paths[ci] = GW.reverseContour ? reverseP(L.paths[ci]) : L.paths[ci]; if (GW.reverseContour) remapPartsReversed(L, cis, axis === 'x' ? 0 : 1); }); }
 function reverseP(P) { const pts = P.pts.slice().reverse().map((q) => ({ a: q.a, l: q.r, r: q.l, smooth: q.smooth })); if (P.closed && pts.length) pts.unshift(pts.pop()); return { ...P, pts }; }
 function rotate(deg) { const r = deg * Math.PI / 180, co = Math.cos(r), si = Math.sin(r); transformSel('Rotate', (p, c) => [c[0] + (p[0] - c[0]) * co - (p[1] - c[1]) * si, c[1] + (p[0] - c[0]) * si + (p[1] - c[1]) * co]); }
 function align(mode) {
@@ -799,8 +800,8 @@ function pathCmd(label, c) {
 /* wie Glyphs: statt der Rahmen-Höhe auch ein Metrikpunkt als Ursprung (Grundlinie, halbe/volle x-Höhe, halbe/volle Versalhöhe) */
 function metricOriginY() { const k = app.settings.tOriginY; if (!k) return null; const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; const v = (n) => (m[n] != null ? +m[n] : +p[n] || 0);
   return k === 'base' ? 0 : k === 'xh2' ? v('xHeight') / 2 : k === 'xh' ? v('xHeight') : k === 'ch2' ? v('capHeight') / 2 : k === 'ch' ? v('capHeight') : null; }
-function originOf(b) { const om = app.settings.tOriginMode; if (om === 'ref' && isEdit()) { const r = tRefPoint(); if (r) return [r[0], r[1]]; } if (om === 'layer' && isCJKGlyph(activeGlyphName())) return layerCenter(activeGlyphName());
-  const o = app.settings.tOrigin || 'c'; const x = o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const my = metricOriginY(); const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
+function originOf(b, L0) { const om = app.settings.tOriginMode; if (om === 'ref' && isEdit()) { const r = tRefPoint(); if (r) return [r[0], r[1]]; } if (om === 'layer' && isCJKGlyph(activeGlyphName())) return layerCenter(activeGlyphName());
+  const o = app.settings.tOrigin || 'c'; const my = metricOriginY(); const LL = L0 || activeLayer(); /* Handbuch B50: mit Metrikpunkt liegt der Ursprung waagrecht in der Mitte der Ebene */ const x = my != null && LL ? LL.width / 2 : o.endsWith('l') ? b.xMin : o.endsWith('r') ? b.xMax : (b.xMin + b.xMax) / 2; const y = my != null ? my : o[0] === 't' ? b.yMax : o[0] === 'b' ? b.yMin : (b.yMin + b.yMax) / 2; return [x, y]; }
 const tNum = (id, d) => { const v = parseFloat((($('#' + id) || {}).value || '').replace(',', '.')); return isNaN(v) ? d : v; };
 function scaleBy(up) { const x = tNum('tScaleX', 100), y = app.settings.tLock === false ? tNum('tScaleY', x) : x; app.settings.tScaleX = x; app.settings.tScaleY = y; saveSettings(); const fx = up ? x / 100 : 100 / x, fy = up ? y / 100 : 100 / y; transformSel('Scale', (p, c) => [c[0] + (p[0] - c[0]) * fx, c[1] + (p[1] - c[1]) * fy]); }
 function rotateBy(dir) { const v = tNum('tRot', 90); app.settings.tRot = v; saveSettings(); rotate(dir * v); }
@@ -1450,7 +1451,17 @@ function alignSelection() {
     if (L && ns.length === 1 && !hs && !ks.length) { const bg = (L.background && L.background.paths) || []; const q = L.paths[ns[0][0]].pts[ns[0][1]].a; let best = null, bd = Infinity; for (const P of bg) for (const r of P.pts) { const d = Math.hypot(r.a[0] - q[0], r.a[1] - q[1]); if (d < bd) { bd = d; best = r.a; } }
       if (!best) return toast('Align Selection with one point: the point jumps to the nearest point in the background – this glyph has no background yet.', 'info', 3000);
       const dx = best[0] - q[0], dy = best[1] - q[1]; editLayer('Align to Background', (L2) => { const r = L2.paths[ns[0][0]].pts[ns[0][1]]; for (const k of ['a', 'l', 'r']) r[k] = [r[k][0] + dx, r[k][1] + dy]; }); return; } }
-  const si = selectionInfo(); if (!si) return; align(si.x1 - si.x0 < si.y1 - si.y0 ? 'cx' : 'cy'); }
+  /* Handbuch: ein Anker + ein Punkt = Anker über den Punkt, ein Anker + zwei Punkte = Anker mittig dazwischen (mit Kursivwinkel) */
+  { const L = activeLayer(); const ns = selNodes(); const as = [...app.sel].filter((k) => k[0] === 'a').map((k) => +k.split(':')[1]); const other = [...app.sel].some((k) => k[0] === 'k' || k[0] === 'h');
+    if (L && as.length === 1 && !other && (ns.length === 1 || ns.length === 2)) { const qs = ns.map(([ci, i]) => L.paths[ci].pts[i].a); const mx = qs.reduce((t, q) => t + q[0], 0) / qs.length, my = qs.reduce((t, q) => t + q[1], 0) / qs.length;
+      const M = (app.font.project.masters || []).find((x) => x.name === app.master) || {}; const ia = +(M.italicAngle ?? app.font.project.italicAngle) || 0; const tn = Math.tan(ia * Math.PI / 180);
+      editLayer('Align Anchor', (L2) => { const an = L2.anchors[as[0]]; an.x = Math.round(mx + (an.y - my) * tn); }); return; } }
+  /* Handbuch: richtet Punkte, Griffe und Anker aus – waagrecht oder senkrecht (das Kleinere) – und achtet auf den Ursprung der Transformations-Palette */
+  const si = selectionInfo(); if (!si) return; const vert = si.x1 - si.x0 < si.y1 - si.y0; const o = originOf({ xMin: si.x0, xMax: si.x1, yMin: si.y0, yMax: si.y1 }); const ax = vert ? 0 : 1; const v = o[ax];
+  if ([...app.sel].some((k) => k[0] === 'k')) { align(vert ? 'cx' : 'cy'); return; }
+  editLayer('Align Selection', (L) => { L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (app.sel.has('n:' + ci + ':' + i)) { const d = v - q.a[ax]; for (const k of ['a', 'l', 'r']) q[k][ax] += d; }
+      else for (const sd of ['l', 'r']) if (app.sel.has('h:' + ci + ':' + i + ':' + sd)) q[sd][ax] = v; }));
+    L.anchors.forEach((a, k) => { if (app.sel.has('a:' + k)) a[ax ? 'y' : 'x'] = Math.round(v); }); }); }
 const closedTabs = []; /* zuletzt geschlossene Tabs (Strg+Alt+Umschalt+W holt sie zurück) */
 function closeTab(i) { if (app.tabs[i].type === 'font') return; closedTabs.push(JSON.parse(JSON.stringify(app.tabs[i]))); if (closedTabs.length > 20) closedTabs.shift(); app.tabs.splice(i, 1); showTab(Math.min(i, app.tabs.length - 1) === 0 && app.tabs.length > 1 ? Math.min(i, app.tabs.length - 1) : Math.max(0, i - 1)); }
 async function showShortcuts() {
@@ -1653,7 +1664,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }
