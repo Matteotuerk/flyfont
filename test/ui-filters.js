@@ -50,7 +50,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fExtrude'); }); await sleep(200); await setVal('offset', 60); await setVal('angle', -45); await btn(1); await sleep(300);
   const ie = await info(); chk(ie.n === 2 && ie.pts[0] === 4 && ie.pts[1] === 6 && Math.min(...ie.ys) < -40, 'Extrude wie Glyphs: Vorderseite + Tiefe ohne Vorderseite (4 + 6 Punkte) ' + JSON.stringify(ie.pts));
   // Rounded Font
-  await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fRoundedFont'); }); await sleep(200); await setVal('radius', 30); await btn(1); await sleep(400);
+  await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fRoundedFont'); }); await sleep(200); await setVal('stem', 60); await btn(1); await sleep(400);
   const io = await info(); chk(io.n === 1 && io.pts[0] >= 8 && io.sm.filter(Boolean).length >= 4, 'Rounded Font: runde Ecken ' + JSON.stringify(io.pts));
 
   // Harmonize
@@ -83,6 +83,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk((await p.evaluate(() => window.__dl)).includes('n.svg'), 'Glyph as Image speichert n.svg');
   await p.evaluate(() => { window.__ff.runCmd('fGlyphImage'); }); await sleep(200); await p.select('#giF', 'png'); await btn(1); await sleep(600);
   chk((await p.evaluate(() => window.__dl)).includes('n.png'), 'Glyph as Image speichert n.png');
+  await p.evaluate(() => { window.__pdf = null; const o = URL.createObjectURL; URL.createObjectURL = (bl) => { if (bl.type === 'application/pdf') window.__pdf = bl; return o(bl); }; window.__ff.runCmd('fGlyphImage'); }); await sleep(200); await p.select('#giF', 'pdf'); await btn(1); await sleep(300);
+  const pdf = await p.evaluate(async () => window.__pdf && (await window.__pdf.text())); fs.writeFileSync('/tmp/n_test.pdf', pdf || '');
+  chk((await p.evaluate(() => window.__dl)).includes('n.pdf') && /^%PDF-1\.4/.test(pdf || '') && / c\n/.test(pdf) && /%%EOF/.test(pdf), 'Glyph as Image speichert n.pdf als Vektor-PDF');
 
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);

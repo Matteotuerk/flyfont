@@ -3,6 +3,7 @@
 // +128 Triple-Gruppe); stem = gewählter Stamm (Index in den Stämmen der Schriftinfo, −1 = keiner);
 // Interpolate: origin/target = Bezugspunkte, other1 = der eingepasste Punkt;
 // Delta: settings = { deltaV|deltaH = { "{Ort}" = { "ppem" = Achtelpixel } } }. Glyphs 2 schrieb TTAnchor statt TTSnap.
+import { parsePlist, stringifyPlist } from '../engine/glyphsfile.js';
 const BASE = ['horizontal', 'origin', 'type', 'options', 'stem'];
 const only = (h, extra) => Object.keys(h).every((k) => BASE.includes(k) || extra.includes(k));
 const LOC0 = '{0, 0, 0, 0, 0, 0}';
@@ -50,10 +51,20 @@ export function writeTTExtra(h, pt, v3 = true) {
 }
 
 // ---- TTFZones / TTFStems / TTFBlueFuzz der Master (ttzones.js) lesen/schreiben ----
+/* Glyphs legt Ausrichtung (alignToZone), Glyphenfilter und Deltas einer Zone/eines Stamms im Text-Wörterbuch „options“ ab.
+   Bei uns: z.align, z.filter (Prädikat wie Smart Filter), z.deltas { Master-ID: { ppm: 1 auf | -1 ab } }. Unverändert → Originaltext zurück. */
+const OPT = [['align', 'alignToZone'], ['filter', 'filter'], ['deltas', 'deltas']];
+function optIn(z, idName) { if (typeof z.options !== 'string') return z; let o = null; try { o = parsePlist(z.options); } catch (e) { o = null; } if (!o || typeof o !== 'object') return z;
+  const out = { ...z }; delete out.options; for (const [k, ok] of OPT) if (o[ok] != null) out[k] = k === 'deltas' ? remap(o[ok], idName) : o[ok]; out._opt = { text: z.options, o }; return out; }
+const idName = (d, font) => { const r = {}; (d.fontMaster || []).forEach((fm, i) => { if (fm.id != null) r[fm.id] = font.project.masters[i] && font.project.masters[i].name; }); return r; };
+const nameId = (d, font) => { const r = {}; (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (m && fm.id != null) r[m.name] = fm.id; }); return r; };
+const remap = (d, mp) => { const r = {}; for (const [k, v] of Object.entries(d || {})) r[mp[k] || k] = v; return r; };
+function optOut(z, nameId) { const out = { ...z }; const was = z._opt; delete out._opt; const o = Object.assign({}, was ? was.o : {}); for (const [k, ok] of OPT) { delete out[k]; const v = z[k]; if (v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length)) delete o[ok]; else o[ok] = k === 'deltas' ? remap(v, nameId) : v; }
+  if (!Object.keys(o).length) { delete out.options; return out; } out.options = was && JSON.stringify(o) === JSON.stringify(was.o) ? was.text : stringifyPlist(o).trimEnd(); return out; }
 export function readTTZones(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; for (const c of fm.customParameters || []) {
-    if (c.name === 'TTFZones' && Array.isArray(c.value)) m.ttZones = c.value.map((z) => ({ ...z, position: +z.position || 0, size: +z.size || 0 }));
-    if (c.name === 'TTFStems' && Array.isArray(c.value)) m.ttStems = c.value.map((z) => ({ ...z, horizontal: +z.horizontal ? 1 : 0, width: +z.width || 0 }));
+    if (c.name === 'TTFZones' && Array.isArray(c.value)) m.ttZones = c.value.map((z) => optIn({ ...z, position: +z.position || 0, size: +z.size || 0 }, idName(d, font)));
+    if (c.name === 'TTFStems' && Array.isArray(c.value)) m.ttStems = c.value.map((z) => optIn({ ...z, horizontal: +z.horizontal ? 1 : 0, width: +z.width || 0 }, idName(d, font)));
     if (c.name === 'TTFBlueFuzz') m.ttBlueFuzz = +c.value;
     if (c.name === 'Master Color' && Array.isArray(c.value)) m.masterColor = c.value.map(Number); } });
 }
@@ -61,8 +72,8 @@ export function readTTZones(d, font) {
 export const mcCss = (v) => (Array.isArray(v) && v.length >= 3 ? 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (v.length > 3 ? +v[3] / 255 : 1) + ')' : null);
 export function writeTTZones(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; const cp = (fm.customParameters || []).filter((c) => !/^(TTFZones|TTFStems|TTFBlueFuzz)$/.test(c.name));
-    if (m.ttStems) cp.push({ name: 'TTFStems', value: m.ttStems.map((z) => ({ ...z })) });
-    if (m.ttZones) cp.push({ name: 'TTFZones', value: m.ttZones.map((z) => ({ ...z })) });
+    if (m.ttStems) cp.push({ name: 'TTFStems', value: m.ttStems.map((z) => optOut(z, nameId(d, font))) });
+    if (m.ttZones) cp.push({ name: 'TTFZones', value: m.ttZones.map((z) => optOut(z, nameId(d, font))) });
     if (m.ttBlueFuzz != null) cp.push({ name: 'TTFBlueFuzz', value: m.ttBlueFuzz });
     { const k = cp.findIndex((c) => c.name === 'Master Color'); if (m.masterColor) { const c = { name: 'Master Color', value: m.masterColor.slice() }; if (k >= 0) cp[k] = c; else cp.push(c); } else if (k >= 0) cp.splice(k, 1); }
     if (cp.length) fm.customParameters = cp; else delete fm.customParameters; });

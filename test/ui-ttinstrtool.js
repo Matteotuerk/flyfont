@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     chk(Math.abs(r.y - Math.round(r.y)) < 1e-6 && Math.abs(r.y - r.o) <= 0.5, 'gehinteter Umriss: Snap-Punkt auf ganzem Pixel (' + r.o.toFixed(2) + ' → ' + r.y + ')'); chk(r.h === 'manual', 'Pixelansicht nutzt die eigenen Hints'); }
   await sel([bot, mid]); await p.keyboard.press('s'); await sleep(100); h = await tt(); const st = h.find((x) => x.tt === 'stem');
   chk(st && st.h === true && st.o[0] === bot[0] && st.o[1] === bot[1], 'S = Stem, erster Punkt ist Ursprung');
-  await sel([bot, top, mid]); await p.keyboard.press('g'); await sleep(100); h = await tt(); chk(h.some((x) => x.tt === 'ip' && x.h), 'G = Interpolate');
+  { const ipP = pts.find((x) => x !== bot && x !== top && x !== mid && x !== other && x[3] > bot[3] + 20 && x[3] < top[3] - 20) || mid; await sel([bot, top, ipP]); } await p.keyboard.press('g'); await sleep(100); h = await tt(); chk(h.some((x) => x.tt === 'ip' && x.h), 'G = Interpolate');
   { await sel([bot, other]); await p.keyboard.press('f'); await sleep(100); h = await tt(); const sh = h.find((x) => x.tt === 'shift'); chk(sh && sh.o[1] === bot[1] && sh.t[1] === other[1] && sh.h, 'F = Shift vom berührten Punkt aus'); }
   const n0 = (await tt()).length;
   await p.keyboard.press('x'); await sleep(100); chk(await p.evaluate(() => window.__ff.app.settings.ttView.dir) === 'x', 'X = horizontale Richtung');
@@ -51,7 +51,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   { const k = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).hints.findIndex((x) => x.tt === 'stem'); }); await p.keyboard.press('x'); await sleep(80);
     await p.evaluate((k) => { window.__ffTT.ttUI.sel = k; window.__ff.changed('view'); }, k); await sleep(100);
     chk(await p.evaluate(() => { const b = document.getElementById('ttHint'); return b && !b.hidden && /Stem/.test(b.textContent); }), 'Info-Feld zeigt den gewählten Stem');
-    await p.select('#thRound', '4'); await sleep(100); chk(await p.evaluate((k) => { const a = window.__ff.app; return a.font.layer('a', a.master).hints[k].round; }, k) === 4, 'Rundung No Rounding gespeichert (options 4)');
+    await p.click('#ttHint [data-thr="4"]'); await sleep(100); chk(await p.evaluate((k) => { const a = window.__ff.app; return a.font.layer('a', a.master).hints[k].round; }, k) === 4, 'Rundung No Rounding gespeichert (options 4)');
     await p.evaluate(() => { window.__ffTT.ttUI.sel = null; window.__ff.changed('view'); }); }
   await p.evaluate(() => window.__ffTT.autohint()); await sleep(100); h = await tt(); chk(h.some((x) => x.tt === 'anchor') && h.some((x) => x.tt === 'stem'), 'Autohint setzt Snap + Stem (' + h.length + ')');
   await p.evaluate(() => { window.__ff.runCmd('undo'); }); await sleep(100);

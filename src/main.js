@@ -231,7 +231,7 @@ window.addEventListener('ff-context', (e) => {
   else if (!app.sel.size && d.where !== 'font' && !d.items) ids = ['paste', 'selectAll', '-', 'addAnchor', 'addComponent', 'addGuide', '-', 'correctDirection', 'removeOverlap', 'addExtremes', 'closePaths', '-', 'updateMetrics'];
   if (!d.items) for (const f of hooks.ctx) { try { ids = f(d, ids) || ids; } catch (err) { console.error(err); } }
   // Glyph part like the classic context menu: export switch and color label for the glyph(s)
-  const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
+  const gn = d.items || d.noGlyph ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids); pop.classList.toggle('alt', !!(d.alt || altDown));
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
@@ -1444,7 +1444,7 @@ function createComposite(all) {
 // Component from Selection wie Glyphs: gewählte Pfade werden eigene Glyphe und als Komponente eingesetzt (alle kompatiblen Master)
 // ---- Filter › Offset Curve (wie Glyphs: Horizontal, Vertical, Make Stroke, Auto Stroke, Position, Keep Compatible) ----
 let lastFilter = null, lastFilterName = '';
-export function setLastFilter(f, name) { lastFilter = f; lastFilterName = name || ''; }
+export function setLastFilter(f, name) { lastFilter = f; lastFilterName = name || ''; } export const hasLastFilter = () => !!lastFilter;
 function smoothFlags(P) { P.pts.forEach((q) => { const a = sub(q.l, q.a), b = sub(q.r, q.a); const la = len(a), lb = len(b); q.smooth = la > 0.01 && lb > 0.01 && Math.abs(a[0] * b[1] - a[1] * b[0]) / (la * lb) < 0.02 && (a[0] * b[0] + a[1] * b[1]) < 0; }); return P; }
 export function offsetLayerPaths(L, o, only) {
   const h = +o.h || 0, v = o.v === '' || o.v == null ? h : +o.v || 0; const out = []; let skipped = 0;
@@ -1453,12 +1453,12 @@ export function offsetLayerPaths(L, o, only) {
     const pts = P.pts.map((q) => ({ a: q.a.slice(), l: (q.l || q.a).slice(), r: (q.r || q.a).slice() }));
     if (o.stroke || !P.closed) {
       if (!(h > 0)) { out.push(P); skipped++; return; }
-      const pos = Math.max(-1, Math.min(1, (50 - (+o.pos || 50)) / 50));
+      const pos = Math.max(-1, Math.min(1, (50 - (o.auto || o.pos == null || o.pos === '' ? 50 : +o.pos)) / 50)); /* FT3-027: 0 % ist ein Wert; FT3-029: Auto Stroke = 50 % */
       let res = strokeContour(pts, P.closed, { width: h * 2, height: (v > 0 ? v : h) * 2, pos, join: 0, capStart: +o.cap || 0, capEnd: +o.cap || 0 });
       if (o.auto && res.length) { // Auto Stroke: senkrechte Ausdehnung des Pfads beibehalten
         const ys = P.pts.map((q) => q.a[1]), y0 = Math.min(...ys), y1 = Math.max(...ys); const ry = res.flatMap((c) => c.pts.map((q) => q.a[1])); const r0 = Math.min(...ry), r1 = Math.max(...ry);
         if (r1 - r0 > 1 && y1 - y0 > 1) { const k = (y1 - y0) / (r1 - r0); const m = (y) => y0 + (y - r0) * k; res.forEach((c) => c.pts.forEach((q) => { q.a[1] = m(q.a[1]); q.l[1] = m(q.l[1]); q.r[1] = m(q.r[1]); })); } }
-      if (res.length) res = engRemoveOverlap(res);
+      if (res.length && !o.keep) res = engRemoveOverlap(res); /* FT3-030: Keep Compatible lässt die Überlappungen stehen */
       res.forEach((c) => out.push(smoothFlags({ closed: true, pts: c.pts.map((q) => ({ a: q.a.map(rnd), l: q.l.map(rnd), r: q.r.map(rnd) })) })));
     } else if (o.keep) { out.push(smoothFlags(compatOffset(P, h, v))); // Keep Compatible: gleiche Punkte, keine Überlappungen entfernt
     } else {

@@ -72,25 +72,40 @@ function onEvent(e) {
 // ---- Fenster „Color Palettes“ (wie Custom Parameter „Color Palettes“ in Glyphs) ----
 async function paletteDialog() {
   let pals = getPalettes(app.font.project).map((P) => P.map((c) => ({ ...c }))); if (!pals.length) pals = [[{ hex: '#e5484d', a: 1 }, { hex: '#2f6fdf', a: 1 }]];
+  /* wie Glyphs: Zeilen = Farbnummern, Spalten = Paletten; Farbfeld anklicken = Farbwähler mit Deckkraft; Zeile wählen + „−“ löscht die Farbe;
+     Zahnrad › Add Palette; Spaltenkopf anklicken › Remove Palette (FT3-103/105/106) */
+  let selRow = -1, pop = null; const rgba = (c) => { const h = c.hex.replace('#', ''); return 'rgba(' + [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',') + ',' + (c.a ?? 1) + ')'; };
+  const closeMenus = () => { document.querySelectorAll('#cpBox .cplMenu, #cpFoot .cplMenu').forEach((m) => m.remove()); };
   const render = () => {
     const n = Math.max(...pals.map((P) => P.length), 0);
-    $('#cpBox').innerHTML = pals.map((P, pi) => '<div class="cpRow"><span class="cpN">Palette ' + pi + '</span>' + Array.from({ length: n }, (_, k) => { const c = P[k] || P[0] || { hex: '#000000', a: 1 };
-      return '<label class="cpCell" title="Color ' + k + '"><input type="color" data-cp="c" data-p="' + pi + '" data-k="' + k + '" value="' + c.hex + '"><input type="number" min="0" max="100" data-cp="a" data-p="' + pi + '" data-k="' + k + '" value="' + Math.round(c.a * 100) + '" title="Opacity %"><span>' + k + '</span></label>'; }).join('') +
-      (pi ? '<button class="btn" data-cp="delp" data-p="' + pi + '" title="Remove palette">×</button>' : '') + '</div>').join('') +
-      (n > 1 ? '<div class="cpRow cpDelRow"><span class="cpN"></span>' + Array.from({ length: n }, (_, k) => '<span class="cpCell cpDel"><button class="btn" data-cp="delc" data-k="' + k + '" title="Remove color ' + k + ' from all palettes (color layers after it move up one number)">×</button></span>').join('') + '</div>' : '');
+    $('#cpBox').innerHTML = '<table class="cplTable"><thead><tr><th></th>' + pals.map((_, pi) => '<th data-cph="' + pi + '" title="Click for palette options">Palette ' + pi + '</th>').join('') + '</tr></thead><tbody>' +
+      Array.from({ length: n }, (_, k) => '<tr data-row="' + k + '"' + (k === selRow ? ' class="on"' : '') + '><td class="cplIx">' + k + '</td>' + pals.map((P, pi) => { const c = P[k] || P[P.length - 1] || { hex: '#000000', a: 1 };
+        return '<td><button class="cplSw" data-p="' + pi + '" data-k="' + k + '" title="Color ' + k + ' of palette ' + pi + ': ' + c.hex + (c.a < 1 ? ', ' + Math.round(c.a * 100) + ' %' : '') + '"><span style="background:' + rgba(c) + '"></span></button>' +
+          (pop && pop.p === pi && pop.k === k ? '<div class="cplPop"><input type="color" data-cp="c" data-p="' + pi + '" data-k="' + k + '" value="' + c.hex + '"><label>Opacity <input type="range" min="0" max="100" data-cp="a" data-p="' + pi + '" data-k="' + k + '" value="' + Math.round((c.a ?? 1) * 100) + '"><b>' + Math.round((c.a ?? 1) * 100) + ' %</b></label></div>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table>';
+    const pp = $('#cpBox .cplPop'); if (pp) { const r = pp.parentElement.querySelector('.cplSw').getBoundingClientRect(); pp.style.position = 'fixed'; pp.style.left = r.left + 'px'; pp.style.top = (r.bottom + 4) + 'px'; const q = pp.getBoundingClientRect(); if (q.left !== r.left) { pp.style.left = (2 * r.left - q.left) + 'px'; pp.style.top = (2 * (r.bottom + 4) - q.top) + 'px'; } } /* Farbwähler über dem Rollbereich (FT3-103) */
   };
-  let map = Array.from({ length: Math.max(...pals.map((P) => P.length), 0) }, (_, k) => k); // aktuelle Spalte → ursprüngliche Farbnummer
-  const body = '<p class="ocHint" style="margin-top:0">Every palette has the same number of colors. Color layers use the color number; other palettes are alternatives (for example dark mode).</p><div id="cpBox" class="cpBox"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="cpAddC">+ Color</button><button class="btn" id="cpDelC">− Last Color</button><button class="btn" id="cpAddP">+ Palette</button></div>' +
+  let map = Array.from({ length: Math.max(...pals.map((P) => P.length), 0) }, (_, k) => k); // aktuelle Zeile → ursprüngliche Farbnummer
+  const body = '<p class="ocHint" style="margin-top:0">Each row is a color index (used by the color layers); each column is a palette, for example for dark mode.</p><div id="cpBox" class="cpBox"></div>' +
+    '<div id="cpFoot" class="cplFoot"><button class="btn cplPm" id="cpAddC" title="Add a color to all palettes">+</button><button class="btn cplPm" id="cpDelC" title="Delete the selected color from all palettes">−</button><span style="flex:1"></span><button class="btn cplGear" id="cpGear" title="Palette options">⚙</button></div>' +
     '<label class="ocChk" style="margin-top:12px"><input type="checkbox" id="cpSvg"' + (app.font.project.svgTable ? ' checked' : '') + '> Also export an SVG table (same color layers, for apps without COLR)</label>' +
     '<label class="ocChk" style="margin-top:6px;display:flex;gap:6px;align-items:center">sbix bitmap sizes (px) <input id="cpSbix" style="width:140px" value="' + sbixSizes(app.font.project).join(' ') + '" placeholder="e.g. 32 64 160"></label><p class="ocHint" style="margin:2px 0 0">Glyph images (Glyph › Add Image…) go into an Apple sbix table at these sizes. Empty = no sbix.</p>';
+  const menu = (anchor, items) => { closeMenus(); const m = document.createElement('div'); m.className = 'cplMenu'; m.innerHTML = items.map(([id, l, off]) => '<div class="cplMi' + (off ? ' off' : '') + '" data-mi="' + id + '">' + l + '</div>').join(''); const box = anchor.closest('#cpBox, #cpFoot'); box.appendChild(m); const ra = anchor.getBoundingClientRect(), rb = box.getBoundingClientRect(); m.style.left = (ra.left - rb.left + box.scrollLeft) + 'px'; m.style.top = (ra.bottom - rb.top + box.scrollTop + 2) + 'px'; return m; };
+  const delColor = (k) => { if (k < 0 || Math.max(...pals.map((P) => P.length)) <= 1) return; for (const P of pals) if (P.length > 1) P.splice(k, 1); map.splice(k, 1); selRow = -1; pop = null; render(); };
   setTimeout(() => {
     render();
-    $('#cpBox').oninput = (e) => { const t = e.target; const pi = +t.dataset.p, k = +t.dataset.k; const P = pals[pi]; while (P.length <= k) P.push({ ...(P[P.length - 1] || { hex: '#000000', a: 1 }) }); if (t.dataset.cp === 'c') P[k].hex = t.value; if (t.dataset.cp === 'a') P[k].a = Math.max(0, Math.min(100, +t.value || 0)) / 100; };
-    $('#cpBox').onclick = (e) => { const b = e.target.closest('[data-cp="delp"]'); if (b) { pals.splice(+b.dataset.p, 1); render(); } const c = e.target.closest('[data-cp="delc"]'); if (c) { const k = +c.dataset.k; for (const P of pals) if (P.length > 1) P.splice(k, 1); map.splice(k, 1); render(); } };
-    $('#cpAddC').onclick = () => { for (const P of pals) P.push({ hex: '#888888', a: 1 }); map.push(null); render(); };
-    $('#cpDelC').onclick = () => { for (const P of pals) if (P.length > 1) P.pop(); map.pop(); render(); };
-    $('#cpAddP').onclick = () => { pals.push(clone(pals[0])); render(); };
+    $('#cpBox').oninput = (e) => { const t = e.target; if (!t.dataset.cp) return; const pi = +t.dataset.p, k = +t.dataset.k; const P = pals[pi]; while (P.length <= k) P.push({ ...(P[P.length - 1] || { hex: '#000000', a: 1 }) }); if (t.dataset.cp === 'c') P[k].hex = t.value; if (t.dataset.cp === 'a') { P[k].a = Math.max(0, Math.min(100, +t.value || 0)) / 100; const b = t.parentElement.querySelector('b'); if (b) b.textContent = Math.round(P[k].a * 100) + ' %'; }
+      const sw = $('#cpBox .cplSw[data-p="' + pi + '"][data-k="' + k + '"] span'); if (sw) sw.style.background = rgba(P[k]); };
+    $('#cpBox').onclick = (e) => {
+      const mi = e.target.closest('.cplMi'); if (mi) { if (mi.classList.contains('off')) return; const pi = +mi.parentElement.dataset.p; if (mi.dataset.mi === 'delp' && pals.length > 1) { pals.splice(pi, 1); pop = null; render(); } closeMenus(); return; }
+      const sw = e.target.closest('.cplSw'); if (sw) { const p = +sw.dataset.p, k = +sw.dataset.k; pop = pop && pop.p === p && pop.k === k ? null : { p, k }; selRow = k; render(); return; }
+      if (e.target.closest('.cplPop')) return;
+      const th = e.target.closest('[data-cph]'); if (th) { const m = menu(th, [['delp', 'Remove Palette', pals.length <= 1]]); m.dataset.p = th.dataset.cph; return; }
+      const tr = e.target.closest('tr[data-row]'); if (tr) { selRow = +tr.dataset.row; pop = null; render(); return; }
+      closeMenus(); };
+    $('#cpFoot').onclick = (e) => { const mi = e.target.closest('.cplMi'); if (mi) { if (mi.dataset.mi === 'addp') { pals.push(clone(pals[0])); render(); } closeMenus(); return; }
+      if (e.target.closest('#cpGear')) { menu($('#cpGear'), [['addp', 'Add Palette']]); return; } };
+    $('#cpAddC').onclick = () => { for (const P of pals) P.push({ hex: '#888888', a: 1 }); map.push(null); selRow = Math.max(...pals.map((P) => P.length)) - 1; render(); };
+    $('#cpDelC').onclick = () => delColor(selRow >= 0 ? selRow : Math.max(...pals.map((P) => P.length)) - 1);
   }, 20);
   const r = await dialog('Color Palettes', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; const svgT = !!($('#cpSvg') && $('#cpSvg').checked); const sbx = ($('#cpSbix') ? $('#cpSbix').value : '').split(/[\s,;]+/).map(Number).filter((x) => x >= 8 && x <= 512);
   const n = Math.max(...pals.map((P) => P.length)); pals = pals.map((P) => Array.from({ length: n }, (_, k) => P[k] || P[P.length - 1]));
@@ -128,7 +143,19 @@ function toColorKind(kind, from) {
   if (pick) { app.master = pick.master; app.subLayer = pick; app.sel.clear(); changed('master'); changed('layer'); }
 }
 function layerMenuExtra(key, isMaster) { return isMaster ? [] : ['-', ...KINDS.map(([k, l]) => ({ label: l, run: () => toColorKind(k, { key }) }))]; }
+let lastRowClick = {};
+function renameIColor(n, m, i, S) {
+  const row = document.querySelector('#sidebar [data-cmaster="' + CSS.escape(m) + '"][data-ci="' + i + '"]'); const lbl = row && row.querySelector('.lyN'); if (!lbl) return;
+  const cur = +((S.attr || {}).sbixSize) || +(/(\d+)/.exec(S.name || '') || [])[1] || 128;
+  lbl.innerHTML = 'iColor <input class="icSize" type="text" value="' + cur + '" title="Pixel size of the images on this layer">'; const inp = lbl.querySelector('input'); inp.focus(); inp.select();
+  let done = false; const fin = (ok) => { if (done) return; done = true; const v = Math.round(+inp.value);
+    if (ok && v >= 1 && v <= 4096 && v !== cur) { editFont('iColor Size', (f) => { const L = f.layer(n, m); const X = L && (L.assoc || [])[i]; if (!X) return; X.attr = { ...(X.attr || {}), sbixSize: v }; X.name = 'iColor ' + v; }); }
+    changed('layer'); };
+  inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); fin(true); } else if (ev.key === 'Escape') { ev.preventDefault(); fin(false); } });
+  inp.addEventListener('blur', () => fin(true)); inp.addEventListener('click', (ev) => ev.stopPropagation());
+}
 function onLayerRow(e) {
+  if (e.target.closest && e.target.closest('.icSize')) return;
   const r = e.target.closest('[data-ci]'); const lr = e.target.closest('[data-lkey]');
   if (!r) { if (lr && e.type === 'click' && app.subLayer) { app.subLayer = null; changed('layer'); } return; }
   e.preventDefault(); e.stopPropagation(); const m = r.dataset.cmaster, i = +r.dataset.ci; const n = activeGlyphName(); const FL = n && app.font.layer(n, m); const S = FL && (FL.assoc || [])[i]; if (!S) return;
@@ -141,6 +168,8 @@ function onLayerRow(e) {
     const items = (pals[0] || []).map((c, k) => ({ label: k + '  ' + c.hex, checked: cur === k, run: () => setIdx(k) })).concat(['-', { label: '* (text color)', checked: cur === '*', run: () => setIdx('*') }]);
     function setIdx(v) { editFont('Color Layer Color', (f) => { const L = f.layer(n, m); const X = L && (L.assoc || [])[i]; if (!X) return; X.attr = { ...(X.attr || {}), colorPalette: v }; X.name = 'Color ' + v; }); changed('layer'); }
     window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'layers', items, x: r.left, y: r.bottom + 2, noColor: true } })); return; }
+  /* Handbuch: Doppelklick auf eine iColor-Ebene ändert ihre Pixelgröße (FT3-109); die Zeile wird beim ersten Klick neu gezeichnet, daher Zeitvergleich statt dblclick */
+  if (e.type === 'click' && /^iColor/.test(kindOf(S))) { const now = Date.now(), k = m + '|' + i; if (lastRowClick.k === k && now - lastRowClick.t < 450) { lastRowClick = {}; return renameIColor(n, m, i, S); } lastRowClick = { k, t: now }; }
   if (!S.editable) return toast('This layer is kept as it is when saving. Ductus cannot edit it yet.', 'info');
   if (app.master !== m) { app.master = m; changed('master'); } app.subLayer = { name: n, master: m, i }; app.sel.clear(); changed('layer');
 }

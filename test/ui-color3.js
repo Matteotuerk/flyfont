@@ -10,7 +10,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const D = '/tmp/gl/
   await p.evaluate((t) => window.__ff.openText(t, 'R.glyphs'), fs.readFileSync(D + 'GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
   await p.evaluate(() => { window.__ff.app.settings.sidebar = true; window.__ff.openEdit(['a'], false); }); await sleep(300);
   // 3 Farben, 2 Paletten
-  await p.click('[data-pal="colors"] [data-cl="pal"]'); await sleep(250); await p.click('#cpAddC'); await sleep(80); await p.click('#cpAddP'); await sleep(80);
+  await p.click('[data-pal="colors"] [data-cl="pal"]'); await sleep(250); await p.click('#cpAddC'); await sleep(80); await p.click('#cpGear'); await sleep(80); await p.click('#cpFoot [data-mi="addp"]'); await sleep(80);
+  await p.click('#cpBox .cplSw[data-p="1"][data-k="1"]'); await sleep(80);
   await p.$eval('#cpBox input[type=color][data-p="1"][data-k="1"]', (e) => { e.value = '#112233'; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await p.click('#cpSvg'); await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   for (let k = 0; k < 3; k++) { await p.click('[data-pal="colors"] [data-cl="add"]'); await sleep(150); }
@@ -19,8 +20,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const D = '/tmp/gl/
   await p.click('[data-pal="colors"] [data-cl="dn"][data-i="0"]'); await sleep(150);
   cl = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).assoc.map((e) => e.attr.colorPalette); }); chk(JSON.stringify(cl) === '[1,0,2]', '↑ schiebt die Ebene im Stapel nach oben ' + JSON.stringify(cl));
   // Farbe 0 löschen → Ebenen 1,2 werden 0,1
-  await p.click('[data-pal="colors"] [data-cl="pal"]'); await sleep(250); await p.click('#cpBox [data-cp="delc"][data-k="0"]'); await sleep(80);
-  chk(await p.$$eval('#cpBox .cpRow:first-child input[type=color]', (x) => x.length) === 2, 'Farbe 0 aus allen Paletten entfernt');
+  await p.click('[data-pal="colors"] [data-cl="pal"]'); await sleep(250); await p.click('#cpBox tr[data-row="0"] .cplIx'); await sleep(80); await p.click('#cpDelC'); await sleep(80);
+  chk(await p.$$eval('#cpBox tbody tr', (x) => x.length) === 2 && await p.$$eval('#cpBox tbody tr:first-child .cplSw', (x) => x.length) === 2, 'Farbe 0 (Zeile gewählt, −) aus allen Paletten entfernt');
+  /* Spaltenkopf › Remove Palette, Deckkraft im Farbwähler */
+  await p.click('#cpGear'); await sleep(80); await p.click('#cpFoot [data-mi="addp"]'); await sleep(80);
+  await p.click('#cpBox .cplSw[data-p="2"][data-k="0"]'); await sleep(80); await p.$eval('#cpBox .cplPop input[type=range]', (e) => { e.value = '40'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  const swH = await p.$eval('#cpBox .cplSw[data-p="2"][data-k="0"]', (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height, getComputedStyle(e.firstChild).backgroundColor]; });
+  chk(swH[0] >= 40 && swH[1] >= 18 && /0\.4\)/.test(swH[2]), 'Farbfeld gut sichtbar, Deckkraft 40 % im Farbwähler ' + JSON.stringify(swH));
+  await p.click('#cpBox th[data-cph="2"]'); await sleep(80); await p.click('#cpBox .cplMenu [data-mi="delp"]'); await sleep(80);
+  chk(await p.$$eval('#cpBox thead th[data-cph]', (x) => x.length) === 2, 'Remove Palette über den Spaltenkopf');
   await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   cl = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('a', a.master).assoc.map((e) => e.attr.colorPalette + '|' + e.name); }); chk(JSON.stringify(cl) === '["0|Color 0","0|Color 0","1|Color 1"]', 'Farbebenen rücken nach ' + JSON.stringify(cl));
   // Parameter

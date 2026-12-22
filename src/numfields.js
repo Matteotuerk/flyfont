@@ -11,7 +11,8 @@ export function initNumFields() {
     const dec = (String(t.value).split('.')[1] || '').length; t.value = dec ? v.toFixed(dec) : String(Math.round(v));
     t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true }));
     /* das Feld kann beim Anwenden neu gezeichnet werden: Fokus auf das neue Feld gleicher Art legen */
-    const sel = t.dataset.gi ? '[data-gi="' + t.dataset.gi + '"]' : t.id ? '#' + CSS.escape(t.id) : null;
-    if (sel && !t.isConnected) setTimeout(() => { const n = document.querySelector(sel); if (n) { n.focus(); n.select && n.select(); } }, 0);
+    const sel = t.dataset.gi ? '[data-gi="' + t.dataset.gi + '"]' : t.dataset.stk ? '[data-stk="' + t.dataset.stk + '"]' /* Stroke-Palette (FT3-075) */ : t.id ? '#' + CSS.escape(t.id) : null;
+    /* die Seitenleiste baut sich teils erst im nächsten Bild neu auf: zweimal nachsehen */
+    if (sel) for (const ms of [0, 80]) setTimeout(() => { if (t.isConnected && document.activeElement === t) return; const n = document.querySelector(sel); if (n && n !== document.activeElement && !t.isConnected) { n.focus(); n.select && n.select(); } }, ms);
   }, true);
 }

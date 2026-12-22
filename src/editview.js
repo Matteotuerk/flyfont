@@ -3,9 +3,9 @@ import { drawTTView } from './ttview.js';
 import { guideShown } from './guidescope.js';
 import { openComponentInLine } from './compnav.js';
 import { mirrorRTL, vertLayout, vertCaret, vertCaretIndex, drawMarkCloud, drawCJKGrid, drawShoulder, cpOf } from './scripts.js';
-import { withStrokes, hasStroke } from './monoline.js';
+import { withStrokes, hasStroke, freePens, freePenPos } from './monoline.js';
 import { colorStack, paintContour } from './colorfont.js';
-import { drawGhostHints } from './hinting.js';
+import { drawPSHints } from './hinting.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks, saveSettings } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
@@ -313,7 +313,7 @@ function drawActive(it, T) {
   if (cstack) for (const s of cstack) { if (s.c) { paintContour(ctx, s.c, T, tracePath); continue; } ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
   ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T);
   ctx.fillStyle = cstack ? 'rgba(0,0,0,0)' : C.fillActive; ctx.fill('nonzero');
-  if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke(); }
+  if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = '#b4b8c0'; ctx.lineWidth = 1; ctx.stroke(); /* FT3-081: Ausgangspfad hellgrau, der Konturumriss schwarz */ ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
     // Tönung nur auf der tatsächlich gefüllten Fläche (Punzen bleiben weiß, wie Glyphs)
@@ -327,12 +327,10 @@ function drawActive(it, T) {
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
   // Stamm-Hints als Bänder (horizontal: Höhe, vertikal: Breite)
-  if (app.settings.showHints !== false) drawGhostHints(ctx, L, T, LF.width);
-  for (const h of (L.hints || []).filter((x) => !x.raw && !x.ghost && !x.tt && app.settings.showHints !== false)) { const a = L.paths[h.o[0]] && L.paths[h.o[0]].pts[h.o[1]], b = L.paths[h.t[0]] && L.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue;
-    ctx.fillStyle = 'rgba(214,137,16,0.13)'; ctx.strokeStyle = 'rgba(214,137,16,0.8)'; ctx.lineWidth = 1;
-    if (h.h) { const A = T([0, a.a[1]]), B = T([LF.width, b.a[1]]); ctx.fillRect(A[0], Math.min(A[1], B[1]), B[0] - A[0], Math.abs(B[1] - A[1])); ctx.beginPath(); ctx.moveTo(A[0] - 8, A[1]); ctx.lineTo(A[0], A[1]); ctx.moveTo(A[0] - 8, B[1]); ctx.lineTo(A[0], B[1]); ctx.stroke(); }
-    else { const A = T([a.a[0], p.ascender]), B = T([b.a[0], p.descender]); ctx.fillRect(Math.min(A[0], B[0]), A[1], Math.abs(B[0] - A[0]), B[1] - A[1]); ctx.beginPath(); ctx.moveTo(A[0], B[1]); ctx.lineTo(A[0], B[1] + 8); ctx.moveTo(B[0], B[1]); ctx.lineTo(B[0], B[1] + 8); ctx.stroke(); } }
+  if (app.settings.showHints !== false) drawPSHints(ctx, L, T, LF.width, p.descender, p.ascender); /* FT3-123/124: Farben und Zahlen-Etiketten wie Glyphs (hinting.js) */
   if (app.settings.showGlyphBBox) { const bb = pathsBounds(app.font.flatPaths(it.name, itemKey(it))); if (bb) { const a1 = T([bb.xMin, bb.yMax]), b1 = T([bb.xMax, bb.yMin]); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#9b51e0'; ctx.strokeRect(a1[0] + 0.5, a1[1] + 0.5, b1[0] - a1[0], b1[1] - a1[1]); ctx.setLineDash([]); } }
+  if (!app.bgEdit) L.paths.forEach((Pp, ci) => freePens(Pp).forEach((f, k) => { const w = freePenPos(Pp, f); if (!w) return; const q = T(w), on = app.sel.has('pp:' + ci + ':' + k); /* FT3-088: frei platzierte Pen Points als kleine Feder */
+    ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(-((+f.angle || 0) * Math.PI) / 180 + Math.PI / 4); ctx.beginPath(); ctx.rect(-3.5, -3.5, 7, 7); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore(); }));
   if (!app.bgEdit) { drawPathExtras(ctx, L, T); drawG2Target(ctx, L, T, ui.drag && ui.drag.kind === 'move' && ui.drag.mode === 'slide'); } // Krümmungskamm, Pfadfehler (patherrors.js)
   // Griffe
   // Hilfslinien (lokal, wie Glyphs: durch einen Punkt mit Winkel)
@@ -524,6 +522,8 @@ function hit(p, opts = {}) {
   let best = null; const take = (h, d) => { if (d <= r && (!best || d < best.d)) best = { ...h, d }; };
   L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => take({ type: 'node', ci, i }, len(sub(q.a, p)))));
   if (best) return best;
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && freePens(Pp).forEach((f, k) => { const w = freePenPos(Pp, f); if (w) take({ type: 'penpt', ci, k }, len(sub(w, p))); })); /* FT3-088 */
+  if (best) return best;
   L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { for (const s of ['l', 'r']) if (!same(q[s], q.a) && handleVisible(Pp, i, s)) take({ type: 'handle', ci, i, s }, len(sub(q[s], p))); }));
   if (best) return best;
   L.anchors.forEach((a, k) => take({ type: 'anchor', k }, len(sub([a.x, a.y], p))));
@@ -541,7 +541,7 @@ function hit(p, opts = {}) {
   return null;
 }
 function isIn(pp, pt) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); const r = ctx.isPointInPath(pp, pt[0], pt[1]); ctx.restore(); return r; }
-export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : h.type === 'part' ? 'p:' + h.k : ''; }
+export function selKey(h) { return h.type === 'node' ? 'n:' + h.ci + ':' + h.i : h.type === 'handle' ? 'h:' + h.ci + ':' + h.i + ':' + h.s : h.type === 'anchor' ? 'a:' + h.k : h.type === 'comp' ? 'k:' + h.k : h.type === 'guide' ? 'g:' + h.k : h.type === 'part' ? 'p:' + h.k : h.type === 'penpt' ? 'pp:' + h.ci + ':' + h.k : ''; }
 function itemAt(e) { const w = world(e); const t = curTab(); const items = layout(t); const p = P(); return items.find((it) => !it.nl && w[0] >= it.x && w[0] <= it.x + it.w && w[1] <= it.y + p.ascender + 100 && w[1] >= it.y + p.descender - 100); }
 
 // ---------- Maus ----------

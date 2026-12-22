@@ -16,10 +16,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(!(await p.$('[data-pal="attributes"] [data-at="fc"]')), 'Fill-Zeile verschwindet mit Verlauf');
   const G = () => p.evaluate(() => { const a = window.__ff.app; const S = a.font.layer('a', a.master).assoc[a.subLayer.i]; return JSON.parse(JSON.stringify(S.paths.map((P) => (P.attr || {}).gradient))); });
   let g = await G(); chk(g.length && g.every((x) => x && x.colors.length === 2 && !x.type), 'Linearer Verlauf mit 2 Stopps ' + JSON.stringify(g[0]));
-  chk(await p.$$eval('[data-pal="attributes"] [data-gr="col"]', (x) => x.length) === 2, 'Stopps in der Palette');
+  chk(await p.$$eval('[data-pal="attributes"] .grKnob', (x) => x.length) === 2 && !!(await p.$('[data-pal="attributes"] .grBar')), 'Verlaufsbalken mit 2 Knöpfen');
+  await p.click('[data-pal="attributes"] .grKnob[data-i="1"]'); await sleep(150);
   await set('[data-pal="attributes"] [data-gr="col"][data-i="1"]', '#e5484d'); await sleep(150);
-  g = await G(); chk(g[0].colors[1][0][0] === 229 && g[0].colors[1][0][1] === 72, 'Farbe des Stopps geändert');
-  await p.click('[data-pal="attributes"] [data-gr="add"]'); await sleep(150); g = await G(); chk(g[0].colors.length === 3 && Math.abs(g[0].colors[1][1] - 0.5) < 1e-6, 'Stopp in der Mitte ergänzt');
+  g = await G(); chk(g[0].colors[1][0][0] === 229 && g[0].colors[1][0][1] === 72, 'Knopf anklicken, Farbe des Stopps geändert');
+  { const r = await p.$eval('[data-pal="attributes"] .grBar', (e) => { const q = e.getBoundingClientRect(); return [q.left + q.width * 0.25, q.top + q.height / 2]; }); await p.mouse.click(r[0], r[1]); await sleep(200); }
+  g = await G(); chk(g[0].colors.length === 3 && Math.abs(g[0].colors[1][1] - 0.25) < 0.02, 'Klick auf den Balken setzt einen Stopp bei 25 % ' + JSON.stringify(g[0].colors.map((c) => c[1])));
+  { const k = await p.$eval('[data-pal="attributes"] .grKnob[data-i="1"]', (e) => { const q = e.getBoundingClientRect(); return [q.left + q.width / 2, q.top + q.height / 2]; }); await p.mouse.move(k[0], k[1]); await p.mouse.down(); await p.mouse.move(k[0] + 5, k[1] + 60, { steps: 5 }); await p.mouse.up(); await sleep(200); }
+  g = await G(); chk(g[0].colors.length === 2, 'Knopf vom Balken wegziehen entfernt den Stopp');
+  { const r = await p.$eval('[data-pal="attributes"] .grBar', (e) => { const q = e.getBoundingClientRect(); return [q.left + q.width * 0.5, q.top + q.height / 2]; }); await p.mouse.click(r[0], r[1]); await sleep(200); }
+  g = await G(); chk(g[0].colors.length === 3 && Math.abs(g[0].colors[1][1] - 0.5) < 0.02, 'Stopp in der Mitte ergänzt');
   // Knopf am Ende ziehen
   const pts0 = await p.evaluate(() => { const a = window.__ff.app; const S = a.font.layer('a', a.master).assoc[a.subLayer.i]; return JSON.stringify(S.paths.map((P) => P.pts.map((q) => q.a))); });
   const K = await p.evaluate(() => window.__ffGrad.knobs()); chk(!!K, 'Knöpfe vorhanden ' + JSON.stringify(K));
@@ -27,7 +33,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.mouse.move(E[0], E[1]); await p.mouse.down(); await p.mouse.move(Z[0], Z[1], { steps: 6 }); await p.mouse.up(); await sleep(200);
   g = await G(); chk(Math.abs(g[0].end[0]) < 0.05 && g[0].end[1] > 0.5, 'Endknopf gezogen → end ' + JSON.stringify(g[0].end));
   chk(await p.evaluate(() => { const a = window.__ff.app; const S = a.font.layer('a', a.master).assoc[a.subLayer.i]; return JSON.stringify(S.paths.map((P) => P.pts.map((q) => q.a))); }) === pts0, 'Ziehen am Knopf verschiebt keine Punkte');
-  await set('[data-pal="attributes"] [data-gr="type"]', 'radial'); await sleep(150); g = await G(); chk(g[0].type === 'circle', 'Radial');
+  await p.click('[data-pal="attributes"] [data-gr="type"][data-v="radial"]'); await sleep(150); g = await G(); chk(g[0].type === 'circle', 'Radial über das Symbol');
+  chk(await p.evaluate(() => { const K = window.__ffGrad.knobs(); return !!K; }), 'Radial: Knopf für den Ursprung');
   const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/gradient = \{/.test(txt) && /type = circle;/.test(txt), 'Verlauf wird gespeichert');
   fs.mkdirSync('/tmp/ffshots', { recursive: true });
   const d = await p.evaluate(() => Array.from(window.__ff.exportFonts({ ttf: true }).files[0].data)); fs.writeFileSync('/tmp/ffshots/grad.ttf', Buffer.from(d));

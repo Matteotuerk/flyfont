@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sq(); await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const pt = (v) => ({ a: v, l: v.slice(), r: v.slice(), smooth: false }); L.paths.push({ closed: false, pts: [pt([600, 100])] }, { closed: false, pts: [pt([600, 200]), pt([700, 300])] }); window.__ff.changed('layer'); window.__ff.runCmd('removeOverlap'); });
   await sleep(200);
   const ro = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); return L.paths.map((P) => (P.closed ? 'c' : 'o') + P.pts.length).join(' '); });
-  chk(ro === 'c4 o2', 'Remove Overlap: Streupunkt weg, offene Linie bleibt (' + ro + ')');
+  chk(ro === 'c4', 'Remove Overlap (hb): Streupunkt und offene Linie weg (' + ro + ')');
   // Extrapolierte Instanz → Hinweis (A ist nach den Filtern oben in einem Master inkompatibel und blockiert seit E26 Zwischen-Instanzen → kurz nicht exportieren)
   const w = await p.evaluate(() => { const pj = window.__ff.app.font.project; const hi = Math.max(...pj.masters.map((m) => +m.loc)); const g = window.__ff.app.font.glyphs.find((x) => x.name === 'A'); const ex = g.export; g.export = false; try { return window.__ff.exportFonts({ otf: true, instances: [{ name: 'Ultra', loc: hi + 50, weightClass: 900 }] }).warnings; } finally { g.export = ex; } });
   chk(w.some((x) => /outside the masters/.test(x)), 'extrapolierte Instanz: Hinweis ' + JSON.stringify(w.filter((x) => /outside/.test(x))));
@@ -34,9 +34,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(ec.before === 'ok' && /Enforce Compatibility Check: \d+ glyph/.test(ec.after) && /\bA\b/.test(ec.after), 'Enforce Compatibility Check stoppt den Export: ' + ec.after.slice(0, 120));
   // Rounded Font: Radius 0 = halber dünnster Stamm
   await sq(); await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters.find((x) => x.name === window.__ff.app.master); pj.stemDefs = []; m.stemV = 80; m.stemH = 120; window.__ff.runCmd('fRoundedFont'); }); await sleep(200);
-  const rh = await p.$eval('#dialog', (d) => d.textContent); await setVal('radius', 0); await btn(1); await sleep(400);
+  const rh = await p.$eval('#dialog', (d) => d.textContent); await setVal('stem', 0); await btn(1); await sleep(400);
   const rf = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const xs = L.paths.flatMap((P) => P.pts.map((q) => q.a[0])); return { n: L.paths.length, minX: Math.min(...xs), pts: L.paths.reduce((s, P) => s + P.pts.length, 0) }; });
-  chk(/\(40\)/.test(rh) && rf.n === 1 && rf.pts > 4, 'Rounded Font Radius 0 → 40 aus den Stämmen ' + JSON.stringify(rf));
+  chk(/\(80\)/.test(rh) && rf.n === 1 && rf.pts > 4, 'Rounded Font: Stamm 80 aus dem Master (Radius 40) ' + JSON.stringify(rf));
   // Master Icon Glyph Name: Symbol im Master-Schalter
   await p.evaluate(() => { const pj = window.__ff.app.font.project; const m = pj.masters[0]; m.customParams = (m.customParams || []).concat([{ name: 'Master Icon Glyph Name', value: 'n' }]); window.__ff.changed('font'); }); await sleep(200);
   const ic = await p.evaluate(() => { const s = document.querySelector('#masterIcons [data-mbi="0"] svg.mIcon:not(.nIcon) path'); return s ? s.getAttribute('d').length : 0; });

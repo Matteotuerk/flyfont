@@ -3,12 +3,12 @@
 // Glyph › Add Image… mit mehreren Dateien ordnet nach Dateinamen zu (Thorn.png → Thorn).
 import { app, curTab, recordLayers, toast, changed } from './app.js';
 import { tileUnderHooks, glyphAt, draw as drawFont } from './fontview.js';
-import { imageEl, readURL, imgSize, addImageFile, pickImage } from './editextras.js';
+import { imageEl, imageData, addImageFile, pickImage } from './editextras.js';
 import { replaceCmd } from './extras.js';
 const isFont = () => curTab() && curTab().type === 'font';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 async function imageOf(file) {
-  const data = await readURL(file); const [, h] = await imgSize(data); const p = app.font.project;
+  const rd = await imageData(file); if (!rd) return false; const { data, h } = rd; const p = app.font.project;
   const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / h * 1000) / 1000;
   return { path: file.name, data, x: 0, y: p.descender, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 };
 }
@@ -20,7 +20,7 @@ export function glyphForFile(name) {
 }
 async function putImage(g, file) {
   const L = g.layers[app.master]; if (!L) return false; if (g.extra && +g.extra.locked) return false;
-  const im = await imageOf(file); const before = clone(L); L.image = im;
+  const im = await imageOf(file); if (!im) return false; const before = clone(L); L.image = im;
   recordLayers('Add Image', g.name, { [app.master]: { before, after: clone(L) } }); return true;
 }
 /* mehrere Dateien: je Datei die gleichnamige Glyphe; eine Datei ohne passenden Namen: an die gewählte(n) Glyphe(n) */

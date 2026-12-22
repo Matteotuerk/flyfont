@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(und[0] === before.a[0] && und[1] === before.a[1], 'Undo stellt her');
   // Slant mit Cursivy, Schloss offen
   await p.evaluate(() => { window.__ff.runCmd('transformations'); }); await sleep(300);
-  await p.evaluate(() => { const s = (id, v) => { document.getElementById(id).value = v; }; s('ff_dx', '0'); s('ff_dy', '0'); s('ff_origin', 'c'); s('ff_scaleX', '100'); s('ff_slant', '12'); document.getElementById('ff_cursivy').checked = true; }); await sleep(100);
+  await p.evaluate(() => { const s = (id, v) => { document.getElementById(id).value = v; }; s('ff_dx', '0'); s('ff_dy', '0'); s('ff_origin', 'c'); s('ff_scaleX', '100'); s('ff_slant', '12'); document.getElementById('ff_cursivy').value = '1'; }); await sleep(100);
   await p.evaluate(() => { [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Apply').click(); }); await sleep(250);
   const sl = await p.evaluate(() => window.__ff.app.font.layer('a', window.__ff.app.master).paths[0].pts.map((q) => q.a[0]).join());
   chk(sl !== und.join(), 'Cursivy verändert die Form');
@@ -135,8 +135,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let it4 = await p.$$eval('#ctxMenu .mi', (els) => els.map((e) => e.textContent.trim()));
   chk(it4.includes('Add Pen Point') && it4.includes('Expand Outline'), 'Strich-Pfad: Add Pen Point + Expand Outline im Kontextmenü');
   await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.trim() === 'Add Pen Point').click()); await sleep(200);
-  const pp4 = await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('A', a.master).paths[0]; return { n: P.pts.length, x: Math.round(P.pts[1].a[0]), pen: !!(P.pts[1].nd && P.pts[1].nd.userData) }; });
-  chk(pp4.n === 3 && Math.abs(pp4.x - 200) < 15 && pp4.pen, 'Pen Point an der Klickstelle eingefügt ' + JSON.stringify(pp4));
+  const pp4 = await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('A', a.master).paths[0]; const f = (P.attr && P.attr.penPoints) || []; return { n: P.pts.length, k: f.length, s: f[0] && f[0].s, t: f[0] && +f[0].t.toFixed(2) }; });
+  chk(pp4.n === 2 && pp4.k === 1 && pp4.s === 0 && Math.abs(pp4.t - 1 / 3) < 0.03, 'Pen Point frei an der Klickstelle (Glyphs 4: ohne neuen Knoten) ' + JSON.stringify(pp4));
   // E234: ein Punkt + Add Horizontal Hint = Ghost Hint
   await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: true, pts: [q(100, 0), q(200, 0), q(200, 700), q(100, 700)] }]; L.hints = []; a.sel = new Set(['n:0:2']); window.__ff.changed('layer'); window.__ff.runCmd('addHHint'); }); await sleep(150);
   const gh = await p.evaluate(() => JSON.stringify(window.__ff.app.font.layer('A', window.__ff.app.master).hints));

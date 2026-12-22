@@ -166,8 +166,8 @@ export class Font {
       if (!opts.save && rawHook.fn) rawHook.fn(this, g, raw, s);
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
       { const hvOf = (L0) => { const hv = { h: [], v: [], ref: { h: [], v: [] } }; // Stamm-Hints für den Export (CFF), mit Punkt-Bezug für Instanzen
-        for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
-        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost && !x.tt)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); hv.ref[h.h ? 'h' : 'v'].push([h.o[0], h.o[1], h.t[0], h.t[1]]); }
+        for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { if (h.free) { (hv.g = hv.g || []).push([+h.free[0] || 0, h.ghost === 'top']); continue; } const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
+        for (const h of ((L0 && L0.hints) || []).filter((x) => !x.raw && !x.ghost && !x.tt)) { if (h.free) { const p0 = +h.free[0] || 0, w0 = +h.free[1] || 0; hv[h.h ? 'h' : 'v'].push([p0, p0 + w0]); hv.ref[h.h ? 'h' : 'v'].push(null); continue; } /* freie Werte (hinttool) */ const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]], b = L0.paths[h.t[0]] && L0.paths[h.t[0]].pts[h.t[1]]; if (!a || !b) continue; if (h.h) hv.h.push([a.a[1], b.a[1]]); else hv.v.push([a.a[0], b.a[0]]); hv.ref[h.h ? 'h' : 'v'].push([h.o[0], h.o[1], h.t[0], h.t[1]]); }
         return hv.h.length || hv.v.length || hv.g ? hv : null; };
         const hm = this.hintMaster(); const hv = hvOf(g.layers[hm]); if (hv) s.hints = hv; else delete s.hints;
         /* Alternate- und Intermediate-Ebenen des Hint-Masters mit eigenen Hints (Handbuch F31) */
