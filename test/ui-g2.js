@@ -35,13 +35,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   L = await cur(); ok(L.paths[0].pts[1].g2 === true && L.paths[0].pts[1].smooth, 'Umschalt-Doppelklick: Stern-Punkt ' + JSON.stringify(L.paths[0].pts[1]) + JSON.stringify(a1) + await p.evaluate(() => [...window.__ff.app.sel].join()));
   ok(await p.evaluate(() => window.__ff.commands.some((c) => c.id === 'superSmooth' && c.keys.split(',').includes('Shift+Enter'))), 'Befehl mit Kürzel Umschalt+Enter');
   // Alt-Ziehen eines normalen grünen Punkts rastet an der G2-Stelle
-  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('h', a.master); delete L.paths[0].pts[1].g2; L.paths[0].pts[1].a = [150, 300]; a.sel = new Set(['n:0:1']); window.__ff.changed('layer'); }); await sleep(120);
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('h', a.master); delete L.paths[0].pts[1].g2; L.paths[0].pts[1].a = [150, 300]; a.sel = new Set(); /* juju 22.12.: Alt-Ziehen an einem schon gewählten Punkt kopiert; ungewählt bleibt es Gleiten */ window.__ff.changed('layer'); }); await sleep(120);
   const s2 = await spot(); sc = await p.evaluate(() => window.__ff.screenOf([150, 300])); const tg = await p.evaluate((a) => window.__ff.screenOf(a), [s2[0] + 3, 300]);
   await p.mouse.move(sc[0], sc[1]); await p.keyboard.down('Alt'); await p.mouse.down(); await p.mouse.move(tg[0], tg[1] + 1, { steps: 6 }); await sleep(60);
   await p.mouse.up(); await p.keyboard.up('Alt'); await sleep(120);
   L = await cur(); q = L.paths[0].pts[1];
   ok(Math.abs(q.a[0] - s2[0]) < 0.02 && Math.abs(q.a[1] - 300) < 0.02 && !q.g2, 'Alt-Ziehen: rastet genau an der G2-Stelle ein (' + q.a + ' / ' + s2 + ')');
   ok(q.l[0] === 50 && q.r[0] === 350, 'Alt-Ziehen: Griffe bleiben');
+  await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.changed('sel'); }); await sleep(60);
   const far = await p.evaluate(() => window.__ff.screenOf([300, 300])); sc = await p.evaluate((a) => window.__ff.screenOf(a), q.a);
   await p.mouse.move(sc[0], sc[1]); await p.keyboard.down('Alt'); await p.mouse.down(); await p.mouse.move(far[0], far[1], { steps: 6 }); await p.mouse.up(); await p.keyboard.up('Alt'); await sleep(120);
   L = await cur(); ok(Math.abs(L.paths[0].pts[1].a[0] - 300) < 1, 'weit weg: kein Einrasten (' + L.paths[0].pts[1].a + ')');

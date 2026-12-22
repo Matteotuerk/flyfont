@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   a = await S(300, 600); await p.mouse.click(a[0], a[1]); await p.keyboard.press('Escape'); await sleep(50);
   l = await L(); const c = l.paths[1]; ok(c && !c.closed && c.pts.length === 3 && c.pts[1].smooth && Math.abs(c.pts[1].r[0] - 480) < 2, 'Kurve mit Griffen gezogen');
   // Auswählen und ziehen
-  await p.keyboard.press('v');
+  await p.keyboard.press('v'); await p.evaluate(() => { window.__ff.app.settings.pointSnap = false; }); /* Einrasten an Punkten (14 px) würde y=700 fangen */
   a = await S(200, 700); await p.mouse.move(a[0], a[1]); await p.mouse.down(); const b2 = await S(250, 720); await p.mouse.move(b2[0], b2[1], { steps: 6 }); await p.mouse.up(); await sleep(50);
   l = await L(); ok(Math.round(l.paths[0].pts[2].a[0]) === 250 && Math.round(l.paths[0].pts[2].a[1]) === 720, 'Punkt gezogen auf 250/720 (' + l.paths[0].pts[2].a + ')');
   await p.keyboard.press('ArrowRight'); await p.keyboard.down('Shift'); await p.keyboard.press('ArrowUp'); await p.keyboard.up('Shift'); await sleep(50);
