@@ -98,9 +98,9 @@ export function applyMetrics(font, master, src, opt = {}) {
 async function pickFile() { return new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.afm,.metrics,.json,.glyphs,.ufoz,.zip'; i.onchange = () => res(i.files[0] || null); i.click(); }); }
 /* Handbuch (Import Metrics): Quellen Metrics, AFM, Glyphs, UFO – ein UFO ist ein Ordner, deshalb zusätzlich die Ordnerwahl */
 async function pickSource() {
-  if (!('showDirectoryPicker' in window)) return pickFile();
   const r = await dialog('Import Metrics', '<p>Choose a .metrics, .afm, .glyphs or zipped UFO file – or a UFO folder.</p>', [{ label: 'Cancel' }, { label: 'UFO Folder…', value: 'dir' }, { label: 'File…', primary: true, value: 'file' }]);
   if (r === 'file') return pickFile();
+  if (r === 'dir' && !('showDirectoryPicker' in window)) return new Promise((res) => { /* Browser ohne Ordnerwahl-API: Ordner über das Datei-Feld */ const i = document.createElement('input'); i.type = 'file'; i.webkitdirectory = true; i.onchange = () => { const fs = [...i.files]; if (!fs.length) return res(null); const name = (fs[0].webkitRelativePath || '').split('/')[0] || 'UFO'; res({ name, folder: new Map(fs.map((f) => [f.webkitRelativePath || f.name, f])) }); }; i.click(); });
   if (r === 'dir') { try { const d = await window.showDirectoryPicker({ id: 'ductus-metrics-ufo' }); const IM = await import('./importer.js'); return { name: d.name, folder: await IM.walkDir(d, d.name) }; } catch (e) { return null; } }
   return null;
 }
