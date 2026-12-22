@@ -1119,5 +1119,5 @@ export function selectionInfo() {
 export { compPaths };
 // Für Tests: Glyphen-Koordinate → Bildschirm (Seite)
 export function screenOf(p) { const it = activeItem(); const r = cv.getBoundingClientRect(); const s = toScreen(p, it); return [s[0] + r.left, s[1] + r.top]; }
-export const evApi = { local: (e) => local(e), world: (e) => world(e), activeItem: () => activeItem(), hitAt: (e) => hit(local(e)), canvas: () => cv, size: () => [W, H], toScreen: (p, it) => toScreen(p, it), uiState: () => ui };
+export const evApi = { items: () => { const t = curTab(); return t && t.type === 'edit' ? layout(t).filter((it) => !it.nl).map((it) => ({ name: it.name, x: it.x, y: it.y, key: itemKey(it), active: it.i === t.active })) : []; }, local: (e) => local(e), world: (e) => world(e), activeItem: () => activeItem(), hitAt: (e) => hit(local(e)), canvas: () => cv, size: () => [W, H], toScreen: (p, it) => toScreen(p, it), uiState: () => ui };
 export function ctxPoint() { return ui.ctxPoint || null; }
