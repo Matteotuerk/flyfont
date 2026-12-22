@@ -22,7 +22,7 @@ import { locsOf, sourceWeights, isMultiAxis } from './varmodel.js';
 import { removeOverlap } from './overlap.js';
 import { applyExportFilters, filtersOf } from './exportfilters.js';
 import { compositePlan as ttCompositePlan, applyComposites as applyCompositesRaw } from './ttcomposite.js';
-import { compileFeatures, buildLayout, gposCursive } from './otlayout.js';
+import { compileFeatures, buildLayout, gposCursive, kernGroupClasses } from './otlayout.js';
 import { makePrivateDict, setPrivateDict, checkZones, fitBlueScale, findStems, stemOps, hintMasks } from './pshint.js';
 export { removeOverlap };
 export { buildGlyphsFile, parseGlyphsFile, parsePlist, stringifyPlist, splitFea, strokedShapeContours, assembleGlyphsPackage } from './glyphsfile.js';
@@ -925,6 +925,8 @@ export function autoFeaCode(names, userCode, skipTags) {
   if (af.alts.__ornm) { add('ornm', 'sub bullet from [' + af.alts.__ornm.join(' ') + '];'); delete af.alts.__ornm; } /* Ornamente: auch über den Aufzählungspunkt erreichbar */
   if (rules.fwid && has.has('space') && has.has('emspace')) add('fwid', 'sub space by emspace;');
   if (rules.hwid && has.has('space') && has.has('enspace')) add('hwid', 'sub space by enspace;');
+  /* Handbuch (salt): Glyphs dupliziert ss01 standardmäßig in salt */
+  if (rules.ss01 && !userTags.has('ss01') && !userTags.has('salt')) for (const r of rules.ss01) add('salt', r);
   for (const b in af.alts) add('salt', af.alts[b].length === 1 ? 'sub ' + b + ' by ' + af.alts[b][0] + ';' : 'sub ' + b + ' from [' + af.alts[b].join(' ') + '];');
   // ccmp: i/j werden vor Akzenten oben zu dotlessi/dotlessj (wie Glyphs)
   const tops = TOP_MARKS.filter((m) => has.has(m));
@@ -1531,7 +1533,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       const lines = String(ctx).split(/;\s*/).map((x) => x.trim()).filter(Boolean); const flags = lines.filter((x) => /^lookupflag\b/.test(x)); const pats = lines.filter((x) => !/^lookupflag\b/.test(x));
       code += 'feature mark { lookup CTXR' + n + ' { ' + flags.map((x) => x + '; ').join('') + pats.map((x) => 'pos ' + (x.includes('&') ? x.replace(/\*/g, g.name).replace(/&/g, cls + "' lookup CTXMB" + n) : x.replace(/\*/g, g.name) + ' ' + cls + "' lookup CTXMB" + n) + '; ').join('') + '} CTXR' + n + '; } mark;\n'; } }
     if (code) userBody += '\n' + code; }
-  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
+  const kernGroups = kernGroupClasses(names.map((n) => { const st = (project.glyphSettings || {})[n] || {}; return { name: n, leftGroup: st.leftGroup, rightGroup: st.rightGroup }; }));
+  const compiled = compileFeatures(lsLines.join('\n') + '\n' + auto.code + '\n' + userBody, { glyphNames: names, normalize: normalizeName, warnings, kernGroups, location: featLocation, defaultLocation: featDefault, variableFont: !!opts.variable });
   // benannte Stilsets (featureNames im Code oder Projekt-Einstellung „ssNames“)
   const ssNameRecords = []; compiled.ssParams = {};
   const ssAll = Object.assign({}, project.ssNames || {}, compiled.ssNames);

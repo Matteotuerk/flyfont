@@ -5,6 +5,9 @@ import { pathsBounds } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { GD_ROWS, GD_CATS, GD_SUBS, GD_CASES, GD_SCRIPTS } from '../engine/glyphdata.js';
 import { setCustomGlyphData, customGlyphCount } from '../engine/names.js';
+import { setKernClassProvider, kernGroupClasses } from '../engine/otlayout.js';
+/* Feature-Prüfungen in der Oberfläche kennen die Kerning-Gruppen als @MMK_L_/@MMK_R_ (wie Glyphs) */
+setKernClassProvider(() => (app.font ? kernGroupClasses(app.font.glyphs) : null));
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

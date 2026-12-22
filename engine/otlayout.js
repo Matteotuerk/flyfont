@@ -255,11 +255,16 @@ function tokenize(src) {
 
 // Hauptfunktion: liefert {gsub, gpos, warnings, kernPairs, ssNames, features:[tags]}
 // opts: {glyphNames, gid(name), normalize(name), autoLookups: {gpos:[...]}, markGlyphs:Set}
+let classProvider = null; /* Oberfläche: liefert die Kerning-Gruppen der offenen Schrift für Prüfungen ohne fontbuilder */
+export function setKernClassProvider(fn) { classProvider = fn; }
+export function kernGroupClasses(glyphs /* [{name, leftGroup, rightGroup}] */) { const o = {}; for (const g of glyphs) { if (g.rightGroup) (o['@MMK_L_' + g.rightGroup] = o['@MMK_L_' + g.rightGroup] || []).push(g.name); if (g.leftGroup) (o['@MMK_R_' + g.leftGroup] = o['@MMK_R_' + g.leftGroup] || []).push(g.name); } return o; }
 export function compileFeatures(code, opts) {
   const warnings = opts.warnings || [];
   const names = new Set(opts.glyphNames);
   const norm = opts.normalize || ((x) => x);
   const classes = {};
+  /* Kerning-Gruppen wie in Glyphs als @MMK_L_<rechte Gruppe> / @MMK_R_<linke Gruppe> im Feature-Code nutzbar (eigene Definitionen gewinnen) */
+  { const kg = opts.kernGroups || (classProvider ? classProvider() : null); if (kg) for (const k in kg) classes[k] = kg[k].filter((n) => names.has(n)); }
   const langsystems = [];
   const toks = tokenize(code || '');
   let p = 0;
@@ -525,7 +530,7 @@ export function compileFeatures(code, opts) {
     if (t === 'standalone' && peek(1) === 'lookup') { next(); if (!ctx.feature) return; const keep = ctx.feature; ctx.feature = null; try { statement(ctx); } finally { ctx.feature = keep; } return; }
     if (t === 'lookup') {
       next(); const name = next();
-      if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
+      if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); if (opts.errors) opts.errors.push({ line: lineAt(p - 2), msg: 'Unknown lookup “' + name + '”' }); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
       let ext = !!ctx.ext; while (peek() !== '{') { if (next() === 'useExtension') ext = true; }
       next();
       const sub = { ext, feature: ctx.feature, lookupName: name, flag: ctx.lookupName ? ctx.flag : 0, cur: null, script: ctx.script, lang: ctx.lang, moreLangs: ctx.moreLangs, created: [], targets: ctx.targets, mfs: undefined };
@@ -595,6 +600,7 @@ export function compileFeatures(code, opts) {
       if (t === 'valueRecordDef' || t === 'anchorDef') { guard(namedDef); continue; }
       if (t === 'feature') {
         next(); const tag = next(); let fExt = false; if (peek() === 'useExtension') { next(); fExt = true; } expect('{');
+        if (!/^[\x20-\x7e]{1,4}$/.test(String(tag))) { const msg = 'Feature tag “' + tag + '” must have at most four characters'; warnings.push('Features: ' + msg + '.'); if (opts.errors) opts.errors.push({ line: lineAt(p - 2), msg }); } /* OpenType: Tags haben vier Zeichen */
         featureTagsSeen.add(tag);
         const ctx = { feature: tag, flag: 0, cur: null, script: null, lang: 'dflt', created: [], ext: fExt };
         ctx.targets = () => (ctx.script ? [ctx.lang].concat(ctx.moreLangs || []).map((l) => [ctx.script, l]) : allLangSys());
@@ -603,6 +609,7 @@ export function compileFeatures(code, opts) {
         continue;
       }
       if (t === 'standalone') { next(); continue; } /* außerhalb eines Features wirkungslos (Handbuch) */
+      if (t === 'anon' || t === 'anonymous') { next(); next(); let dep = 0; do { const x = next(); if (x === '{') dep++; else if (x === '}') dep--; if (x === undefined) break; } while (dep > 0); next(); if (peek() === ';') next(); continue; } /* AFDKO: anonyme Blöcke sind für andere Werkzeuge, der Compiler übergeht sie */
       if (t === 'lookup') {
         const ctx = { feature: null, flag: 0, cur: null, script: null, lang: 'dflt', created: [], targets: () => allLangSys() };
         statement(ctx); continue;
