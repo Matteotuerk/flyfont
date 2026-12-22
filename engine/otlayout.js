@@ -522,6 +522,8 @@ export function compileFeatures(code, opts) {
       }
       return;
     }
+    /* Glyphs 4 „Standalone Lookups“: „standalone lookup x { … } x;“ in einem Feature – Reihenfolge bleibt, das Feature wendet es aber nicht selbst an */
+    if (t === 'standalone' && peek(1) === 'lookup') { next(); if (!ctx.feature) return; const keep = ctx.feature; ctx.feature = null; try { statement(ctx); } finally { ctx.feature = keep; } return; }
     if (t === 'lookup') {
       next(); const name = next();
       if (peek() === ';') { next(); const refs = named[name]; if (!refs) { warnings.push('Features: unknown lookup “' + name + '”.'); return; } if (ctx.feature) refs.forEach((r) => attach(ctx, r)); ctx.cur = null; return; }
@@ -601,6 +603,7 @@ export function compileFeatures(code, opts) {
         if (ctx.aaltFeatures) aaltFrom.push(ctx.aaltFeatures);
         continue;
       }
+      if (t === 'standalone') { next(); continue; } /* außerhalb eines Features wirkungslos (Handbuch) */
       if (t === 'lookup') {
         const ctx = { feature: null, flag: 0, cur: null, script: null, lang: 'dflt', created: [], targets: () => allLangSys() };
         statement(ctx); continue;

@@ -5,8 +5,8 @@
 // Hints wirken in der Reihenfolge, in der sie gesetzt wurden (danach IUP), wie in Glyphs.
 import { app, activeLayer, activeGlyphName, editLayer, changed, onChange, toast, saveSettings, hooks, cmd, cmdById, curTab, editFont, runCmd } from './app.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
-import { ttUI, TT_COL, addTT, addInterpolate, addDelta, ttPaths, ttPt } from './ttinstruct.js';
-import { evApi } from './editview.js';
+import { ttUI, TT_COL, addTT, addInterpolate, addDelta, addDeltaDirect, ttPaths, ttPt } from './ttinstruct.js';
+import { evApi, textRange } from './editview.js';
 import { ttContext, zoneFor } from './ttzones.js';
 
 const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -28,18 +28,26 @@ function badgeAt(p) {
 }
 function down(e, p, s) {
   const L = activeLayer(); if (!L) return;
-  const k = badgeAt(p); if (k >= 0) { ttUI.sel = k; app.sel.clear(); B = null; changed('view'); return; }
-  ttUI.sel = null; const n = nearNode(L, p, 8 / s);
+  const k = badgeAt(p); if (k >= 0) { /* Umschalt-Klick: mehrere Anweisungen (Make Triple Hint); Ziehen: Anweisung an einen anderen Punkt setzen (FT3-156/159) */
+    if (e.shiftKey) { if (ttUI.sel != null) ttUI.multi.add(ttUI.sel); if (ttUI.multi.has(k)) ttUI.multi.delete(k); else ttUI.multi.add(k); ttUI.sel = k; } else { ttUI.multi.clear(); ttUI.sel = k; ttUI.drag = { k, p0: p, to: null, s }; }
+    app.sel.clear(); B = null; changed('view'); return; }
+  ttUI.sel = null; ttUI.multi.clear(); const n = nearNode(L, p, 8 / s);
   if (n) { const id = key(n, L); if (e.shiftKey) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); } else if (!app.sel.has(id)) { app.sel.clear(); app.sel.add(id); } B = null; changed('sel'); return; }
   if (!e.shiftKey) app.sel.clear(); B = { a: p, b: p, add: e.shiftKey, base: new Set(app.sel) }; changed('sel');
 }
 function move(e, p) {
+  if (ttUI.drag) { const L = activeLayer(); const d = ttUI.drag; if (L && Math.hypot(p[0] - d.p0[0], p[1] - d.p0[1]) > 3 / d.s) { d.to = nearNode(L, p, 10 / d.s); d.moved = true; changed('view'); } return true; }
   if (!B) return false; B.b = p; const L = activeLayer(); if (!L) return true;
   const x0 = Math.min(B.a[0], p[0]), x1 = Math.max(B.a[0], p[0]), y0 = Math.min(B.a[1], p[1]), y1 = Math.max(B.a[1], p[1]);
   app.sel = new Set(B.base); ttPaths(L).forEach((P, ci) => P.pts.forEach((q, i) => { if (q.a[0] >= x0 && q.a[0] <= x1 && q.a[1] >= y0 && q.a[1] <= y1) app.sel.add(key([ci, i], L)); }));
   changed('sel'); return true;
 }
-function up() { if (!B) return false; B = null; changed('view'); return true; }
+function up() {
+  if (ttUI.drag) { const d = ttUI.drag; ttUI.drag = null; const L = activeLayer(); const h = L && L.hints && L.hints[d.k];
+    if (d.moved && d.to && h && h.tt) { const n = d.to.slice(0, 2); const clash = (h.t && h.t[0] === n[0] && h.t[1] === n[1]) || (h.p && h.p[0] === n[0] && h.p[1] === n[1]);
+      if (!clash && !(h.o[0] === n[0] && h.o[1] === n[1])) editLayer('Move TrueType Instruction', (L2) => { const x = L2.hints[d.k]; if (x) x.o = n; }); }
+    changed('view'); return true; }
+  if (!B) return false; B = null; changed('view'); return true; }
 function draw(ctx, T) {
   { const L = activeLayer(); if (L && (L.components || []).length) { const TP = ttPaths(L); ctx.save(); /* Punkte der Komponenten: wählbar wie eigene Knoten */
     for (let ci = L.paths.length; ci < TP.length; ci++) TP[ci].pts.forEach((q, i) => { const A = T(q.a); const on = app.sel.has('tn:' + ci + ':' + i); ctx.beginPath(); ctx.arc(A[0], A[1], on ? 4 : 3, 0, 7); ctx.fillStyle = on ? '#2f6fdf' : '#ffffff'; ctx.strokeStyle = on ? '#2f6fdf' : '#8a94a6'; ctx.lineWidth = 1; ctx.fill(); ctx.stroke(); });
@@ -67,8 +75,8 @@ function addStems(dir) {
   toast('Select two points for a stem (the first one is the origin), or several pairs at once.', 'warn', 3500);
 }
 function removeSel() {
-  if (ttUI.sel == null) return false; const k = ttUI.sel; ttUI.sel = null;
-  editLayer('Remove TrueType Hint', (L) => { if (L.hints && L.hints[k] && L.hints[k].tt) L.hints.splice(k, 1); if (L.hints && !L.hints.length) delete L.hints; }); return true;
+  if (ttUI.sel == null) return false; const ks = new Set([ttUI.sel, ...ttUI.multi]); ttUI.sel = null; ttUI.multi.clear();
+  editLayer(ks.size > 1 ? 'Remove TrueType Hints' : 'Remove TrueType Hint', (L) => { if (L.hints) L.hints = L.hints.filter((h, j) => !(ks.has(j) && h.tt)); if (L.hints && !L.hints.length) delete L.hints; }); return true;
 }
 function reverseSel() {
   const L = activeLayer(); const k = ttUI.sel; if (!L || k == null || !L.hints[k] || L.hints[k].tt !== 'stem') return;
@@ -94,12 +102,16 @@ function autohint() {
   toast(r.add.length + ' ' + (dir ? 'vertical' : 'horizontal') + ' hints added (Snap + Stem).', 'info', 2000);
 }
 // mehrere Glyphen auf einmal (Auswahl in der Schriftübersicht bzw. die aktive Glyphe), beide Richtungen, aktueller Master
-const targets = () => (curTab().type === 'font' ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []).filter((n) => app.font.glyph(n));
+const targets = () => (curTab().type === 'font' || app.fontSel.__ttMany ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []).filter((n) => app.font.glyph(n));
 function autohintMany() {
   const names = targets(); let n = 0, h = 0;
   editFont('TrueType Autohint', (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; let any = false; for (const dir of [true, false]) { const r = autoHints(L, dir); if (!r) continue; L.hints = r.keep.concat(r.add); if (!L.hints.length) delete L.hints; h += r.add.length; any = any || r.add.length > 0; } if (any) n++; } });
   toast(h + ' TrueType hints added in ' + n + ' glyph(s).', 'ok', 2200);
 }
+/* Handbuch: Autohint im Instructor – bei mehreren gewählten Glyphen im Edit View alle (FT3-166) */
+function autohintSel() { const sel = editSelNames(); if (sel.length > 1) { const keep = app.fontSel; app.fontSel = new Set(sel); app.fontSel.__ttMany = true; try { autohintMany(); } finally { app.fontSel = keep; } return; } autohint(); }
+function editSelNames() { const t = curTab(); if (!t || t.type !== 'edit') return []; const rg = textRange(t); if (!rg) return []; return [...new Set(t.text.slice(rg[0], rg[1]).filter((x) => x && x !== '\n' && app.font.glyph(x)))]; }
+function makeTriple() { const ks = [...new Set([ttUI.sel, ...ttUI.multi])].filter((k) => k != null); editLayer('Make Triple Hint', (L) => { for (const k of ks) { const h = L.hints[k]; if (h && h.tt === 'stem') h.round = ((h.round != null ? h.round & 7 : 4)) | 128; } }); }
 function autoHints(L, dir) {
   const p = app.font.project; const F = flatNodes(L, dir); if (!F.length) return null;
   const mi = Math.max(0, (app.font.masters || []).indexOf(app.master)); const m = (p.masters || [])[mi] || {}; const upm = +p.unitsPerEm || 1000; const ov = +p.overshoot || 20;
@@ -126,7 +138,13 @@ function autoHints(L, dir) {
 
 // ---- Info-Feld des gewählten Hints (wie das Info-Feld im Glyphs-Instructor): Rundung, Stamm, Delta ----
 const NAMES = { anchor: 'Snap', stem: 'Stem', shift: 'Shift', ip: 'Interpolate', delta: 'Delta' };
-const ROUND = [[0, 'Round'], [1, 'Round Up'], [2, 'Round Down'], [4, 'No Rounding']];
+const ROUND = [[0, 'Round'], [1, 'Round Up'], [2, 'Round Down'], [4, 'No Rounding'], [3, 'Round only in GDI ClearType']];
+/* Symbole der Rundungsknöpfe (eigene Zeichnungen): Linie = Pixelkante, Punkt = Lage danach */
+const RIC = { 0: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 8 H14" stroke="currentColor" stroke-width="1.2"/><circle cx="8" cy="8" r="2.4" fill="currentColor"/></svg>',
+  1: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 4 H14" stroke="currentColor" stroke-width="1.2"/><path d="M8 13 V6 M5.5 8.5 L8 6 L10.5 8.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  2: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 12 H14" stroke="currentColor" stroke-width="1.2"/><path d="M8 3 V10 M5.5 7.5 L8 10 L10.5 7.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  4: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 8 H14" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2"/><circle cx="8" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>',
+  3: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 8 H14" stroke="currentColor" stroke-width="1.2"/><rect x="4" y="5.5" width="2.2" height="5" fill="#d33"/><rect x="6.9" y="5.5" width="2.2" height="5" fill="#2a2"/><rect x="9.8" y="5.5" width="2.2" height="5" fill="#33d"/></svg>' };
 export const defRound = (h) => (h.tt === 'shift' || h.tt === 'ip' ? 4 : 0);
 function setHint(label, fn) { const k = ttUI.sel; if (k == null) return; editLayer(label, (L) => { const h = L.hints && L.hints[k]; if (h && h.tt) fn(h); }); }
 function renderHintBox() {
@@ -137,14 +155,15 @@ function renderHintBox() {
     box.addEventListener('change', (e) => { const t = e.target;
       if (t.id === 'thRound') { const v = +t.value; setHint('TrueType Rounding', (x) => { const tr = (x.round || 0) & 128; const r = v === defRound(x) && !tr ? null : v | tr; if (r == null) delete x.round; else x.round = r; }); }
       if (t.id === 'thZone') { const v = t.value; setHint('TrueType Zone', (x) => { if (v) x.zone = v; else delete x.zone; }); }
-      if (t.id === 'thStem') { const v = +t.value; setHint('TrueType Stem', (x) => { if (v < 0) delete x.stem; else x.stem = v; }); }
+      if (t.id === 'thStem') { const v = +t.value; setHint('TrueType Stem', (x) => { if (v === -2) delete x.stem; else x.stem = v; }); } /* −2 Auto, −1 No Stem */
       if (t.id === 'thDelta') { const v = Math.round(+t.value); const pp = S().ppem; setHint('TrueType Delta', (x) => { x.d = x.d || {}; if (v) x.d[pp] = Math.max(-8, Math.min(8, v)) / 8; else delete x.d[pp]; }); } });
+    box.addEventListener('click', (e) => { const b = e.target.closest('[data-thr]'); if (!b) return; const v = +b.dataset.thr; setHint('TrueType Rounding', (x) => { const tr = (x.round || 0) & 128; const r = v === defRound(x) && !tr ? null : v | tr; if (r == null) delete x.round; else x.round = r; }); });
     box.addEventListener('keydown', (e) => e.stopPropagation()); }
   const cur = h.round != null ? h.round & 7 : defRound(h);
-  let html = '<i style="background:' + (TT_COL[h.tt] || '#8a3fd1') + '"></i><b>' + NAMES[h.tt] + '</b><span>' + (h.h ? 'vertical' : 'horizontal') + '</span>';
-  if (h.tt !== 'delta') html += '<select id="thRound" title="Rounding">' + ROUND.map(([v, l]) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+  let html = '<i style="background:' + (TT_COL[h.tt] || '#8a3fd1') + '"></i><b>' + NAMES[h.tt] + '</b><span>' + (h.h ? 'vertical' : 'horizontal') + (ttUI.multi.size > 1 ? ' · ' + ttUI.multi.size + ' selected' : '') + ((h.round || 0) & 128 ? ' · triple' : '') + '</span>';
+  if (h.tt !== 'delta') html += '<span class="thR">' + ROUND.map(([v, l]) => '<button data-thr="' + v + '" class="' + (v === cur ? 'on' : '') + '" title="' + l + '">' + RIC[v] + '</button>').join('') + '</span>';
   const C = ttContext(app.master);
-  if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Masters › TrueType Stems"><option value="-1">Auto (measured)</option>' + C.stems.map((d, k) => (!!+d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + esc(d.name || 'Stem ' + (k + 1)) + ' (' + d.width + ')</option>' : '')).join('') + '</select>';
+  if (h.tt === 'stem') html += '<select id="thStem" title="Stem width from Font Info › Masters › TrueType Stems"><option value="-2">Auto</option><option value="-1"' + (h.stem === -1 ? ' selected' : '') + '>No Stem</option>' + C.stems.map((d, k) => (!!+d.horizontal === !!h.h ? '<option value="' + k + '"' + (h.stem === k ? ' selected' : '') + '>' + esc(d.name || 'Stem ' + (k + 1)) + ' (' + d.width + ')</option>' : '')).join('') + '</select>';
   if (h.tt === 'anchor' && h.h) { const qa = ttPt(ttPaths(L), h.o); const az = qa && zoneFor(C, { }, qa[1]);
     html += '<select id="thZone" title="Zone"><option value="">Auto' + (az ? ' (' + esc(az.name) + ')' : '') + '</option><option value="-"' + (h.zone === '-' ? ' selected' : '') + '>No Zone</option>' + C.zones.map((z) => '<option' + (h.zone === z.name ? ' selected' : '') + '>' + esc(z.name) + '</option>').join('') + '</select>'; }
   if (h.tt === 'delta') { const pp = S().ppem; html += '<span>' + pp + ' px:</span><input id="thDelta" type="number" step="1" min="-8" max="8" value="' + Math.round(((h.d || {})[pp] || 0) * 8) + '" title="Shift in 1/8 pixel at this size"><span>/8</span>'; }
@@ -153,7 +172,7 @@ function renderHintBox() {
 
 function onKey(e) {
   /* Glyphs: Autohint = Cmd-Opt-Ctrl-Shift-I. Unter Windows gibt es keinen vierten Modifier: im TT-Werkzeug ist Strg+Alt+Umschalt+I Autohint, sonst Invert Selection */
-  if (ttToolOn() && e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.code === 'KeyI')) { e.preventDefault(); e.stopPropagation(); autohint(); return; }
+  if (ttToolOn() && e.ctrlKey && e.altKey && e.shiftKey && (e.key === 'I' || e.key === 'i' || e.code === 'KeyI')) { e.preventDefault(); e.stopPropagation(); autohintSel(); return; }
   if (!ttToolOn() || e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement;
   if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
   if (document.querySelector('.dlg, .modal')) return;
@@ -162,12 +181,12 @@ function onKey(e) {
   else if (k === 's' || k === 'S') addStems(dir);
   else if (k === 'f' || k === 'F') addShift(dir);
   else if (k === 'g' || k === 'G') addInterpolate(dir);
-  else if (k === 'e' || k === 'E') { if (!dir) toast('Deltas are vertical only in the Instructor. Press X to switch the direction.', 'info', 3000); else addDelta(true); }
+  else if (k === 'e' || k === 'E') { if (!dir) toast('Deltas are vertical only in the Instructor. Press X to switch the direction.', 'info', 3000); else addDeltaDirect(); }
   else if (k === 'x' || k === 'X') setDir(!dir);
   else if (k === '.' || k === '+') ppem(1);
   else if (k === ',' || k === '-') ppem(-1);
   else if ((k === 'Delete' || k === 'Backspace') && ttUI.sel != null) removeSel();
-  else if (k === 'Escape' && ttUI.sel != null) { ttUI.sel = null; changed('view'); }
+  else if (k === 'Escape' && ttUI.sel != null) { ttUI.sel = null; ttUI.multi.clear(); changed('view'); }
   else done = false;
   if (done) { e.preventDefault(); e.stopImmediatePropagation(); }
 }
@@ -186,10 +205,22 @@ export function initTTTool() {
   cmd('ttReverseStem', 'Path', 'Reverse TrueType Stem', '', reverseSel, { enabled: () => { const L = activeLayer(); return T() && ttUI.sel != null && L && L.hints && L.hints[ttUI.sel] && L.hints[ttUI.sel].tt === 'stem'; }, hideDisabled: true });
   cmd('ttRemoveHint', 'Path', 'Remove TrueType Hint', '', removeSel, { enabled: () => T() && ttUI.sel != null, hideDisabled: true });
   cmd('ttToggleDir', 'Path', 'Switch TrueType Hint Direction', '', () => setDir(!ttDir()), { enabled: T, hideDisabled: true });
+  /* Kontextmenü wie Glyphs (FT3-157/159/164/171/173/174): Anweisungen für die gewählten Punkte, Reverse/Make Triple Hint an Anweisungen,
+     Autohint (Snap + Stem), Remove Hints, Show Pixel Preview, Show Point Indexes, Vorschaumaßstab 1×/2×/4× */
+  const P = () => T() && selPts().length > 0; const dirN = () => (ttDir() ? 'vertical' : 'horizontal');
+  cmd('ttCtxSnap', 'Path', 'Snap Point', 'A', () => addTT('anchor', ttDir()), { enabled: P, hideDisabled: true, syn: 'truetype snap' });
+  cmd('ttCtxStem', 'Path', 'Stem', 'S', () => addStems(ttDir()), { enabled: () => P() && selPts().length >= 2, hideDisabled: true, syn: 'truetype stem' });
+  cmd('ttCtxShift', 'Path', 'Shift Points', 'F', () => addShift(ttDir()), { enabled: () => P() && selPts().length >= 2, hideDisabled: true, syn: 'truetype shift' });
+  cmd('ttCtxIp', 'Path', 'Interpolate', 'G', () => addInterpolate(ttDir()), { enabled: () => P() && selPts().length === 3, hideDisabled: true, syn: 'truetype interpolate' });
+  cmd('ttCtxDelta', 'Path', 'Delta', 'E', () => addDeltaDirect(), { enabled: () => P() && ttDir(), hideDisabled: true, syn: 'truetype delta' });
+  cmd('ttCtxAutohint', 'Path', 'Autohint', 'Ctrl+Alt+Shift+I', autohintSel, { enabled: T, hideDisabled: true, syn: 'truetype autohint snap stem' });
+  cmd('ttTriple', 'Path', 'Make Triple Hint', '', makeTriple, { enabled: () => { const L = activeLayer(); const ks = [...new Set([ttUI.sel, ...ttUI.multi])].filter((k) => k != null); return T() && ks.length === 3 && ks.every((k) => L.hints[k] && L.hints[k].tt === 'stem'); }, hideDisabled: true, syn: 'truetype triple stem' });
+  for (const z of [1, 2, 4]) cmd('ttwScale' + z, 'View', z + '×', '', () => { app.settings.ttwScale = z; saveSettings(); changed('view'); }, { checked: () => (app.settings.ttwScale || 1) === z, enabled: T, hideDisabled: true, syn: 'truetype preview scale' });
   hooks.ctx.push((d, ids) => {
-    if (d.where === 'font' || !ttToolOn()) return ids;
-    const sel = ttUI.sel != null ? ['ttReverseStem', 'ttRemoveHint', '-'] : [];
-    return sel.concat(['ttAutohint', 'removeTTHints', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || cmdById.get(x)));
+    if (d.where === 'font' || !ttToolOn()) return ids; void dirN;
+    const rv = cmdById.get('ttReverseStem'); const sel = ttUI.sel != null ? [rv && rv.enabled && rv.enabled() ? { label: 'Reverse', run: reverseSel } : null, 'ttTriple', 'ttRemoveHint', '-'].filter(Boolean) : []; /* Handbuch: „Reverse“ im Kontextmenü der Anweisung */
+    const pts = selPts().length ? ['ttCtxSnap', 'ttCtxStem', 'ttCtxShift', 'ttCtxIp', 'ttCtxDelta', '-'] : [];
+    return sel.concat(pts, ['ttCtxAutohint', 'removeTTHints', '-', 'showPixel', 'ttPointIdx', '-', 'ttwScale1', 'ttwScale2', 'ttwScale4', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || cmdById.get(x)));
   });
   window.__ffTT = { ttUI, ttDir, autohint, scr: (q) => evApi.toScreen(q, evApi.activeItem()) };
 }

@@ -79,7 +79,9 @@ export function compInfoChange(id, v) {
         if (ax) { const dim = (v) => { const bb = compBounds({ ...c, piece: { ...(c.piece || {}), [ax.name]: v } }); return bb ? (key === 'bw' ? bb.xMax - bb.xMin : bb.yMax - bb.yMin) : null; };
           const d0 = dim(+ax.bottom), d1 = dim(+ax.top); if (d0 != null && d1 != null && Math.abs(d1 - d0) > 0.01) { const v = +ax.bottom + (num - d0) / (d1 - d0) * (+ax.top - +ax.bottom); c.piece = { ...(c.piece || {}), [ax.name]: Math.round(v * 100) / 100 }; const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; return; } } }
       if (c.sx == null) { c.sx = 1; c.sy = 1; }
-      if (key === 'bw') c.sx = Math.round(c.sx * fct * 100000) / 100000; else c.sy = Math.round(c.sy * fct * 100000) / 100000;
+      /* gedrehte Komponente: die sichtbare Breite/Höhe gehört zur Achse, die nach dem Drehen waagrecht/senkrecht liegt (90° → W ändert sy) */
+      { const a = (+c.angle || 0) * Math.PI / 180; const swap = Math.abs(Math.sin(a)) > Math.abs(Math.cos(a)); const ax = (key === 'bw') !== swap ? 'sx' : 'sy';
+        let f2 = fct; for (let it = 0; it < 8; it++) { c[ax] = Math.round(c[ax] * f2 * 100000) / 100000; const bb = compBounds(c); if (!bb) break; const now = key === 'bw' ? bb.xMax - bb.xMin : bb.yMax - bb.yMin; if (Math.abs(now - num) < 0.05 || now < 0.01) break; f2 = num / now; } }
       if (c.sx === 1 && c.sy === 1) { delete c.sx; delete c.sy; }
       const b2 = compBounds(c); const r2 = refOf(b2, o); c.x = Math.round(((+c.x || 0) + r[0] - r2[0]) * 100) / 100; c.y = Math.round(((+c.y || 0) + r[1] - r2[1]) * 100) / 100; // Bezugspunkt bleibt stehen
     }
@@ -153,19 +155,25 @@ function anchorHost(L, nm, m = app.master) {
 export async function addComponentPicker(allMasters = false, targets = null) {
   const t = app.tabs[app.tab]; const multi = targets && targets.length ? targets : null; const self = multi ? null : t && t.text ? t.text[t.active] : null; if (!multi && (!self || !app.font.glyph(self))) return;
   let list = [], hi = 0;
-  const find = (q) => { q = q.trim(); const byChar = [...q].length === 1 ? app.font.glyphForChar(q) : null; const ql = q.toLowerCase();
-    const sc = (g) => (g.name === byChar ? 5 : !ql ? 1 : g.name.toLowerCase() === ql ? 4 : g.name.toLowerCase().startsWith(ql) ? 3 : g.name.toLowerCase().includes(ql) ? 2 : 0);
+  let picked = new Set(); /* Handbuch: wie der Glyphen-Picker – Umschalt-Klick = Bereich, Strg-Klick = einzeln; Leerzeichen = alle Begriffe müssen passen */
+  const find = (q) => { q = q.trim(); const byChar = [...q].length === 1 ? app.font.glyphForChar(q) : null; const ql = q.toLowerCase(); const terms = ql.split(/\s+/).filter(Boolean);
+    const sc = (g) => { const n = g.name.toLowerCase(); if (g.name === byChar) return 5; if (!ql) return 1; if (terms.length > 1) return terms.every((t) => n.includes(t) || (g.unicode != null && g.unicode.toString(16).padStart(4, '0').includes(t))) ? 2 : 0; return n === ql ? 4 : n.startsWith(ql) ? 3 : n.includes(ql) || (g.unicode != null && /^[0-9a-f]{4,6}$/.test(ql) && g.unicode.toString(16).padStart(4, '0') === ql) ? 2 : 0; };
     return app.font.glyphs.filter((g) => g.name !== self && !(multi && multi.length === 1 && multi[0] === g.name)).map((g) => [g, sc(g)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1] || a[0].name.length - b[0].name.length).slice(0, 40).map((x) => x[0]); };
-  const render = () => { const box = document.getElementById('acList'); if (!box) return; box.innerHTML = list.length ? list.map((g, i) => '<div class="cpRow' + (i === hi ? ' on' : '') + '" data-ac="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>'; const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' }); };
+  const render = () => { const box = document.getElementById('acList'); if (!box) return; box.innerHTML = list.length ? list.map((g, i) => '<div class="cpRow' + (i === hi || picked.has(i) ? ' on' : '') + '" data-ac="' + i + '">' + glyphSVG(g.name) + '<span class="cpN">' + esc(g.name) + '</span><span class="cpU">' + (g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '</span></div>').join('') : '<div class="cpEmpty">No glyph found</div>'; const on = box.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' }); };
   list = find(''); hi = 0;
   const onKey = (e) => { if (e.target.id !== 'acSearch') return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); if (list.length) { hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; render(); } } };
-  const onClick = (e) => { const r = e.target.closest && e.target.closest('[data-ac]'); if (!r) return; hi = +r.dataset.ac; render(); if (e.detail >= 2) { const okb = [...document.querySelectorAll('#dlgBtns [data-i]')].pop(); if (okb) okb.click(); } };
+  const onClick = (e) => { const r = e.target.closest && e.target.closest('[data-ac]'); if (!r) return; const i = +r.dataset.ac;
+    if (e.shiftKey) { const a = Math.min(hi, i), b = Math.max(hi, i); picked = new Set(); for (let k = a; k <= b; k++) picked.add(k); } else if (e.ctrlKey || e.metaKey) { if (!picked.size) picked.add(hi); if (picked.has(i)) picked.delete(i); else picked.add(i); hi = i; } else { picked = new Set(); hi = i; }
+    render(); if (e.detail >= 2) { const okb = [...document.querySelectorAll('#dlgBtns [data-i]')].pop(); if (okb) okb.click(); } };
   document.addEventListener('keydown', onKey, true); document.addEventListener('click', onClick);
   setTimeout(() => { render(); const s = document.getElementById('acSearch'); if (s) s.focus(); }, 0);
   const r = await dialog('Add Component', '<input type="text" id="acSearch" placeholder="Glyph name or character, e.g. dieresiscomb or ü" spellcheck="false"><div class="compPick acList" id="acList"></div><div class="hint">With matching anchors (top / _top) the component is placed on them.</div>', [{ label: 'Cancel' }, { label: 'Add', primary: true, value: 'ok' }],
-    { onInput: (e) => { if (e.target.id === 'acSearch') { list = find(e.target.value); hi = 0; render(); } } });
+    { onInput: (e) => { if (e.target.id === 'acSearch') { list = find(e.target.value); hi = 0; picked = new Set(); render(); } } });
   document.removeEventListener('keydown', onKey, true); document.removeEventListener('click', onClick);
-  if (r !== 'ok' || !list[hi]) return; const ref = list[hi].name;
+  if (r !== 'ok' || !list[hi]) return; const refs = (picked.size ? [...picked].sort((a, b) => a - b) : [hi]).map((k) => list[k] && list[k].name).filter(Boolean);
+  for (const ref of refs) addOneComponent(ref, allMasters, multi, self);
+}
+function addOneComponent(ref, allMasters, multi, self) {
   const put = (L, m) => {
     const C = app.font.layer(ref, m); let x = 0, y = 0; if (!C) return;
     for (const a of C.anchors) if (a.name[0] === '_') { const h = anchorHost(L, a.name.slice(1), m); if (h) { x = h.x - a.x; y = h.y - a.y; break; } }

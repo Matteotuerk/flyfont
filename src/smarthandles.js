@@ -31,9 +31,11 @@ export function drawSmartHandles(ctx, L, T) {
   ctx.save(); ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'middle';
   for (const h of hs) {
     const a = T(h.p0), b = T(h.p1), p = T(h.at);
-    ctx.strokeStyle = 'rgba(47,111,223,0.35)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(p[0], p[1] - 6); ctx.lineTo(p[0] + 6, p[1]); ctx.lineTo(p[0], p[1] + 6); ctx.lineTo(p[0] - 6, p[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
-    const txt = h.axis + ' ' + Math.round(h.v * 10) / 10; ctx.fillStyle = '#2f6fdf'; ctx.fillText(txt, p[0] + 9, p[1] - 8);
+    /* Handbuch: graue Griffe; Wert nur beim Ziehen */
+    const on = drag && drag.h && drag.h.axis === h.axis && drag.h.ci === h.ci;
+    ctx.strokeStyle = 'rgba(120,128,145,0.45)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = on ? '#6f7890' : '#9aa1b0'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p[0], p[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (on) { const txt = h.axis + ' ' + Math.round(h.v * 10) / 10; ctx.fillStyle = '#5a6378'; ctx.fillText(txt, p[0] + 9, p[1] - 8); }
   }
   ctx.restore();
 }

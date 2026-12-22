@@ -10,8 +10,7 @@ import { fitMenu } from './nodeview.js';
 import { ctxPoint, evApi } from './editview.js';
 import { sel as exSel } from './editextras.js';
 import { guideShown } from './guidescope.js';
-import { hasStroke, setPen } from './monoline.js';
-import { insertNode } from './geom.js';
+import { hasStroke } from './monoline.js';
 
 const selPaths = () => [...new Set(selNodes().map(([ci]) => ci))];
 
@@ -57,8 +56,9 @@ const G2 = ['setStart', 'reverse'];
 const G3 = ['addComponent', 'addAnchor', 'addHHint', 'addVHint', 'addGuide', 'psAutohint'];
 const DROP = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'showInFontView', 'copyNames', 'selectAll']);
 const NODEISH = new Set(['toggleSmooth', 'superSmooth', 'connectNodes', 'closePaths', 'reconnectNodes', 'closePathSmooth', 'unlockPaths', 'clearFocus', 'addPenPoint', 'removePenPoint']);
+const BG_DROP = /^(addAnchor|addComponent|addComponentAll|addGhostHint|addComponentAllMasters|addHHint|addVHint|psAutohint|addCorner|addCap|addBrush|addSegment|ttAutohint|lockGlyph|toggleExport)$/;
 function glyphsOrder(d, ids) {
-  if (d.items || d.where !== 'edit' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids;
+  if (d.items || d.where !== 'edit' || app.tool === 'ttinstr' || (app.sel.size && [...app.sel].every((k) => k[0] === 'g'))) return ids; /* TT-Instructor hat ein eigenes Menü (ttinstrtool.js) */
   if (app.sel.size && [...app.sel].every((k) => k[0] === 'a')) { d.tail = ['showInFontView', COPY]; const lk = activeLayer() && activeLayer().paths.some((P) => P.locked); return lk && !ids.includes('unlockPaths') ? ids.concat(['-', 'unlockPaths']) : ids; } /* nur Anker: eigenes Anker-Menü (anchoredit.js) */
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
@@ -79,7 +79,7 @@ function glyphsOrder(d, ids) {
   d.tail = [...(tailX.length ? [...tailX, '-'] : []), 'showInFontView', COPY];
   return out;
 }
-function addPenAt(ci, i, t) { editLayer('Add Pen Point', (L) => { const P = L.paths[ci]; if (!P) return; const k = insertNode(P, i, t); const q = P.pts[k]; const at = P.attr || {}; setPen(q, { width: +at.strokeWidth || 0 }); app.sel.clear(); app.sel.add('n:' + ci + ':' + k); }); }
+function addPenAt(ci, i, t) { /* FT3-088: frei platzierter Pen Point – der Pfad bekommt keinen neuen Knoten */ editLayer('Add Pen Point', (L) => { const P = L.paths[ci]; if (!P) return; const at = P.attr || {}; const list = Array.isArray(at.penPoints) ? at.penPoints.slice() : []; list.push({ s: i, t: Math.round(t * 1000) / 1000, width: +at.strokeWidth || 0 }); P.attr = { ...at, penPoints: list }; app.sel.clear(); app.sel.add('pp:' + ci + ':' + (list.length - 1)); }); }
 export function registerCtxMenu() {
   const E = () => !!activeGlyphName(); const N = () => E() && selNodes().length > 0;
   cmd('reverseSelected', 'Path', 'Reverse Selected Contours', '', reverseSelected, { enabled: N, hideDisabled: true, syn: 'reverse direction selected' });
@@ -89,6 +89,13 @@ export function registerCtxMenu() {
   setTimeout(guideCtx, 0);
   /* E258: „Show Glyph in Font View“ nur einmal (Schluss-Teil und Liste können ihn beide bringen) */
   setTimeout(() => hooks.ctx.push((d, ids) => { if (!d.tail || !d.tail.includes('showInFontView')) return ids; return ids.filter((x) => x !== 'showInFontView' && !(x && x.label === 'Show Glyph in Font View')); }), 30);
+  /* FT3-182: im Hintergrund nur, was dort Sinn hat – keine Anker/Komponenten/Hints, kein Export-Schalter und keine Glyphenfarbe */
+  setTimeout(() => hooks.ctx.push((d, ids) => { if (d.items || d.where !== 'edit' || !app.bgEdit) return ids; d.noGlyph = true;
+    const out = []; for (const x of ids) { if (typeof x === 'string' && BG_DROP.test(x)) continue; if (x === '-' && (!out.length || out[out.length - 1] === '-')) continue; out.push(x); } while (out[out.length - 1] === '-') out.pop(); return out; }), 40);
+  /* FT3-185: Untermenüs bleiben im Fenster (nach oben bzw. nach links ausweichen) */
+  document.addEventListener('mouseover', (e) => { const mi = e.target.closest && e.target.closest('.mi.sub'); if (!mi) return; const sp = mi.querySelector(':scope > .subPop'); if (!sp) return;
+    sp.style.top = ''; sp.style.left = ''; sp.style.right = ''; requestAnimationFrame(() => { const r = sp.getBoundingClientRect(); if (!r.height) return; const over = r.bottom - (window.innerHeight - 6); if (over > 0) sp.style.top = (-5 - Math.min(over, r.top - 6)) + 'px';
+      if (r.right > window.innerWidth - 6) { sp.style.left = 'auto'; sp.style.right = 'calc(100% - 4px)'; } }); });
   window.__ffCtx = { glyphsOrder };
 }
 
@@ -104,6 +111,6 @@ function guideCtx() {
     const lk = (L.guides || []).findIndex((g) => g.locked && gDist(g, p) < tol); if (lk >= 0) { lockedCtx = lk; return; }
     const mg = (app.font.project.masterGuides || {})[app.master] || []; const gk = mg.findIndex((g) => guideShown(g) && gDist(g, p) < tol);
     if (gk >= 0) { app.sel.clear(); exSel.kind = 'mg'; exSel.k = gk; } }, true);
-  hooks.ctx.push((d, ids) => { if (d.where !== 'edit' || d.items || lockedCtx < 0) return ids; const k = lockedCtx;
+  hooks.ctx.push((d, ids) => { if (d.where !== 'edit' || d.items || lockedCtx < 0 || ids.some((x) => x && x.label === 'Unlock Guide')) return ids; const k = lockedCtx; /* HS3-219: nicht doppelt */
     return [{ label: 'Unlock Guide', run: () => editLayer('Unlock Guide', (L2) => { if (L2.guides && L2.guides[k]) delete L2.guides[k].locked; }) }, '-', ...ids]; });
 }

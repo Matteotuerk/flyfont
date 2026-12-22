@@ -48,20 +48,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => window.__ff.app.settings.lasso === true && window.__ff.app.tool === 'select'), 'Lasso aus dem Menü gewählt');
   ok((await p.$eval('[data-tool="select"]', (e) => e.innerHTML)) !== ic0, 'Symbol zeigt Lasso');
   await p.evaluate(() => { window.__ff.app.settings.lasso = false; window.__ff.setTool('select'); });
-  // L027/L029/L030: E = Erase, Umschalt+E = Knife, Menü am Knopf
+  // Glyphs 4 hat kein Erase-Werkzeug mehr: E = Knife, kein Menü am Knopf
   await p.mouse.click(700, 400); await p.keyboard.press('Escape'); await p.evaluate(() => window.__ff.setTool('select'));
-  await p.keyboard.press('e'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'erase', 'Taste E → Erase');
-  await p.keyboard.down('Shift'); await p.keyboard.press('E'); await p.keyboard.up('Shift'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'knife', 'Umschalt+E → Knife');
-  ok(await p.evaluate(() => !!document.querySelector('[data-tool="erase"].on.hasMenu')), 'ein Knopf für beide, aktiv');
-  await p.keyboard.down('Shift'); await p.keyboard.press('E'); await p.keyboard.up('Shift'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'erase', 'nochmal Umschalt+E → Erase');
+  await p.keyboard.press('e'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'knife', 'Taste E → Knife');
+  ok(await p.evaluate(() => !!document.querySelector('[data-tool="erase"].on') && !document.querySelector('[data-tool="erase"].hasMenu')), 'Knopf zeigt das Messer, ohne Menü');
   await p.click('[data-tool="erase"]', { button: 'right' }); await sleep(150);
-  ok(await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.replace('✓', '').trim()).join('|')) === 'Erase|Knife', 'Menü Erase/Knife ' + await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.trim()).join('|')));
+  ok(await p.evaluate(() => document.getElementById('ctxMenu').hidden || ![...document.querySelectorAll('#ctxMenu .mi')].some((e) => /Erase/.test(e.textContent))), 'kein Erase im Menü');
   await p.keyboard.press('Escape');
-  // Erase: Strich quer durch ein Quadrat teilt es
-  await square(); await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.app.settings.eraseWidth = 40; window.__ff.setTool('erase'); });
-  await drag([50, 200], [350, 200]); pts = await P0();
-  ok(pts.length === 2 && pts.every((P) => P.every((q) => q[1] <= 180 || q[1] >= 220)), 'Erase teilt das Quadrat in zwei Teile ' + JSON.stringify(pts));
-  await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(150); ok((await P0()).length === 1, 'Rückgängig');
   // Messen: E138 Winkel am Linealende, E142/K234 Strg+Alt vorübergehend, E143/E144 Messlinie im Textmodus
   await square(); await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.setTool('select'); });
   await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await sleep(80);

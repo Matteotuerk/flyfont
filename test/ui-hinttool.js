@@ -27,7 +27,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await click([100, 700]); H = await hints(); ok(H[2].ghost === 'bottom', 'nochmal Klick: unten');
   await p.evaluate(() => window.__ff.runCmd('undo')); await sleep(80); ok((await hints())[2].ghost === 'top', 'Strg+Z zurück');
   // Marke links neben der Glyphe: Alt-Klick entfernt den horizontalen Hint
-  await click([-5, 350], true); H = await hints(); ok(H.length === 2 && !H.some((h) => h.h && !h.ghost), 'Alt-Klick auf die Marke links: horizontaler Hint entfernt');
+  { const k = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('h', a.master).hints.findIndex((h) => h.h && !h.ghost); }); const c = await p.evaluate((k) => window.__ffHint.badges().find((b) => b.k === k).c, k); await click(c, true); } H = await hints(); ok(H.length === 2 && !H.some((h) => h.h && !h.ghost), 'Alt-Klick auf die Marke links: horizontaler Hint entfernt');
   // Alt-Klick auf Punkt 0 entfernt den vertikalen Hint
   await click([100, 0], true); H = await hints(); ok(H.length === 1 && H[0].ghost, 'Alt-Klick auf Punkt: Hints dort entfernt');
   const t = await p.evaluate(() => window.__ff.glyphsText()); ok(/TopGhost/.test(t), 'Ghost Hint wird gespeichert');

@@ -262,7 +262,13 @@ export async function convertLayer(key, kind, arg) {
   const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
   let nk;
   if (kind === 'brace') { const locs = arg || await locDialog('Make Intermediate Layer', layerLoc(g, key), 'Where should this layer sit in the design space?'); if (!locs) return; nk = braceKey(locs); }
-  else if (kind === 'bracket') { const ml = masterLocs(masterObj(L.meta.master))[0]; nk = bracketKey(L.meta.master, arg ? arg[0] : fmtN(ml), arg ? arg[1] : ''); }
+  else if (kind === 'bracket') { const M = L.meta.master; const ml = masterLocs(masterObj(M)); if (arg) nk = bracketKey(M, arg[0], arg[1]); else { /* Handbuch: nach „Alternate“ öffnen sich Felder für min/max */
+      const AX = axesOf(); const body = '<p class="dlgHint">Region of the design space where this alternate shape is used. Empty = no limit; all empty = “[]”, active everywhere.</p>' + AX.map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' min</span><input data-brmin="' + i + '" value="' + (i === 0 ? fmtN(ml[0]) : '') + '" style="width:70px"> max <input data-brmax="' + i + '" value="" style="width:70px"></label>').join('');
+      const r = await dialog('Alternate', body, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return;
+      const rules = AX.map((a, i) => [a, document.querySelector('[data-brmin="' + i + '"]').value.trim(), document.querySelector('[data-brmax="' + i + '"]').value.trim()]);
+      if (rules.some((x) => (x[1] !== '' && isNaN(+x[1])) || (x[2] !== '' && isNaN(+x[2])))) { toast('Enter numbers for the axis limits.', 'warn'); return; }
+      if (AX.length <= 1) nk = bracketKey(M, rules[0] ? rules[0][1] : '', rules[0] ? rules[0][2] : '');
+      else { const used = rules.filter((x) => x[1] !== '' || x[2] !== ''); nk = !used.length ? M + ' []' : M + ' [' + used.map(([a, lo, hi]) => (a.tag || 'wght').trim() + ' ' + (lo !== '' ? fmtN(+lo) : '') + (hi !== '' ? '‹' + fmtN(+hi) : '')).join('; ') + ']'; } } }
   else nk = '~FF' + Date.now().toString(36);
   if (g.layers[nk]) { toast('There is already a layer ' + nk + '.', 'warn'); return; }
   change('Change Layer Type', name, (gg) => { const X = gg.layers[key]; delete gg.layers[key]; X.meta = { kind, master: X.meta.master, ...(kind === 'backup' ? { name: X.meta.name || stamp() } : {}) }; gg.layers[nk] = X; const t = curTab(); if (t && t.keys) t.keys = t.keys.map((k) => (k === key ? nk : k)); });

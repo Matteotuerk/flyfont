@@ -17,7 +17,9 @@ import { ttfaAvailable, ttfaRun } from './ttfautohint.js';
 
 const $ = (s) => document.querySelector(s);
 const st = () => (app.settings.ttView = Object.assign({ on: false, ppem: 16, mode: 'gray' }, app.settings.ttView || {}));
-const MODES = [['bw', 'Black & White'], ['gray', 'Grayscale'], ['cleartype', 'ClearType']];
+const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const MODES = [['gray', 'Grayscale'], ['cleartype', 'ClearType'], ['directwrite', 'DirectWrite'], ['bw', 'Black & White']]; /* wie Glyphs: Grayscale, ClearType, DirectWrite (FT3-154); Schwarzweiß als Ductus-Zusatz am Ende */
+const subOf = (mode) => (mode === 'cleartype' || mode === 'directwrite' ? 3 : 1); const isSub = (mode) => subOf(mode) === 3;
 
 // ---- Rasterisieren: Umriss (Einheiten) → Deckung je Pixel bzw. Subpixel ----
 function rasterOutline(paths, width, ppem, upm, sub) {
@@ -61,9 +63,9 @@ function instHinted(name, ppem, loc) {
 const cache = new Map();
 export function rasterFor(name, ppem, mode) {
   const L = app.font.layer(name, app.master); if (!L) return null; const upm = +app.font.project.unitsPerEm || 1000;
-  { const il = ttInstLoc(); if (il) { const G = glyphAt(name, il); if (G) { const sub = mode === 'cleartype' ? 3 : 1; const key = ['inst', name, il.join(','), ppem, sub, app.font.rev, JSON.stringify(L.hints || null)].join('|'); if (cache.has(key)) return cache.get(key);
+  { const il = ttInstLoc(); if (il) { const G = glyphAt(name, il); if (G) { const sub = subOf(mode); const key = ['inst', name, il.join(','), ppem, sub, app.font.rev, JSON.stringify(L.hints || null)].join('|'); if (cache.has(key)) return cache.get(key);
     const hp = instHinted(name, ppem, il); const r = rasterOutline(hp || G.paths, G.width, ppem, upm, sub); r.hinted = hp ? 'manual' : false; cache.set(key, r); return r; } } }
-  let paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
+  let paths = app.font.flatPaths(name, app.master); const sub = subOf(mode);
   const g = app.font.glyph(name); const fam = hinted.face && g && g.unicode != null ? hinted.face : null;
   const man = !fam && ((L.hints || []).some((h) => h.tt) || (L.components || []).length > 0); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
   const key = [name, app.master, ppem, sub, fam || '', man ? JSON.stringify(L.hints) + (L.components || []).map((c) => JSON.stringify((app.font.layer(c.ref, app.master) || {}).hints || null) + JSON.stringify([c.x, c.y])).join('') : '', L.width, JSON.stringify(paths.map((P) => P.pts.map((q) => q.a.concat(q.l, q.r))))].join('|');
@@ -81,15 +83,15 @@ export function hintedPaths(name, ppem, depth = 0) {
   comps.forEach((c, i) => { const t = compMatrix(c); const plain = Math.abs(t[0] - 1) < 1e-6 && Math.abs(t[3] - 1) < 1e-6 && !t[1] && !t[2]; if (plain) { t[4] = Math.round(t[4] / px) * px; t[5] = Math.round(t[5] / px) * px; }
     const sub = subH[i] || app.font.flatPaths(c.ref, app.master); for (const P of sub) TP.push(transformPath(P, t)); });
   if (!has) return TP;
-  const ctx = ttContext(app.master); const own = simulateHints(TP, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
+  const ctx = ttContext(app.master); ctx.gname = name; const own = simulateHints(TP, L.hints, ppem, upm, ctx.stemVal, ctx); if (!own) return null;
   return comps.length ? own : own.concat(app.font.flatPaths(name, app.master).filter((P) => !L.paths.includes(P)));
 }
 // Farbe eines Pixels (Index x,y) je Modus
 function pixel(r, x, y, mode) {
-  if (mode !== 'cleartype') { const v = r.cov[y * r.w + x]; return mode === 'bw' ? (v >= 0.5 ? [0, 0, 0, 1] : null) : v > 0.02 ? [0, 0, 0, v] : null; }
+  if (!isSub(mode)) { const v = r.cov[y * r.w + x]; return mode === 'bw' ? (v >= 0.5 ? [0, 0, 0, 1] : null) : v > 0.02 ? [0, 0, 0, v] : null; }
   const row = y * r.w * 3; const at = (k) => { const i = x * 3 + k; return i >= 0 && i < r.w * 3 ? r.cov[row + i] : 0; };
   // einfacher Filter über Nachbar-Subpixel (wie ClearType), Rot links, Blau rechts
-  const f = (k) => 0.25 * at(k - 1) + 0.5 * at(k) + 0.25 * at(k + 1); const R = f(0), G = f(1), B = f(2); if (R + G + B < 0.03) return null;
+  const f = mode === 'directwrite' ? (k) => (at(k - 2) + 2 * at(k - 1) + 3 * at(k) + 2 * at(k + 1) + at(k + 2)) / 9 : (k) => 0.25 * at(k - 1) + 0.5 * at(k) + 0.25 * at(k + 1); /* DirectWrite: weicher gefiltert */ const R = f(0), G = f(1), B = f(2); if (R + G + B < 0.03) return null;
   return [Math.round(255 * (1 - R)), Math.round(255 * (1 - G)), Math.round(255 * (1 - B)), 1];
 }
 export function drawTTView(ctx, name, width, T) {
@@ -99,7 +101,7 @@ export function drawTTView(ctx, name, width, T) {
   for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) {
     const c = pixel(r, x, y, S.mode); if (!c) continue;
     const ux = (r.px0 + x) * u, uy = (r.asc - y) * u; const A = T([ux, uy]), B = T([ux + u, uy - u]);
-    ctx.fillStyle = S.mode === 'cleartype' ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.55)' : 'rgba(20,30,60,' + (0.42 * c[3]).toFixed(3) + ')'; ctx.fillRect(A[0], A[1], B[0] - A[0] + 0.5, B[1] - A[1] + 0.5);
+    ctx.fillStyle = isSub(S.mode) ? 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.55)' : 'rgba(20,30,60,' + (0.42 * c[3]).toFixed(3) + ')'; ctx.fillRect(A[0], A[1], B[0] - A[0] + 0.5, B[1] - A[1] + 0.5);
   }
   // Pixelraster
   const x0 = r.px0 * u, x1 = (r.px0 + r.w) * u, yT = r.asc * u, yB = (r.asc - r.h) * u; ctx.beginPath(); ctx.strokeStyle = 'rgba(47,111,223,0.16)'; ctx.lineWidth = 1;
@@ -123,17 +125,19 @@ function drawHintedOutline(ctx, name, ppem, T) {
 }
 
 // ---- Leiste und Wasserfall ----
+/* Vorschauliste wie Glyphs (FT3-168/170/171): alle Glyphen des Tabs in jeder Größe 8–80 ppm, Maßstab 1×/2×/4× (Kontextmenü), mit der Maus hoch und runter ziehen */
+function tabNames(name) { const t = curTab(); const out = []; if (t && t.type === 'edit') for (const n of t.text || []) { if (n && n !== '\n' && app.font.glyph(n) && !out.includes(n)) out.push(n); if (out.length >= 24) break; } return out.length ? out : name ? [name] : []; }
 function waterfallHTML(name) {
-  const S = st(); const L = name && app.font.layer(name, app.master); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : L && (L.hints || []).some((x) => x.tt) ? 'manual hints' : 'unhinted outline') + '</div>';
-  for (let ppem = 8; ppem <= 80; ppem += ppem < 20 ? 1 : ppem < 40 ? 2 : 4) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span><canvas data-ttc="' + ppem + '"></canvas></div>';
+  const S = st(); const L = name && app.font.layer(name, app.master); const names = tabNames(name); let h = '<div class="ttwH">' + (hinted.face && app.font.glyph(name) && app.font.glyph(name).unicode != null ? 'ttfautohint' : L && (L.hints || []).some((x) => x.tt) ? 'manual hints' : 'unhinted outline') + '</div>';
+  for (let ppem = 8; ppem <= 80; ppem += ppem < 20 ? 1 : ppem < 40 ? 2 : 4) h += '<div class="ttwR' + (ppem === S.ppem ? ' on' : '') + '" data-ttw="' + ppem + '"><span>' + ppem + '</span>' + names.map((n) => '<canvas data-ttc="' + ppem + '" data-ttn="' + esc(n) + '"' + (n === name ? ' class="act"' : '') + '></canvas>').join('') + '</div>';
   return h;
 }
 function paintWaterfall(name) {
-  const S = st(); for (const c of document.querySelectorAll('#ttWater canvas[data-ttc]')) {
-    const r = rasterFor(name, +c.dataset.ttc, S.mode); if (!r) continue; c.width = r.w; c.height = r.h; const g = c.getContext('2d'); const im = g.createImageData(r.w, r.h);
+  const S = st(); const z = app.settings.ttwScale || 1; for (const c of document.querySelectorAll('#ttWater canvas[data-ttc]')) {
+    const r = rasterFor(c.dataset.ttn || name, +c.dataset.ttc, S.mode); if (!r) continue; c.width = r.w; c.height = r.h; const g = c.getContext('2d'); const im = g.createImageData(r.w, r.h);
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const p = pixel(r, x, y, S.mode); const i = (y * r.w + x) * 4; if (!p) { im.data[i] = im.data[i + 1] = im.data[i + 2] = 255; im.data[i + 3] = 255; continue; }
-      if (S.mode === 'cleartype') { im.data[i] = p[0]; im.data[i + 1] = p[1]; im.data[i + 2] = p[2]; } else { const v = Math.round(255 * (1 - p[3])); im.data[i] = im.data[i + 1] = im.data[i + 2] = v; } im.data[i + 3] = 255; }
-    g.putImageData(im, 0, 0); c.style.width = r.w + 'px'; c.style.height = r.h + 'px';
+      if (isSub(S.mode)) { im.data[i] = p[0]; im.data[i + 1] = p[1]; im.data[i + 2] = p[2]; } else { const v = Math.round(255 * (1 - p[3])); im.data[i] = im.data[i + 1] = im.data[i + 2] = v; } im.data[i + 3] = 255; }
+    g.putImageData(im, 0, 0); c.style.width = r.w * z + 'px'; c.style.height = r.h * z + 'px'; c.style.imageRendering = z > 1 ? 'pixelated' : '';
   }
 }
 let lastName = null;
@@ -144,8 +148,11 @@ function renderBar() {
   if (!bar) { bar = document.createElement('div'); bar.id = 'ttBar'; bar.className = 'ttBar'; wrap.appendChild(bar);
     bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } if (e.target.closest('[data-ttd]')) { st().dir = st().dir === 'x' ? 'y' : 'x'; saveSettings(); changed('view'); } });
     bar.addEventListener('change', (e) => { if (e.target.id === 'ttMode') { st().mode = e.target.value; saveSettings(); changed('view'); } if (e.target.id === 'ttPx') setPpem(+e.target.value); }); }
-  if (!wat) { wat = document.createElement('div'); wat.id = 'ttWater'; wat.className = 'ttWater'; wrap.appendChild(wat); wat.addEventListener('click', (e) => { const r = e.target.closest('[data-ttw]'); if (r) setPpem(+r.dataset.ttw); }); }
-  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode + '|' + tool + '|' + S.dir;
+  if (!wat) { wat = document.createElement('div'); wat.id = 'ttWater'; wat.className = 'ttWater'; wrap.appendChild(wat); let dg = null;
+    wat.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; dg = { y: e.clientY, top: wat.scrollTop, moved: false }; wat.setPointerCapture(e.pointerId); });
+    wat.addEventListener('pointermove', (e) => { if (!dg) return; const d = e.clientY - dg.y; if (Math.abs(d) > 3) dg.moved = true; if (dg.moved) wat.scrollTop = dg.top - d; });
+    wat.addEventListener('pointerup', (e) => { const g = dg; dg = null; if (!g || g.moved) return; const r = document.elementFromPoint(e.clientX, e.clientY); const row = r && r.closest && r.closest('[data-ttw]'); if (row) setPpem(+row.dataset.ttw); }); }
+  bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode + '|' + tool + '|' + S.dir + '|' + (app.settings.ttwScale || 1);
   if (bar.dataset.sig !== sig) { bar.dataset.sig = sig; bar.innerHTML = '<input id="ttPx" type="number" min="6" max="200" value="' + S.ppem + '"><span>px</span><button data-ttp="1" title="Larger">▲</button><button data-ttp="-1" title="Smaller">▼</button>' +
     '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' + (tool ? '<button data-ttd="1" class="ttDir" title="Hint direction (X): ' + (S.dir === 'x' ? 'horizontal' : 'vertical') + '">' + (S.dir === 'x' ? '⇄ x' : '⇅ y') + '</button>' : '<button data-ttx="1" title="Hide the TrueType view">×</button>'); }
   const name = activeGlyphName(); wat.innerHTML = waterfallHTML(name); if (name) paintWaterfall(name); lastName = name;
@@ -163,7 +170,7 @@ function drawPixelLine(ctx, S) {
     ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.fill('nonzero'); ctx.stroke(); // ungerasterte Fläche wegnehmen
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const c = pixel(r, x, y, T0.mode); if (!c) continue;
       const ux = (r.px0 + x) * u, uy = (r.asc - y) * u; const A = T([ux, uy]), B = T([ux + u, uy - u]);
-      ctx.fillStyle = T0.mode === 'cleartype' ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(23,23,26,' + c[3].toFixed(3) + ')'; ctx.fillRect(Math.floor(A[0]), Math.floor(A[1]), Math.ceil(B[0] - A[0]) + 0.5, Math.ceil(B[1] - A[1]) + 0.5); }
+      ctx.fillStyle = isSub(T0.mode) ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(23,23,26,' + c[3].toFixed(3) + ')'; ctx.fillRect(Math.floor(A[0]), Math.floor(A[1]), Math.ceil(B[0] - A[0]) + 0.5, Math.ceil(B[1] - A[1]) + 0.5); }
     ctx.restore();
   }
 }

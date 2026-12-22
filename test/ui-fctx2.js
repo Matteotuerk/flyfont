@@ -20,8 +20,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // E209: globale Linie per Rechtsklick gewählt
   await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.guides = []; const P = a.font.project; P.masterGuides = { [a.master]: [{ x: 0, y: 640, angle: 0 }] }; a.sel = new Set(); window.__ff.changed(); }); await sleep(150);
   await rclick([-60, 640]); it = await items();
-  chk(it.some((x) => /Make Guide (Global|Local)/.test(x)), 'globale Linie: Rechtsklick wählt sie, Make Guide Global / Local im Menü');
-  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => /Make Guide/.test(e.textContent)).click()); await sleep(150);
+  chk(it.some((x) => /Make (Global|Local) Guide/.test(x)), 'globale Linie: Rechtsklick wählt sie, Make Guide Global / Local im Menü ' + it.join('|'));
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => /Make (Global|Local) Guide/.test(e.textContent)).click()); await sleep(150);
   chk(await p.evaluate(() => { const a = window.__ff.app; return (a.font.layer('A', a.master).guides || []).length === 1 && !(a.font.project.masterGuides[a.master] || []).length; }), 'wird lokal');
   // E255: Komponente allein gewählt
   await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); L.guides = []; L.components = [{ ref: 'a', x: 0, y: 0 }]; a.sel = new Set(['k:0']); window.__ff.changed(); }); await sleep(150);

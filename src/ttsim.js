@@ -18,11 +18,11 @@ export function simulateHints(paths, hints, ppem, upm, stemVal, ctx) {
     const set = (r, v) => { const q = cur[r[0]][r[1]], d = v - q.a; q.a = v; q.l += d; q.r += d; touched[r[0]][r[1]].a = true; }; // Griffe am Punkt bewegen sich mit (wie in Glyphs)
     const isT = (r) => !!touched[r[0]][r[1]].a;
     for (const h of hs) { if (!ok(h.o)) continue; const r = h.round != null ? h.round & 7 : undefined;
-      if (h.tt === 'anchor') { const z = axis && ctx ? zoneFor(ctx, h, org(h.o) / s) : null; // in einer Zone: auf die (gerundete) Zonenkante, Überhang erst ab cut-in 17/16 px bzw. ab TTFOvershootSuppressionBelowPPM
-        if (z) { const zp = z.pos * s + zoneThr(ctx, z); set(h.o, rnd(ppem < (ctx.ovs || 0) || Math.abs(zp - org(h.o)) <= 17 / 16 ? zp : org(h.o), r ?? 0)); } else set(h.o, rnd(org(h.o), r ?? 0)); continue; }
+      if (h.tt === 'anchor') { const z = axis && ctx ? zoneFor(ctx, h, org(h.o) / s, ctx.gname) : null; // in einer Zone: auf die (gerundete) Zonenkante, Überhang erst ab cut-in 17/16 px bzw. ab TTFOvershootSuppressionBelowPPM
+        if (z) { const zd = z.deltas && +z.deltas[ppem]; if (zd) { set(h.o, zd > 0 ? Math.ceil(z.pos * s) : Math.floor(z.pos * s)); continue; } /* Zonen-Delta (Font Info) */ const zp = z.pos * s + zoneThr(ctx, z); set(h.o, rnd(ppem < (ctx.ovs || 0) || Math.abs(zp - org(h.o)) <= 17 / 16 ? zp : org(h.o), r ?? 0)); } else set(h.o, rnd(org(h.o), r ?? 0)); continue; }
       if (h.tt === 'delta') continue;
       if (h.tt === 'stem') { if (!ok(h.t)) continue; if (!isT(h.o)) set(h.o, Math.round(org(h.o)));
-        const d0 = org(h.t) - org(h.o); const sv = h.stem != null && h.stem >= 0 && stemVal ? stemVal(h.stem) : 0; let w = sv > 0 ? sv * s : Math.abs(d0);
+        const d0 = org(h.t) - org(h.o); if (h.stem === -1) { set(h.t, get(h.o) + d0); continue; } /* No Stem: nur den Abstand halten */ const sv = h.stem != null && h.stem >= 0 && stemVal ? stemVal(h.stem) : 0; let w = sv > 0 ? sv * s : Math.abs(d0);
         if ((r ?? 0) !== 4) w = Math.max(ctx ? ctx.minDist : 1, rnd(w, r ?? 0)); set(h.t, get(h.o) + (d0 < 0 ? -w : w)); continue; }
       if (h.tt === 'shift') { if (!ok(h.t)) continue; let v = org(h.t) + (get(h.o) - org(h.o)); if ((r ?? 4) !== 4) v = rnd(v, r); set(h.t, v); continue; }
       if (h.tt === 'ip') { if (!ok(h.t) || !ok(h.p)) continue; const a0 = org(h.o), b0 = org(h.t), a1 = get(h.o), b1 = get(h.t);
