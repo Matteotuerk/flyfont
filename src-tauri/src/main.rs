@@ -341,9 +341,20 @@ static PENDING: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 fn pending() -> &'static Mutex<Vec<String>> { PENDING.get_or_init(|| Mutex::new(Vec::new())) }
 #[tauri::command]
 fn pending_links() -> Vec<String> { let mut p = pending().lock().unwrap(); std::mem::take(&mut *p) }
+fn abs(p: &str) -> String { std::fs::canonicalize(p).map(|x| x.to_string_lossy().trim_start_matches(r"\\?\").to_string()).unwrap_or_else(|_| p.to_string()) }
 fn is_link(a: &str) -> bool { a.to_ascii_lowercase().starts_with("ductus://") }
+fn enc(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{:02X}", b) }).collect() }
+// Läuft Ductus schon, gehen .glyphs-Dateien als ductus://show/?path=… an das laufende Programm statt in ein zweites Fenster.
+// Links führen nie Code aus (nur Datei/Glyphe/Ebene zeigen).
 fn forward_links() -> bool {
-    let links: Vec<String> = std::env::args().skip(1).filter(|a| is_link(a)).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut links: Vec<String> = Vec::new(); let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if is_link(a) { links.push(a.clone()); }
+        else if a.to_ascii_lowercase().ends_with(".glyphs") { links.push(format!("ductus://show/?path={}", enc(&abs(a)))); }
+        i += 1;
+    }
     if links.is_empty() { return false; }
     match std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], LINK_PORT)), std::time::Duration::from_millis(400)) {
         Ok(mut st) => { let _ = st.write_all(links.join("\n").as_bytes()); true }
