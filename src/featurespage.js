@@ -34,10 +34,10 @@ const indent = (s) => s.split('\n').map((l) => (l ? '    ' + l : l)).join('\n');
 
 export function featuresPage(p, chk) {
   const code = p.features || ''; const lines = code.split('\n'); syncView(code);
-  const idx = []; lines.forEach((l, i) => { let m;
+  const idx = []; let inPre = false; lines.forEach((l, i) => { let m; if (/^\s*feature\s+\w{4}\s*\{/.test(l)) inPre = false; /* Zeilen innerhalb eines „# Prefix:“ gehören zum Präfix (kein zweiter Eintrag, FE3-082) */
     if ((m = /^\s*(@[\w.\-]+)\s*=/.exec(l))) idx.push({ kind: 'Classes', name: m[1], line: i + 1 });
-    if ((m = /^#\s*Prefix:\s*(.+?)\s*$/.exec(l))) { idx.push({ kind: 'Prefix', name: m[1], line: i + 1 }); return; }
-    else if ((m = /^\s*(languagesystem|lookup|markClass|table)\b\s*([^\s;{]*)/.exec(l)) && !/^\s*lookup\s+\w+\s*;/.test(l) && !/^\s*(\s{2,}|\t)/.test(l)) idx.push({ kind: 'Prefix', name: m[1] + (m[2] ? ' ' + m[2] : ''), line: i + 1 }); });
+    if ((m = /^#\s*Prefix:\s*(.+?)\s*$/.exec(l))) { inPre = true; idx.push({ kind: 'Prefix', name: m[1], line: i + 1 }); return; }
+    else if ((m = /^\s*(languagesystem|lookup|markClass|table)\b\s*([^\s;{]*)/.exec(l)) && !/^\s*lookup\s+\w+\s*;/.test(l) && !/^\s*(\s{2,}|\t)/.test(l) && !inPre) idx.push({ kind: 'Prefix', name: m[1] + (m[2] ? ' ' + m[2] : ''), line: i + 1 }); });
   const uf = userFeatures(code); const a = p.autoFeatures !== false ? autoInfo(p) : { tags: [], rules: {} };
   const userTags = new Set(uf.map((f) => f.tag)); const autoOnly = (a.tags || []).filter((t) => !userTags.has(t)); const genShow = (t) => autoOnly.includes(t) || uf.some((f) => f.tag === t && isAutoBody(f.body) && (a.tags || []).includes(t));
   const PLUS = { Prefix: 'data-fea-prefix-new', Classes: 'data-fea-pick="addCls"', Features: 'data-fea-pick="addFea"' };
@@ -83,7 +83,7 @@ export function featuresPage(p, chk) {
 // ---- Tokens: kurze Liste mit Beispielen zum Einfügen ----
 const TOKENS = [
   ['$[category == "Letter"]', 'All letters'], ['$[case == upper]', 'All uppercase glyphs'], ['$[name endswith ".sc"]', 'All glyphs ending in .sc'], ['$[name like "a*"]', 'Glyph names starting with a'],
-  ['$[script == "latin" and case == lower]', 'Latin lowercase'], ['$[countOfUnicodes == 0 and export == YES]', 'Exporting glyphs without Unicode'], ['${xHeight}', 'A number from the master (Font Info › Masters)'], ['$pairs', 'Kerning: insert the kerning pairs here (in feature kern)'],
+  ['$[script == "latin" and case == lower]', 'Latin lowercase'], ['$[countOfUnicodes == 0 and export == YES]', 'Exporting glyphs without Unicode'], ['$padding', 'A number value of the current master (Font Info › Masters › Number Values)'], ['${padding*2}', 'Number value with arithmetic (+ - * /)'], ['${a:width}', 'A glyph property: width, LSB, RSB …'], ['${a:anchors.top.x}', 'Position of an anchor'],
 ];
 function tokensBox() { return '<div class="feaPick"><div class="feaPickHead"><b>Insert Token</b><span class="spacer"></span><button class="pbtn" data-fea-pick-close>×</button></div>' + TOKENS.map(([t, d], i) => '<button data-fea-token="' + i + '"><code>' + esc(t) + '</code><em>' + esc(d) + '</em></button>').join('') + '<div class="hint">Tokens are replaced on export. Example: <code>@lower = [$[case == lower]];</code></div></div>'; }
 // ---- Kontext-Kerning: Formular, das gültigen Feature-Code in „kern“ schreibt ----
