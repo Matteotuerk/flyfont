@@ -1,7 +1,7 @@
 // Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
 import { ttTablesToParams, disassemble } from './ttasm.js';
 import { glyphPoints, pathSig, toB64 } from './ttinstruct.js';
-import { app, toast, editLayer, activeLayer, changed, editFont } from './app.js';
+import { app, toast, editLayer, activeLayer, changed, editFont, curTab } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -252,6 +252,9 @@ export function initDrop() {
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
     { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai|eps)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }
+    { const imgs = [...(e.dataTransfer.files || [])].filter((x) => /\.(png|jpe?g|gif|webp|tiff?|bmp)$/i.test(x.name)); const t = curTab();
+      if (imgs.length && t && t.type === 'font' && e.target.closest && e.target.closest('#fontGrid')) { const n = window.__ffGlyphAt ? window.__ffGlyphAt(e) : null;
+        if (n) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); await placeImageInGlyph(n, imgs[0]); return; } } } /* Bild auf eine Zelle der Übersicht (Handbuch) */
     { const py = [...(e.dataTransfer.files || [])].filter((x) => /\.py$/i.test(x.name)); if (py.length) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); import('./winapp.js').then((m) => m.installDropped(py)); return; } } /* Skript/Plug-in installieren */
     if (fl && !/\.glyphs$/i.test(fl.name)) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); openFile(fl); }
   }, true);
@@ -419,13 +422,34 @@ export async function importOutlinesFile(file) {
 }
 const baseName = (n) => String(n).split(/[\\/]/).pop().replace(/\.(svg|pdf|ai|eps)$/i, '');
 /* Mehrere Dateien (oder eine in der Übersicht): je Datei in die Glyphe mit gleichem Namen (a.svg → a, A.ss01.svg → A.ss01), wie Glyphs */
-export async function importOutlinesMany(files) {
+// Bild aus dem Dateimanager in die Ebene einer Glyphe (aktueller Master), auf Schrifthöhe skaliert wie Add Image
+export async function placeImageInGlyph(name, file) {
+  const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  const [w, h] = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([100, 100]); im.src = data; });
+  const p = app.font.project; const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / (h || 1) * 1000) / 1000;
+  editFont('Add Image', (F) => { const L = F.layer(name, app.master); if (L) L.image = { path: file.name, data, x: 0, y: +p.descender || 0, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
+  app.settings.showImage = true; toast('Image placed into “' + name + '”.', 'ok', 2500); return true;
+}
+export async function importOutlinesMany(files, opts = {}) {
   const plan = []; const missing = [], bad = [];
-  for (const f of files) { const g = app.font.glyph(baseName(f.name)); if (!g) { missing.push(f.name); continue; }
-    try { const res = lower(f.name).endsWith('.svg') ? svgOutlines(await f.text()) : lower(f.name).endsWith('.eps') ? epsOutlines(new Uint8Array(await f.arrayBuffer())) : pdfOutlines(new Uint8Array(await f.arrayBuffer())); if (res.paths.length) plan.push([g.name, res]); else bad.push(f.name); } catch (e) { bad.push(f.name); } }
-  if (plan.length) editFont('Import Outlines', () => { for (const [n, res] of plan) { const L = app.font.layer(n, app.master); if (L) placeOutlines(res, L); } app.sel.clear(); });
-  const msg = plan.length + ' file' + (plan.length === 1 ? '' : 's') + ' placed into glyphs of the same name' + (missing.length ? '; no glyph for ' + missing.slice(0, 5).join(', ') + (missing.length > 5 ? ' …' : '') : '') + (bad.length ? '; no outlines in ' + bad.slice(0, 5).join(', ') : '') + '.';
-  toast(msg, plan.length ? (missing.length || bad.length ? 'warn' : 'ok') : 'warn', 6000); return { placed: plan.map((x) => x[0]), missing, bad };
+  const parse = async (f) => (lower(f.name).endsWith('.svg') ? svgOutlines(await f.text()) : lower(f.name).endsWith('.eps') ? epsOutlines(new Uint8Array(await f.arrayBuffer())) : pdfOutlines(new Uint8Array(await f.arrayBuffer())));
+  const later = [];
+  for (const f of files) { const n = baseName(f.name); const g = app.font.glyph(n);
+    try { const res = await parse(f); if (!res.paths.length) { bad.push(f.name); continue; } if (g) plan.push([g.name, res]); else later.push([n, res, f.name]); } catch (e) { bad.push(f.name); } }
+  // Handbuch: Datei ohne passende Glyphe → nachfragen: überspringen oder Glyphe anlegen
+  let create = opts.create;
+  const valid = later.filter(([n]) => /^[A-Za-z_.][\w.\-]*$/.test(n));
+  if (valid.length && create == null) {
+    const { dialog } = await import('./main.js');
+    create = (await dialog('Import Outlines', '<p>' + valid.length + ' file' + (valid.length === 1 ? ' has' : 's have') + ' no glyph with the same name:</p><p class="dlgHint">' + valid.slice(0, 12).map(([n]) => n.replace(/[&<>]/g, '')).join(', ') + (valid.length > 12 ? ' …' : '') + '</p>',
+      [{ label: 'Skip' }, { label: 'Create Glyphs', primary: true, value: 'create' }])) === 'create';
+  }
+  for (const [n, res, fn] of later) { if (create && valid.some((v) => v[0] === n)) plan.push([n, res, true]); else missing.push(fn); }
+  if (plan.length) editFont('Import Outlines', (F) => { for (const [n, res, isNew] of plan) { if (isNew && !F.glyph(n)) { const g = F.addGlyph(n); const u = (GW.glyphInfo(n) || {}).unicode; if (u != null) g.unicode = u; for (const m of F.masters) if (!g.layers[m]) g.layers[m] = { width: F.defaultWidth ? F.defaultWidth(g) : 600, paths: [], components: [], anchors: [] }; }
+    const L = F.layer(n, app.master); if (L) placeOutlines(res, L); } app.sel.clear(); });
+  const made = plan.filter((x) => x[2]).length;
+  const msg = plan.length + ' file' + (plan.length === 1 ? '' : 's') + ' placed into glyphs of the same name' + (made ? ' (' + made + ' new glyph' + (made === 1 ? '' : 's') + ')' : '') + (missing.length ? '; skipped ' + missing.slice(0, 5).join(', ') + (missing.length > 5 ? ' …' : '') : '') + (bad.length ? '; no outlines in ' + bad.slice(0, 5).join(', ') : '') + '.';
+  toast(msg, plan.length ? (missing.length || bad.length ? 'warn' : 'ok') : 'warn', 6000); return { placed: plan.map((x) => x[0]), created: plan.filter((x) => x[2]).map((x) => x[0]), missing, bad };
 }
 export function importOutlinesDialog() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.svg,.pdf,.ai,.eps'; inp.multiple = true; inp.onchange = () => { const fs = [...inp.files]; if (fs.length > 1 || (fs.length === 1 && !activeLayer())) importOutlinesMany(fs); else if (fs[0]) importOutlinesFile(fs[0]); }; inp.click();

@@ -143,17 +143,21 @@ export function searchGlyphData(q, limit = 200) {
   return exact.concat(starts, has).slice(0, limit);
 }
 export async function glyphInfoWin() {
-  const pick = new Set();
-  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span><span>Char</span><span>Name</span><span>Unicode</span><span>Category</span><span>Subcategory</span><span>Case</span><span>Script</span><span></span></div><div class="gwList" id="gwList"></div>' +
+  const pick = new Set(); let sortK = '', sortD = 1;
+  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span>' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
     '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted">' + customGlyphCount() + '</span></button><span class="spacer"></span><span class="muted" id="gwSel"></span></div>';
   const render = () => {
     const rows = searchGlyphData($('#gwQ').value);
+    /* Spaltenkopf sortiert (Handbuch Glyph Info), erneuter Klick dreht um */
+    if (sortK) { const v = (r) => (sortK === 'u' ? (r.u ? parseInt(r.u, 16) : Infinity) : String(r[sortK] || '\uffff').toLowerCase()); rows.sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; }); }
+    for (const h of document.querySelectorAll('[data-gwsort]')) { h.classList.toggle('on', h.dataset.gwsort === sortK && (h.textContent !== 'Char' || sortK !== 'u')); h.dataset.dir = sortD > 0 ? 'asc' : 'desc'; }
     $('#gwList').innerHTML = rows.map((r) => { const inF = !!app.font.glyph(r.name); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
       return '<label class="gwRow' + (inF ? ' in' : '') + '"><input type="checkbox" data-gw="' + esc(r.name) + '"' + (pick.has(r.name) ? ' checked' : '') + (inF ? ' disabled' : '') + '><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></label>'; }).join('') || '<div class="muted" style="padding:10px">No glyph found.</div>';
     $('#gwN').textContent = rows.length >= 200 ? 'first 200 matches' : rows.length + ' match(es)'; $('#gwSel').textContent = pick.size ? pick.size + ' selected' : '';
   };
   const pr = dialog('Glyph Info', body, [{ label: 'Close' }, { label: 'Add to Font', primary: true, value: 'ok' }], { onInput: (e) => { const t = e.target; if (t.id === 'gwQ') render(); else if (t.dataset && t.dataset.gw) { if (t.checked) pick.add(t.dataset.gw); else pick.delete(t.dataset.gw); $('#gwSel').textContent = pick.size ? pick.size + ' selected' : ''; } } });
   wide(true); render();
+  for (const h of document.querySelectorAll('[data-gwsort]')) h.onclick = () => { if (sortK === h.dataset.gwsort) sortD = -sortD; else { sortK = h.dataset.gwsort; sortD = 1; } render(); };
   $('#gwCustom').onclick = () => { $('#dialog').hidden = true; customGlyphDataDlg(); };
   const r = await pr; wide(false);
   if (r !== 'ok') return; if (!pick.size) return; addGlyphsFrom([...pick].join(' '));
@@ -175,9 +179,12 @@ export async function customGlyphDataDlg() {
     '<p><b>' + cur.length + '</b> custom entr' + (cur.length === 1 ? 'y' : 'ies') + (cur.length ? ': ' + esc(cur.slice(0, 8).map((r) => r.name).join(', ')) + (cur.length > 8 ? ' …' : '') : '') + '</p>' +
     '<div class="brRow"><button class="pbtn" id="gdImport">Import GlyphData.xml…</button><button class="pbtn" id="gdClear"' + (cur.length ? '' : ' disabled') + '>Remove all</button></div>' +
     '<p class="exLbl">Or type entries (one per line)</p><textarea id="gdText" rows="4" spellcheck="false" placeholder="name=Abreveacute.alt unicode=E000 category=Letter case=upper"></textarea>' +
-    '<div class="hint">Format per line: name=… unicode=… category=… subCategory=… case=… script=… decompose=A,brevecomb</div>';
+    '<div class="hint">Format per line: name=… unicode=… category=… subCategory=… case=… script=… decompose=A,brevecomb</div>' +
+    '<p class="exLbl">Sidebar groups (Groups.plist)</p><p class="hint">Your own entries for Categories and Languages in the Font View sidebar, from Groups.plist files (keys categories / languages, entries with name and list or subGroup).</p><div class="brRow"><button class="pbtn" id="gdGroups">Import Groups.plist…</button><button class="pbtn" id="gdGroupsClear"' + ((app.settings.sidebarGroups || []).length ? '' : ' disabled') + '>Remove Groups</button><span class="muted">' + esc((app.settings.sidebarGroups || []).map((x) => x.file).join(', ')) + '</span></div>';
   const pr = dialog('Custom GlyphData', body, [{ label: 'Close' }, { label: 'Add Typed Entries', primary: true, value: 'ok' }]);
   $('#gdImport').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xml'; inp.onchange = async () => { try { const rows = parseGlyphDataXML(await inp.files[0].text()); setRows(mergeRows(cur, rows)); toast(rows.length + ' glyph data entries imported.', 'ok'); $('#dialog').hidden = true; } catch (e) { toast('GlyphData: ' + e.message, 'err'); } }; inp.click(); };
+  $('#gdGroups').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.plist'; inp.onchange = async () => { try { const m = await import('./sidebargroups.js'); await m.importGroupsFile(inp.files[0]); $('#dialog').hidden = true; } catch (e) { toast('Groups.plist: ' + e.message, 'err'); } }; inp.click(); };
+  $('#gdGroupsClear').onclick = async () => { const m = await import('./sidebargroups.js'); m.clearGroups(); toast('Sidebar groups removed.', 'ok'); $('#dialog').hidden = true; };
   $('#gdClear').onclick = () => { setRows([]); toast('Custom glyph data removed.', 'ok'); $('#dialog').hidden = true; };
   const r = await pr; if (r !== 'ok') return;
   const rows = String($('#gdText') ? $('#gdText').value : '').split('\n').map((l) => { const o = {}; for (const m of l.matchAll(/(\w+)=("[^"]*"|\S+)/g)) o[m[1]] = m[2].replace(/^"|"$/g, ''); return o; }).filter((o) => o.name);
@@ -185,3 +192,26 @@ export async function customGlyphDataDlg() {
 }
 export function mergeRows(cur, add) { const m = new Map(cur.map((r) => [r.name, r])); for (const r of add) m.set(r.name, Object.assign({}, m.get(r.name) || {}, r)); return [...m.values()]; }
 export function setRows(rows) { app.settings.customGlyphData = rows; saveSettings(); applyCustomGlyphData(); app.font.reindex && app.font.reindex(); changed('font'); }
+
+// ================= Glyph › Update Glyph Info (Handbuch: Eigenschaften der gewählten Glyphen einschließlich Name neu aus den Glyphendaten) =================
+// Unbekannter Name mit Unicode → Name aus den Glyphendaten (z. B. uni00E4 → adieresis); bekannter Name → Unicode aus den Daten;
+// eigene Category/Subcategory/Script/Case/Production Name/Writing Direction werden auf die Vorgaben zurückgesetzt (Sort Name nur ohne Häkchen).
+export function updateGlyphInfoFor(names) {
+  const F = app.font; let renamed = 0, changedN = 0; const out = [];
+  for (const nm of names) {
+    const g = F.glyph(nm); if (!g) continue; let name = nm; const known = GW.glyphInfo(nm);
+    const base = nm.split('.')[0]; const suffix = nm.slice(base.length);
+    if (g.unicode != null && (!known || /^(uni[0-9A-F]{4,}|u[0-9A-F]{5,6})$/.test(base))) {
+      const nice = GW.glyphNameFor(String.fromCodePoint(g.unicode)) + suffix;
+      if (nice !== nm && !/^(uni|u)[0-9A-F]+$/.test(nice.split('.')[0]) && !F.glyph(nice) && renameGlyph(nm, nice) !== false) { name = nice; renamed++; }
+    }
+    out.push(name);
+  }
+  editFont('Update Glyph Info', (f) => { for (const nm of out) { const g = f.glyph(nm); if (!g) continue; const info = GW.glyphInfo(nm); let ch = false;
+    if (info) { const u = info.unicode != null ? info.unicode : null; if (u !== g.unicode) { g.unicode = u; ch = true; } }
+    if (g.extra) { for (const k of ['category', 'subCategory', 'script', 'case', 'productionName', 'direction']) if (g.extra[k] != null) { delete g.extra[k]; ch = true; }
+      if (!g.extra.sortNameKeep && g.extra.sortName != null) { delete g.extra.sortName; ch = true; } if (!Object.keys(g.extra).length) delete g.extra; }
+    if (ch) changedN++; } });
+  changed('font');
+  return { renamed, changed: changedN, names: out };
+}

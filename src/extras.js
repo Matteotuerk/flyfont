@@ -4,7 +4,7 @@ import { cmd, commands, cmdById, app, saveSettings } from './app.js';
 import { MENU_SPEC, openEdit } from './main.js';
 import * as PR from './prefs.js';
 import * as FL from './fontlist.js';
-import { curTab } from './app.js';
+import { curTab, activeGlyphName, toast } from './app.js';
 import { exportDlg, showPreflight, preflight, runExport } from './exportdlg.js';
 import { readTables } from '../engine/fontbuilder.js';
 import * as GT from './glyphtools.js';
@@ -50,6 +50,8 @@ export function registerExtras() {
   GT.applyCustomGlyphData();
   replaceCmd('addGlyphs', 'Glyph', 'Add Glyphs…', 'Ctrl+Shift+G', () => GT.addGlyphsDlg(), { syn: 'new create characters recipe range components' });
   replaceCmd('glyphInfoWin', 'Window', 'Glyph Info', '', () => GT.glyphInfoWin(), { syn: 'glyph data unicode name category search' });
+  { const c = cmdById.get('updateGlyphInfo'); if (c) c.run = () => { const t = curTab(); const names = t && t.type === 'font' ? [...app.fontSel] : [activeGlyphName()]; const r = GT.updateGlyphInfoFor(names.filter(Boolean));
+    if (t && t.type === 'font') app.fontSel = new Set(r.names); toast(r.renamed || r.changed ? (r.renamed ? r.renamed + ' renamed' : '') + (r.renamed && r.changed ? ', ' : '') + (r.changed ? r.changed + ' updated' : '') + '.' : 'Glyph info is already up to date.', 'ok', 2200); }; }
   cmd('batchRename', 'Glyph', 'Batch Rename…', '', () => GT.batchRenameDlg(), { syn: 'suffix rename many glyphs list' });
   cmd('customGlyphData', 'Glyph', 'Custom GlyphData…', '', () => GT.customGlyphDataDlg(), { syn: 'glyphdata xml names unicode own' });
   addToMenu('Glyph', ['batchRename', 'customGlyphData']);
@@ -65,6 +67,7 @@ export function registerExtras() {
   import('./winapp.js').then((m) => m.initWinApp());
   import('./numfields.js').then((m) => m.initNumFields());
   import('./menuextras.js').then((m) => m.initMenuExtras());
+  import('./sidebargroups.js').then((m) => m.initSidebarGroups());
   import('./versions.js').then((m) => m.initVersions());
   import('./share.js').then((m) => m.initShare());
   initSymbolTemplate(); addToMenu('File', ['exportSymbolTemplate']);

@@ -69,6 +69,17 @@ export function glifXML(g, L, sub) {
 }
 
 // ---- ganze Schrift ----
+// „Decompose Smart Stuff“ (Glyphs-UFO-Option): Smart-Komponenten, Ecken/Kappen/Pinsel/Segmente und Konturen (Strich) werden zu Umrissen;
+// gewöhnliche Komponenten bleiben Komponenten.
+export function decomposeSmart(font, g, key, L) {
+  if (!L) return L; const isSmart = (c) => { const r = font.glyph(c.ref); return !!(r && r.extra && r.extra.smartAxes && r.extra.smartAxes.length); };
+  const comps = L.components || []; const smart = comps.filter(isSmart);
+  const stroked = (L.paths || []).some((P) => P.attr && +P.attr.strokeWidth > 0);
+  if (!smart.length && !(L.parts && L.parts.length) && !stroked) return L;
+  const keep = g.layers[key]; g.layers[key] = { ...L, components: smart }; let paths;
+  try { paths = font.flatPaths(g.name, key); } finally { g.layers[key] = keep; }
+  const out = { ...L, paths: paths.map((P) => ({ closed: P.closed !== false, pts: P.pts })), components: comps.filter((c) => !isSmart(c)) }; delete out.parts; return out;
+}
 // opts.masters: nur diese Master (Namen); opts.productionNames: Glyphen unter ihren Produktionsnamen (wie Glyphs’ UFO-Export-Option)
 export function buildUFOFiles(font, opts = {}) {
   if (opts.productionNames) font = renamedFont(font);
@@ -95,7 +106,7 @@ export function buildUFOFiles(font, opts = {}) {
     if (fea.trim()) add(dir + 'features.fea', fea);
     add(dir + 'lib.plist', plist({ 'public.glyphOrder': names }));
     // Standard-Ebene + Sonderebenen dieses Masters (Klammer, Zwischen, Smart, Sicherungen) + Hintergrund wie in UFO üblich
-    const layers = [{ name: 'public.default', dir: 'glyphs', items: font.glyphs.map((g) => [g, g.layers[m.name]]) }];
+    const layers = [{ name: 'public.default', dir: 'glyphs', items: font.glyphs.map((g) => [g, opts.decomposeSmart ? decomposeSmart(font, g, m.name, g.layers[m.name]) : g.layers[m.name]]) }];
     const extra = new Map(); const dirs = new Set(['glyphs']);
     const layerDir = (nm) => { let d = 'glyphs.' + nm.replace(/[^\w\-.]+/g, '_'); let i = 1; while (dirs.has(d)) d = 'glyphs.' + nm.replace(/[^\w\-.]+/g, '_') + '_' + (i++); dirs.add(d); return d; };
     const pushL = (nm, g, L) => { if (!extra.has(nm)) extra.set(nm, []); extra.get(nm).push([g, L]); };

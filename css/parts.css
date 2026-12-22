@@ -130,7 +130,7 @@
 #fontView #sidebar { height: 100%; }
 .fpInfo { font-size: 11px; padding: 0 2px 6px; }
 .fpAll { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 0 2px 8px; }
-#fontView [data-cmd^="align"], #fontView [data-cmd="pathSubtract"], #fontView [data-cmd="pathIntersect"] { display: none; }
+/* Übersicht: Ausrichten und Subtract/Intersect wirken je gewählter Glyphe (fontpal.js), daher sichtbar wie in Glyphs */
 .tRow.tMetric { display: block; } /* Ursprungs-Höhe: Auswahlfeld über die ganze Breite (Raster-Spalten machten es 32 px schmal) */
 /* Kerning-Fenster: Mehrfachauswahl, Minus-Knopf, Gruppen umbenennen (kernfloat.js) */
 .kfR.sel { background: #d6e4fb; } .kfR.sel.on { background: #c9dbfa; }

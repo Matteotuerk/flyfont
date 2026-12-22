@@ -26,6 +26,9 @@ export function compiled() {
   return cache.c;
 }
 export function gsubTags() { const c = compiled(); if (!c) return []; return [...new Set(c.feats.filter((f) => f.table === 'GSUB').map((f) => f.tag))].filter((t) => !['aalt', 'ccmp', 'locl', 'rvrn'].includes(t)).sort(); }
+export const hasLocl = () => { const c = compiled(); return !!c && c.feats.some((f) => f.table === 'GSUB' && f.tag === 'locl'); };
+/* Schrift/Sprache-Paare aus dem Feature-Code (languagesystem) */
+export function langSystems() { const c = compiled(); if (!c) return []; const seen = new Map(); for (const f of c.feats) if (f.script) { const sc = f.script.trim(), lg = (f.lang || 'dflt').trim(); const k = sc + '/' + lg; if (!seen.has(k)) seen.set(k, [sc, lg]); } return [...seen.values()]; }
 
 // ---- shaping ----
 const inCls = (cls, g) => (Array.isArray(cls) ? cls.includes(g) : cls === g);
@@ -54,10 +57,12 @@ function applyLookup(c, lk, seq) { // seq: [{name, src}] → new seq
   }
   return out;
 }
-export function shape(names, tags) {
+// sys = [script, lang] (Handbuch: Localized Forms mit Schrift und Sprache unten im Menü); ohne Angabe DFLT/latn mit dflt
+export function shape(names, tags, sys) {
   const c = compiled(); let seq = names.map((name, src) => ({ name, src })); if (!c || !tags.length) return seq;
-  const want = new Set(['ccmp', 'locl', 'rlig', 'rclt', ...tags]);
-  const idx = new Set(); for (const f of c.feats) if (f.table === 'GSUB' && want.has(f.tag) && (f.script === 'DFLT' || f.script === 'latn' || !f.script) && (f.lang === 'dflt' || !f.lang)) for (const r of f.lookups) idx.add(r.idx);
+  const want = new Set(['ccmp', 'rlig', 'rclt', ...tags]);
+  const okSys = sys && sys[0] ? (f) => (f.script || '').trim() === sys[0] && (f.lang || 'dflt').trim() === (sys[1] || 'dflt') : (f) => (f.script === 'DFLT' || f.script === 'latn' || !f.script) && (f.lang === 'dflt' || !f.lang);
+  const idx = new Set(); for (const f of c.feats) if (f.table === 'GSUB' && want.has(f.tag) && okSys(f)) for (const r of f.lookups) idx.add(r.idx);
   for (const i of [...idx].sort((a, b) => a - b)) seq = applyLookup(c, c.L.GSUB[i], seq);
   return seq;
 }
@@ -65,9 +70,9 @@ export function shape(names, tags) {
 const memo = new WeakMap();
 shapeHook.fn = (t) => {
   const tags = t.fea || []; if (!tags.length) return null;
-  const names = t.text.map((n) => (n === PH ? phName(t) : n)); const key = names.join('\u0001') + '|' + tags.join(',') + '|' + cache.key + '|' + (app.font.project.features || '').length;
+  const names = t.text.map((n) => (n === PH ? phName(t) : n)); const key = names.join('\u0001') + '|' + tags.join(',') + '|' + (t.feaSys || []).join('/') + '|' + cache.key + '|' + (app.font.project.features || '').length;
   const m = memo.get(t); if (m && m.key === key && cache.key) return m.map;
-  const seq = shape(names, tags); const map = {};
+  const seq = shape(names, tags, t.feaSys); const map = {};
   for (const g of seq) { map[g.src] = g.name; for (const s of g.swallow || []) map[s] = null; }
   memo.set(t, { key, map }); return map;
 };
@@ -90,11 +95,13 @@ export function initFeatureButton() {
   }, true);
   document.addEventListener('pointerdown', (e) => { const p = document.getElementById('feaPop'); if (p && !p.hidden && !p.contains(e.target) && e.target !== b) p.hidden = true; });
 }
-export function updateFeatureButton() { const b = document.getElementById('btnFeatures'); if (!b) return; const t = curTab(); const n = t && t.type === 'edit' ? (t.fea || []).length : 0; b.classList.toggle('on', n > 0); b.textContent = n ? 'Features (' + n + ')' : 'Features'; }
+export function updateFeatureButton() { const b = document.getElementById('btnFeatures'); if (!b) return; const t = curTab(); const n = t && t.type === 'edit' ? (t.fea || []).length : 0; b.classList.toggle('on', n > 0); b.textContent = n ? (t.fea.length > 4 ? t.fea.slice(0, 4).join(' ') + ' …' : t.fea.join(' ')) : 'Features'; b.title = n ? t.fea.join(', ') : ''; }
 function togglePop() {
   let pop = document.getElementById('feaPop'); const b = document.getElementById('btnFeatures');
   if (!pop) { pop = document.createElement('div'); pop.id = 'feaPop'; pop.className = 'feaPop'; document.body.appendChild(pop);
-    pop.addEventListener('change', (e) => { const t = curTab(); if (!t || t.type !== 'edit') return; const tag = e.target.dataset.fea; if (tag === '') t.fea = []; else { const s = new Set(t.fea || []); if (e.target.checked) s.add(tag); else s.delete(tag); t.fea = [...s].sort(); } renderPop(); changed('text'); }); }
+    pop.addEventListener('change', (e) => { const t = curTab(); if (!t || t.type !== 'edit') return;
+      if (e.target.id === 'feaSys') { t.feaSys = e.target.value ? e.target.value.split('/') : null; renderPop(); changed('text'); return; }
+      const tag = e.target.dataset.fea; if (tag === '') t.fea = []; else { const s = new Set(t.fea || []); if (e.target.checked) s.add(tag); else s.delete(tag); t.fea = [...s].sort(); } renderPop(); changed('text'); }); }
   if (!pop.hidden && pop.innerHTML) { pop.hidden = true; return; }
   renderPop(); const r = b.getBoundingClientRect(); pop.style.left = r.left + 'px'; pop.style.bottom = (window.innerHeight - r.top + 6) + 'px'; pop.hidden = false;
 }
@@ -103,6 +110,9 @@ function renderPop() {
   const ssN = Object.assign({}, app.font.project.ssNames || {}, (compiled() || {}).ssNames || {});
   pop.innerHTML = '<div class="feaHead">Features in the text line</div>' + (cache.err && cache.err !== 'tokens' ? '<div class="hint warn">Feature code has an error: ' + esc(cache.err) + '</div>' : '') +
     '<label class="chk"><input type="checkbox" data-fea=""' + (on.size ? '' : ' checked') + '> Default (no extra features)</label>' +
-    (tags.length ? tags.map((tg) => '<label class="chk"><input type="checkbox" data-fea="' + tg + '"' + (on.has(tg) ? ' checked' : '') + '> ' + esc(ssN[tg] || feaLabel(tg)) + ' <span class="muted">' + tg + '</span></label>').join('') : '<div class="hint">This font has no substitution features yet.</div>');
+    (tags.length ? tags.map((tg) => '<label class="chk"><input type="checkbox" data-fea="' + tg + '"' + (on.has(tg) ? ' checked' : '') + '> ' + esc(ssN[tg] || feaLabel(tg)) + ' <span class="muted">' + tg + '</span></label>').join('') : '<div class="hint">This font has no substitution features yet.</div>') +
+    (hasLocl() ? '<label class="chk"><input type="checkbox" data-fea="locl"' + (on.has('locl') ? ' checked' : '') + '> ' + esc(feaLabel('locl')) + ' <span class="muted">locl</span></label>' : '') +
+    (() => { const L = langSystems().filter(([sc]) => sc !== 'DFLT'); if (!L.length) return ''; const cur = ((t && t.feaSys) || []).join('/');
+      return '<div class="feaSysRow"><span>Script / Language</span><select id="feaSys"><option value="">Default</option>' + L.map(([sc, lg]) => '<option value="' + sc + '/' + lg + '"' + (cur === sc + '/' + lg ? ' selected' : '') + '>' + esc(sc + ' · ' + lg) + '</option>').join('') + '</select></div>'; })();
   updateFeatureButton();
 }

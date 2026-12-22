@@ -3,7 +3,8 @@
 import { app, editFont, toast, curTab, hooks } from './app.js';
 import { commands, cmdById } from './app.js';
 import { replaceCmd } from './extras.js';
-import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers, COLORS } from './fontview.js';
+import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers, customItems, COLORS, catOf } from './fontview.js';
+import { LANGS } from './charsets.js';
 import { isExported } from './model.js';
 import { keyFor, evalMetric, sideValue } from './metrics.js';
 import { filterMatch } from './fontlist.js';
@@ -116,7 +117,9 @@ function customProps(g) { const X = g.extra || {}; return CUSTOM_KEYS.some((k) =
 function tileMarks(ctx, g, r, cell, sel) {
   if (g.missing) return;
   /* Unicode-Anzeiger unten rechts neben dem Namen */
-  if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9; ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); }
+  if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9;
+    if (isCJK(g.unicode)) { /* Handbuch: CJK-Zellen zeigen statt des Indikators das Zeichen klein in der Systemschrift */ ctx.save(); ctx.font = '10px system-ui, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#7d8fae'; ctx.fillText(String.fromCodePoint(g.unicode), r.x + r.w - 3, r.y + r.h - 3); ctx.restore(); }
+    else { ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); } }
   /* schwarzes i: eigene Glyph-Eigenschaften (Kategorie, Produktionsname …) weichen von der Datenbank ab */
   { if (customProps(g)) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
   const x1 = r.x + r.w - 4; let y = r.y + 4;
@@ -146,7 +149,23 @@ function metricState(g) {
   metricCache.map.set(g.name, st); return st;
 }
 
+// Handbuch: Kategorie/Unterkategorie mit fehlenden Glyphen zeigt einen grauen Badge vorhanden/gesamt.
+// Erwartet werden die Glyphen der Sprach-Untergruppen, die die Schrift schon mindestens zur Hälfte abdeckt.
+const isCJK = (u) => (u >= 0x2E80 && u <= 0x2FDF) || (u >= 0x3000 && u <= 0x30FF) || (u >= 0x3100 && u <= 0x31FF) || (u >= 0x3400 && u <= 0x4DBF) || (u >= 0x4E00 && u <= 0x9FFF) || (u >= 0xAC00 && u <= 0xD7AF) || (u >= 0x1100 && u <= 0x11FF) || (u >= 0xF900 && u <= 0xFAFF) || (u >= 0x20000 && u <= 0x3134F);
+export { isCJK };
+let expCache = { key: '', miss: [] };
+function expectedMissing() {
+  const F = app.font; if (!F) return []; const key = F.rev + '|' + F.glyphs.length; if (expCache.key === key) return expCache.miss;
+  const miss = new Map();
+  for (const L of LANGS) for (const sb of L.sub || []) { const chars = [...(sb.chars || '')]; if (!chars.length) continue; let have = 0; const lack = [];
+    for (const ch of chars) { const n = F.glyphForChar(ch); if (F.glyph(n)) have++; else lack.push([n, ch.codePointAt(0)]); }
+    if (have >= chars.length / 2) for (const [n, u] of lack) if (!miss.has(n)) miss.set(n, { name: n, unicode: u, layers: {}, missing: true }); }
+  expCache = { key, miss: [...miss.values()] }; return expCache.miss;
+}
+function catItems(id) { const F = app.font; const match = (g) => { const c = catOf(g); return c === id || c.startsWith(id + '/'); };
+  return F.glyphs.filter(match).concat(expectedMissing().filter(match)); }
 export function initOverviewExtras() {
+  for (const c of CATS) if (!c.group && !c.userGroup && c.id !== 'all') { customItems.set(c.id, () => catItems(c.id)); for (const sb of c.sub || []) customItems.set(sb.id, () => catItems(sb.id)); }
   // Strg+C / Strg+V in der Übersicht: ganze Glyphen
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });

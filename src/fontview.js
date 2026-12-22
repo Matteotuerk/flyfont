@@ -126,7 +126,7 @@ function renderCats() {
     const subs = lvl ? [] : (c.sub || []).map((s) => s.id);
     if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + on(c.id) + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add.">' + tw(c.id, []) + icon(c, lvl) + '<span>' + c.label + '</span>' + badge(c.id, have, it.length) + '</button>'; }
     const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return '';
-    const li = !lvl && customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
+    const li = customItems.has(c.id) ? customItems.get(c.id)() : null; const lHave = li ? li.filter((g) => !g.missing).length : 0;
     return '<button class="cat' + (lvl ? ' sub' : '') + on(c.id) + '" data-cat="' + c.id + '"' + (c.custom ? ' draggable="true"' : '') + '>' + (lvl ? '' : tw(c.id, subs)) + icon(c, lvl) + '<span class="catL">' + escH(c.label.replace(/^▸ /, '')) + '</span>' + (li && lHave < li.length ? badge(c.id, lHave, li.length) : '<b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b>') + '</button>'; };
   const langRow = (id, label, sub, subs) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; const L0 = sub ? null : LANGS.find((x) => 'lang:' + x.id === id); const ic = L0 ? '<i class="catIc">' + escH(([...((L0.sub[0] || {}).chars || '')].find((ch) => /\p{Lu}/u.test(ch)) || L0.label[0])) + '</i>' : ''; return '<button class="cat' + (sub ? ' sub' : '') + on(id) + '" data-cat="' + id + '">' + (sub ? '' : tw(id, subs || [])) + ic + '<span>' + label + '</span>' + badge(id, have, it.length) + '</button>'; };
   const hidL = app.settings.hiddenLangs || [];
@@ -261,6 +261,8 @@ export function fontKey(e) {
   return false;
 }
 function scrollTo(i) { const r = cellRect(i); const y = r.y + scroller.scrollTop; if (y - headH < scroller.scrollTop) scroller.scrollTop = y - headH; else if (y + cell + labelH > scroller.scrollTop + H) scroller.scrollTop = y + cell + labelH - H; }
+export function glyphAtPoint(e) { const g = at(e); return g && !g.missing ? g.name : null; } /* Ablegen auf eine Zelle */
+if (typeof window !== 'undefined') window.__ffGlyphAt = glyphAtPoint;
 export function visibleNames() { return list.map((g) => g.name); }
 export function selectAll() { app.fontSel = new Set(list.map((g) => g.name)); computeList(); draw(); }
 
@@ -269,6 +271,7 @@ const escH = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&':
 let infoSig = '';
 const TAGS = (g) => { const t = g.extra && g.extra.tags; return (Array.isArray(t) ? t : t ? String(t).split(/[\s,]+/) : []).filter(Boolean).join(', '); };
 const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
+const VTOG = '<button type="button" class="giVTog" data-gi-vert title="Switch between horizontal and vertical metrics"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 5h10M9.5 2.5 12 5 9.5 7.5M12 9H2M4.5 6.5 2 9l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>';
 export const infoTargets = new Set(); /* weitere Ziele, z. B. das Fenster „Selection Info“ */
 export function renderInfo(force, target) {
   if (!target) for (const t of infoTargets) if (t.isConnected && !t.closest('[hidden]')) renderInfo(force, t);
@@ -299,7 +302,9 @@ export function renderInfo(force, target) {
   const lsb = b ? b.xMin : null, rsb = b && L ? L.width - b.xMax : null; const c = colorOf(g); const kv = (k, v) => { const key = shownKey(app.font, g.name, m, k); return key ? key + ' (' + fmt(v) + ')' : fmt(v); }; // Schlüssel + Ergebnis wie im Glyphs-Video
   const f = (id, label, val, opts = '') => '<label class="giF"><span>' + label + '</span><input data-gi="' + id + '" value="' + escH(val) + '" spellcheck="false" ' + opts + '></label>';
   box.innerHTML = '<div class="giRow">' + f('name', 'Name', g.name, 'class="giName"') + f('unicode', 'Unicode', uniText(g), 'placeholder="–"') + '</div>' +
-    '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + '</div>' +
+    (app.settings.giVert ? (() => { const P = app.font.project; const vw = L && L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : P.ascender - P.descender, vo = L && L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0; const top = P.ascender - vo; /* Handbuch: Symbol zwischen den Seitenwerten wechselt zu den senkrechten Metriken */
+      return '<div class="giRow three vert">' + f('tsb', 'TSB', b ? fmt(top - b.yMax) : '', b ? '' : 'disabled') + f('vertWidth', 'Height', fmt(vw)) + f('bsb', 'BSB', b ? fmt(b.yMin - (top - vw)) : '', b ? '' : 'disabled') + VTOG + '</div><div class="giRow">' + f('vertOrigin', 'Vert. Origin', fmt(vo)) + '</div>'; })()
+      : '<div class="giRow three">' + f('lsb', 'LSB', kv('lsb', lsb), b ? '' : 'disabled') + f('width', 'Width', kv('width', L ? L.width : null)) + f('rsb', 'RSB', kv('rsb', rsb), b ? '' : 'disabled') + VTOG + '</div>') +
     '<div class="giRow">' + f('leftGroup', 'Left Group', g.leftGroup || '', 'placeholder="–"') + f('rightGroup', 'Right Group', g.rightGroup || '', 'placeholder="–"') + '</div>' +
     '<label class="chk giEx"><input type="checkbox" data-gi-export' + (isExported(g) ? ' checked' : '') + '> Export</label>' + dots(c ? c[0] : '') +
     '<label class="giF wide"><span>Tags</span><input data-gi="tags" value="' + escH(TAGS(g)) + '" placeholder="–" spellcheck="false"></label>' +
@@ -314,6 +319,7 @@ function bindInfo(box, gs, miss) {
   { const d = box.querySelector('.giMore'); if (d) d.ontoggle = () => { app.settings.giMore = d.open; saveSettings(); }; }
   box.onclick = (e) => { const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.giAdd != null) { addMissing(miss); return; }
+    if (t.dataset.giVert != null) { app.settings.giVert = !app.settings.giVert; saveSettings(); renderInfo(true); return; }
     if (t.dataset.giColor != null && e.altKey) { const v = t.dataset.giColor; const ci = COLORS.findIndex((c) => c[0] === v); editFont('Layer Color', (f) => { for (const g of gs) { const L = f.layer(g.name, app.master); if (!L) continue; if (ci >= 0) L.color = ci; else delete L.color; } }); draw(); renderInfo(true); return; } /* Alt-Klick: Farbe der aktuellen Ebene (wie Glyphs) */
     if (t.dataset.giColor != null) { const v = t.dataset.giColor; editFont('Color Label', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), color: v }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }); draw(); renderInfo(true); }
   };
@@ -334,6 +340,11 @@ function bindInfo(box, gs, miss) {
     if (['productionName', 'script', 'category', 'subCategory', 'case', 'sortName'].includes(k)) { if (k === 'productionName' && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Production names may only use A–Z, a–z, 0–9, _ . and -.', 'err'); renderInfo(true); return; } editFont('Glyph Info', () => { if (v) g.extra = { ...(g.extra || {}), [k]: v }; else if (g.extra) { delete g.extra[k]; if (!Object.keys(g.extra).length) delete g.extra; } }); refresh(); return; }
     if (k === 'tags') { setTagsOn(gs, v); draw(); renderInfo(true); return; }
     if (k === 'note') { editFont('Note', () => { if (v) g.extra = { ...(g.extra || {}), note: t.value }; else if (g.extra) { delete g.extra.note; if (!Object.keys(g.extra).length) delete g.extra; } }); return; }
+    if (['tsb', 'bsb', 'vertWidth', 'vertOrigin'].includes(k)) { const n = parseFloat(v); if (isNaN(n) && v !== '') { renderInfo(true); return; } const P = app.font.project; const b = app.font.bounds(g.name, app.master);
+      editFont('Vertical Metrics', (F) => { const L = F.layer(g.name, app.master); if (!L) return; const vo = L.vertOrigin != null && L.vertOrigin !== '' ? +L.vertOrigin : 0; const vw = L.vertWidth != null && L.vertWidth !== '' ? +L.vertWidth : P.ascender - P.descender;
+        if (k === 'vertWidth' || k === 'vertOrigin') { if (v === '') delete L[k]; else L[k] = n; }
+        else if (k === 'tsb' && b) L.vertOrigin = Math.round(P.ascender - b.yMax - n);
+        else if (k === 'bsb' && b) L.vertWidth = Math.round(n - b.yMin + P.ascender - vo); }); draw(); renderInfo(true); return; }
     if (k === 'lsb' || k === 'rsb' || k === 'width') { if (v === '') { renderInfo(true); return; } editFont(k === 'width' ? 'Width' : k === 'lsb' ? 'Left Sidebearing' : 'Right Sidebearing', (f) => applyMetricInput(f, g.name, app.master, k, v)); draw(); renderInfo(true); } // Zahl oder Schlüssel wie im Info-Feld
   };
   box.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); if (e.key === 'Escape') { renderInfo(true); e.target.blur && e.target.blur(); } };

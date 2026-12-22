@@ -309,7 +309,7 @@ function initLayerDrag(sb) {
 export function drawVisibleLayers(ctx, L, T) {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !Object.values(g.layers).includes(L)) return;
   const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L); if (!ks.length) return;
-  ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.45)'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.save(); { const vc = (app.settings.drawColors || {}).visLayer; ctx.strokeStyle = vc || 'rgba(47,111,223,0.45)'; if (vc) ctx.globalAlpha = 0.6; } /* Farbe in Settings › Appearance (Handbuch) */ ctx.lineWidth = 1; ctx.beginPath();
   for (const k of ks) for (const Pp of app.font.flatPaths(name, k)) tracePath(ctx, Pp, T);
   ctx.stroke(); ctx.restore();
 }

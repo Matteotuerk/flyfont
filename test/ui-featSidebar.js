@@ -79,6 +79,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await F(() => { [...document.querySelectorAll('#dialog button')].find((x) => x.textContent === 'Add Filter').click(); }); await sleep(200);
   ok(await F(() => !document.querySelector('[data-cat="exporting"]') && window.__ff.app.settings.customFilters.some((f) => f.name === 'Exporting Glyphs')), 'bearbeitete Kopie ersetzt den eingebauten Filter');
 
+  // C11: Unterkategorie mit fehlenden Glyphen zeigt grauen Badge vorhanden/gesamt
+  const c11 = await p.evaluate(() => { const a = window.__ff.app; a.settings.catOpen = { ...(a.settings.catOpen || {}), Letter: true }; window.__ff.addGlyphsFrom('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'.split('').map((c) => window.__ff.app.font.glyphForChar(c)).join(' ')); a.font.removeGlyph('B'); a.settings.category = 'all'; a.settings.catMulti = []; window.__ff.changed('font'); return true; }); await sleep(300);
+  const bd = await p.evaluate(() => { const b = document.querySelector('[data-cat="Letter/upper"] .cnt.miss'); return b ? b.textContent : ''; });
+  ok(/^\d+\/\d+$/.test(bd) && +bd.split('/')[1] - +bd.split('/')[0] >= 1, 'Uppercase zeigt Badge vorhanden/gesamt: ' + bd);
+  await p.click('[data-cat="Letter/upper"]', { button: 'right' }); await sleep(150);
+  ok(await p.evaluate(() => { const d = document.getElementById('ffMissing'); return !!d && [...d.querySelectorAll('input')].some((x) => x.value === 'B'); }), 'Rechtsklick listet B als fehlend');
+  await p.keyboard.press('Escape'); await sleep(80);
   ok(!errs.length, 'keine Seitenfehler ' + errs.join('\n'));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

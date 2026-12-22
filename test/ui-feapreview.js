@@ -19,7 +19,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('#feaPop [data-fea="liga"]'); await p.click('#feaPop [data-fea="calt"]'); await sleep(100);
   ok((await disp()) === 'f_i a.ss01 e.sc a.ss01', 'liga + calt: f_i, e vor a → e.sc (' + await disp() + ')');
   await sleep(100); await p.screenshot({ path: '/tmp/ffshots/feapreview.png' });
-  ok(await F(() => document.querySelector('#btnFeatures').textContent === 'Features (3)'), 'Knopf zeigt Anzahl');
+  ok(await F(() => document.querySelector('#btnFeatures').textContent === 'calt liga ss01'), 'Knopf zeigt die Tags (Glyphs 4)');
   await p.click('#feaPop [data-fea=""]'); await sleep(80);
   ok(await F(() => (window.__ff.app.tabs[window.__ff.app.tab].fea || []).length === 0), 'Default schaltet alle aus');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
