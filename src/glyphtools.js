@@ -145,26 +145,54 @@ export function searchGlyphData(q, limit = 200) {
   }
   return exact.concat(starts, has).slice(0, limit);
 }
-export async function glyphInfoWin() {
-  const pick = new Set(); let sortK = '', sortD = 1;
-  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span>' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
-    '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted">' + customGlyphCount() + '</span></button><span class="spacer"></span><span class="muted" id="gwSel"></span></div>';
-  const render = () => {
-    const rows = searchGlyphData($('#gwQ').value);
-    /* Spaltenkopf sortiert (Handbuch Glyph Info), erneuter Klick dreht um */
-    if (sortK) { const v = (r) => (sortK === 'u' ? (r.u ? parseInt(r.u, 16) : Infinity) : String(r[sortK] || '\uffff').toLowerCase()); rows.sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; }); }
-    for (const h of document.querySelectorAll('[data-gwsort]')) { h.classList.toggle('on', h.dataset.gwsort === sortK && (h.textContent !== 'Char' || sortK !== 'u')); h.dataset.dir = sortD > 0 ? 'asc' : 'desc'; }
-    $('#gwList').innerHTML = rows.map((r) => { const inF = !!app.font.glyph(r.name); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
-      return '<label class="gwRow' + (inF ? ' in' : '') + '"><input type="checkbox" data-gw="' + esc(r.name) + '"' + (pick.has(r.name) ? ' checked' : '') + (inF ? ' disabled' : '') + '><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></label>'; }).join('') || '<div class="muted" style="padding:10px">No glyph found.</div>';
-    $('#gwN').textContent = rows.length >= 200 ? 'first 200 matches' : rows.length + ' match(es)'; $('#gwSel').textContent = pick.size ? pick.size + ' selected' : '';
-  };
-  const pr = dialog('Glyph Info', body, [{ label: 'Close' }, { label: 'Add to Font', primary: true, value: 'ok' }], { onInput: (e) => { const t = e.target; if (t.id === 'gwQ') render(); else if (t.dataset && t.dataset.gw) { if (t.checked) pick.add(t.dataset.gw); else pick.delete(t.dataset.gw); $('#gwSel').textContent = pick.size ? pick.size + ' selected' : ''; } } });
-  wide(true); render();
-  for (const h of document.querySelectorAll('[data-gwsort]')) h.onclick = () => { if (sortK === h.dataset.gwsort) sortD = -sortD; else { sortK = h.dataset.gwsort; sortD = 1; } render(); };
-  $('#gwCustom').onclick = () => { $('#dialog').hidden = true; customGlyphDataDlg(); };
-  const r = await pr; wide(false);
-  if (r !== 'ok') return; if (!pick.size) return; addGlyphsFrom([...pick].join(' '));
+/* Window › Glyph Info: eigenes Fenster (bleibt offen), alle Treffer (virtuelle Liste), Zeilen per Klick / Strg / Umschalt wählen */
+const GI = { pick: new Set(), sortK: '', sortD: 1, rows: [], anchor: -1 };
+const GW_RH = 23;
+function gwPaint() {
+  const L = document.getElementById('gwList'); if (!L) return; const rows = GI.rows; const top = L.scrollTop, h = L.clientHeight || 400;
+  const a = Math.max(0, Math.floor(top / GW_RH) - 8), b = Math.min(rows.length, Math.ceil((top + h) / GW_RH) + 8);
+  let html = '<div class="gwSpace" style="height:' + rows.length * GW_RH + 'px">';
+  for (let i = a; i < b; i++) { const r = rows[i]; const inF = !!(app.font && app.font.glyph(r.name)); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
+    html += '<div class="gwRow' + (inF ? ' in' : '') + (GI.pick.has(r.name) ? ' sel' : '') + '" data-gw="' + esc(r.name) + '" data-gwi="' + i + '" style="top:' + i * GW_RH + 'px"><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></div>'; }
+  L.innerHTML = rows.length ? html + '</div>' : '<div class="muted" style="padding:10px">No glyph found.</div>';
 }
+function gwRender() {
+  const q = document.getElementById('gwQ'); if (!q) return; const rows = searchGlyphData(q.value, Infinity);
+  if (GI.sortK) { const k = GI.sortK; const v = (r) => (k === 'u' ? (r.u ? parseInt(r.u, 16) : Infinity) : String(r[k] || '\uffff').toLowerCase()); rows.sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * GI.sortD; }); }
+  GI.rows = rows; for (const h of document.querySelectorAll('[data-gwsort]')) { h.classList.toggle('on', h.dataset.gwsort === GI.sortK && (h.textContent !== 'Char' || GI.sortK !== 'u')); h.dataset.dir = GI.sortD > 0 ? 'asc' : 'desc'; }
+  const L = document.getElementById('gwList'); L.scrollTop = 0; gwPaint(); gwCount();
+}
+function gwCount() { const n = document.getElementById('gwN'), s = document.getElementById('gwSel'), add = document.getElementById('gwAdd'); if (n) n.textContent = GI.rows.length + ' glyph' + (GI.rows.length === 1 ? '' : 's'); const k = [...GI.pick].filter((x) => !app.font.glyph(x)).length; if (s) s.textContent = GI.pick.size ? GI.pick.size + ' selected' : ''; if (add) add.disabled = !k; }
+export function closeGlyphInfoWin() { const w = document.getElementById('gwWin'); if (w) w.hidden = true; }
+export async function glyphInfoWin() {
+  let w = document.getElementById('gwWin');
+  if (!w) {
+    w = document.createElement('div'); w.id = 'gwWin'; w.className = 'projWin gwWin'; w.tabIndex = -1; document.body.appendChild(w);
+    w.innerHTML = '<div class="pjHead gwTitle"><b>Glyph Info</b><button class="pbtn" type="button" data-gwclose title="Close (Esc)">×</button></div><div class="gwBody"><div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div>' +
+      '<div class="gwHead">' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
+      '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted" id="gwCustomN"></span></button><span class="spacer"></span><span class="muted" id="gwSel"></span><button class="btn primary" id="gwAdd" title="Add the selected glyphs to the font">Add to Font</button></div></div>';
+    const L = w.querySelector('#gwList'); L.addEventListener('scroll', () => gwPaint());
+    w.querySelector('#gwQ').addEventListener('input', () => { gwRender(); });
+    w.addEventListener('mousedown', (e) => { if (e.target.closest('.gwTitle') && !e.target.closest('button')) { const r = w.getBoundingClientRect(); const dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const mv = (ev) => { w.style.left = Math.max(0, ev.clientX - dx) + 'px'; w.style.top = Math.max(0, ev.clientY - dy) + 'px'; w.style.transform = 'none'; }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); }
+      const row = e.target.closest('.gwRow'); if (!row) return; e.preventDefault(); const i = +row.dataset.gwi, n = row.dataset.gw;
+      if (e.ctrlKey || e.metaKey) { if (GI.pick.has(n)) GI.pick.delete(n); else GI.pick.add(n); GI.anchor = i; }
+      else if (e.shiftKey && GI.anchor >= 0) { GI.pick = new Set(); for (let k = Math.min(GI.anchor, i); k <= Math.max(GI.anchor, i); k++) GI.pick.add(GI.rows[k].name); }
+      else { GI.pick = new Set([n]); GI.anchor = i; }
+      gwPaint(); gwCount(); w.focus({ preventScroll: true }); });
+    w.addEventListener('dblclick', (e) => { const row = e.target.closest('.gwRow'); if (row && !app.font.glyph(row.dataset.gw)) { addGlyphsFrom(row.dataset.gw); gwPaint(); gwCount(); } });
+    w.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeGlyphInfoWin(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && e.target.id !== 'gwQ') { e.preventDefault(); GI.pick = new Set(GI.rows.map((r) => r.name)); gwPaint(); gwCount(); }
+      if (e.key === 'Enter' && e.target.id !== 'gwQ') { e.preventDefault(); w.querySelector('#gwAdd').click(); } });
+    w.addEventListener('click', (e) => { const t = e.target;
+      if (t.closest('[data-gwclose]')) { closeGlyphInfoWin(); return; }
+      const h = t.closest('[data-gwsort]'); if (h) { if (GI.sortK === h.dataset.gwsort) GI.sortD = -GI.sortD; else { GI.sortK = h.dataset.gwsort; GI.sortD = 1; } gwRender(); return; }
+      if (t.closest('#gwCustom')) { customGlyphDataDlg(); return; }
+      if (t.closest('#gwAdd')) { const names = [...GI.pick].filter((x) => !app.font.glyph(x)); if (names.length) { addGlyphsFrom(names.join(' ')); setTimeout(() => { gwPaint(); gwCount(); }, 50); } } });
+  }
+  w.hidden = false; w.querySelector('#gwCustomN').textContent = customGlyphCount(); gwRender(); const q = w.querySelector('#gwQ'); q.focus(); q.select();
+}
+if (typeof window !== 'undefined') window.addEventListener('ff-fontloaded', () => { if (document.getElementById('gwWin') && !document.getElementById('gwWin').hidden) { gwPaint(); gwCount(); } });
 
 // ================= Eigene GlyphData =================
 export function parseGlyphDataXML(xml) {

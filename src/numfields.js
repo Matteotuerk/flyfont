@@ -7,7 +7,7 @@ export function initNumFields() {
     if (!t || t.tagName !== 'INPUT' || t.disabled || t.readOnly || (t.type && !/^(text|number|search)$/.test(t.type)) || t.closest('#infoBox') || t.dataset.k === 'version' || t.dataset.nostep != null) return;
     if (!NUM.test(t.value) || e.altKey) return;
     e.preventDefault(); e.stopPropagation();
-    const step = e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1; const v = +t.value + (e.key === 'ArrowUp' ? step : -step);
+    const step = (e.ctrlKey || e.metaKey) ? 100 : e.shiftKey ? 10 : 1; /* Handbuch Keyboard Increments: Umschalt 10, Strg (⌘) 100 */ const v = +t.value + (e.key === 'ArrowUp' ? step : -step);
     const dec = (String(t.value).split('.')[1] || '').length; t.value = dec ? v.toFixed(dec) : String(Math.round(v));
     t.dispatchEvent(new Event('input', { bubbles: true })); t.dispatchEvent(new Event('change', { bubbles: true }));
     /* das Feld kann beim Anwenden neu gezeichnet werden: Fokus auf das neue Feld gleicher Art legen */

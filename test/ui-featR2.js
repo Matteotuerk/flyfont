@@ -58,6 +58,18 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   { const r = await p.evaluate(() => { const b = document.querySelector('[data-cls-refresh="Uppercase"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await p.mouse.click(r[0], r[1]); await sleep(150); }
   ok(await p.evaluate(() => /@Uppercase = \[ A [^\]]*\]/.test(window.__ff.app.font.project.features) && /@Uppercase = \[[^\]]*\bA\b[^\]]*\]/.test(window.__ff.app.font.project.features) && (window.__ff.app.font.project.features.match(/@Uppercase = \[([^\]]*)\]/)[1].trim().split(/\s+/).length > 1)), '⟳ an der automatischen Klasse füllt sie neu');
   await p.keyboard.press('Escape'); await sleep(150);
+  // GI01/GI04/GI05: Glyph Info als eigenes Fenster, alle Treffer, Zeilen wählen, bleibt nach Add to Font offen
+  await p.evaluate(() => { window.__ff.runCmd('glyphInfoWin'); }); await sleep(300);
+  await p.evaluate(() => { const i = document.getElementById('gwQ'); i.value = 'cyrillic'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(300);
+  const gn = await p.evaluate(() => parseInt(document.getElementById('gwN').textContent, 10));
+  ok(gn > 200, 'Glyph Info zeigt alle Treffer (' + gn + ')');
+  const rowXY = (k) => p.evaluate((k) => { const r = [...document.querySelectorAll('#gwList .gwRow')].filter((x) => !x.classList.contains('in'))[k].getBoundingClientRect(); return [r.left + 60, r.top + 10]; }, k);
+  let q = await rowXY(0); await p.mouse.click(q[0], q[1]); q = await rowXY(2); await p.keyboard.down('Shift'); await p.mouse.click(q[0], q[1]); await p.keyboard.up('Shift'); await sleep(100);
+  const sel3 = await p.evaluate(() => [...document.querySelectorAll('#gwList .gwRow.sel')].map((x) => x.dataset.gw));
+  ok(sel3.length === 3, 'Umschalt-Klick wählt einen Bereich ' + JSON.stringify(sel3));
+  await p.click('#gwAdd'); await sleep(300);
+  ok(await p.evaluate((n) => n.every((x) => !!window.__ff.app.font.glyph(x)) && !document.getElementById('gwWin').hidden, sel3), 'Add to Font legt sie an, Fenster bleibt offen');
+  await p.click('[data-gwclose]'); await sleep(100);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
