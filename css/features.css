@@ -341,13 +341,6 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .gwSort { cursor: pointer; user-select: none; } .gwSort:hover { color: var(--accInk, #2f6fdf); }
 .gwSort.on { color: #1d2430; font-weight: 600; } .gwSort.on::after { content: ''; display: inline-block; margin-left: 4px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; vertical-align: middle; }
 .gwSort.on[data-dir="asc"]::after { border-top: 0; border-bottom: 5px solid currentColor; }
-/* Selection Info (Übersicht) */
-.selInfoWin { width: 340px; height: auto; max-height: calc(100vh - 100px); left: auto; right: 30px; top: 90px; transform: none; z-index: 71; }
-.siBody { padding: 8px 12px 12px; overflow: auto; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-.siF { display: grid; grid-template-columns: 120px auto 1fr; align-items: center; gap: 6px; } .siF > span { color: #5d6b84; grid-column: 1; }
-.siF input:not([type=checkbox]), .siF select { grid-column: -2 / -1; height: 24px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); background: #fff; min-width: 0; }
-.siF input:disabled { background: #f4f7fc; color: #7c8798; } .siF.mixed input::placeholder { color: #9aa3b2; font-style: italic; }
-.siCount { margin: 0 0 4px; color: #5d6b84; } .siEx { margin-top: 4px; }
 .giRow.three:has(.giVTog) { position: relative; } .giVTog { position: absolute; right: 0; top: -1px; border: 0; background: none; padding: 0 2px; color: #7d8fae; cursor: pointer; line-height: 0; }
 .giVTog:hover { color: var(--accInk, #2f6fdf); }
 .feaSysRow { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px; margin-top: 4px; border-top: 1px solid var(--line); font-size: 12px; color: #5d6b84; }

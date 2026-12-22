@@ -36,6 +36,7 @@ export function openFontInfo(p) {
       if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
       if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
       if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
+      if (k === 'a' && !inField && root.contains(e.target)) return; /* Strg+A in Master-/Instanzliste: die Liste wählt alle (root fängt es ab) */
       if (inField && k === 'f' && e.target.id === 'feaCode') return; /* Suche im Feature-Code */
       if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
       e.preventDefault(); e.stopImmediatePropagation(); };
@@ -141,8 +142,6 @@ const CP = [
   { n: 'Remove Glyphs', d: 'Glyph names that are left out on export.', t: 'list' },
   { n: 'Keep Glyphs', d: 'Only these glyphs are exported.', t: 'list' },
   { n: 'Decompose Glyphs', d: 'These glyphs are decomposed on export.', t: 'list' },
-  { n: 'Keep Overlapping Components', d: 'In TrueType files, glyphs made of overlapping components stay composites instead of being decomposed and merged.', t: 'bool' },
-  { n: 'Keep Transformed Components', d: 'In TrueType files, scaled, rotated or slanted components stay components instead of being decomposed.', t: 'bool' },
   { n: 'Rename Glyphs', d: 'Swap glyphs on export, e.g. "a=a.ss01".', t: 'list' },
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'CJK Grid', d: 'Divides the em box into this many rows and columns in the Edit view (CJK, Hangeul).', t: 'num' },
@@ -178,6 +177,12 @@ const CP = [
   { n: 'Ignore Vertical Hints', d: 'Manual TrueType hints that work horizontally (on vertical stems) are left out on export.', t: 'bool' },
   { n: 'Export vmtx Table', d: 'Writes vertical metrics (vhea and vmtx) for vertical text. Off removes them.', t: 'bool' },
   { n: 'Webfont Only', d: 'Leaves out glyph names, Mac names and family grouping names, so the file is meant for the web only.', t: 'bool' },
+  { n: 'Decompose Components', d: 'TrueType: writes all glyphs (or only the listed ones) as outlines instead of keeping their components.', t: 'list' },
+  { n: 'Decompose Components in Variable Font', d: 'Like Decompose Components, but only for the variable font export.', t: 'list' },
+  { n: 'Keep Transformed Components', d: 'TrueType: scaled or rotated components stay components (slanted ones are always decomposed).', t: 'bool' },
+  { n: 'Optimize Variable Deltas', d: 'Variable font: leaves out point deltas that the rasterizer can work out itself (IUP). On by default; off keeps all deltas.', t: 'bool' },
+  { n: 'Variable Font Optimize Deltas', d: 'Same as Optimize Variable Deltas.', t: 'bool' },
+  { n: 'Keep Overlapping Components', d: 'TrueType: overlapping components stay components and are marked as overlapping.', t: 'bool' },
   { n: 'Use Arabic Presentation Form Unicodes', d: 'Positional Arabic forms (beh-ar.init …) without own Unicode get the old presentation form code points (FB50–FEFF).', t: 'bool' },
   { n: 'Keep Kerning in one Lookup', d: 'All kerning pairs go into one lookup instead of separate lookups for letters and marks.', t: 'bool' },
   { n: 'Use Extension Kerning', d: 'Writes the GPOS lookups as extension lookups (32-bit offsets), for very large kerning.', t: 'bool' },
@@ -190,8 +195,8 @@ const CP = [
 ];
 // Master- und Instanz-Parameter (Schriftinfo › Masters bzw. Exports, eigener Abschnitt „Custom Parameters“)
 const CPM = [
-  ['Import Master', 'On export, this master takes its outlines, widths and metrics from a master of another .glyphs file (same glyph names). Choose… remembers the file; in the Windows app a full path also works.', 'str'],
   ['Alignment Zones', 'PostScript alignment zones of this master, replacing the zones from the metrics. One entry per zone: position and size, e.g. 520 12 (negative size = zone below).', 'list'],
+  ['Import Master', 'On export, this master takes its outlines, widths and metrics from a master of another .glyphs file (same glyph names). Choose… remembers the file; in the Windows app a full path also works.', 'str'],
   ['Master Color', 'Color of this master in the master switcher (red, green, blue, alpha; 0–255).', 'list'],
   ['Master Color Dark', 'Master color used in dark mode.', 'list'],
   ['Master Background Color', 'Background color of the Edit view for this master.', 'list'],
@@ -223,12 +228,13 @@ const CPI = [
   ['Local Interpolation', 'Interpolates some glyphs at another place, e.g. "120; include: a, g, s" (one value per axis, then include: and the glyph names).', 'str'],
   ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
   ['Webfont Only', 'Leaves out glyph names, Mac names and family grouping names in this instance.', 'bool'],
+  ['Decompose Components', 'TrueType: all glyphs (or the listed ones) of this instance become outlines.', 'list'],
+  ['Keep Transformed Components', 'TrueType: scaled or rotated components of this instance stay components.', 'bool'],
+  ['Keep Overlapping Components', 'TrueType: overlapping components of this instance stay components.', 'bool'],
   ['Export vmtx Table', 'Writes (on) or removes (off) vertical metrics in this instance.', 'bool'],
   ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
   ['Keep Glyphs', 'Only these glyphs are exported.', 'list'],
   ['Decompose Glyphs', 'These glyphs are decomposed on export (TrueType files otherwise keep glyphs made only of components as composites).', 'list'],
-  ['Keep Overlapping Components', 'In TrueType files, glyphs made of overlapping components stay composites.', 'bool'],
-  ['Keep Transformed Components', 'In TrueType files, scaled, rotated or slanted components stay components.', 'bool'],
   ['Reencode Glyphs', 'Give glyphs other Unicode values in this instance, e.g. "a.ss01=0061".', 'list'],
   ['Remove Features', 'Feature tags left out of this instance, e.g. "liga, dlig". Automatic code for them is not generated.', 'list'],
   ['Replace Feature', 'New code for a feature: the tag, a semicolon, then the code, e.g. "liga; sub f i by fi;".', 'str'],
@@ -334,7 +340,7 @@ const mf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') 
 const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-inst="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
 function sideList(items, sel, attr, buttons) {
   const ms = attr === 'sel-m' ? multi2.m : attr === 'sel-i' ? multi2.i : null; const drag = !!ms;
-  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
+  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
 // Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Ductus rechnet den Wert beim Export aus (grau angezeigt)
 const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
@@ -369,7 +375,7 @@ function cpSect(p) {
 }
 function mastersPage(p) {
   const ax = p.axes || []; selM = Math.min(selM, p.masters.length - 1); const i = selM, m = p.masters[i]; const z = zonesOf(p, m.name);
-  const side = sideList(p.masters.map((x) => ({ name: x.name, sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
+  const side = sideList(p.masters.map((x) => ({ name: x.name, icon: fiHooks.masterListIcon ? fiHooks.masterListIcon(x.name) : '', sub: ax.map((a, k) => a.tag + ' ' + ((x.locs || [x.loc])[k] ?? x.loc)).join(' · ') })), i, 'sel-m',
     '<div class="fiMenuWrap up"><button class="pbtn" data-add-m-menu title="Add">+</button>' + (cpPick === 'mast' ? '<div class="fiMenu"><button data-add-m>Add Master</button><button data-add-m-font>Add Other Font…</button><button data-dup-m="' + i + '">Duplicate Selected</button></div>' : '') + '</div><button class="pbtn" data-del-m="' + i + '" ' + (p.masters.length < 2 ? 'disabled' : '') + ' title="Remove selected master">−</button><span class="fiCount">' + (i + 1) + ' of ' + p.masters.length + '</span>');
   const metric = (k, label) => '<div class="fiTr"><span class="pill metEdit" data-met-edit="' + k + '" title="Click to edit type, name and the glyphs this metric applies to">' + label + '</span><input data-m="' + i + '" data-f="' + k + '" value="' + esc(k === 'baseline' ? 0 : m[k] ?? p[k]) + '"' + (k === 'baseline' ? ' disabled' : '') + ' title="Position"><input data-m="' + i + '" data-f="z_' + k + '" value="' + esc(z[k]) + '" title="Overshoot (alignment zone)"></div>';
   const main = '<div class="fiMain">' + sect('Master') + '<div class="fiGrid fiMName">' + (fiHooks.masterIcon ? fiHooks.masterIcon(p, m, i) : '') + mf(i, 'Master Name', 'name', m.name, true) + '</div>' +
@@ -506,15 +512,20 @@ function scaleTo(newUpm) {
   toast('Font scaled from ' + old + ' to ' + newUpm + ' units per em.', 'ok');
 }
 const NUMK = new Set(['unitsPerEm', 'gridSpacing', 'gridSubdivision', 'nudgeStep', 'shiftStep', 'bigStep', 'overshoot', 'italicAngle']);
-export function mergeOtherFont(f2) { const p = P(); let added = 0, missing = 0;
-  for (const m2 of f2.project.masters) { const m = clone(m2); let n = m.name, k = 2; while (p.masters.some((x) => x.name === n)) n = m2.name + ' ' + k++; m.name = n; p.masters.push(m); added++;
+export function mergeOtherFont(f2, only) { const p = P(); let added = 0, missing = 0;
+  for (const m2 of f2.project.masters) { if (only && !only.includes(m2.name)) continue; const m = clone(m2); let n = m.name, k = 2; while (p.masters.some((x) => x.name === n)) n = m2.name + ' ' + k++; m.name = n; p.masters.push(m); added++;
     for (const g2 of f2.glyphs) { const L = g2.layers[m2.name]; if (!L) continue; const g = app.font.glyph(g2.name); if (g) g.layers[n] = clone(L); else missing++; }
     for (const k2 of f2.project.kerning || []) { const v = k2.mv ? k2.mv[m2.name] : k2.value; if (v == null) continue; const e = (p.kerning = p.kerning || []).find((x) => x.left === k2.left && x.right === k2.right); if (e) { e.mv = e.mv || {}; e.mv[n] = v; } } }
   for (const g of app.font.glyphs) for (const m of p.masters) if (!g.layers[m.name]) { const src = g.layers[p.masters[0].name]; if (src) g.layers[m.name] = clone(src); }
   selM = p.masters.length - 1; return { added, missing }; }
 async function addOtherFont() { const { loadFontFromText } = await import('./io.js'); const pick = () => new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs'; inp.onchange = () => res(inp.files[0]); inp.click(); });
   const f = await pick(); if (!f) return; let f2; try { f2 = loadFontFromText(await f.text(), f.name); } catch (e) { toast(String(e.message || e)); return; }
-  const r = mergeOtherFont(f2); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
+  /* Glyphs: Liste der Master der anderen Schrift, Mehrfachwahl, OK/Cancel */
+  const escF = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const { dialog } = await import('./main.js'); const ms = f2.project.masters.map((m) => m.name);
+  const ok = await dialog('Add Other Font', '<p class="dlgHint">Masters of “' + escF(f.name) + '” – choose the ones to add to this font:</p><div class="aofList">' + ms.map((n, i) => '<label class="chk"><input type="checkbox" data-aof="' + i + '" checked> ' + escF(n) + '</label>').join('') + '</div>', [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (ok !== 'ok') return; const only = ms.filter((_, i) => { const c = document.querySelector('[data-aof="' + i + '"]'); return c && c.checked; }); if (!only.length) return;
+  const r = mergeOtherFont(f2, only); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
 function addMasterEmpty(p) { const m0 = p.masters[selM] || p.masters[0]; let n = 'New Master', k = 2; while (p.masters.some((x) => x.name === n)) n = 'New Master ' + k++;
   /* Handbuch: neuer, leerer Master – alle Ebenen leer, Metriken auf Standardwerten */
   const m = { name: n, loc: (+m0.loc || 0) + 100, ascender: 800, capHeight: 700, xHeight: 500, descender: -200, italicAngle: 0 }; if (m0.locs) m.locs = m0.locs.map((v, j) => (j === 0 ? m.loc : v));
@@ -542,6 +553,10 @@ function bind() {
     const { dialog } = await import('./main.js'); const r = await dialog('Edit ' + inp.dataset.cp, '<textarea id="cpLong" rows="10" spellcheck="false">' + esc(inp.value.replace(/,\s*/g, ',\n')) + '</textarea><div class="hint">One value per line (or separated by commas).</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
     if (r !== 'ok') return; const v = document.getElementById('cpLong').value.split('\n').map((x) => x.trim()).filter(Boolean).join(', '); const n = root.querySelector('[data-cp="' + CSS.escape(inp.dataset.cp) + '"]'); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } }, true);
   bindListDrag();
+  if (!root._listKeys) { root._listKeys = true; root.addEventListener('keydown', (e) => { /* Glyphs: Strg+A wählt alle Einträge der Liste, Entf löscht die gewählten */
+    const b = e.target && e.target.closest && e.target.closest('.fiSideList button'); if (!b) return; const kind = b.dataset.selM != null ? 'm' : b.dataset.selI != null ? 'i' : null; if (!kind) return; const p = P();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); const n = kind === 'm' ? p.masters.length : (p.instances || []).length; multi2[kind] = new Set([...Array(n).keys()]); render(); root.querySelector('.fiSideList button.on')?.focus(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const del = root.querySelector(kind === 'm' ? '[data-del-m]' : '[data-del-i]'); if (del) del.click(); } }); }
   if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
   if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; showNoteBar(P(), featureAtLine(ta.value, ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
   root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};

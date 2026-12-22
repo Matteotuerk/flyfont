@@ -43,7 +43,7 @@ export function applyTTTables(bytes, instructed) {
   if (!instructed) { const c = cvtValues(cv); if (c.length) { const b = new Uint8Array(2 * c.length); const dv = new DataView(b.buffer); c.forEach((v, i) => dv.setInt16(2 * i, v)); tables['cvt '] = b; } if (pp != null) tables.prep = assemble(pp); }
   if (tables.maxp && tables.maxp.length >= 32) { tables.maxp = tables.maxp.slice(); const m = new DataView(tables.maxp.buffer); const up = (o, v) => m.setUint16(o, Math.max(m.getUint16(o), v));
     const f = tables.fpgm || new Uint8Array(0); let defs = 0; for (const b of f) if (b === 0x2c) defs++;
-    up(14, 2); up(16, 16); up(18, 64); up(20, defs); up(24, 256); up(26, Math.max(f.length, (tables.prep || []).length)); }
+    up(14, 2); up(16, 64); up(18, 256); up(20, defs); up(24, 512); /* grosszügig: importierte Programme (z. B. ttfautohint) brauchen mehr Speicher */ up(26, Math.max(f.length, (tables.prep || []).length)); }
   return writeTables(flavor, tables);
 }
 // Disassembler (Gegenstück zu assemble): Bytes → Listing in derselben Schreibweise, damit importierte TrueType-Tabellen als Parameter erhalten bleiben

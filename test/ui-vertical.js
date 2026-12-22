@@ -27,9 +27,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- Text Preview ----
   await p.evaluate(() => { window.__ff.runCmd('textPreview'); }); await sleep(300);
   await p.evaluate(() => { const s = window.__ff.app.settings.textPreview; s.text = 'nana'; window.__ff.changed('settings'); }); await sleep(200);
-  const ink = () => p.evaluate(() => { const c = document.getElementById('tpCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let k = 0, x0 = 1e9, x1 = -1, y1 = -1; for (let i = 0; i < d.length; i += 4) if (d[i] < 160) { k++; const px = (i / 4) % c.width, py = Math.floor(i / 4 / c.width); x0 = Math.min(x0, px); x1 = Math.max(x1, px); y1 = Math.max(y1, py); } return { k, x0, x1, y1, w: c.width, h: c.height }; });
+  const { inkOf } = require('./_inkB.js'); /* Text Preview setzt den Text im Textfeld mit der eigenen Schrift: Tinte per Bildschirmfoto */ const ink = async () => { await sleep(700); return inkOf(p, '#textPreviewWin .tpBody'); };
   const h1 = await ink();
-  const ctx = await p.evaluate(() => { const r = document.getElementById('tpCanvas').getBoundingClientRect(); return [r.left + 30, r.top + 30]; });
+  const ctx = await p.evaluate(() => { const r = document.querySelector('#textPreviewWin .tpBody').getBoundingClientRect(); return [r.left + 30, r.top + 30]; });
   await p.mouse.click(ctx[0], ctx[1], { button: 'right' }); await sleep(150);
   const items = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu [data-cmd], #ctxMenu button, #ctxMenu .mi')].map((x) => x.textContent.trim()).join('|'));
   chk(/Vertical/.test(items) && /Right to Left/.test(items), 'Kontextmenü mit Richtung/Ausrichtung: ' + items.slice(0, 160));

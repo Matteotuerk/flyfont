@@ -54,3 +54,4 @@ function iconPicker(btn, mi) {
 }
 fiHooks.masterIcon = (p, m, i) => '<button type="button" class="fiMIcon" data-micon="' + i + '" title="Master icon: click to choose">' + masterIconFor(m.name, 30) + '</button>';
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-micon]'); if (b) { e.stopPropagation(); iconPicker(b, +b.dataset.micon); } }, true);
+fiHooks.masterListIcon = (n) => masterIconFor(n, 26); /* Font Info › Masters: Symbol je Master in der Liste links */

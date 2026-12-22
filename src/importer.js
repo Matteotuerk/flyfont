@@ -1,5 +1,6 @@
 // Ductus – Import: OTF/TTF/WOFF und UFO öffnen, Pfade aus Illustrator (SVG-Code in der Zwischenablage), SVG- oder PDF-Dateien einfügen
-import { ttTablesToParams } from './ttasm.js';
+import { ttTablesToParams, disassemble } from './ttasm.js';
+import { glyphPoints, pathSig, toB64 } from './ttinstruct.js';
 import { app, toast, editLayer, activeLayer, changed, editFont, curTab } from './app.js';
 import { Font, clone, pathsBounds } from './model.js';
 import { setFont, openText } from './io.js';
@@ -152,6 +153,15 @@ export function fontFromOpenType(bytes, fileName) {
   if (ot.tables.fvar) warnings.push('Variable font: only the default instance is imported.');
   try { psPrivate(ot, project, bytes); } catch (e) { /* ohne Hinting-Werte weiter */ }
   try { const u8b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); const sig = (u8b[0] << 24 | u8b[1] << 16 | u8b[2] << 8 | u8b[3]) >>> 0; if (sig === 0x00010000 || sig === 0x74727565) { const cps = ttTablesToParams(GW.readTables(u8b).tables); if (cps.length) { project.customParams = (project.customParams || []).concat(cps); warnings.push('TrueType hinting: fpgm, prep and cvt were kept as Custom Parameters; glyph instructions are not imported.'); } } } catch (e) { /* ohne TT-Tabellen weiter */ }
+  // Anweisungen der einzelnen Glyphen (glyf) behalten: beim Export wieder eingesetzt, solange die Punktzahl gleich bleibt
+  const progOf = (() => { try { const u8b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes); const T = GW.readTables(u8b).tables; if (!T.glyf || !T.loca || !T.head) return () => null;
+    const long = new DataView(T.head.buffer, T.head.byteOffset).getInt16(50) === 1; const lv = new DataView(T.loca.buffer, T.loca.byteOffset, T.loca.byteLength); const N = T.loca.length / (long ? 4 : 2) - 1; const off = (i) => (long ? lv.getUint32(4 * i) : 2 * lv.getUint16(2 * i));
+    const entry = (i) => (i >= 0 && i < N ? T.glyf.slice(off(i), off(i + 1)) : null);
+    return (gi) => { const d = entry(gi); if (!d || d.length < 12) return null; const gp = glyphPoints(entry, gi); if (!gp) return null; let code = null;
+      if (gp.simple) { const il = gp.simple.il; if (il) code = d.slice(gp.simple.instrStart, gp.simple.instrStart + il); }
+      else if (gp.composite.hasInstr) { const dv = new DataView(d.buffer, d.byteOffset, d.byteLength); const il = dv.getUint16(gp.composite.end); if (il) code = d.slice(gp.composite.end + 2, gp.composite.end + 2 + il); }
+      return code && code.length ? { pts: gp.pts.length, asm: disassemble(code), ...(gp.simple ? { glyf: toB64(d.slice(0, gp.simple.end)) } : {}) } : null; }; } catch (e) { return () => null; } })();
+  let nProg = 0, nComp = 0;
   const used = new Set(); const names = [];
   for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; else if (!(app.settings && app.settings.keepImportNames)) { const pm = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(n); const cp = pm ? parseInt(pm[1] || pm[2], 16) : null; if (cp != null) { const nn = GW.glyphNameFor(String.fromCodePoint(cp)); if (nn && !/^uni|^u[0-9A-F]{5}/.test(nn)) n = nn + (pm[3] || ''); } } /* wie Glyphs: Produktionsnamen → lesbare Namen (Settings › User Settings) */ let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;
@@ -160,14 +170,19 @@ export function fontFromOpenType(bytes, fileName) {
     const g = ot.glyphs.get(i); const name = nameOf(i); if (name === '.notdef' || name === '.null') continue;
     let paths = []; try { paths = commandsToPaths((g.path && g.path.commands) || []); } catch (e) { warnings.push('Could not read outlines of ' + name); }
     const uni = g.unicode != null ? g.unicode : null;
+    const tp = progOf(i); if (tp) { nProg++; if (tp.glyf) tp.sig = pathSig(paths); }
+    // TrueType-Komponenten bleiben Komponenten (wie Glyphs), solange sie nur verschoben/skaliert sind
+    let comps = []; if (g.isComposite && (g.components || []).length && g.components.every((c) => !c.matchedPoints && !c.scale01 && !c.scale10 && c.glyphIndex > 0 && c.glyphIndex < ot.glyphs.length && c.glyphIndex !== i)) {
+      comps = g.components.map((c) => ({ ref: nameOf(c.glyphIndex), x: c.dx, y: c.dy, ...(c.xScale !== 1 || c.yScale !== 1 ? { sx: c.xScale, sy: c.yScale } : {}) })); paths = []; nComp++; }
     const more = (g.unicodes || []).filter((u) => u !== uni); /* mehrere Unicodes je Glyphe behalten */
-    glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: [], anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' });
+    glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: comps, anchors: [], ...(tp ? { ttProgram: tp } : {}) } }, keys: {}, leftGroup: '', rightGroup: '' });
   }
   if (ot.outlinesFormat === 'truetype' && glyphs.some((g) => /\.\d{3}$/.test(g.name))) warnings.push('Some glyph names were duplicated and got a number.');
   const f = new Font(project, glyphs);
   try { project.kerning = readKerning(ot, nameOf, glyphs); } catch (e) { warnings.push('Kerning could not be read: ' + e.message); }
   try { const fe = readFeatures(ot, nameOf); project.features = fe.code; if (fe.skipped) warnings.push(fe.skipped + ' feature rule group(s) (contextual, marks) are not imported – the automatic features rebuild most of them.'); } catch (e) { warnings.push('Features could not be read: ' + e.message); }
-  if (ot.outlinesFormat === 'truetype') warnings.push('TrueType curves were converted to cubic curves; components were decomposed.');
+  if (ot.outlinesFormat === 'truetype') warnings.push('TrueType curves were converted to cubic curves' + (nComp ? '; ' + nComp + ' composite glyph(s) kept their components.' : '.'));
+  if (nProg) warnings.push('TrueType instructions of ' + nProg + ' glyph(s) were kept; they are written again on export as long as the outline keeps its point count.');
   f.reindex(); f.warnings = warnings; f.rev = 0;
   return f;
 }

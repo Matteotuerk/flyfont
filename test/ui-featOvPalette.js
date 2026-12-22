@@ -21,8 +21,7 @@ const sq = (x, y, w, h) => ({ closed: true, pts: [[x, y], [x + w, y], [x + w, y 
   await p.evaluate(() => document.querySelector('#sidebar [data-cmd="fitCurve8"]').click()); await sleep(150);
   ok(await p.evaluate(() => { const a = window.__ff.app; return JSON.stringify(a.font.layer('o', a.master).paths) !== window.__o0; }), 'Fit Curve wirkt auf die gewählte Glyphe');
   const nm = await p.evaluate(() => window.__ff.app.font.masters.length);
-  if (nm > 1) { await p.evaluate(() => document.querySelector('[data-fpmaster="1"]').click()); await sleep(200); ok(await p.evaluate(() => window.__ff.app.master === window.__ff.app.font.masters[1]), 'Layers: Klick wechselt den Master'); }
-  else ok(await p.evaluate(() => document.querySelectorAll('[data-fpmaster]').length === 1), 'Layers zeigt den Master');
+  ok(await p.evaluate(() => document.querySelectorAll('#sidebar [data-flkey]').length >= 1), 'Layers zeigt die Ebenen der gewählten Glyphe');
   ok(await p.evaluate(() => !!document.querySelector('#sidebar [data-dim]')), 'Dimensions-Felder vorhanden');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

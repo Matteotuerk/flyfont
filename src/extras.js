@@ -67,7 +67,6 @@ export function registerExtras() {
   import('./winapp.js').then((m) => m.initWinApp());
   import('./numfields.js').then((m) => m.initNumFields());
   import('./menuextras.js').then((m) => m.initMenuExtras());
-  import('./selinfo.js').then((m) => m.initSelInfo());
   import('./sidebargroups.js').then((m) => m.initSidebarGroups());
   import('./versions.js').then((m) => m.initVersions());
   import('./share.js').then((m) => m.initShare());
