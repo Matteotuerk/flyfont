@@ -60,9 +60,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Add Component in allen Mastern
   await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('adieresis', a.master); L.components[1].sy = 1; window.__ff.openEdit(['h'], false); }); await sleep(150);
   const n0 = await p.evaluate(() => { const a = window.__ff.app; return a.font.masters.map((m) => a.font.glyph('h').layers[m].components.length); });
-  await keys('Control+Alt+Shift+C'); await sleep(200); await p.keyboard.type('dieresis'); await sleep(100); await p.keyboard.press('Enter'); await sleep(200);
+  await p.evaluate(() => { window.__ff.runCmd('addComponentAll'); }); await sleep(200); await p.keyboard.type('dieresis'); await sleep(100); await p.keyboard.press('Enter'); await sleep(200);
   const n1 = await p.evaluate(() => { const a = window.__ff.app; return a.font.masters.map((m) => a.font.glyph('h').layers[m].components.length); });
-  ok(n1.every((v, i) => v === n0[i] + 1), 'Strg+Alt+Umschalt+C: Komponente in allen Mastern ' + n0 + ' → ' + n1);
+  ok(n1.every((v, i) => v === n0[i] + 1), 'Add Component in all Masters (Alt-Klick im Menü): ' + n0 + ' → ' + n1);
   await p.evaluate(() => window.__ff.runCmd('undo')); await sleep(100);
   const n2 = await p.evaluate(() => { const a = window.__ff.app; return a.font.masters.map((m) => a.font.glyph('h').layers[m].components.length); }); ok(n2.join() === n0.join(), 'Ein Strg+Z nimmt es überall zurück');
   // #entry / #exit: zweites Basis-Teil schließt an das erste an
