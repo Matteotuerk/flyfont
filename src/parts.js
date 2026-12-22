@@ -1,6 +1,7 @@
 // Ductus – Bauteile: Corner Components (_corner.*), Cap Components (_cap.*), Segment Components (_segment.*) und Brushes (_brush.*)
 // Die Bauteile hängen an Punkten der Pfade (L.parts: { type, name, at:[Pfad, Punkt], to?, raw:{options, scale …} }).
 // Die Engine rechnet die Formen (wie beim .glyphs-Import); hier: Anwenden fürs Zeichnen/Exportieren, Bedienung, Palette.
+import { openComponentInLine } from './compnav.js';
 import { app, changed, onChange, activeGlyphName, activeLayer, activeKey, editLayer, editFont, recordLayers, toast, cmd, cmdById, hooks, curTab } from './app.js';
 import { partsHook, clone, newLayer, pathsBounds } from './model.js';
 import { applyParts, crossOf } from './partsgeom.js';
@@ -18,13 +19,13 @@ const LABEL = { corner: 'Corner Component', cap: 'Cap Component', segment: 'Segm
 const selNodes = () => [...app.sel].filter((k) => k[0] === 'n').map((k) => k.split(':').slice(1).map(Number));
 export function partGlyphs(type) { const pre = PART_PREFIX[type]; return app.font.glyphs.filter((g) => g.name.startsWith(pre)).map((g) => g.name); }
 // Auswahl-Dialog mit Suche (wie Glyphs: Liste der passenden Teil-Glyphen); bietet an, ein neues Bauteil anzulegen
-async function pickPart(type) {
+async function pickPart(type, replace) {
   const list = partGlyphs(type);
   const body = '<p class="dlgHint">' + (list.length ? 'Choose the ' + LABEL[type].toLowerCase() + '. The glyph names start with “' + PART_PREFIX[type] + '”.' : 'There is no glyph starting with “' + PART_PREFIX[type] + '” yet. Ductus can create one with a simple starting shape that you then redraw.') + '</p>' +
     (list.length ? '<input id="ppSearch" type="text" placeholder="Search" spellcheck="false"><div class="dlgList" id="ppList">' + list.map((n, i) => '<button data-ppk="' + esc(n) + '" class="' + (i === 0 ? 'on' : '') + '">' + esc(n) + '</button>').join('') + '</div>' : '') +
     '<label class="dlgRow"><span>New part named</span><input id="ppNew" value="' + esc(PART_PREFIX[type] + (type === 'corner' ? 'serif' : type === 'cap' ? 'round' : type === 'segment' ? 'wave' : 'calligraphic')) + '"></label>';
   let chosen = list[0] || null;
-  const r = await dialog('Add ' + LABEL[type], body, [{ label: 'Cancel', value: null }, { label: 'Create New Part', value: 'new' }, { label: 'Add', primary: true, value: 'ok' }], { onInput: (e) => {
+  const r = await dialog((replace ? 'Replace ' : 'Add ') + LABEL[type], body, [{ label: 'Cancel', value: null }, { label: 'Create New Part', value: 'new' }, { label: replace ? 'Replace' : 'Add', primary: true, value: 'ok' }], { onInput: (e) => {
     if (e.target.id === 'ppSearch') { const q = e.target.value.toLowerCase(); let first = null; document.querySelectorAll('#ppList [data-ppk]').forEach((b) => { const v = b.dataset.ppk.toLowerCase().includes(q); b.hidden = !v; b.classList.remove('on'); if (v && !first) first = b; }); if (first) { first.classList.add('on'); chosen = first.dataset.ppk; } } } });
   if (r === 'new' || (r === 'ok' && !chosen)) { const nn = document.getElementById('ppNew').value.trim(); if (!nn) return null; return createPartGlyph(type, nn.startsWith(PART_PREFIX[type]) ? nn : PART_PREFIX[type] + nn); }
   return r === 'ok' ? chosen : null;
@@ -133,6 +134,9 @@ export function decomposeParts(idx) {
   changed('layer');
 }
 function setPartOpt(i, fn) { editLayer('Change Part', (L) => { const P = L.parts && L.parts[i]; if (!P) return; P.raw = P.raw || {}; fn(P); if (!Object.keys(P.raw).length) delete P.raw; }); changed('layer'); }
+/* Ausrichtung/Fit gelten wie im Bauteile-Panel für alle kompatiblen Ebenen (Info-Feld und Panel verhalten sich gleich); die Skalierung bleibt je Ebene */
+function setPartOptAll(i, label, fn) { const L0 = activeLayer(); const P0 = L0 && L0.parts && L0.parts[i]; if (!P0) return; const ref = JSON.stringify([P0.type, P0.name, P0.at]);
+  everyLayer(label, (L) => { const P = (L.parts || []).find((p) => JSON.stringify([p.type, p.name, p.at]) === ref); if (!P) return; P.raw = P.raw || {}; fn(P); if (!Object.keys(P.raw).length) delete P.raw; }); changed('layer'); }
 
 // ---- Zeichnen in der Bearbeitungsansicht: wie Glyphs zartblauer Grund unter jedem Bauteil, gewählte kräftiger ----
 const selParts = () => [...app.sel].filter((k) => k[0] === 'p').map((k) => +k.split(':')[1]);
@@ -189,17 +193,17 @@ export function partInfoHTML(f) {
 }
 function partIndex() { const ks = selParts(); return ks.length === 1 ? ks[0] : -1; }
 async function swapPart(i) {
-  const L = activeLayer(); const P = L.parts[i]; const name = await pickPart(P.type); if (!name || name === P.name) return;
+  const L = activeLayer(); const P = L.parts[i]; const name = await pickPart(P.type, true); if (!name || name === P.name) return;
   const ref = JSON.stringify([P.type, P.name, P.at]); everyLayer('Replace ' + LABEL[P.type], (LL) => { const Q = (LL.parts || []).find((q) => JSON.stringify([q.type, q.name, q.at]) === ref); if (Q) Q.name = name; }); changed('layer');
 }
 function initPartInfo() {
   const box = document.getElementById('infoBox'); if (!box) return;
   box.addEventListener('click', (e) => { const i = partIndex(); if (i < 0) return; const L = activeLayer();
-    if (e.target.id === 'ib_pgo') { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [L.parts[i].name], newTab: true } })); return; }
+    if (e.target.id === 'ib_pgo') { /* Handbuch: Pfeil fügt die Teil-Glyphe in den Edit-Tab ein und aktiviert sie */ if (!openComponentInLine(L.parts[i].name)) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [L.parts[i].name], newTab: true } })); return; }
     if (e.target.id === 'ib_pname') { swapPart(i); return; }
-    { const cb = e.target.closest('[data-ibpcal]'); if (cb) { cb.blur(); const v = +cb.dataset.ibpcal; setPartOpt(i, (P) => { if (v === 4) delete P.raw.alignment; else P.raw.alignment = v; }); return; } }
-    const b = e.target.closest('[data-ibpal]'); if (b) { b.blur(); const v = +b.dataset.ibpal; setPartOpt(i, (P) => { if (v) P.raw.options = v; else delete P.raw.options; }); return; }
-    if (e.target.id === 'ib_pfit') setPartOpt(i, (P) => { if (e.target.checked) P.raw.options = 3; else delete P.raw.options; });
+    { const cb = e.target.closest('[data-ibpcal]'); if (cb) { cb.blur(); const v = +cb.dataset.ibpcal; setPartOptAll(i, 'Cap Alignment', (P) => { if (v === 4) delete P.raw.alignment; else P.raw.alignment = v; }); return; } }
+    const b = e.target.closest('[data-ibpal]'); if (b) { b.blur(); const v = +b.dataset.ibpal; setPartOptAll(i, 'Corner Alignment', (P) => { if (v) P.raw.options = v; else delete P.raw.options; }); return; }
+    if (e.target.id === 'ib_pfit') setPartOptAll(i, 'Fit Cap', (P) => { if (e.target.checked) P.raw.options = 3; else delete P.raw.options; });
   });
   box.addEventListener('change', (e) => { if (e.target.id !== 'ib_psx' && e.target.id !== 'ib_psy') return; const i = partIndex(); if (i < 0) return;
     const v = parseFloat(String(e.target.value).replace('%', '')) / 100; if (!v || isNaN(v)) { e.stopPropagation(); changed('sel'); return; } const ax = e.target.id === 'ib_psx' ? 0 : 1;
@@ -264,7 +268,7 @@ export function initParts() {
     sb.addEventListener('click', (e) => {
       const a = e.target.closest('[data-palign]'); if (a) { const [i, v] = a.dataset.palign.split(':').map(Number); const L0 = activeLayer(); const P0 = L0.parts[i]; const ref = JSON.stringify([P0.type, P0.name, P0.at]);
         everyLayer('Corner Alignment', (L) => { const P = (L.parts || []).find((p) => JSON.stringify([p.type, p.name, p.at]) === ref); if (!P) return; P.raw = P.raw || {}; if (v) P.raw.options = v; else delete P.raw.options; if (!Object.keys(P.raw).length) delete P.raw; }); changed('layer'); return; }
-      const f = e.target.closest('[data-pfit]'); if (f) { const i = +f.dataset.pfit; setPartOpt(i, (P) => { if (+P.raw.options & 3) delete P.raw.options; else P.raw.options = 3; }); return; }
+      const f = e.target.closest('[data-pfit]'); if (f) { const i = +f.dataset.pfit; setPartOptAll(i, 'Fit Cap', (P) => { if (+P.raw.options & 3) delete P.raw.options; else P.raw.options = 3; }); return; }
       const d = e.target.closest('[data-pdec]'); if (d) { decomposeParts(+d.dataset.pdec); return; }
       const x = e.target.closest('[data-pdel]'); if (x) { removeParts(+x.dataset.pdel); return; }
       const o = e.target.closest('[data-popen]'); if (o) { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [o.dataset.popen], newTab: true } })); return; }
@@ -281,7 +285,8 @@ export function initParts() {
     if (ns.length === 2 && ns[0][0] === ns[1][0]) extra.push('addCap', 'addSegment');
     if (ns.length && L.paths[ns[0][0]]) extra.push('addBrush'); /* Glyphs: an jedem gewählten Segment */
     const has = L.parts && L.parts.some((p) => p.at && ns.some((n) => n[0] === p.at[0] && n[1] === p.at[1]));
-    if (has) extra.push('removeParts', 'decomposeParts');
+    if (selParts().length) { /* ein gewähltes Bauteil hat schon „Decompose Corner“ usw. – keinen zweiten Decompose-Eintrag */ }
+    else if (has) extra.push('removeParts', 'decomposeParts');
     else if (L.parts && L.parts.length) extra.push('decomposeParts');
     return extra.length ? ids.concat(['-'], extra) : ids;
   });

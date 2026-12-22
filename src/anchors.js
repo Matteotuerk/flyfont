@@ -4,6 +4,8 @@
 // „Show all glyphs using this glyph as component“.
 import { app, changed, activeGlyphName, activeLayer, editLayer, editFont, toast, cmd, cmdById, hooks, curTab } from './app.js';
 import { alignLayer } from './autoalign.js';
+import { evApi } from './editview.js';
+import { pathsBounds, transformPath, compMatrix } from './model.js';
 import { compAnchors } from './compview.js';
 import * as GW from '../engine/fontbuilder.js';
 import { reveal } from './fontview.js';
@@ -139,10 +141,16 @@ export function initAnchors() {
   cmd('showInFontView', '', 'Show Glyph in Font View', '', showInFontView, { enabled: () => !isFontTab() && !!activeGlyphName() });
   hooks.ctx.push((d, ids) => {
     if (d.where === 'font') { if (!d.glyph) return ids; return ids.concat(['-', 'autoAnchors', 'resetAnchors', 'showCompUsers']); }
-    const ks = selComps(); const out = ids.slice();
+    const ks = selComps(); let out = ids.slice();
+    /* nur Komponenten gewählt: Pfad-Befehle (Reverse Contours, Startpunkt, Verbinden …) passen nicht */
+    if (ks.length && [...app.sel].every((k) => k[0] === 'k')) { const PATH_ONLY = ['toggleSmooth', 'setStart', 'reverse', 'reverseSelected', 'connectNodes', 'closePaths', 'reconnectNodes', 'openCorner', 'sharpenCorner', 'addCorner', 'addHHint', 'addVHint', 'lockPath', 'focusPath']; out = out.filter((x) => !PATH_ONLY.includes(x)); out = out.filter((x, i) => x !== '-' || (i > 0 && out[i - 1] !== '-')); }
     if (ks.length) { const L = activeLayer(); const host = hostAnchors(L, ks[0]); const items = host.map((a) => ({ label: a.name, checked: L.components[ks[0]].anchor === a.name, run: () => attachTo(a.name) }));
       out.unshift('makeFirstComp', 'decomposeSel', 'toggleAutoAlign', 'lockComp', '-'); if (items.length) out.push('-', { sub: 'Attach to Anchor', items }); out.push('showCompUsers', 'showInFontView'); }
-    else if (activeGlyphName()) { out.push('-'); if (activeLayer() && activeLayer().components.some((c) => c.locked)) out.push('unlockComps'); out.push('showCompUsers', 'showInFontView'); }
+    else if (activeGlyphName()) { out.push('-');
+      /* Handbuch: Rechtsklick auf eine gesperrte Komponente bietet „Unlock“ für genau diese */
+      { const L = activeLayer(); const pt = evApi && evApi.uiState && evApi.uiState().ctxPoint; if (L && pt) { const k = L.components.findIndex((c) => { if (!c.locked) return false; const b = pathsBounds(app.font.flatPaths(c.ref, app.master).map((P) => transformPath(P, compMatrix(c)))); return b && pt[0] >= b.xMin && pt[0] <= b.xMax && pt[1] >= b.yMin && pt[1] <= b.yMax; });
+        if (k >= 0) out.push({ label: 'Unlock Component', run: () => { editLayer('Unlock Component', (LL) => { delete LL.components[k].locked; }); app.sel.clear(); app.sel.add('k:' + k); changed('sel'); } }); } }
+      if (activeLayer() && activeLayer().components.some((c) => c.locked)) out.push('unlockComps'); out.push('showCompUsers', 'showInFontView'); }
     return out;
   });
 }

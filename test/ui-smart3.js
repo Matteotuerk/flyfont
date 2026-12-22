@@ -15,20 +15,32 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   const k1 = await p.evaluate(() => Object.keys(window.__ff.app.font.glyph('_part.stem').layers)); ok(k1.length === 3, 'zwei Pol-Ebenen angelegt ' + k1.join('|'));
   p.evaluate(() => { window.__ff.runCmd('smartGlyphSettings'); }); await sleep(250);
-  ok(await p.evaluate(() => document.querySelectorAll('.sgLRow').length === 2 && document.querySelectorAll('.sgLRow select').length === 4), 'Abschnitt Layers: 2 Ebenen × 2 Eigenschaften');
-  ok(await p.evaluate(() => [...document.querySelectorAll('.sgLRow select')].filter((s) => s.value === 'top').length === 2), 'jede Pol-Ebene zeigt ihr Ende (Max)');
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-sgtab]')].map((x) => x.textContent).join() === 'Properties,Layers'), 'zwei Reiter Properties / Layers (Handbuch)');
+  await p.click('[data-sgtab="layers"]'); await sleep(80);
+  ok(await p.evaluate(() => document.querySelectorAll('.sgLItem').length === 3), 'Reiter Layers: Master + 2 Pol-Ebenen in der Seitenleiste');
+  ok(await p.evaluate(() => document.querySelectorAll('.sgPole').length === 2 && document.querySelectorAll('[data-sgpole="bottom"]:checked').length === 2), 'Master-Ebene: beide Eigenschaften auf Minimum');
+  await p.evaluate(() => document.querySelectorAll('.sgLItem')[1].click()); await sleep(60);
+  ok(await p.evaluate(() => document.querySelectorAll('[data-sgpole="top"]:checked').length === 1), 'Pol-Ebene: ein Maximum-Häkchen');
   await p.click('#sgAddLayer'); await sleep(80);
-  ok(await p.evaluate(() => document.querySelectorAll('.sgLRow').length === 3), '+ Layer: neue Zeile');
+  ok(await p.evaluate(() => document.querySelectorAll('.sgLItem').length === 4), '+ Layer: neue Ebene');
+  for (let i = 0; i < 2; i++) { await p.evaluate((i) => { const c = document.querySelectorAll('[data-sgpole="top"]')[i]; c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }, i); await sleep(40); }
   await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   const k2 = await p.evaluate(() => Object.keys(window.__ff.app.font.glyph('_part.stem').layers)); const comb = k2.find((k) => /Height=oben/.test(k) && /Width=oben/.test(k));
   ok(!!comb, 'kombinierte Ebene (beide Max) ' + k2.join('|'));
   const t = await p.evaluate(() => window.__ff.glyphsText()); ok(/partSelection = \{\s*Height = 2;\s*Width = 2;\s*\}/.test(t), 'als partSelection mit beiden Eigenschaften gespeichert');
   // Zuordnung entfernen: Ebene wird normale Ebene
   p.evaluate(() => { window.__ff.runCmd('smartGlyphSettings'); }); await sleep(250);
-  await p.evaluate(() => { const rows = [...document.querySelectorAll('.sgLRow')]; const r = rows.find((x) => x.querySelectorAll('select')[0].value === 'top' && x.querySelectorAll('select')[1].value === 'top'); r.querySelectorAll('select').forEach((s) => { s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }); });
+  await p.click('[data-sgtab="layers"]'); await sleep(80);
+  await p.evaluate(() => { const items = [...document.querySelectorAll('.sgLItem')]; items.find((x) => /Height=oben.*Width=oben|Width=oben.*Height=oben/.test(x.title + x.textContent) || /oben.*oben/.test(x.textContent)).click(); }); await sleep(60);
+  for (let i = 0; i < 2; i++) { await p.evaluate(() => { const c = document.querySelector('[data-sgpole]:checked'); if (!c) return; c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(40); }
   await p.click('#dlgBtns [data-i="1"]'); await sleep(250);
   const k3 = await p.evaluate(() => { const g = window.__ff.app.font.glyph('_part.stem'); return Object.keys(g.layers).map((k) => k + ':' + ((g.layers[k].meta || {}).kind || 'master')); });
   ok(!k3.some((k) => /Height=oben, Width=oben|Width=oben, Height=oben/.test(k)) && k3.some((k) => /:backup$/.test(k)), 'ohne Zuordnung = normale Ebene ' + k3.join('|'));
+  // − entfernt die gewählte Eigenschaft (nicht nur die letzte)
+  p.evaluate(() => { window.__ff.runCmd('smartGlyphSettings'); }); await sleep(250);
+  await p.evaluate(() => document.querySelectorAll('#sgRows .sgRow')[0].click()); await p.click('#sgDel'); await sleep(60);
+  ok(await p.evaluate(() => [...document.querySelectorAll('#sgRows [data-f=name]')].map((x) => x.value).join() === 'Width'), '− entfernt die gewählte Eigenschaft (Height)');
+  await p.click('#dlgBtns [data-i="0"]'); await sleep(150);
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

@@ -309,3 +309,18 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 /* Dialog „Smart Component“ (Info for Selection auf einer Smart-Komponente) */
 .smartPop { width: 280px; right: auto; z-index: 60; }
 .smartPop .spBody { padding: 8px 10px 10px; overflow: auto; }
+/* Smart Glyph Settings: Reiter Properties / Layers (Handbuch) */
+.sgTabs { display: flex; gap: 2px; margin-bottom: 10px; border-bottom: 1px solid #dde8fa; }
+.sgTabs button { border: 0; background: none; padding: 5px 12px; font: inherit; color: #5a6680; border-bottom: 2px solid transparent; cursor: pointer; }
+.sgTabs button.on { color: #2f6fdf; border-bottom-color: #2f6fdf; font-weight: 600; }
+.sgHead, #sgRows .sgRow { display: grid; grid-template-columns: 1fr 90px 90px; gap: 6px; align-items: center; }
+.sgHead { font-size: 11px; color: #7a8394; padding: 0 4px 2px; }
+#sgRows .sgRow { padding: 3px 4px; border-radius: 6px; }
+#sgRows .sgRow.on { background: #e6efff; }
+#sgRows .sgRow input { width: 100%; box-sizing: border-box; }
+.sgBar { display: flex; gap: 4px; margin-top: 8px; } .sgBar .pbtn { min-width: 30px; }
+.sgLWrap { display: grid; grid-template-columns: 170px 1fr; gap: 12px; min-height: 140px; }
+.sgSide { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid #dde8fa; padding-right: 8px; }
+.sgLItem { text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 6px; font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sgLItem.on { background: #e6efff; color: #2f6fdf; } .sgLItem i { color: #8a93a6; font-size: 11px; }
+.sgPole { display: flex; gap: 14px; align-items: center; padding: 4px 0; } .sgPole b { width: 80px; }

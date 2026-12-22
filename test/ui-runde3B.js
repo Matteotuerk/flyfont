@@ -76,5 +76,27 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     ok(await ev(() => Object.keys(window.__ff.app.font.glyph('A').layers).some((k) => /\[90/.test(k))), 'Ebene ist jetzt Alternate ab 90'); }
   // BT3-149: Kompatibilitätsansicht mit Komponenten zeichnet ohne Fehler
   await ev(() => { const a = window.__ff.app; a.settings.showMasters = true; window.__ff.openEdit(['Adieresis']); }); await sleep(250); await ev(() => { window.__ff.app.settings.showMasters = false; window.__ff.changed('view'); });
+
+
+  // BT3-049 / BT3-046: Kontextmenü einer Komponente ohne Pfad-Befehle; gesperrte Komponente per Rechtsklick entsperren
+  await ev(() => { const a = window.__ff.app; window.__ff.openEdit(['Adieresis']); window.__ff.setTool('select'); a.sel.clear(); window.__ff.changed('sel'); }); await sleep(200);
+  let cq = await ev(() => { const a = window.__ff.app, f = a.font; const b = f.bounds('A', a.master); return window.__ff.screenOf([56, 6]); });
+  await p.mouse.click(cq[0], cq[1], { button: 'right' }); await sleep(200);
+  const items = await ev(() => [...document.querySelectorAll('#ctxMenu .mi')].map((x) => x.textContent.trim()));
+  ok(items.some((x) => /^Decompose/.test(x)) && !items.some((x) => /Reverse/.test(x)), 'Komponenten-Menü ohne Reverse Contours: ' + items.slice(0, 8).join(' | '));
+  await p.keyboard.press('Escape'); await sleep(100);
+  await ev(() => { const a = window.__ff.app; a.font.layer('Adieresis', a.master).components[0].locked = true; a.sel.clear(); window.__ff.changed('layer'); }); await sleep(150);
+  await p.mouse.click(cq[0], cq[1], { button: 'right' }); await sleep(200);
+  const hasUn = await ev(() => [...document.querySelectorAll('#ctxMenu .mi')].some((x) => x.textContent.trim() === 'Unlock Component'));
+  ok(hasUn, 'Rechtsklick auf gesperrte Komponente: „Unlock Component“');
+  if (hasUn) { await ev(() => [...document.querySelectorAll('#ctxMenu .mi')].find((x) => x.textContent.trim() === 'Unlock Component').click()); await sleep(150);
+    ok(await ev(() => { const a = window.__ff.app; return !a.font.layer('Adieresis', a.master).components[0].locked && a.sel.has('k:0'); }), 'entsperrt und gewählt'); }
+  // BT3-193: Generate Instances öffnet neue Dokumente
+  const nd0 = await ev(() => window.__ffDocs.allDocs().length);
+  p.evaluate(() => { window.__ff.runCmd('generateInstances'); }); await sleep(250);
+  await ev(() => { document.querySelectorAll('#dlgBody [data-gi]').forEach((c, i) => (c.checked = i < 2)); document.querySelector('#dlgBtns [data-i="1"]').click(); }); await sleep(600);
+  const nd1 = await ev(() => window.__ffDocs.allDocs().length);
+  ok(nd1 === nd0 + 2, 'Generate Instances: zwei neue Dokumente geöffnet (' + nd0 + ' → ' + nd1 + ')');
+  ok(await ev(() => window.__ff.app.font.masters.length === 1), 'aktives neues Dokument hat einen Master');
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.join('\n'));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0); })();
