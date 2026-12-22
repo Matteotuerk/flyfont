@@ -1,5 +1,6 @@
 import { ZONE_KEYS, zonesOf } from './glyphsio.js';
 // Ductus – Schriftinfo (Strg+I): Schrift, Master, Exporte, Features, Sonstiges
+import { isDirty } from './app.js';
 import { app, changed, editFont, toast, snapshotFont, recordFont } from './app.js';
 import { clone } from './model.js';
 import { compileFeatures } from '../engine/otlayout.js';
@@ -18,14 +19,17 @@ const multi2 = { m: new Set(), i: new Set() }; /* Mehrfachauswahl in den Listen 
 const PAGES = [['font', 'Font'], ['masters', 'Masters'], ['instances', 'Exports'], ['features', 'Features'], ['other', 'Other'], ['notes', 'Notes']];
 
 export function openFontInfo(p) {
-  root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear();
+  /* Handbuch: Font Info ist ein eigenes Fenster – Arbeiten dahinter geht weiter, Klick daneben schließt nicht */
+  root = document.getElementById('fiSheet'); if (!root) { root = document.createElement('div'); root.id = 'fiSheet'; root.hidden = true; document.body.appendChild(root); bindFiWindow(root); }
+  if (!root.hidden) { if (p && p !== page) { page = p; render(); } root.querySelector('.shBox')?.focus(); return; }
+  before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear(); fiActive = true;
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
   root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } 
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
   /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
-  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
+  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; if (!fiActive && !root.contains(e.target) && !root.contains(document.activeElement)) return; /* zuletzt ins Hauptfenster geklickt: Kürzel gehen an die Schrift */ const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
       if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
       if (e.key === 'Escape' && e.target.closest && e.target.closest('.feaFind')) return; /* Suchleiste schließt sich selbst */
       if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
@@ -101,6 +105,17 @@ function close() {
   if (JSON.stringify(before.project) !== JSON.stringify(app.font.project) || JSON.stringify(before.glyphs) !== JSON.stringify(app.font.glyphs)) recordFont('Font Info', before);
   root.hidden = true; changed('font');
 }
+/* Fenster ziehen (Kopfzeile); Änderungen erscheinen sofort in der Schrift (ein Rückgängig-Schritt beim Schließen) */
+let fiActive = false;
+function bindFiWindow(w) {
+  w.addEventListener('mousedown', (e) => { const box = w.querySelector('.shBox'); if (!box) return; w.classList.remove('behind'); const hd = e.target.closest('.fiHead'); if (!hd || e.target.closest('button, input, select, a, nav')) return;
+    const r = box.getBoundingClientRect(); const dx = e.clientX - r.left, dy = e.clientY - r.top; e.preventDefault();
+    const mv = (ev) => { app.settings.fiPos = { x: Math.max(0, ev.clientX - dx), y: Math.max(0, ev.clientY - dy) }; placeFi(); }; const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; addEventListener('mousemove', mv); addEventListener('mouseup', up); });
+  document.addEventListener('mousedown', (e) => { if (w.hidden) return; const out = !w.contains(e.target) && !e.target.closest('#dialog, .pop, #menuBar, .menuDrop, .ctxMenu, #feaSnipMenu, .feaAc'); if (out) { w.classList.add('behind'); fiActive = false; } else if (w.contains(e.target)) fiActive = true; }, true);
+  let t = 0; w.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { if (!w.hidden) changed('font'); }, 400); });
+  w.addEventListener('change', () => { if (!w.hidden) changed('font'); });
+}
+function placeFi() { const box = root && root.querySelector('.shBox'); const P0 = app.settings.fiPos; if (!box || !P0) return; box.style.left = Math.min(P0.x, innerWidth - 80) + 'px'; box.style.top = Math.min(P0.y, innerHeight - 40) + 'px'; box.style.transform = 'none'; }
 const P = () => app.font.project;
 function field(label, key, val, opts = {}) {
   return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
@@ -496,8 +511,8 @@ function render() {
   else if (page === 'other') body = otherPage(p);
   else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
-  root.innerHTML = '<div class="shBox fiWin"><header class="fiHead"><div class="shTitle">' + esc(p.familyName || 'Font') + ' <span>· Font Info</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="fiHelp" id="fiHelp" title="Help for this tab">?</button><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div></div>';
-  bind();
+  root.innerHTML = '<div class="shBox fiWin" tabindex="-1"><header class="fiHead"><div class="shTitle fiTitle"><b>' + esc(app.fileName || 'Untitled') + '</b><span>' + esc(p.familyName || 'Font') + ' · Font Info' + (isDirty() ? ' — Edited' : '') + '</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div><button class="fiHelp fiHelpBR" id="fiHelp" title="Help for this tab">?</button></div>';
+  bind(); placeFi(); if (fiActive && !root.contains(document.activeElement)) root.querySelector('.shBox')?.focus({ preventScroll: true });
   if (page === 'features') { syncNums(); if (feaView.z >= 0) showNoteBar(p, viewTag(p.features || '')); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...((P().features || '').matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
   if (cpPick === 'cp') cpListRender('');
   if (page === 'instances') drawInstPreview();
@@ -583,7 +598,7 @@ function bind() {
     else if (e.shiftKey) { cpRowSel.clear(); for (let i = Math.min(cpRowAnchor, k); i <= Math.max(cpRowAnchor, k); i++) cpRowSel.add(i); }
     else { cpRowSel.clear(); cpRowSel.add(k); cpRowAnchor = k; }
     root.querySelectorAll('.fiTable.cp .fiTr[data-cprow]').forEach((x) => x.classList.toggle('sel', cpRowSel.has(+x.dataset.cprow))); tr.focus(); });
-    root.addEventListener('focusin', (e) => { if (cpRowSel.size && e.target.closest && !e.target.closest('.fiTable.cp .fiTr[data-cprow]') ) { cpRowSel.clear(); root.querySelectorAll('.fiTable.cp .fiTr.sel').forEach((x) => x.classList.remove('sel')); } });
+    root.addEventListener('focusin', (e) => { if (cpRowSel.size && e.target.closest && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName) && !e.target.closest('.fiTable.cp .fiTr[data-cprow]')) { cpRowSel.clear(); root.querySelectorAll('.fiTable.cp .fiTr.sel').forEach((x) => x.classList.remove('sel')); } });
     root.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && e.target.closest && e.target.closest('.fiTable.cp .fiTr[data-cprow]')) { e.preventDefault(); root.querySelectorAll('.fiTable.cp .fiTr[data-cprow]').forEach((x) => { cpRowSel.add(+x.dataset.cprow); x.classList.add('sel'); }); } }); }
   if (!root._listKeys) { root._listKeys = true; root.addEventListener('keydown', (e) => { /* Glyphs: Strg+A wählt alle Einträge der Liste, Entf löscht die gewählten */
     const b = e.target && e.target.closest && e.target.closest('.fiSideList button'); if (!b) return; const kind = b.dataset.selM != null ? 'm' : b.dataset.selI != null ? 'i' : null; if (!kind) return; const p = P();
@@ -591,7 +606,7 @@ function bind() {
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const del = root.querySelector(kind === 'm' ? '[data-del-m]' : '[data-del-i]'); if (del) del.click(); } }); }
   if (!root._verKey) { root._verKey = true; root.addEventListener('keydown', (e) => { const t = e.target; if (!t || t.dataset.k !== 'version' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return; e.preventDefault(); t.value = stepVersion(t.value, e.key === 'ArrowUp' ? 1 : -1); t.dispatchEvent(new Event('input', { bubbles: true })); }); }
   if (!root._feaCur) { root._feaCur = true; const cur = (e) => { const ta = e.target; if (!ta || ta.id !== 'feaCode' || page !== 'features') return; const c0 = P().features || ''; showNoteBar(P(), viewTag(c0) || featureAtLine(c0, viewLine0(c0) + ta.value.slice(0, ta.selectionStart).split('\n').length)); }; root.addEventListener('click', cur); root.addEventListener('keyup', cur); }
-  root.onclick = async (e) => { if (e.target === root) { close(); return; } const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
+  root.onclick = async (e) => { const t = e.target.closest('button, input, select') || e.target; const p = P(); const D = t.dataset || {};
     if (D.verStep != null) { p.version = stepVersion(p.version, +D.verStep); const inp = root.querySelector('[data-k="version"]'); if (inp) inp.value = p.version; return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
     if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
