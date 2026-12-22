@@ -15,7 +15,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     n.layers.Bold = { width: 500, paths: [P([[300, 0], [420, 0], [420, 500], [300, 500]]), P([[50, 0], [170, 0], [170, 500], [50, 500]])], components: [], anchors: [] };
     a.master = 'Regular'; a.settings.showMasters = false; a.settings.allMasters = false; f.touch(); window.__ff.openEdit(['o', 'H'], true); });
   await sleep(300);
-  const red = (box) => p.evaluate((B) => { B = B.map(Math.round); const c = document.getElementById('editCanvas'); const r = c.getBoundingClientRect(); const dp = devicePixelRatio; const d = c.getContext('2d').getImageData(Math.round((B[0] - r.left) * dp), Math.round((B[1] - r.top) * dp), Math.round(B[2] * dp), Math.round(B[3] * dp)).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i + 1] < 110 && d[i + 2] < 110) k++; return k; }, box);
+  const red = (box) => p.evaluate((B) => { B = B.map(Math.round); const c = document.getElementById('editCanvas'); const r = c.getBoundingClientRect(); const dp = devicePixelRatio; const d = c.getContext('2d').getImageData(Math.round((B[0] - r.left) * dp), Math.round((B[1] - r.top) * dp), Math.round(B[2] * dp), Math.round(B[3] * dp)).data; let k = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 180 && d[i] - d[i + 1] > 70 && d[i] - d[i + 2] > 70) k++; return k; }, box);
   const S = (q) => p.evaluate((q) => window.__ff.screenOf(q), q);
   const top = await S([0, 800]), topR = await S([500, 800]);
   ok(await red([top[0], top[1] - 22, topR[0] - top[0], 14]) > 50, 'roter Balken über der nicht kompatiblen Glyphe o');

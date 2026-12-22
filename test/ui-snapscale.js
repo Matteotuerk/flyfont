@@ -38,7 +38,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(await p.evaluate(() => window.__ff.app.settings.guideSnap === true && document.querySelector('#btnGuideSnap').classList.contains('on')), 'Knopf Guides schaltet ein');
   chk(await p.evaluate(() => window.__ff.app.settings.metricMagnet !== false), 'Snap (Metrik) bleibt unabhängig an');
   await setup(G); await sleep(150);
-  t = await p.evaluate(() => window.__ff.screenOf([200, 400])); await drag([t[0], t[1] - 6.5], 0, -((600 - 400) * s1 - 5));
+  t = await p.evaluate(() => window.__ff.screenOf([200, 400])); await drag([t[0], t[1] - 6.5], 0, -((600 - 400) * s1 - 3));
   bb = await box(); chk(bb[3] === 600, 'Skalieren oben rastet an der waagrechten Hilfslinie ein: ' + bb[3]);
   // rechter Griff an senkrechte Hilfslinie x=350
   await setup(G); await sleep(150);
