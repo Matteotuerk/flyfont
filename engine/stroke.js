@@ -124,6 +124,10 @@ function capPieces(from, to, center, dir, P, type) {
     const a = sub(from, center), b = sub(to, center);
     return [{ type: 'c', p: [from, add(from, mul(e, K)), add(tip, mul(a, K)), tip] }, { type: 'c', p: [tip, add(tip, mul(b, K)), add(to, mul(e, K)), to] }];
   }
+  if (type >= 4 && type <= 6) { /* an der Achse ausgerichtet (Glyphs 4 „auto“): 4 = nächstliegende Achse, 5 = waagrecht (X), 6 = senkrecht (Y) */
+    const d = norm(dir); const ax = type === 5 ? [1, 0] : type === 6 ? [0, 1] : Math.abs(d[1]) >= Math.abs(d[0]) ? [1, 0] : [0, 1];
+    const p1 = meet(from, d, center, ax), p2 = meet(to, d, center, ax); if (p1 && p2) return [{ type: 'l', p: [from, p1] }, { type: 'l', p: [p1, p2] }, { type: 'l', p: [p2, to] }];
+    return [{ type: 'l', p: [from, to] }]; }
   if (type === 2) { const e = sup(norm(dir)); return [{ type: 'l', p: [from, add(from, e)] }, { type: 'l', p: [add(from, e), add(to, e)] }, { type: 'l', p: [add(to, e), to] }]; }
   return [{ type: 'l', p: [from, to] }];
 }

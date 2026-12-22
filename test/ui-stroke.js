@@ -9,14 +9,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => window.__ff.openEdit(['A'], false)); await sleep(300);
   let ok = true; p.setDefaultTimeout(8000); const chk = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) ok = false; };
   await p.evaluate(() => { const a = window.__ff.app; a.settings.sidebar = true; const L = a.font.layer('A', a.master); L.components = []; L.paths = [{ closed: false, pts: [{ a: [100, 0], l: [100, 0], r: [100, 0], smooth: false }, { a: [100, 500], l: [100, 500], r: [100, 500], smooth: false }] }]; a.sel.clear(); window.__ff.runCmd('toggleSidebar'); window.__ff.runCmd('toggleSidebar'); window.__ff.changed(); }); await sleep(300);
-  chk(await p.$('[data-pal="stroke"] [data-stk="add"]') !== null, 'Palette Stroke mit „Add Stroke“');
-  await p.click('[data-pal="stroke"] [data-stk="add"]'); await sleep(250);
+  chk(await p.$('[data-pal="stroke"] [data-stk="strokeWidth"]') !== null, 'Palette Stroke mit W-Feld (Glyphs 4: immer da)');
+  await p.$eval('[data-pal="stroke"] [data-stk="strokeWidth"]', (e) => { e.value = 40; e.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
   const w0 = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths[0].attr; }); chk(w0 && +w0.strokeWidth > 0, 'Kontur gesetzt ' + JSON.stringify(w0));
   await p.$eval('[data-pal="stroke"] [data-stk="strokeWidth"]', (e) => { e.value = 60; e.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
   const bb = await p.evaluate(() => { const a = window.__ff.app; return a.font.bounds('A', a.master); }); chk(Math.abs(bb.xMin - 70) < 0.6 && Math.abs(bb.xMax - 130) < 0.6, 'Maße aus der Kontur: LSB 70 ' + JSON.stringify(bb));
-  await p.click('[data-pal="stroke"] [data-stk="pos"][data-v="1"]'); await sleep(250);
+  await p.click('[data-pal="stroke"] [data-stk="pct"][data-v="-100"]'); await sleep(250);
   const bl = await p.evaluate(() => { const a = window.__ff.app; return a.font.bounds('A', a.master); }); chk(Math.abs(bl.xMin - 40) < 0.6 && Math.abs(bl.xMax - 100) < 0.6, 'Position links: 40…100 ' + JSON.stringify(bl));
-  await p.select('[data-pal="stroke"] [data-stk="lineCapEnd"]', '1'); await sleep(250);
+  await p.click('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="1"]'); await sleep(250);
   const bc = await p.evaluate(() => { const a = window.__ff.app; return a.font.bounds('A', a.master); }); chk(bc.yMax > 520, 'Runde Kappe oben ' + bc.yMax);
   // Speichern und wieder laden
   const txt = await p.evaluate(() => window.__ff.glyphsText()); chk(/attr = \{[^}]*strokeWidth = 60/.test(txt), 'Datei enthält attr strokeWidth');
