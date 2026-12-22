@@ -329,3 +329,7 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .pmShot { max-width: 120px; max-height: 60px; margin-top: 4px; border: 1px solid #dfe7f3; border-radius: 4px; cursor: zoom-in; align-self: flex-start; }
 .pmLinks { display: flex; gap: 10px; font-size: 11px; margin-top: 2px; } .pmLinks a { color: #2f6fdf; text-decoration: none; } .pmLinks a:hover { text-decoration: underline; } .pmDonate { color: #c0457a !important; }
 .pmShotBig { position: fixed; inset: 0; z-index: 9999; background: rgba(235, 242, 252, 0.92); display: flex; align-items: center; justify-content: center; cursor: zoom-out; } .pmShotBig img { max-width: 90vw; max-height: 90vh; box-shadow: 0 6px 30px rgba(40, 70, 120, 0.25); background: #fff; }
+/* Kerning-Fenster als flache Liste Left | Value | Right (Handbuch, Runde 3 HS3-202) */
+.kfCols { grid-template-columns: 1fr 56px 1fr 20px; padding-left: 6px; } .kfCols button:nth-child(2) { text-align: right; }
+.kfR.kfFlat { grid-template-columns: 1fr 56px 1fr 20px; padding-left: 6px; } .kfR.kfFlat > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kfExc { border: 0; background: none; padding: 0 2px; margin-left: 3px; color: #c08a1d; cursor: pointer; vertical-align: -1px; } .kfExc:hover { color: #2f6fdf; }
