@@ -65,7 +65,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAAC07qxWA
     await p.mouse.move(r[0] + 8, r[1] + 300); await p.mouse.down(); await p.mouse.move(x[0], r[1] + 300); await p.mouse.up(); await sleep(120); }
   ok(await F(() => { const L = window.__ff.app.font.layer('H', window.__ff.app.master); return (L.guides || []).some((g) => g.angle === 90 && Math.abs(g.x - 250) <= 1); }), 'Senkrechte lokale Hilfslinie aus dem linken Lineal');
   await F(() => window.__ff.openEdit(['n'], false)); await sleep(100);
-  { const y = await scr(200, 400); const x = await scr(-150, 400); await p.mouse.move(x[0], y[1]); await p.mouse.down(); await p.mouse.move(x[0], y[1] - 20); await p.mouse.move(x[0], y[1] - 40); await p.mouse.up(); await sleep(100); }
+  { const y = await scr(200, 400); const x = await scr(0, 400); /* am Knopf ziehen verschiebt; außerhalb dreht (Handbuch) */ await p.mouse.move(x[0], y[1]); await p.mouse.down(); await p.mouse.move(x[0], y[1] - 20); await p.mouse.move(x[0], y[1] - 40); await p.mouse.up(); await sleep(100); }
   ok(await F(() => { const g = window.__ff.app.font.project.masterGuides[window.__ff.app.master][0]; return g.y > 400; }), 'Globale Hilfslinie in anderer Glyphe sichtbar und verschiebbar');
   const txt2 = await F(() => window.__ff.glyphsText()); ok(/fontMaster = \([\s\S]*?guides = \(/.test(txt2), 'Globale Hilfslinie in fontMaster gespeichert');
   // --- Kerning: Gruppen, Schloss, Fenster

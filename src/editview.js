@@ -357,6 +357,10 @@ function drawActive(it, T) {
   if (ui.drag && ui.drag.alignLines && ui.drag.alignSel) { ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
     for (const al of ui.drag.alignLines) for (const a of ui.drag.alignSel) { if (al.x != null && Math.abs(a[0] - al.x) < 0.01) { const A = T([al.x, al.from[1]]), B = T([al.x, a[1]]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } if (al.y != null && Math.abs(a[1] - al.y) < 0.01) { const A = T([al.from[0], al.y]), B = T([a[0], al.y]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } }
     ctx.restore(); }
+  if (ui.drag && ui.drag.guidePt) { const A = T(ui.drag.guidePt); ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(A[0], A[1], 6, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); } /* Hilfslinie rastet an diesem Punkt ein */
+  if (ui.drag && ui.drag.alignHints) { ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.35)'; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); /* Vorschau: gleich rastet es an diesem Punkt ein */
+    for (const h of ui.drag.alignHints) { const A = T(h.from), B = T(h.x != null ? [h.x, h.to[1]] : [h.to[0], h.y]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); }
+    ctx.restore(); }
   const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
   if (SH) L.paths.forEach((Pp, ci0) => !pathOff(Pp, ci0) && Pp.pts.forEach((q, i) => {
@@ -600,7 +604,7 @@ function onMove(e) {
   if (d.kind === 'rotate') { if (d.clickSet && !d.moved && Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; rotateDrag(d, p, e); return; }
   if (d.kind === 'move') { if (d.altNode) { const m = e.altKey && !e.ctrlKey ? d.altNode : null; if (m !== d.mode) { d.mode = m; d.label = 'Move'; } } d.noSnap = !!(e.ctrlKey && !e.altKey); /* Strg: Einrasten aus (Komponenten-Punkte, Metrik-Magnet) */ moveDrag(d, p, e.shiftKey); return; }
   if (d.kind === 'pen') { penDrag(d, p, e); return; }
-  if (d.kind === 'guideRot') { const gd = activeLayer().guides[d.k]; if (!gd) return; let a = d.a0 + (Math.atan2(p[1] - gd.y, p[0] - gd.x) - d.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15; gd.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; d.moved = true; changed('layer'); return; }
+  if (d.kind === 'guideRot') { const gd = activeLayer().guides[d.k]; if (!gd) return; let a = d.a0 + (Math.atan2(p[1] - gd.y, p[0] - gd.x) - d.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 90) * 90; /* juju: Umschalt = wieder waagrecht/senkrecht */ gd.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; d.moved = true; changed('layer'); return; }
 }
 function onUp(e) {
   if (ui.toolActive) { ui.toolActive = false; toolUp(e, local(e), V().s); draw(); return; }
@@ -676,7 +680,7 @@ function selectDown(e, p, sp) {
   // Alt auf Segment: Klick = Gerade→Kurve bzw. Punkt einfügen; Ziehen = Segment mit festen Winkeln bzw. Pfad duplizieren
   if (h && h.type === 'seg' && e.altKey && !e.ctrlKey && !(app.sel.has('n:' + h.ci + ':' + h.i) && app.sel.has('n:' + h.ci + ':' + ((h.i + 1) % L.paths[h.ci].pts.length)))) { /* gewähltes Segment: Alt-Ziehen dupliziert (unten) */ ui.drag = { kind: 'altseg', h, shift: e.shiftKey, start: p, startS: sp }; return; }
   /* wie Glyphs: gewählte Hilfslinie außerhalb des Knaufs ziehen = um den Knauf drehen (Umschalt: 15°-Schritte) */
-  if (h && h.type === 'guide' && !e.altKey && app.sel.has('g:' + h.k)) { const gd = L.guides[h.k]; const ks = toScreen([gd.x, gd.y], activeItem()); if (Math.hypot(ks[0] - sp[0], ks[1] - sp[1]) > 14 && !gd.lockAngle) { const name = activeGlyphName(); ui.drag = { kind: 'guideRot', k: h.k, name, master: app.master, before: snapshotLayer(name, app.master), a0: +gd.angle || 0, m0: Math.atan2(p[1] - gd.y, p[0] - gd.x) }; return; } }
+  if (h && h.type === 'guide' && !e.altKey) { const gd = L.guides[h.k]; const ks = toScreen([gd.x, gd.y], activeItem()); if (Math.hypot(ks[0] - sp[0], ks[1] - sp[1]) > 14 && !gd.lockAngle) { const name = activeGlyphName(); if (!e.shiftKey) app.sel.clear(); app.sel.add('g:' + h.k); changed('sel'); /* Handbuch: Ziehen außerhalb des Knopfs dreht die Hilfslinie – auch wenn sie noch nicht gewählt ist (juju 22.12.) */ ui.drag = { kind: 'guideRot', k: h.k, name, master: app.master, before: snapshotLayer(name, app.master), a0: +gd.angle || 0, m0: Math.atan2(p[1] - gd.y, p[0] - gd.x) }; return; } }
   if (!h) { if (!e.shiftKey) app.sel.clear(); ui.drag = { kind: 'band', start: p, startS: sp, base: new Set(app.sel), lasso: app.settings.lasso ? [p] : null, lassoS: app.settings.lasso ? [sp] : null }; changed('sel'); return; }
   let keys = [];
   if (h.type === 'seg') { const Pp = L.paths[h.ci], n = Pp.pts.length; keys = ['n:' + h.ci + ':' + h.i, 'n:' + h.ci + ':' + ((h.i + 1) % n)]; }
@@ -689,7 +693,7 @@ function selectDown(e, p, sp) {
   const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
   const curveSeg = h.type === 'seg' && !isLine(segOf(L.paths[h.ci], h.i));
   /* wie Glyphs: Alt-Ziehen an einer bestehenden Auswahl (mehrere Punkte, ganzer Pfad, Komponente) dupliziert sie */
-  const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && (Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i)) || selRuns(Pp, ci).length))); /* Handbuch: Alt-Ziehen an Teilpfaden dupliziert die gewählten Segmente */
+  const dupSel = al && allIn && !e.shiftKey && h.type !== 'handle' && [...app.sel].some((k) => k[0] === 'k' || k[0] === 'n'); /* juju 22.12.: Alt-Ziehen an einer Auswahl kopiert immer – ein Punkt, eine Linie (Segment) oder die ganze Form; Handbuch: Option-Ziehen dupliziert die Auswahl bzw. gewählte Segmente */ /* Handbuch: Alt-Ziehen an Teilpfaden dupliziert die gewählten Segmente */
   if (dupSel) mode = 'dup';
   else if (curveSeg && al && !e.shiftKey) { mode = 'segKeep'; extra = { ci: h.ci, i: h.i, t: h.t }; } /* Handbuch E049: Ziehen am Segment verschiebt beide Punkte samt Griffen; Alt-Ziehen ändert die Grifflängen bei gleichen Winkeln */
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
@@ -706,16 +710,16 @@ function selectDown(e, p, sp) {
 }
 // Alt-Ziehen: ganze ausgewählte Pfade und Komponenten kopieren, Kopie wird gezogen
 /* zusammenhängende gewählte Punkte eines teilweise gewählten Pfads (mind. 2 = mind. ein Segment); geschlossene Pfade über das Ende hinweg */
-function selRuns(Pp, ci) {
-  const n = Pp.pts.length; const on = (i) => app.sel.has('n:' + ci + ':' + ((i % n + n) % n)); if (n < 2) return []; const all = Pp.pts.every((_, i) => on(i)); if (all) return [];
+function selRuns(Pp, ci, min = 2) { /* min 1: auch einzelne Punkte (Alt-Ziehen kopiert sie, juju 22.12.) */
+  const n = Pp.pts.length; const on = (i) => app.sel.has('n:' + ci + ':' + ((i % n + n) % n)); if (n < min) return []; const all = Pp.pts.every((_, i) => on(i)); if (all) return [];
   const runs = []; let start = 0; if (Pp.closed) { start = Pp.pts.findIndex((_, i) => !on(i)); }
-  let cur = []; for (let k = 1; k <= n; k++) { const i = Pp.closed ? (start + k) % n : k - 1; if (on(i)) cur.push(i); else { if (cur.length >= 2) runs.push(cur); cur = []; } if (!Pp.closed && k === n && cur.length >= 2) runs.push(cur); }
+  let cur = []; for (let k = 1; k <= n; k++) { const i = Pp.closed ? (start + k) % n : k - 1; if (on(i)) cur.push(i); else { if (cur.length >= min) runs.push(cur); cur = []; } if (!Pp.closed && k === n && cur.length >= min) runs.push(cur); }
   return runs;
 }
 function duplicateSel(L) {
   const whole = new Set(), comps = [];
   L.paths.forEach((Pp, ci) => { if (Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))) whole.add(ci); });
-  const parts = []; L.paths.forEach((Pp, ci) => { if (!whole.has(ci)) for (const run of selRuns(Pp, ci)) { const pts = run.map((i) => clone(Pp.pts[i])); pts[0].l = pts[0].a.slice(); pts[pts.length - 1].r = pts[pts.length - 1].a.slice(); pts[0].smooth = false; pts[pts.length - 1].smooth = false; const np = { ...clone({ ...Pp, pts: [] }), pts, closed: false }; delete np.locked; parts.push(np); } });
+  const parts = []; L.paths.forEach((Pp, ci) => { if (!whole.has(ci)) for (const run of selRuns(Pp, ci, 1)) { const pts = run.map((i) => clone(Pp.pts[i])); pts[0].l = pts[0].a.slice(); pts[pts.length - 1].r = pts[pts.length - 1].a.slice(); pts[0].smooth = false; pts[pts.length - 1].smooth = false; const np = { ...clone({ ...Pp, pts: [] }), pts, closed: false }; delete np.locked; parts.push(np); } });
   for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'k') comps.push(+s[1]); }
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
@@ -781,17 +785,30 @@ function guideSnapDv(d, dv, axis) {
 }
 /* Ausrichten an Punkten anderer (nicht gewählter) Stellen: x bzw. y rastet ein, rote Hilfslinien zeigen es */
 function nodeAlignDv(d, dv, axis) {
-  const L0 = d.orig; if (!L0 || !L0.paths) return dv; const tol = 4 / curTab().view.s; const selN = []; const others = [];
+  const L0 = d.orig; if (!L0 || !L0.paths) return dv; const tol = MAGNET_PX / curTab().view.s; const near = 2 * tol; const selN = []; const others = []; d.alignHints = null; /* juju 22.12.: gleich stark wie das Einrasten an den Metriklinien; schwache Linie schon kurz davor */
   L0.paths.forEach((P, ci) => P.pts.forEach((q, i) => { (app.sel.has('n:' + ci + ':' + i) ? selN : others).push(q.a); }));
   if (!selN.length || selN.length > 8 || !others.length) return dv;
   let bx = null, by = null;
   for (const a of selN) { const x = a[0] + dv[0], y = a[1] + dv[1];
     for (const o of others) { const ddx = o[0] - x, ddy = o[1] - y;
       if (axis !== 'y' && Math.abs(ddx) <= tol && (bx == null || Math.abs(ddx) < Math.abs(bx.d))) bx = { d: ddx, x: o[0], from: o };
-      if (axis !== 'x' && d.magY == null && !d.gSnap && Math.abs(ddy) <= tol && (by == null || Math.abs(ddy) < Math.abs(by.d))) by = { d: ddy, y: o[1], from: o }; } }
+      if (axis !== 'x' && d.magY == null && !d.gSnap && Math.abs(ddy) <= tol && (by == null || Math.abs(ddy) < Math.abs(by.d))) by = { d: ddy, y: o[1], from: o };
+      if (axis !== 'y' && Math.abs(ddx) > tol && Math.abs(ddx) <= near) (d.alignHints = d.alignHints || []).push({ x: o[0], from: o, to: [x, y] });
+      if (axis !== 'x' && d.magY == null && Math.abs(ddy) > tol && Math.abs(ddy) <= near) (d.alignHints = d.alignHints || []).push({ y: o[1], from: o, to: [x, y] }); } }
+  if (d.alignHints && d.alignHints.length > 6) d.alignHints.length = 6;
   if (!bx && !by) return dv; const nd = [dv[0] + (bx ? bx.d : 0), dv[1] + (by ? by.d : 0)];
   d.alignLines = []; if (bx) d.alignLines.push({ x: bx.x, from: bx.from }); if (by) d.alignLines.push({ y: by.y, from: by.from }); d.alignSel = selN.map((a) => [a[0] + nd[0], a[1] + nd[1]]);
   return nd;
+}
+/* Hilfslinie an Punkten einrasten: Abstand Punkt–Linie entlang der Normalen; gleich stark wie der Metrik-Magnet */
+function guideToPointDv(d, dv) {
+  const L0 = d.orig; if (!L0) return dv; const tol = MAGNET_PX / curTab().view.s; const pts = [];
+  for (const P of L0.paths || []) for (const q of P.pts) pts.push(q.a);
+  for (const a of L0.anchors || []) pts.push([a.x, a.y]);
+  if (!pts.length) return dv; let best = null;
+  for (const k of app.sel) { const g = (L0.guides || [])[+k.split(':')[1]]; if (!g) continue; const ang = ((+g.angle || 0) * Math.PI) / 180; const n = [-Math.sin(ang), Math.cos(ang)]; const gx = (+g.x || 0) + dv[0], gy = (+g.y || 0) + dv[1];
+    for (const p of pts) { const dist = (p[0] - gx) * n[0] + (p[1] - gy) * n[1]; if (Math.abs(dist) <= tol && (!best || Math.abs(dist) < Math.abs(best.dist))) best = { dist, n, p }; } }
+  if (!best) return dv; d.guidePt = best.p; return [dv[0] + best.n[0] * best.dist, dv[1] + best.n[1] * best.dist];
 }
 // gleicher Magnet für neue Punkte des Zeichenstifts
 function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const y of snapYs()) if (Math.abs(y - p[1]) <= tol && (b == null || Math.abs(y - p[1]) < Math.abs(b - p[1]))) b = y; return b == null ? p : [p[0], b]; }
@@ -809,7 +826,8 @@ function moveDrag(d, p, shift) {
   if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   d.gSnap = null; if (!d.handleKey && !d.noSnap && app.settings.guideSnap === true) dv = guideSnapDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Einrasten an Hilfslinien (eigener Schalter) */
-  d.alignLines = null; if (!d.handleKey && !d.noSnap && app.settings.metricMagnet !== false) dv = nodeAlignDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Handbuch: magnetische Ausrichtung an anderen Punkten (rote Linien) */
+  d.guidePt = null; if (!d.noSnap && app.settings.guidePointSnap !== false && app.sel.size && [...app.sel].every((k) => k[0] === 'g')) dv = guideToPointDv(d, dv); /* juju 22.12.: Hilfslinien rasten beim Ziehen an Punkten ein (eigener Knopf) */
+  d.alignLines = null; d.alignHints = null; if (!d.handleKey && !d.noSnap && app.settings.pointSnap !== false) dv = nodeAlignDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Handbuch: magnetische Ausrichtung an anderen Punkten (rote Linien) */
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];

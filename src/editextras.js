@@ -297,7 +297,8 @@ function onDown(e) {
   const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
   const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
   const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && !g.locked && guideDist(g, p) < tol) /* Handbuch: gesperrte Hilfslinien sind nicht wählbar */ : -1;
-  if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
+  if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; const g0 = mg[gk]; const far = Math.hypot(p[0] - (+g0.x || 0), p[1] - (+g0.y || 0)) * s > 14 && !g0.lockAngle && !e.altKey; /* außerhalb des Knopfs: drehen (Handbuch) */
+    if (!g0.locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...g0 }, before: snapshotFont(), rot: far, a0: +g0.angle || 0, m0: Math.atan2(p[1] - (+g0.y || 0), p[0] - (+g0.x || 0)) }; changed('sel'); return; }
   const im = L.image; const el = im && imageEl(im);
   if (im && imgShown(L) && inPoly(p, imageCorners(im, el))) {
     if (im.locked) { if (sel.kind) { clearSel(); changed('view'); } return; }
@@ -316,10 +317,16 @@ function onMove(e) {
   if (drag.kind === 'annoRot') { const a = L.annotations[drag.k]; a.angle = Math.round(Math.atan2(a.y - p[1], a.x - p[0]) * 1800 / Math.PI) / 10; drag.moved = true; }
   if (drag.kind === 'annoDia') { const a = L.annotations[drag.k]; a.width = Math.max(10, Math.round(2 * Math.hypot(p[0] - a.x, p[1] - a.y))); drag.moved = true; }
   if (drag.kind === 'annoNew') { const a = L.annotations[drag.k]; if (a.type === 'arrow') { if (Math.hypot(dx, dy) > 3 / curTab().view.s) { a.x = Math.round(p[0]); a.y = Math.round(p[1]); a.angle = Math.round(Math.atan2(dy, dx) * 1800 / Math.PI) / 10; } } else if (a.type === 'circle') a.width = Math.max(10, Math.round(2 * Math.hypot(dx, dy))); }
-  if (drag.kind === 'mg') { const g = app.font.project.masterGuides[app.master][drag.k]; g.x = rg(drag.orig.x + dx); g.y = rg(drag.orig.y + dy); drag.moved = true; }
+  if (drag.kind === 'mg' && drag.rot) { const g = app.font.project.masterGuides[app.master][drag.k]; let a = drag.a0 + (Math.atan2(p[1] - (+g.y || 0), p[0] - (+g.x || 0)) - drag.m0) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 90) * 90; g.angle = Math.round((((a % 180) + 180) % 180) * 100) / 100; drag.moved = true; }
+  else if (drag.kind === 'mg') { const g = app.font.project.masterGuides[app.master][drag.k]; let nx = drag.orig.x + dx, ny = drag.orig.y + dy; drag.ptSnap = null;
+    if (app.settings.guidePointSnap !== false && !e.ctrlKey) { /* juju 22.12.: auch globale Hilfslinien rasten an Punkten ein */ const ang = ((+g.angle || 0) * Math.PI) / 180; const n = [-Math.sin(ang), Math.cos(ang)]; const tol = 14 / curTab().view.s; let best = null;
+      for (const P of L.paths || []) for (const q of P.pts) { const dist = (q.a[0] - nx) * n[0] + (q.a[1] - ny) * n[1]; if (Math.abs(dist) <= tol && (!best || Math.abs(dist) < Math.abs(best.dist))) best = { dist, p: q.a }; }
+      if (best) { nx += n[0] * best.dist; ny += n[1] * best.dist; drag.ptSnap = best.p; } }
+    g.x = best0(nx, drag.ptSnap, rg); g.y = best0(ny, drag.ptSnap, rg); drag.moved = true; }
   if (drag.kind === 'img') { L.image.x = rg(drag.orig.x + dx); L.image.y = rg(drag.orig.y + dy); drag.moved = true; }
   changed('view');
 }
+const best0 = (v, snapped, rg) => (snapped ? Math.round(v * 100) / 100 : rg(v)); /* eingerastet: nicht wieder aufs Raster runden */
 function onUp(e) {
   if (!drag) return; e.stopImmediatePropagation(); const d = drag; drag = null; const L = activeLayer();
   if (d.kind === 'ruler') { const sp = screenPt(e); if (!d.cur || sp[0] < RW || sp[1] < RW || !L) { changed('view'); return; }
@@ -329,7 +336,7 @@ function onUp(e) {
     toast((e.altKey ? 'Global guide' : 'Guide') + (d.h ? ' at y = ' + g.y : ' at x = ' + g.x) + (e.altKey ? ' (all glyphs of this master)' : ' · hold Alt when dropping for a global guide'), 'ok', 2500); return; }
   if (d.kind === 'annoNew') { recordLayer('Add Annotation', d.name, d.master, d.before); changed('layer'); if (L.annotations[d.k] && L.annotations[d.k].type === 'text') editAnnoText(d.k); return; }
   if (d.kind === 'anno' || d.kind === 'img' || d.kind === 'annoW' || d.kind === 'annoRot' || d.kind === 'annoDia') { if (d.moved) recordLayer(d.kind === 'img' ? 'Move Image' : d.kind === 'anno' ? 'Move Annotation' : 'Edit Annotation', d.name, d.master, d.before); changed('layer'); return; }
-  if (d.kind === 'mg') { if (d.moved) recordFont('Move Global Guide', d.before); changed('font'); }
+  if (d.kind === 'mg') { if (d.moved) recordFont(d.rot ? 'Rotate Global Guide' : 'Move Global Guide', d.before); changed('font'); }
 }
 function onDbl(e) {
   if (!isEdit() || !evApi.activeItem()) return; const L = activeLayer(); if (!L) return; const p = evApi.local(e); const s = curTab().view.s;

@@ -18,8 +18,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await setup(); await sleep(150); await drag(200, 0); chk(await n() === 2, 'Alt-Ziehen an gerader Kante dupliziert');
   await setup(); await sleep(150); const mid = await p.evaluate(() => { const B = (t, a, b, c, d) => { const u = 1 - t; return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d; }; return [B(0.5, 300, 300, 180, 100), B(0.5, 200, 280, 280, 200)]; });
   await drag(mid[0], mid[1]); chk(await n() === 2, 'Alt-Ziehen an Kurve dupliziert');
-  // nur ein Punkt markiert: Alt am Punkt bleibt Gleiten (kein Duplikat)
-  await setup(); await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(100); await drag(300, 0); chk(await n() === 1, 'einzelner Punkt mit Alt: kein Duplikat');
+  // juju 22.12.: auch ein einzelner gewählter Punkt wird mit Alt-Ziehen kopiert
+  await setup(); await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(100); await drag(300, 0); chk(await n() === 2, 'einzelner gewählter Punkt mit Alt: Kopie');
   // ⓘ
   await p.click('#viewBtns [data-cmd="fontInfo"]'); await sleep(300);
   chk(await p.evaluate(() => { const s = document.getElementById('fiSheet'); return s && !s.hidden && /Font|Masters/.test(s.textContent); }), 'ⓘ öffnet die Schriftinfo');
