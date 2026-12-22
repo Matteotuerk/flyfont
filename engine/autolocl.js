@@ -14,6 +14,16 @@ export function loclRules(names) {
     const info = glyphInfo(m[1]) || {}; const sc = SCRIPT_TAG[(info.script || 'latin')] || 'latn';
     for (const L of [lang, ...(ALSO[lang] || [])]) (byLang[sc + '|' + L] = byLang[sc + '|' + L] || []).push([base, n]);
   }
+  /* Handbuch: eingebaute Auslöser ohne .locl-Endung */
+  const put = (L, r, sc = 'latn') => { for (const X of [L, ...(ALSO[L] || [])]) { const k = sc + '|' + X; const arr = (byLang[k] = byLang[k] || []); if (!arr.some((e) => JSON.stringify(e) === JSON.stringify(r))) arr.push(r); } };
+  const dotI = has.has('i.loclTRK') ? null : has.has('idotaccent') ? 'idotaccent' : has.has('i.TRK') ? 'i.TRK' : null;
+  if (dotI && has.has('i')) put('TRK', ['i', dotI]); /* i → i mit Punkt (Großbuchstaben-İ bleibt Sache von case/upper) */
+  for (const [com, ced] of [['Scommaaccent', 'Scedilla'], ['Tcommaaccent', 'Tcedilla'], ['scommaaccent', 'scedilla'], ['tcommaaccent', 'tcedilla']]) if (has.has(com) && has.has(ced) && !has.has(ced + '.loclROM')) put('ROM', [ced, com]);
+  if (has.has('periodcentered')) { /* Katalanisch: l·l als Ligatur bzw. alte ŀ/Ŀ */
+    for (const [l, lig, leg] of [['l', 'l_periodcentered_l.loclCAT', 'ldot'], ['L', 'L_periodcentered_L.loclCAT', 'Ldot']]) { if (!has.has(l)) continue;
+      const pc = l === 'L' && has.has('periodcentered.case') ? 'periodcentered.case' : 'periodcentered';
+      if (has.has(lig)) put('CAT', { raw: 'sub ' + l + ' ' + pc + ' ' + l + ' by ' + lig + ';' });
+      else if (has.has(leg)) put('CAT', { raw: 'sub ' + l + "' " + pc + "' " + l + ' by ' + leg + ';' }); } }
   return byLang;
 }
 export function loclCode(names) {
@@ -23,7 +33,7 @@ export function loclCode(names) {
   for (const k of keys) {
     const [sc, L] = k.split('|'); if (sc !== curScript) { code += 'script ' + sc + ';\n'; curScript = sc; }
     code += 'language ' + L + ';\n'; langsys.push([sc, L]);
-    for (const [a, b] of byLang[k]) {
+    for (const e of byLang[k]) { if (e && e.raw) { code += e.raw + '\n'; continue; } const [a, b] = e;
       // Katalanisch: Punkt in der Mitte nur zwischen zwei l (l·l), wie Glyphs
       if (L === 'CAT' && /^periodcentered(\.case)?$/.test(a)) {
         const l = a.endsWith('.case') ? 'L' : 'l'; const pair = [l, l === 'l' ? 'L' : 'l'].filter((x) => has.has(x));

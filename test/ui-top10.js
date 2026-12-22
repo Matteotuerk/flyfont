@@ -47,7 +47,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const bb = () => p.evaluate(() => { const a = window.__ff.app; const b = window.__ff.app.font.bounds('h', a.master); return [Math.round(b.xMin), Math.round(b.yMin), Math.round(b.xMax), Math.round(b.yMax)]; });
   const b0 = await bb();
   await p.evaluate(() => window.__ff.runCmd('flipH')); let c = await comp(); let b1 = await bb();
-  ok(c.sx === -1 && (c.sy == null || c.sy === 1) && !c.angle && b1[0] === b0[0] && b1[2] === b0[2], 'Spiegeln: Komponente bekommt −100 % Breite und bleibt an ihrem Platz (' + JSON.stringify(c) + ')');
+  { const w = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('h', a.master).width; }); /* automatisch ausgerichtet: gespiegelt im Breitenkasten der Glyphe */
+  ok(c.sx === -1 && (c.sy == null || c.sy === 1) && !c.angle && b1[0] === w - b0[2] && b1[2] === w - b0[0], 'Spiegeln: Komponente bekommt −100 % Breite und bleibt im Breitenkasten (' + JSON.stringify(c) + ', ' + b0 + ' → ' + b1 + ')'); }
   await p.evaluate(() => window.__ff.runCmd('flipH')); c = await comp(); ok(c.sx == null && c.x === 0, 'zweimal Spiegeln = wie vorher');
   await p.evaluate(() => window.__ff.runCmd('rotCcw')); c = await comp(); const b2 = await bb();
   ok(c.angle === 90 && c.sx == null && Math.abs((b2[2] - b2[0]) - (b0[3] - b0[1])) <= 2, 'Drehen 90°: Komponente bekommt 90° (' + JSON.stringify(c) + ')');

@@ -27,10 +27,11 @@ export function launchInfo() {
   return launchP;
 }
 export function parseArgs(args) {
-  const out = { files: [], script: null, noPlugins: false };
+  const out = { files: [], script: null, noPlugins: false, links: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--no-plugins' || a === '/safe') out.noPlugins = true;
+    if (/^ductus:\/\//i.test(a)) out.links.push(a); /* URL-Schema (Handbuch „URL Scheme“) */
+    else if (a === '--no-plugins' || a === '/safe') out.noPlugins = true;
     else if ((a === '--script' || a === '-s') && args[i + 1]) out.script = args[++i];
     else if (/^--script=/.test(a)) out.script = a.slice(9);
     else if (/\.glyphs$/i.test(a)) out.files.push(a);
@@ -43,9 +44,38 @@ const baseOf = (p) => String(p).split(/[\\/]/).pop();
 export async function processLaunch() {
   const info = await launchInfo(); const inv = tauri(); if (!inv) return info;
   for (const f of info.files) { try { const t = await inv('read_text_file', { path: f }); openText(t, baseOf(f)); app.docPath = f; app.docPathName = app.fileName; rememberPath(app.fileName, f); } catch (e) { toast('Could not open ' + f + ': ' + e, 'err', 6000); } }
+  for (const l of info.links || []) await openShowURL(l);
   if (info.script) { try { const code = await inv('read_text_file', { path: info.script }); const us = await import('./userscripts.js'); await us.runAndReport(code, baseOf(info.script), baseOf(info.script)); } catch (e) { toast('Could not run ' + info.script + ': ' + e, 'err', 6000); } }
   return info;
 }
+
+// ---------- URL-Schema ductus://show/?path=…&glyph=…&production=…&layer=… ----------
+// Handbuch: öffnet die Datei(en) – schon offene nicht noch einmal –, dann einen neuen Tab mit der Glyphe (Name oder
+// Produktionsname) und der Ebene (Ebenen-/Master-ID, sonst Hauptmaster). Im Browser: dieselben Parameter in der Adresse.
+export function parseShowURL(url) {
+  const m = /^[a-z][\w+.-]*:\/\/show\/?\??(.*)$/i.exec(String(url).trim()); const q = new URLSearchParams(m ? m[1] : String(url).replace(/^[^?]*\?/, ''));
+  return { paths: q.getAll('path'), glyph: q.get('glyph'), production: q.get('production'), layers: q.getAll('layer') };
+}
+export async function openShowURL(url) {
+  const r = parseShowURL(url); const inv = tauri(); const D = await import('./docs.js');
+  for (const path of r.paths) {
+    const open = D.allDocs().find((d) => (d.current ? app.docPath : (D.docs.find((x) => x.id === d.id) || {}).docPath) === path);
+    if (open) { if (!open.current) D.switchDoc(open.id); continue; } /* schon offen: nur einen neuen Tab */
+    if (!inv) { toast('Opening files by path works in the Ductus app for Windows.', 'info', 5000); continue; }
+    try { const t = await inv('read_text_file', { path }); openText(t, baseOf(path)); app.docPath = path; app.docPathName = app.fileName; rememberPath(app.fileName, path); } catch (e) { toast('Could not open ' + path + ': ' + e, 'err', 6000); }
+  }
+  if (!app.font) return r;
+  let g = r.glyph ? app.font.glyph(r.glyph) : null;
+  if (!g && r.production) { const GW = await import('../engine/fontbuilder.js'); g = app.font.glyphs.find((x) => (x.extra && x.extra.productionName) === r.production || ((GW.glyphInfo(x.name) || {}).production || '') === r.production) || null; }
+  if (!g && (r.glyph || r.production)) { toast('Glyph “' + (r.glyph || r.production) + '” is not in ' + (app.fileName || 'this font') + '.', 'warn', 5000); return r; }
+  if (!g) return r;
+  const ms = app.font.project.masters || []; let key = null;
+  for (const id of r.layers) { const m = ms.find((x) => x.name === id || x.id === id || (x.raw && x.raw.id === id)); if (m) { key = m.name; break; } if (g.layers[id]) { key = id; break; } }
+  const { openEdit } = await import('./main.js'); openEdit([g.name], true);
+  if (key) { if (app.font.masters.includes(key)) app.master = key; else { const t = app.tabs[app.tab]; if (t && t.text) { if (!Array.isArray(t.keys) || t.keys.length !== t.text.length) t.keys = t.text.map(() => null); t.keys[t.active || 0] = key; } } }
+  const { changed } = await import('./app.js'); changed('view'); return r;
+}
+function pollLinks() { const inv = tauri(); if (!inv) return; setInterval(async () => { let l = []; try { l = await inv('pending_links'); } catch (e) { return; } for (const u of l) await openShowURL(u); }, 1200); }
 
 // ---------- Show in Explorer ----------
 const docPath = () => (app.docPath && app.docPathName === app.fileName ? app.docPath : null);
@@ -136,5 +166,7 @@ export function initWinApp() {
   cmd('checkUpdates', 'Help', 'Check for Updates…', '', () => checkUpdates(false), { syn: 'update new version' });
   addToMenu('Help', ['errorReports', 'checkUpdates']);
   window.__ffWin = { parseArgs, launchInfo, testInstall, adobeWrite, errorLog, checkUpdates, installDropped, cmpVer };
+  { const q = new URLSearchParams(location.search); if (!tauri() && (q.has('glyph') || q.has('production'))) setTimeout(() => openShowURL('ductus://show/?' + q.toString()), 800); } /* Browser: ?glyph=…&layer=… */
+  pollLinks(); window.__ffWin.openShowURL = openShowURL; window.__ffWin.parseShowURL = parseShowURL;
   processLaunch().then(() => { if (isWinApp() && app.settings.updateAuto && app.settings.updateURL) checkUpdates(true); });
 }

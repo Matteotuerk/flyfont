@@ -124,6 +124,9 @@ function renderTools() {
   $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || (t.id === 'erase' && ERASE_ON) || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' && ERASE_ON ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
   $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
 }
+/* Werkzeug-Erweiterungen (SelectTool, src/plugkinds.js): am Ende der Werkzeugleiste */
+export function addPluginTool(t, icon) { const i = TOOLS.findIndex((x) => x.id === t.id); if (i >= 0) TOOLS[i] = t; else TOOLS.push(t); if (icon) ICON[t.id] = icon; renderTools(); }
+export function removePluginTools(pred) { for (let i = TOOLS.length - 1; i >= 0; i--) if (pred(TOOLS[i].id)) TOOLS.splice(i, 1); if (pred(app.tool)) app.tool = 'select'; renderTools(); }
 export function setTool(id) {
   toolReset();
   // In der Übersicht: Text-Werkzeug öffnet einen Reiter mit den gewählten Glyphen und die Schreibmarke steht am Ende
@@ -1029,7 +1032,8 @@ function realignComponents(onlyUsersOf) {
           if (host) { placeOn(c, a, host); done = true; break; } }
         // Basis-Teile wie Glyphs: #entry dieser Komponente auf #exit der vorigen (z. B. n aus _part.stem + _part.arch)
         if (!done) { const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], m).find((x) => x.name === '#exit'); if (ex) placeOn(c, en, ex); }
-        if (+c.x !== ox || +c.y !== oy) moved++; } }
+        if (+c.x !== ox || +c.y !== oy) moved++; }
+      if (f.project.autoAlign !== false) { const w0 = L.width, xs = L.components.map((c) => c.x + ',' + c.y).join(); if (alignLayer(f, g, m) && (L.width !== w0 || L.components.map((c) => c.x + ',' + c.y).join() !== xs)) moved++; } /* automatisch ausgerichtete Basen (auch #exit/#entry) samt Breite */ }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
 }

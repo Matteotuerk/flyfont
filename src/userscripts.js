@@ -5,6 +5,7 @@ import * as GW from '../engine/fontbuilder.js';
 import { app, cmd, cmdById, commands, toast, saveSettings, curTab } from './app.js';
 import { MENU_SPEC, dialog } from './main.js';
 import { replaceCmd, addToMenu } from './extras.js';
+import { KINDS, registerKind, resetKinds, initPluginKinds } from './plugkinds.js';
 import { loadPython, runPython, pyStatus, onPyStatus, pythonVersion, PYODIDE_CDN } from './macro.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,8 +32,9 @@ let scripts = [], plugins = []; const myIds = new Set();
 export const titleOf = (f) => { const m = /^#\s*MenuTitle\s*:\s*(.+)$/m.exec(f.code); return (m ? m[1].trim() : f.name.split('/').pop().replace(/\.py$/i, '')); };
 // Erweiterungen statisch lesen (ohne Python zu laden): Klassen und Menünamen
 export function pluginClasses(code) {
-  const out = []; const re = /^class\s+(\w+)\s*\(\s*(FilterWithoutDialog|FilterWithDialog|GeneralPlugin)\s*\)/gm; let m;
-  while ((m = re.exec(code))) { const rest = code.slice(m.index); const mn = /menuName\s*=\s*(?:Glyphs\.localize\(\s*\{[^}]*?['"]en['"]\s*:\s*)?['"]([^'"]+)['"]/.exec(rest); out.push({ cls: m[1], base: m[2], menuName: mn ? mn[1] : m[1] }); }
+  const out = []; const re = /^class\s+(\w+)\s*\(\s*(FilterWithoutDialog|FilterWithDialog|GeneralPlugin|ReporterPlugin|SelectTool|PalettePlugin|FileFormatPlugin)\s*\)/gm; let m; const starts = []; while ((m = re.exec(code))) starts.push([m.index, m[1], m[2]]);
+  starts.forEach(([at, cls, base], i) => { const rest = code.slice(at, i + 1 < starts.length ? starts[i + 1][0] : undefined); const str = (k) => { const x = new RegExp('(?:self\\.)?\\b' + k + '\\s*=\\s*(?:Glyphs\\.localize\\(\\s*\\{[^}]*?[\'"]en[\'"]\\s*:\\s*)?[\'"]([^\'"]+)[\'"]').exec(rest); return x ? x[1] : null; };
+    out.push({ cls, base, menuName: str('menuName') || str('toolName') || str('name') || cls, ext: str('fileExtension'), keys: str('keyboardShortcut'), read: /def\s+read\s*\(/.test(rest) }); });
   return out;
 }
 function unregisterMine() {
@@ -41,7 +43,7 @@ function unregisterMine() {
 }
 /* __doc__ = """…""" im Skript = Beschreibung (Tooltip im Menü), wie Glyphs */
 export const docOf = (f) => { const m = /^__doc__\s*=\s*("""|''')([\s\S]*?)\1/m.exec(f.code) || /^__doc__\s*=\s*(["'])(.*?)\1/m.exec(f.code); return m ? m[2].trim() : ''; };
-function reg(id, menu, label, run, keys = '', tip = '') { cmd(id, menu, label, keys, run, { syn: 'script plugin python ' + label + (tip ? ' ' + tip : ''), tip: tip || undefined }); myIds.add(id); return id; }
+function reg(id, menu, label, run, keys = '', tip = '', opts = {}) { cmd(id, menu, label, keys, run, { syn: 'script plugin python ' + label + (tip ? ' ' + tip : ''), tip: tip || undefined, ...opts }); myIds.add(id); return id; }
 export async function reloadScripts(quiet) {
   [scripts, plugins] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
   unregisterMine();
@@ -51,10 +53,12 @@ export async function reloadScripts(quiet) {
   const list = MENU_SPEC.Script; if (top.length || Object.keys(subs).length) { list.push('-'); for (const k of Object.keys(subs).sort()) list.push({ sub: k, items: subs[k], usSub: true }); list.push(...top); }
   // Erweiterungen: Filter ins Filter-Menü, allgemeine ins Script-Menü (jeweils am Ende)
   const dis = app.noPlugins ? plugins.map((f) => f.name) : app.settings.disabledPlugins || []; /* Start ohne Plug-ins (Umschalt beim Start, --no-plugins) */
-  const fl = [], gl = [];
-  for (const f of plugins) { if (dis.includes(f.name)) continue; for (const c of pluginClasses(f.code)) { const id = reg('plug:' + f.name + ':' + c.cls, c.base === 'GeneralPlugin' ? 'Script' : 'Filter', c.menuName + (c.base === 'FilterWithDialog' ? '…' : ''), () => runPlugin(f.name, c)); (c.base === 'GeneralPlugin' ? gl : fl).push(id); } }
+  const fl = [], gl = [], vl = [], fil = []; resetKinds();
+  for (const f of plugins) { if (dis.includes(f.name)) continue; for (const c of pluginClasses(f.code)) { if (KINDS.includes(c.base)) { const o = registerKind(f, c, reg); vl.push(...o.View); fil.push(...o.File); continue; } /* Reporter, Werkzeug, Palette, Dateiformat (plugkinds.js) */ const id = reg('plug:' + f.name + ':' + c.cls, c.base === 'GeneralPlugin' ? 'Script' : 'Filter', c.menuName + (c.base === 'FilterWithDialog' ? '…' : ''), () => runPlugin(f.name, c)); (c.base === 'GeneralPlugin' ? gl : fl).push(id); } }
   if (fl.length) { MENU_SPEC.Filter.push('-'); MENU_SPEC.Filter.push(...fl); }
   if (gl.length) { list.push('-'); list.push(...gl); }
+  if (vl.length) { MENU_SPEC.View.push('-'); MENU_SPEC.View.push(...vl.map((id) => id)); for (const id of vl) myIds.add(id); }
+  if (fil.length) { MENU_SPEC.File.push('-'); MENU_SPEC.File.push(...fil); }
   if (!quiet) toast(scripts.length + ' script' + (scripts.length === 1 ? '' : 's') + ', ' + plugins.length + ' plugin' + (plugins.length === 1 ? '' : 's') + ' loaded.', 'ok');
 }
 async function runScriptFile(name) {
@@ -137,11 +141,11 @@ let pmTab = 'plugins', pmQuery = '', pmState = 'all'; const pmUpdates = new Map(
    Python-Skriptsammlungen (laufen mit dem GlyphsApp-Modul von Ductus). Plug-in-Bündel für macOS lassen sich hier nicht ausführen. */
 export const PM_DIRECTORY = 'https://raw.githubusercontent.com/schriftgestalt/glyphs-packages/glyphs3/packages.plist';
 async function installPackage(x, btn) {
-  const api = 'https://api.github.com/repos/' + x.owner + '/' + x.name; const tr = await fetch(api + '/git/trees/HEAD?recursive=1'); if (!tr.ok) throw new Error('GitHub answered ' + tr.status);
-  const files = ((await tr.json()).tree || []).filter((f) => f.type === 'blob' && /\.py$/i.test(f.path) && !/(^|\/)\./.test(f.path) && !/(^|\/)(tests?|setup)\b/i.test(f.path)); if (!files.length) throw new Error('no Python scripts in this package');
+  const api = 'https://api.github.com/repos/' + x.owner + '/' + x.name; const tr = await fetch(api + '/git/trees/HEAD?recursive=1'); if (!tr.ok) throw new Error('GitHub answered ' + tr.status); const tj = await tr.json();
+  const files = (tj.tree || []).filter((f) => f.type === 'blob' && /\.py$/i.test(f.path) && !/(^|\/)\./.test(f.path) && !/(^|\/)(tests?|setup)\b/i.test(f.path)); if (!files.length) throw new Error('no Python scripts in this package');
   let done = 0; const q = files.slice(); const one = async () => { while (q.length) { const f = q.shift(); const r = await fetch('https://raw.githubusercontent.com/' + x.owner + '/' + x.name + '/HEAD/' + f.path.split('/').map(encodeURIComponent).join('/')); if (r.ok) await store.write('Scripts', x.name + '/' + f.path, await r.text()); done++; if (btn) btn.textContent = 'Installing… ' + done + '/' + files.length; } };
   await Promise.all([one(), one(), one(), one(), one(), one()]);
-  app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [x.name]: { url: x.url, title: x.title, files: files.length } }); saveSettings(); return files.length;
+  app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [x.name]: { url: x.url, title: x.title, files: files.length, sha: tj.sha || '' } }); saveSettings(); return files.length;
 }
 async function removePackage(name) { const all = await store.list('Scripts'); for (const f of all) if (f.name.startsWith(name + '/')) await store.remove('Scripts', f.name); const P = Object.assign({}, app.settings.pmPackages); delete P[name]; app.settings.pmPackages = P; saveSettings(); }
 /* Settings › Addons › Alternate Plugin Repositories: Einträge (JSON-Liste oder Glyphs packages.plist) für „Not Installed“ */
@@ -235,10 +239,16 @@ export async function autoUpdateExtensions(force) {
   const [sc, pl] = await Promise.all([store.list('Scripts'), store.list('Plugins')]);
   for (const [key, u] of Object.entries(app.settings.pmSources || {})) { const [kind, name] = key.split('|'); const f = (kind === 'Plugins' ? pl : sc).find((x) => x.name === name); if (!f) continue;
     try { const res = await fetch(u, { cache: 'no-store' }); if (!res.ok) continue; const code = await res.text(); if (code && code !== f.code) { await store.write(kind, name, code); pmUpdates.delete(key); n++; } } catch (er) { /* offline */ } }
+  /* Handbuch: auch Skriptpakete aktualisieren sich von selbst (neuer Stand im Repository → neu installieren) */
+  for (const [nm, v] of Object.entries(app.settings.pmPackages || {})) { const m = v && /github\.com\/([^/]+)\/([^/#?]+)/.exec(v.url || ''); if (!m) continue;
+    try { const r = await fetch('https://api.github.com/repos/' + m[1] + '/' + nm + '/git/trees/HEAD', { cache: 'no-store' }); if (!r.ok) continue; const sha = (await r.json()).sha; if (!sha || sha === v.sha) continue;
+      if (!v.sha) { app.settings.pmPackages = Object.assign({}, app.settings.pmPackages, { [nm]: { ...v, sha } }); saveSettings(); continue; } /* ältere Installation: Stand nur merken */
+      await removePackage(nm); await installPackage({ pkg: true, name: nm, owner: m[1], url: v.url, title: v.title }); n++; } catch (er) { /* offline */ } }
   if (n) { await reloadScripts(true); toast(n + ' extension' + (n === 1 ? '' : 's') + ' updated automatically.', 'ok', 4000); }
   return n;
 }
 export function initUserScripts() {
+  initPluginKinds();
   setTimeout(() => { autoUpdateExtensions().catch(() => {}); }, 8000);
   replaceCmd('macroPanel', 'Window', 'Macro Panel', '', /* Glyphs ⌥⌘M fiele auf Strg+Alt+M = Update Metrics; Kürzel frei wählbar in den Einstellungen */ () => openMacroPanel(), { syn: 'python script console code run' });
   replaceCmd('pluginManager', 'Window', 'Plugin Manager…', '', () => openPluginManager(), { syn: 'plugins scripts modules extensions install python' });

@@ -1,6 +1,6 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
-import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { devaRules, DEVA_ORDER, indicRules } from './autodeva.js';
 import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { parseROS, toCIDKeyed, post3 } from './cidcff.js';
@@ -907,7 +907,12 @@ export function autoFeatures(names) {
         }
       } else if (KANA(base) && (f === 'pwid' || f === 'vrt2')) { addS(f === 'pwid' ? 'pkna' : 'vkna', base, n); if (f === 'vrt2') addS('vrt2', base, n); }
       else if (f === 'ornm') { if (/^[A-Za-z]$/.test(base) && has.has('bullet')) { addS('ornm', base, n); (alts.__ornm = alts.__ornm || []).push(n); } }
-      else addS(f, base, n);
+      else { addS(f, base, n);
+        /* Handbuch-Tabelle: pnum aus .osf/.lf, lnum aus .lf/.tf, case aus .lf bei Ziffern (eigene .pnum/.lnum/.case haben Vorrang) */
+        const hs = (x) => has.has(base + '.' + x);
+        if (suf === 'lf') { if (!hs('pf') && !hs('pnum')) addS('pnum', base, n); if (!hs('case') && (glyphInfo(base).category === 'Number')) addS('case', base, n); }
+        else if (suf === 'osf') { if (!hs('pf') && !hs('pnum') && !hs('lf')) addS('pnum', base, n); }
+        else if (suf === 'tf') { if (!hs('lnum') && !hs('lf')) addS('lnum', base, n); } }
     } else if ((m = suf.match(/^(alt|salt)\d+$/))) (alts[base] = alts[base] || []).push(n);
   }
   for (const b in alts) alts[b].sort();
@@ -966,8 +971,8 @@ export function autoFeaCode(names, userCode, skipTags) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
-  if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
+  const ir = indicRules(names); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
