@@ -333,6 +333,7 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
     if (us.length === 1) out.unicode = us[0]; else if (us.length > 1) out.unicode = us.sort((a, b) => a - b);
     if (s.leftGroup) out.kernLeft = s.leftGroup;
     if (s.rightGroup) out.kernRight = s.rightGroup;
+    if (s.topGroup) out.kernTop = s.topGroup; if (s.bottomGroup) out.kernBottom = s.bottomGroup; /* senkrechte Kerning-Gruppen (Glyphs 3/4) */
     const ml = keyToGlyphs(s.lsb) || keyToGlyphs(s.lsbKey), mr = keyToGlyphs(s.rsb) || keyToGlyphs(s.rsbKey), mw = keyToGlyphs(s.width) || keyToGlyphs(s.widthKey);
     if (ml) out.metricLeft = ml; if (mr) out.metricRight = mr; if (mw) out.metricWidth = mw;
     if (s.color && COLOR_KEYS.includes(s.color)) out.color = COLOR_KEYS.indexOf(s.color);
@@ -423,6 +424,13 @@ export function buildGlyphsFile(projectIn, rawGlyphs, opts = {}) {
         const lk = L[0] === '@' ? '@MMK_R_' + L.slice(1) : L, rk = R[0] === '@' ? '@MMK_L_' + R.slice(1) : R; (tab[lk] = tab[lk] || {})[rk] = v; }
       if (Object.keys(tab).length) kr[masterId(mi)] = tab; });
     if (Object.keys(kr).length) doc.kerningRTL = kr; }
+  /* senkrechtes Kerning (kerningVertical): obere Glyphe @MMK_T_ (ihre untere Gruppe), untere @MMK_B_ (ihre obere Gruppe) */
+  { const kv = {}; masters.forEach((m, mi) => { const tab = {};
+      for (const k of project.vertKerning || []) { const T = String(k.left).trim(), B = String(k.right).trim(); if (!T || !B) continue;
+        const v = k.mv && k.mv[m.name] !== undefined && k.mv[m.name] !== '' ? +k.mv[m.name] : +k.value; if (isNaN(v)) continue;
+        const tk = T[0] === '@' ? '@MMK_T_' + T.slice(1) : T, bk = B[0] === '@' ? '@MMK_B_' + B.slice(1) : B; (tab[tk] = tab[tk] || {})[bk] = v; }
+      if (Object.keys(tab).length) kv[masterId(mi)] = tab; });
+    if (Object.keys(kv).length) doc.kerningVertical = kv; }
 
   // Feature-Code aufteilen: Klassen, Präfix, Features
   const fea = splitFea(project.features || '');
@@ -849,6 +857,7 @@ export function parseGlyphsFile(text, opts = {}) {
     const s = {};
     if (g.kernLeft || g.leftKerningGroup) s.leftGroup = g.kernLeft || g.leftKerningGroup;
     if (g.kernRight || g.rightKerningGroup) s.rightGroup = g.kernRight || g.rightKerningGroup;
+    if (g.kernTop || g.topKerningGroup) s.topGroup = g.kernTop || g.topKerningGroup; if (g.kernBottom || g.bottomKerningGroup) s.bottomGroup = g.kernBottom || g.bottomKerningGroup;
     const ml = keyFromGlyphs(g.metricLeft || g.leftMetricsKey), mr = keyFromGlyphs(g.metricRight || g.rightMetricsKey), mw = keyFromGlyphs(g.metricWidth || g.widthMetricsKey);
     if (g.color !== undefined && typeof g.color === 'number' && COLORS_BY_INDEX[g.color]) s.color = COLORS_BY_INDEX[g.color];
     if (g.export === 0 || g.export === false) s.export = false; else if ((g.export === 1 || g.export === true || g.export === '1') && String(g.glyphname || '').startsWith('_')) s.export = true;
@@ -1010,6 +1019,12 @@ export function parseGlyphsFile(text, opts = {}) {
     for (const k in rp) for (const m in linkOf) { const p = rp[k]; if (p.mv[linkOf[m]] !== undefined) p.mv[m] = p.mv[linkOf[m]]; else delete p.mv[m]; }
     for (const k in rp) { const p = rp[k]; const vals = masters.map((m) => p.mv[m.name]); p.value = vals.find((v) => v !== undefined) || 0;
       if (masters.length < 2) delete p.mv; else for (const m of masters) if (p.mv[m.name] === undefined) p.mv[m.name] = 0; project.kerning.push(p); } }
+  { const kv = d.kerningVertical || d.vertKerning || {}; const vp = {}; /* senkrechtes Kerning: eigene Liste project.vertKerning (left = obere, right = untere Glyphe) */
+    masters.forEach((m) => { const tab = kv[m.id] || {}; for (const T in tab) for (const B in tab[T]) { const t = T.replace(/^@MMK_[TB]_/, '@'), b = B.replace(/^@MMK_[TB]_/, '@'); const key = t + '|' + b;
+      (vp[key] = vp[key] || { left: t, right: b, mv: {} }).mv[m.name] = +tab[T][B]; } });
+    for (const k in vp) for (const m in linkOf) { const p = vp[k]; if (p.mv[linkOf[m]] !== undefined) p.mv[m] = p.mv[linkOf[m]]; else delete p.mv[m]; }
+    const list = Object.values(vp); for (const p of list) { const vals = masters.map((m) => p.mv[m.name]); p.value = vals.find((v) => v !== undefined) || 0; for (const m of masters) if (p.mv[m.name] === undefined) p.mv[m.name] = 0; }
+    if (list.length) project.vertKerning = list; }
 
   // Feature-Code
   const parts = [];

@@ -25,6 +25,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await setF('ib_cslant', '0'); ok(!(await c()).slant, 'Schrägstellung 0 entfernt den Wert');
   // Position über Bezugspunkt (unten links = 6)
   await p.evaluate(() => { window.__ff.app.settings.ibOrigin = 6; window.__ff.changed('sel'); }); await sleep(100);
+  await p.evaluate(() => { const a = window.__ff.app; a.font.layer('Adieresis', a.master).components[1].alignment = -1; window.__ff.changed('sel'); }); await sleep(80); /* Handbuch: Position wirkt nur ohne automatische Ausrichtung */
   const bx = await p.evaluate(() => +document.getElementById('ib_cbx').value); const x0 = (await c()).x;
   await setF('ib_cbx', String(bx + 30)); ok(Math.abs((await c()).x - (x0 + 30)) < 0.01, 'X des Bezugspunkts verschiebt die Komponente um 30');
   // Breite über W, Bezugspunkt bleibt stehen

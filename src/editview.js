@@ -104,7 +104,20 @@ export function layout(t) {
     x += w; prev = g ? n : null;
   }
   items.end = { x, y };
+  if (t.rtl && !t.vertical) cursiveRTL(t, items);
   return t.vertical ? vertLayout(items, (it) => tabKey(t, it.i) || app.master) : t.rtl ? mirrorRTL(items) : items; /* senkrecht: scripts.js */
+}
+
+/* Handbuch A177/A310 „Cursive Attachment“: bei Rechts-nach-links-Satz hängt der „entry“-Anker einer Glyphe am „exit“-Anker der
+   (logisch) vorigen. Hier in logischen Koordinaten vor dem Spiegeln: sichtbare Lage = -(x + w) + Anker-x. */
+function cursiveRTL(t, items) {
+  const anc = (it, nm) => { const L = app.font.layer(it.name, tabKey(t, it.i) || app.master) || app.font.layer(it.name, app.master); return L && (L.anchors || []).find((a) => a.name === nm || a.name === '#' + nm); };
+  for (let k = 1; k < items.length; k++) { const A = items[k - 1], B = items[k]; if (A.nl || B.nl || A.missing || B.missing) continue;
+    const ex = anc(A, 'exit'), en = anc(B, 'entry'); if (!ex || !en) continue;
+    const want = A.x + A.w - ex.x - B.w + en.x; const dx = want - B.x; const dy = (A.cy || 0) + ex.y - en.y;
+    for (let j = k; j < items.length && !items[j].nl; j++) items[j].x += dx;
+    if (dy) { B.cy = dy; B.y += dy; } } /* B.y enthält die Verschiebung nach oben/unten (cy) */
+  const last = items[items.length - 1]; if (last && !last.nl) items.end.x = last.x + last.w;
 }
 
 // Ansicht: s = Pixel pro Einheit, ox/oy = Bildschirmposition des Ursprungs

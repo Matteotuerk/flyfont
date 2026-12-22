@@ -3,6 +3,7 @@
 const KW = new Set(['feature', 'lookup', 'sub', 'substitute', 'by', 'from', 'pos', 'position', 'enum', 'enumerate', 'ignore', 'rsub', 'reversesub', 'script', 'language', 'languagesystem', 'lookupflag', 'markClass', 'anchor', 'table', 'include', 'useExtension', 'exclude_dflt', 'include_dflt', 'required', 'NULL', 'RightToLeft', 'IgnoreMarks', 'IgnoreBaseGlyphs', 'IgnoreLigatures', 'MarkAttachmentType', 'UseMarkFilteringSet', 'featureNames', 'name', 'sizemenuname', 'parameters', 'cvParameters', 'FeatUILabelNameID', 'FeatUITooltipTextNameID', 'SampleTextNameID', 'ParamUILabelNameID', 'Character', 'condition', 'mark', 'base', 'ligature', 'cursive', 'ligComponent', 'contourpoint', 'device', 'delete', 'standalone']);
 import { tokenAt, tokenValue } from './featokens.js';
 import { app, saveSettings, toast } from './app.js';
+import { parsePlist } from '../engine/glyphsfile.js';
 const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 export function highlightFea(code, errLines = new Set()) {
   return code.split('\n').map((line, i) => {
@@ -98,34 +99,47 @@ export function enhanceFeaEditor(ta, ctx) {
 export { SNIPPETS };
 /* Snippet-Menü: eingebaute + eigene (Einstellungen dieses Computers, wie Glyphs' Snippet-Ordner), Auswahl als Snippet sichern, .plist importieren */
 const own = () => (app.settings.feaSnippets || []);
-export function parseSnippetPlist(text) {
+/* Handbuch: FeatureSnippetsNAME.plist im ASCII-Format „( { title = …; code = …; }, … )“; der Name hinter FeatureSnippets wird zur Gruppe */
+function fromAscii(text, group) { let v; try { v = parsePlist(text); } catch (e) { throw new Error('not a valid .plist file'); } const out = [];
+  const add = (o, t) => { if (o && typeof o === 'object' && o.code != null) out.push({ title: String(o.title || o.name || t || 'Snippet'), code: String(o.code), ...(group ? { group } : {}) }); else if (typeof o === 'string' && t) out.push({ title: t, code: o, ...(group ? { group } : {}) }); };
+  if (Array.isArray(v)) v.forEach((o) => add(o)); else if (v && typeof v === 'object') for (const k of Object.keys(v)) add(v[k], k); return out; }
+export function parseSnippetPlist(text, fileName) {
+  const gm = /^FeatureSnippets(.+?)\.plist$/i.exec(String(fileName || '').split(/[\\/]/).pop()); const group = gm ? gm[1] : '';
+  if (!/^\s*(<\?xml|<!DOCTYPE|<plist)/i.test(text)) return fromAscii(text, group);
   const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('not a valid .plist file'); const out = [];
   const val = (el) => (el ? el.textContent : '');
   const dictPairs = (d) => { const kids = [...d.children]; const r = []; for (let i = 0; i + 1 < kids.length; i += 2) if (kids[i].tagName === 'key') r.push([kids[i].textContent, kids[i + 1]]); return r; };
   const root = doc.querySelector('plist > *'); if (!root) return out;
-  if (root.tagName === 'array') { for (const d of root.children) if (d.tagName === 'dict') { const o = Object.fromEntries(dictPairs(d).map(([k, v]) => [k.toLowerCase(), val(v)])); if (o.code) out.push({ title: o.title || o.name || 'Snippet', code: o.code }); } }
+  if (root.tagName === 'array') { for (const d of root.children) if (d.tagName === 'dict') { const o = Object.fromEntries(dictPairs(d).map(([k, v]) => [k.toLowerCase(), val(v)])); if (o.code) out.push({ title: o.title || o.name || 'Snippet', code: o.code, ...(group ? { group } : {}) }); } }
   else if (root.tagName === 'dict') for (const [k, v] of dictPairs(root)) { if (v.tagName === 'string') out.push({ title: k, code: val(v) }); else if (v.tagName === 'dict') { const o = Object.fromEntries(dictPairs(v).map(([a, b]) => [a.toLowerCase(), val(b)])); if (o.code) out.push({ title: o.title || k, code: o.code }); } }
   return out;
 }
-function addOwn(list) { const cur = own().slice(); for (const x of list) { const i = cur.findIndex((y) => y.title === x.title); if (i >= 0) cur[i] = x; else cur.push(x); } app.settings.feaSnippets = cur; saveSettings(); }
+function addOwn(list) { const cur = own().slice(); for (const x of list) { const i = cur.findIndex((y) => y.title === x.title && (y.group || '') === (x.group || '')); if (i >= 0) cur[i] = x; else cur.push(x); } app.settings.feaSnippets = cur; saveSettings(); }
+/* Handbuch: Snippet-Ordner – FeatureSnippets*.plist darin erscheinen im Menü (Windows-App: Dokumente\\Ductus\\Snippets) */
+let dirSnips = [];
+export async function loadSnippetFolder() { try { const U = await import('./userscripts.js'); const files = await U.store.list('Snippets'); const out = []; for (const f of files) if (/\.plist$/i.test(f.name)) { try { out.push(...parseSnippetPlist(f.code, f.name).map((x) => ({ ...x, group: x.group || f.name.replace(/\.plist$/i, '') }))); } catch (e) { /* kaputte Datei überspringen */ } } dirSnips = out; } catch (e) { /* kein Ordner */ } return dirSnips; }
 function openSnipMenu(b, ta) {
+  loadSnippetFolder();
   const m = document.createElement('div'); m.id = 'feaSnipMenu'; m.className = 'feaPop'; const mine = own(); const selTxt = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
   m.innerHTML = '<div class="feaHead">Snippets</div>' + SNIPPETS.map(([l], i) => '<button data-snip="' + i + '">' + esc(l) + '</button>').join('') +
-    (mine.length ? '<div class="feaHead">My Snippets</div>' + mine.map((x, i) => '<div class="snipOwn"><button data-snip-own="' + i + '" title="' + esc(x.code.slice(0, 200)) + '">' + esc(x.title) + '</button><button class="snipDel" data-snip-del="' + i + '" title="Remove this snippet">×</button></div>').join('') : '') +
-    '<hr><div class="snipSave"><input id="snipTitle" placeholder="' + (selTxt ? 'Name for the selected code' : 'Select code first to save it') + '" spellcheck="false"' + (selTxt ? '' : ' disabled') + '><button data-snip-save' + (selTxt ? '' : ' disabled') + '>Save</button></div><button data-snip-import>Import Snippets (.plist)…</button>';
+    (dirSnips.length ? dirSnips.map((x, i) => (i === 0 || dirSnips[i - 1].group !== x.group ? '<div class="feaHead snipGrp">' + esc(x.group || 'Snippets Folder') + '</div>' : '') + '<button data-snip-dir="' + i + '" title="' + esc(x.code.slice(0, 200)) + '">' + esc(x.title) + '</button>').join('') : '') +
+    (mine.length ? '<div class="feaHead">My Snippets</div>' + mine.map((x, i) => (x.group && (i === 0 || mine[i - 1].group !== x.group) ? '<div class="feaHead snipGrp">' + esc(x.group) + '</div>' : '') + '<div class="snipOwn"><button data-snip-own="' + i + '" title="' + esc(x.code.slice(0, 200)) + '">' + esc(x.title) + '</button><button class="snipDel" data-snip-del="' + i + '" title="Remove this snippet">×</button></div>').join('') : '') +
+    '<hr><div class="snipSave"><input id="snipTitle" placeholder="' + (selTxt ? 'Name for the selected code' : 'Select code first to save it') + '" spellcheck="false"' + (selTxt ? '' : ' disabled') + '><button data-snip-save' + (selTxt ? '' : ' disabled') + '>Save</button></div><button data-snip-import>Import Snippets (.plist)…</button><button data-snip-folder>Show Snippets Folder</button>';
   document.body.appendChild(m); const r = b.getBoundingClientRect(); m.style.left = r.left + 'px'; m.style.top = Math.max(8, r.top - 8 - m.offsetHeight) + 'px';
   const insert = (code) => { const s0 = ta.selectionStart; const pre0 = ta.value.slice(0, s0); const lead = pre0 && !pre0.endsWith('\n') ? '\n' : ''; ta.focus(); ta.setRangeText(lead + code + '\n', s0, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })); m.remove(); };
   m.addEventListener('mousedown', (ev) => { const d = ev.target.closest('button'); if (!d || d.disabled) return; ev.preventDefault();
     if (d.dataset.snip != null) return insert(SNIPPETS[+d.dataset.snip][1]);
     if (d.dataset.snipOwn != null) return insert(own()[+d.dataset.snipOwn].code);
+    if (d.dataset.snipDir != null) return insert(dirSnips[+d.dataset.snipDir].code);
+    if (d.dataset.snipFolder != null) { m.remove(); import('./userscripts.js').then(async (U) => { if (!(await U.store.openFolder('Snippets'))) toast('The snippets folder is Documents\\Ductus\\Snippets in the Ductus app for Windows. Here, use Import Snippets (.plist)….', 'info', 6000); }); return; }
     if (d.dataset.snipDel != null) { const c = own().slice(); c.splice(+d.dataset.snipDel, 1); app.settings.feaSnippets = c; saveSettings(); m.remove(); openSnipMenu(b, ta); return; }
     if (d.dataset.snipSave != null) { const t = m.querySelector('#snipTitle').value.trim() || 'My Snippet'; addOwn([{ title: t, code: selTxt }]); toast('Snippet “' + t + '” saved.', 'ok'); m.remove(); return; }
-    if (d.dataset.snipImport != null) { m.remove(); const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.plist'; inp.multiple = true; inp.onchange = async () => { let n = 0; for (const f of inp.files) { try { const l = parseSnippetPlist(await f.text()); addOwn(l); n += l.length; } catch (er) { toast(f.name + ': ' + er.message, 'err'); } } if (n) toast(n + ' snippet' + (n === 1 ? '' : 's') + ' imported.', 'ok'); }; inp.click(); }
+    if (d.dataset.snipImport != null) { m.remove(); const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.plist'; inp.multiple = true; inp.onchange = async () => { let n = 0; for (const f of inp.files) { try { const l = parseSnippetPlist(await f.text(), f.name); addOwn(l); n += l.length; } catch (er) { toast(f.name + ': ' + er.message, 'err'); } } if (n) toast(n + ' snippet' + (n === 1 ? '' : 's') + ' imported.', 'ok'); }; inp.click(); }
   });
   m.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.id === 'snipTitle') { ev.preventDefault(); m.querySelector('[data-snip-save]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); } ev.stopPropagation(); });
   setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', off); } }), 0);
 }
-window.__ffSnip = { parseSnippetPlist };
+window.__ffSnip = { parseSnippetPlist, loadSnippetFolder }; setTimeout(loadSnippetFolder, 3000);
 
 export function showToken(text, x, y) {
   let m = document.getElementById('feaTokPop'); if (m) m.remove(); m = document.createElement('div'); m.id = 'feaTokPop'; m.className = 'feaPop'; m.style.left = x + 8 + 'px'; m.style.top = y + 12 + 'px';

@@ -92,7 +92,7 @@ export class Font {
       let moreUni = null;
       if (s.unicode) { const all = String(s.unicode).split(/[ ,]+/).map((x) => parseInt(x.replace(/^U\+/i, ''), 16)).filter((v) => !isNaN(v)); /* mehrere Unicodes je Glyphe wie Glyphs; der aus dem Namen kommt zuerst */
         if (all.length && info.unicode != null && !name.includes('.') && !all.includes(info.unicode)) all.unshift(info.unicode); if (all.length) { uni = all[0]; if (all.length > 1) moreUni = all.slice(1); } }
-      const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '' };
+      const g = { name, unicode: uni, layers: {}, keys: {}, leftGroup: s.leftGroup || '', rightGroup: s.rightGroup || '', topGroup: s.topGroup || '', bottomGroup: s.bottomGroup || '' };
       if (moreUni) g.moreUnicodes = moreUni;
       if (s.export === false) g.export = false; else if (s.export === true) g.export = true;
       for (const k of ['lsb', 'rsb', 'width']) if (typeof s[k] === 'string' && /^=/.test(s[k])) g.keys[k] = s[k];
@@ -119,7 +119,7 @@ export class Font {
       if (g.extraLayers && !Object.keys(g.extraLayers).length) delete g.extraLayers;
       if (s.masterMetrics) for (const k in s.masterMetrics) if (!masters.includes(k) && !g.layers[k]) { (g.extraMetrics = g.extraMetrics || {})[k] = clone(s.masterMetrics[k]); }
       // Übrige Einstellungen (Hints, Farbe, …) behalten
-      const rest = { ...s }; for (const k of ['lsb', 'rsb', 'width', 'masterMetrics', 'components', 'leftGroup', 'rightGroup', 'unicode', 'mode', 'lsbNum', 'rsbNum']) delete rest[k];
+      const rest = { ...s }; for (const k of ['lsb', 'rsb', 'width', 'masterMetrics', 'components', 'leftGroup', 'rightGroup', 'topGroup', 'bottomGroup', 'unicode', 'mode', 'lsbNum', 'rsbNum']) delete rest[k];
       if (Object.keys(rest).length) g.extra = rest;
       return g;
     });
@@ -135,7 +135,7 @@ export class Font {
     const raws = []; let anyColor = false;
     for (const g of this.glyphs) {
       const s = { ...(g.extra || {}) };
-      if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup;
+      if (g.leftGroup) s.leftGroup = g.leftGroup; if (g.rightGroup) s.rightGroup = g.rightGroup; if (g.topGroup) s.topGroup = g.topGroup; if (g.bottomGroup) s.bottomGroup = g.bottomGroup;
       const info = GW.glyphInfo(g.name) || {};
       if (g.unicode != null && (g.unicode !== info.unicode || (g.moreUnicodes && g.moreUnicodes.length))) s.unicode = [g.unicode, ...(g.moreUnicodes || [])].map((u) => u.toString(16).toUpperCase().padStart(4, '0')).join(' ');
       if (g.export === false) s.export = false; else if (g.export === true) s.export = true;
@@ -262,6 +262,12 @@ function cubicExtrema(a, b, c, d) {
 }
 
 // Kerning-Wert zwischen zwei Glyphen in einem Master (Gruppen wie Glyphs: @Gruppe)
+/* senkrechtes Kerning (Glyphs kerningVertical): obere Glyphe über ihre untere Gruppe, untere über ihre obere Gruppe */
+export function vertKernEntry(font, top, bottom) { const T = font.glyph(top), B = font.glyph(bottom); if (!T || !B) return null;
+  const tk = ['@' + (T.bottomGroup || '\u0000'), top], bk = ['@' + (B.topGroup || '\u0000'), bottom]; let best = null, score = -1;
+  for (const k of font.project.vertKerning || []) { const ti = tk.indexOf(k.left), bi = bk.indexOf(k.right); if (ti < 0 || bi < 0) continue; if (ti + bi > score) { score = ti + bi; best = k; } }
+  return best; }
+export function vertKernValue(font, top, bottom, master) { const e = vertKernEntry(font, top, bottom); if (!e) return 0; const v = e.mv && e.mv[master] != null ? e.mv[master] : e.value; return +v || 0; }
 export function kernValue(font, left, right, master, rtl) { /* rtl: Rechts-nach-links-Paar (logische Reihenfolge; erste Glyphe über ihre linke Gruppe) */
   const L = font.glyph(left), R = font.glyph(right); if (!L || !R) return 0;
   const lk = ['@' + ((rtl ? L.leftGroup : L.rightGroup) || '\u0000'), left], rk = ['@' + ((rtl ? R.rightGroup : R.leftGroup) || '\u0000'), right];

@@ -64,10 +64,10 @@ function glyphsOrder(d, ids) {
   if (app.sel.size && [...app.sel].every((k) => k[0] === 'a')) { d.tail = ['showInFontView', COPY]; const lk = activeLayer() && activeLayer().paths.some((P) => P.locked); return lk && !ids.includes('unlockPaths') ? ids.concat(['-', 'unlockPaths']) : ids; } /* nur Anker: eigenes Anker-Menü (anchoredit.js) */
   const known = new Set([...G1, ...G2, ...G3]); const rest = ids.filter((x) => typeof x !== 'string' || (x !== '-' && !known.has(x) && !DROP.has(x)));
   const g2x = rest.filter((x) => typeof x === 'string' && NODEISH.has(x)), g3x = rest.filter((x) => !(typeof x === 'string' && NODEISH.has(x)));
-  const nodes = app.sel.size > 0; const L = activeLayer(); const any = L && L.paths.some((P) => P.locked);
+  const nodes = app.sel.size > 0; const onlyComps = nodes && [...app.sel].every((k) => k[0] !== 'n' && k[0] !== 'h'); /* Komponente gewählt: kein Reverse Contours */ const L = activeLayer(); const any = L && L.paths.some((P) => P.locked);
   const sn = selNodes(); const one = sn.length === 1 && L && L.paths[sn[0][0]] && L.paths[sn[0][0]].closed;
   /* Handbuch: „Make Node First“ im Punkt-Menü (ein Punkt eines geschlossenen Pfads) */
-  const g2 = nodes ? G2.flatMap((x) => (x === 'setStart' ? (one ? [{ label: 'Make Node First', run: () => runCmd('setStart') }] : []) : [x])) : [{ label: 'Reverse All Contours', run: () => runCmd('reverse') }];
+  const g2 = onlyComps ? [] : nodes ? G2.flatMap((x) => (x === 'setStart' ? (one ? [{ label: 'Make Node First', run: () => runCmd('setStart') }] : []) : [x])) : [{ label: 'Reverse All Contours', run: () => runCmd('reverse') }];
   /* Handbuch: Rechtsklick auf einen Punkt eines gesperrten Pfads → „Unlock Path“ (nur dieser Pfad) */
   const lockedAt = (() => { const p = ctxPoint(); if (!p || !L) return -1; const s0 = (curTab().view && curTab().view.s) || 1; let best = -1, bd = 8 / s0; L.paths.forEach((P, ci) => { if (!P.locked) return; for (const q of P.pts) { const dd = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (dd <= bd) { bd = dd; best = ci; } } }); return best; })();
   const unl = lockedAt >= 0 ? [{ label: 'Unlock Path', run: () => editLayer('Unlock Path', (L2) => { if (L2.paths[lockedAt]) delete L2.paths[lockedAt].locked; }) }] : any && !g2x.includes('unlockPaths') ? ['unlockPaths'] : [];

@@ -340,3 +340,6 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .kfCols { grid-template-columns: 1fr 56px 1fr 20px; padding-left: 6px; } .kfCols button:nth-child(2) { text-align: right; }
 .kfR.kfFlat { grid-template-columns: 1fr 56px 1fr 20px; padding-left: 6px; } .kfR.kfFlat > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kfExc { border: 0; background: none; padding: 0 2px; margin-left: 3px; color: #c08a1d; cursor: pointer; vertical-align: -1px; } .kfExc:hover { color: #2f6fdf; }
+/* Paletten-Erweiterungen (plugkinds.js) */
+.plPal .plText { white-space: pre-wrap; font-size: 12px; line-height: 1.4; color: #24324a; }
+.plPal .plBtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

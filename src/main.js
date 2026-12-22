@@ -5,7 +5,7 @@ import { drawColorGlyph } from './colorfont.js';
 import { undoDepth, undoFor, redoFor, canUndoFor, canRedoFor } from './app.js';
 const perGlyph = () => (isEdit() && activeGlyphName()) || null; /* A199: Undo je Glyphe in der Edit-Ansicht */
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
-import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
+import { Font, clone, pathsBounds, kernValue, vertKernValue, vertKernEntry, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
@@ -124,6 +124,9 @@ function renderTools() {
   $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || (t.id === 'erase' && ERASE_ON) || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' && ERASE_ON ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
   $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
 }
+/* Werkzeug-Erweiterungen (SelectTool, src/plugkinds.js): am Ende der Werkzeugleiste */
+export function addPluginTool(t, icon) { const i = TOOLS.findIndex((x) => x.id === t.id); if (i >= 0) TOOLS[i] = t; else TOOLS.push(t); if (icon) ICON[t.id] = icon; renderTools(); }
+export function removePluginTools(pred) { for (let i = TOOLS.length - 1; i >= 0; i--) if (pred(TOOLS[i].id)) TOOLS.splice(i, 1); if (pred(app.tool)) app.tool = 'select'; renderTools(); }
 export function setTool(id) {
   toolReset();
   // In der Übersicht: Text-Werkzeug öffnet einen Reiter mit den gewählten Glyphen und die Schreibmarke steht am Ende
@@ -331,6 +334,12 @@ function renderInfo() {
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
     (t.vertical ? '<span class="ib-mx wide ib-vpair"><span class="ib-vo"><i>O</i><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' /* HS3-151: Ursprung + Höhe in einer Zelle, damit die Zeile nicht umbricht */ : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
+  if (t.vertical) { /* Handbuch A204: senkrechtes Info-Feld – Kerning mit der Glyphe darüber/darunter, Gruppen oben/unten */
+    const vk = (a, b2) => (okN(a) && okN(b2) ? { v: vertKernValue(app.font, a, b2, app.master), e: !!vertKernEntry(app.font, a, b2) } : null); const kt = vk(prevN, name), kb = vk(name, nextN);
+    const kin = (id, k, tt) => '<input id="' + id + '" class="ib-k" value="' + (!k || !k.e ? '' : fmt(k.v)) + '"' + (k ? '' : ' disabled') + ' placeholder="–" title="' + tt + '">';
+    html = html.replace(/<input id="ib_kl"[^>]*>/, () => kin('ib_vkt', kt, 'Vertical kerning with the glyph above')).replace(/<input id="ib_kr"[^>]*>/, () => kin('ib_vkb', kb, 'Vertical kerning with the glyph below'))
+      .replace(/<input id="ib_lg"[^>]*>/, () => '<input id="ib_tg" class="ib-k" value="' + esc(g.topGroup || '') + '" placeholder="–" title="Top kerning group (used when this glyph is below another)">')
+      .replace(/<input id="ib_rg"[^>]*>/, () => '<input id="ib_bg" class="ib-k" value="' + esc(g.bottomGroup || '') + '" placeholder="–" title="Bottom kerning group (used when this glyph is above another)">'); }
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
   { const gk = nSel === 1 && [...app.sel][0].startsWith('g:') ? +[...app.sel][0].split(':')[1] : null; const gd = gk != null && L.guides ? L.guides[gk] : null;
@@ -415,6 +424,13 @@ function infoChange(e) {
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_tsb' || id === 'ib_bsb' || id === 'ib_vw' || id === 'ib_vo') { const n = parseFloat(v); if (!isNaN(n)) setVert(name, app.master, id === 'ib_vw' ? 'vwidth' : id === 'ib_vo' ? 'vorigin' : id.slice(3), n); return renderInfo(); }
   if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { const v2 = v.replace(/\s*\(-?[\d.]+\)\s*$/, ''); if (/^auto$/i.test(v2)) return renderInfo(); { const k = id.slice(3), nm = activeGlyphName(), g0 = nm && app.font.glyph(nm), L0 = activeLayer(); if (v2.trim() === '' && g0 && ((g0.keys && g0.keys[k]) || (L0 && L0.keys && L0.keys[k]))) { /* HS3-130/138: Feld leeren entfernt den Metrikschlüssel (bei Auto-Ausrichtung: zurück auf auto) */ editLayer('Remove Metrics Key', (L) => { const g = app.font.glyph(nm); if (g.keys) delete g.keys[k]; if (L.keys) delete L.keys[k]; alignLayer(app.font, g, app.master); /* HS3-138: Auto-Ausrichtung ohne Versatz neu anwenden */ }); renderInfo(); return; } } { const m = /^==?\|?([A-Za-z_][A-Za-z0-9._-]*)/.exec(v2.trim()); if (m && !/^auto$/i.test(m[1]) && !app.font.glyph(m[1])) { toast('Metrics key “' + v2.trim() + '”: there is no glyph named “' + m[1] + '”.', 'warn', 4000); renderInfo(); return; } } /* HS3-131: unbekannter Glyphenname im Schlüssel sichtbar melden */ setMetric(id.slice(3), v2); return; }
+  if (id === 'ib_vkt' || id === 'ib_vkb') { const t = curTab(); const o = nameAt(t, t.active + (id === 'ib_vkt' ? -1 : 1)); if (!o || o === '\n') return; const [T0, B0] = id === 'ib_vkt' ? [o, name] : [name, o]; const num = calcNum(v);
+    editFont('Vertical Kerning', (f) => { const p = f.project; p.vertKerning = p.vertKerning || []; const e0 = vertKernEntry(f, T0, B0); const TG = f.glyph(T0).bottomGroup, BG = f.glyph(B0).topGroup;
+      let e = e0; if (!e) { e = { left: TG ? '@' + TG : T0, right: BG ? '@' + BG : B0, mv: {}, value: 0 }; for (const m of f.masters) e.mv[m] = 0; p.vertKerning.push(e); }
+      if (v.trim() === '' || isNaN(num)) { e.mv = e.mv || {}; e.mv[app.master] = 0; if (Object.values(e.mv).every((x) => !x)) p.vertKerning.splice(p.vertKerning.indexOf(e), 1); return; }
+      e.mv = e.mv || {}; e.mv[app.master] = Math.round(num); if (app.master === f.masters[0]) e.value = Math.round(num); }); return; }
+  if ((id === 'ib_tg' || id === 'ib_bg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); }
+  if (id === 'ib_tg' || id === 'ib_bg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_tg' ? 'topGroup' : 'bottomGroup'] = v; }); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
@@ -1016,7 +1032,8 @@ function realignComponents(onlyUsersOf) {
           if (host) { placeOn(c, a, host); done = true; break; } }
         // Basis-Teile wie Glyphs: #entry dieser Komponente auf #exit der vorigen (z. B. n aus _part.stem + _part.arch)
         if (!done) { const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], m).find((x) => x.name === '#exit'); if (ex) placeOn(c, en, ex); }
-        if (+c.x !== ox || +c.y !== oy) moved++; } }
+        if (+c.x !== ox || +c.y !== oy) moved++; }
+      if (f.project.autoAlign !== false) { const w0 = L.width, xs = L.components.map((c) => c.x + ',' + c.y).join(); if (alignLayer(f, g, m) && (L.width !== w0 || L.components.map((c) => c.x + ',' + c.y).join() !== xs)) moved++; } /* automatisch ausgerichtete Basen (auch #exit/#entry) samt Breite */ }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
 }
