@@ -240,6 +240,14 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => document.querySelector('#feaCtx [data-fea-ctx="dup"]').click()); await sleep(250);
   ok(await p.evaluate(() => (window.__ff.app.font.project.features.match(/feature liga/g) || []).length === 2), 'Duplicate verdoppelt den Eintrag');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-095: Feature mit „# Automatic Code“ zeigt beim Anklicken den erzeugten Code
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = true; P.features = 'feature smcp {\n    # Automatic Code\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((x) => /smcp/.test(x.textContent)); b.click(); }); await sleep(250);
+  ok(await p.evaluate(() => { const g = document.querySelector('#fiSheet #feaAutoView'); return !!g && /sub /.test(g.textContent) && document.querySelector('#fiSheet .feaWrap').hidden; }), 'Automatisches smcp zeigt erzeugte Regeln ' + await p.evaluate(() => ((document.querySelector('#fiSheet #feaAutoView') || {}).textContent || '-').slice(0, 60)));
+  await p.evaluate(() => document.querySelector('#fiSheet [data-fea-auto="smcp"]').click()); await sleep(250);
+  ok(await p.evaluate(() => !document.getElementById('feaAutoView') && !document.querySelector('#fiSheet .feaWrap').hidden && /sub a by a\.sc/.test(document.getElementById('feaCode').value)), 'Häkchen aus: Code steht bearbeitbar im Editor');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
