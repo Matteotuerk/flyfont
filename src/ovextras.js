@@ -158,7 +158,7 @@ function expectedMissing() {
 function catItems(id) { const F = app.font; const match = (g) => { const c = catOf(g); return c === id || c.startsWith(id + '/'); };
   return F.glyphs.filter(match).concat(expectedMissing().filter(match)); }
 export function initOverviewExtras() {
-  for (const c of CATS) if (!c.group && c.id !== 'all') { customItems.set(c.id, () => catItems(c.id)); for (const sb of c.sub || []) customItems.set(sb.id, () => catItems(sb.id)); }
+  for (const c of CATS) if (!c.group && !c.userGroup && c.id !== 'all') { customItems.set(c.id, () => catItems(c.id)); for (const sb of c.sub || []) customItems.set(sb.id, () => catItems(sb.id)); }
   // Strg+C / Strg+V in der Übersicht: ganze Glyphen
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
