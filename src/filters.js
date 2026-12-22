@@ -3,6 +3,7 @@
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
 import { registerAttributes } from './attrpal.js';
+import { replaceCmd } from './extras.js';
 import { registerErase } from './erasetool.js';
 import { registerImageTools } from './imagetools.js';
 import { registerToolExtras } from './toolextras.js';
@@ -24,7 +25,8 @@ import { clone, pathsBounds } from './model.js';
 import { transformComponent } from './pathplus.js';
 import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
-import { dialog, selNodes, setLastFilter } from './main.js';
+import { dialog, selNodes, setLastFilter, offsetLayerPaths, hasLastFilter } from './main.js';
+import { commands } from './app.js';
 import * as F from '../engine/glyphfilters.js';
 import { registerNodeView } from './nodeview.js';
 import { registerTTZones, psStems } from './ttzones.js';
@@ -65,28 +67,61 @@ function formHTML(fields, st) {
     if (f.type === 'sel') return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><select id="ff_' + f.id + '">' + f.opts.map(([k, t]) => '<option value="' + k + '"' + (String(k) === String(v) ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
     if (f.type === 'xy') return '<label>' + esc(f.label) + '</label><div class="ocXY">' + f.ids.map((k, i) => '<input type="number" id="ff_' + k + '" value="' + esc(st[k] ?? f.def[i]) + '" title="' + 'XY'[i] + '">').join('') + '</div>';
     if (f.type === 'chknum') return '<label class="ocChk"><input type="checkbox" id="ff_' + f.chk + '"' + ((st[f.chk] ?? f.chkDef) ? ' checked' : '') + '> ' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '">';
+    if (f.type === 'slant') return '<select id="ff_cursivy" class="ocLblSel" title="Slant skews without optical correction; Cursivy corrects optically (needs the stems in Font Info › Masters)"><option value="0">Slant °</option><option value="1"' + (st.cursivy ? ' selected' : '') + '>Cursivy °</option></select><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '">'; /* FT3-054: die Beschriftung schaltet auf Cursivy */
     if (f.type === 'chk') return '<span></span><label class="ocChk"><input type="checkbox" id="ff_' + f.id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
     if (f.type === 'pct') return '<label>' + esc(f.label) + '</label><div class="ocPos"><input type="range" id="ff_' + f.id + '" min="0" max="100" value="' + v + '"><output>' + v + ' %</output></div>';
     return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '"' + (f.step ? ' step="' + f.step + '"' : '') + '>';
   }).join('') + '</div>';
 }
-function readForm(fields) { const o = {}; for (const f of fields) { if (f.type === 'xy') { for (const k of f.ids) { const e = $('#ff_' + k); if (e) o[k] = +e.value || 0; } continue; } if (f.type === 'chknum') { const c = $('#ff_' + f.chk); if (c) o[f.chk] = c.checked; } const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
+function readForm(fields) { const o = {}; for (const f of fields) { if (f.type === 'xy') { for (const k of f.ids) { const e = $('#ff_' + k); if (e) o[k] = +e.value || 0; } continue; } if (f.type === 'chknum') { const c = $('#ff_' + f.chk); if (c) o[f.chk] = c.checked; } if (f.type === 'slant') { const c = $('#ff_cursivy'); if (c) o.cursivy = c.value === '1'; } const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
 
 // Allgemeiner Filter-Ablauf: Dialog, Vorschau, Anwenden, Rerun merken
 async function filterDialog(id, title, fields, apply, hint) {
   if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
   const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
   const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const beforeAC = L0 ? clone({ a: L0.anchors || [], c: L0.components || [] }) : null; /* Vorschau darf Anker/Komponenten nicht dauerhaft ändern */ const only = { paths: selPaths(), points: selPoints() };
+  /* FT3-006: Vorschau auch für die im Text markierten Glyphen */ const TL = tn && tn.length ? tn.map((n) => app.font.layer(n, app.master)).filter((L) => L && L.paths.length) : []; const TB = TL.map((L) => clone({ p: L.paths, a: L.anchors || [], c: L.components || [] }));
+  const restoreT = () => TL.forEach((L, i) => { L.paths = clone(TB[i].p); L.anchors = clone(TB[i].a); L.components = clone(TB[i].c); });
   const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text, master “' + app.master + '”.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
-  const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
+  const preview = () => { if (TL.length) { const o = readForm(fields); restoreT(); TL.forEach((L) => { try { apply(L, o, { paths: null, points: null }); } catch (e) { console.error(e); } }); drawEdit(); return; } if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
-  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview, side: !!L0 });
-  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); }
+  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview, side: !!(L0 || TL.length) });
+  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); } if (TL.length) { TL.forEach((L, i) => { L.paths = TB[i].p; L.anchors = TB[i].a; L.components = TB[i].c; }); drawEdit(); }
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
   const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
   run(); setLastFilter(run, title.replace(/…$/, ''));
+}
+
+// ---- Filter › Offset Curve (hb 4750–4773): wirkt wie die übrigen Filter auf die Auswahl, im Text-Werkzeug auf alle markierten
+// Glyphen und in der Übersicht auf alle gewählten (FT3-015/016); Position 0 % zählt (FT3-027), Auto Stroke = 50 % (FT3-029),
+// Keep Compatible auch mit Make Stroke (FT3-030), Cap Style mit „Aligned to Axis“ (FT3-031), Cap auch für offene Pfade (FT3-032).
+const LOCK_SVG = '<svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+async function offsetCurveDlg() {
+  if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
+  const st = Object.assign({ h: 10, v: '', stroke: false, auto: false, pos: 50, keep: false, cap: 0 }, app.settings.offsetCurve || {});
+  const tn = isEdit() ? textSelNames() : null; const TL = tn && tn.length ? tn.map((n) => app.font.layer(n, app.master)).filter((L) => L && L.paths.length) : isEdit() && activeLayer() ? [activeLayer()] : [];
+  if (isEdit() && !TL.length) return toast('This layer has no paths to offset.', 'warn');
+  const onlyA = !(tn && tn.length) ? selPaths() : null; const B = TL.map((L) => clone(L.paths)); const hasOpen = (isFont() ? [...app.fontSel].map((n) => app.font.layer(n, app.master)).filter(Boolean) : TL).some((L) => L.paths.some((P) => !P.closed));
+  let lock = st.lock != null ? !!st.lock : st.v === '' || st.v == null;
+  const read = () => ({ h: +$('#ocH').value || 0, v: $('#ocL').classList.contains('on') ? '' : $('#ocV').value.trim(), lock: $('#ocL').classList.contains('on'), stroke: $('#ocS').checked, auto: $('#ocA').checked, pos: +$('#ocP').value, keep: $('#ocK').checked, cap: +$('#ocC').value });
+  const preview = () => { const o = read(); $('#ocA').disabled = !o.stroke; $('#ocP').disabled = !o.stroke || o.auto; $('#ocC').disabled = !o.stroke && !hasOpen; $('#ocPv').textContent = (o.auto ? 50 : o.pos) + ' %'; TL.forEach((L, i) => { L.paths = clone(B[i]); offsetLayerPaths(L, o, L === activeLayer() ? onlyA : null); }); drawEdit(); };
+  const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : onlyA ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
+  const body = '<div class="ocGrid"><label>Horizontal</label><input type="number" id="ocH" value="' + st.h + '"><label>Vertical</label><div class="ocV"><input type="number" id="ocV" value="' + (lock ? st.h : st.v) + '"' + (lock ? ' disabled' : '') + '><button type="button" id="ocL" class="ocLock' + (lock ? ' on' : '') + '" title="Lock: use the horizontal value for both directions">' + LOCK_SVG + '</button></div>' +
+    '<span></span><label class="ocChk"><input type="checkbox" id="ocS"' + (st.stroke ? ' checked' : '') + '> Make Stroke</label>' +
+    '<span></span><label class="ocChk" title="Keeps the vertical extent of the path; the position is 50 %"><input type="checkbox" id="ocA"' + (st.auto ? ' checked' : '') + '> Auto Stroke</label>' +
+    '<label>Position</label><div class="ocPos"><input type="range" id="ocP" min="0" max="100" value="' + st.pos + '"><output id="ocPv">' + st.pos + ' %</output></div>' +
+    '<span></span><label class="ocChk" title="No overlaps are removed and no points are added, so the masters stay compatible"><input type="checkbox" id="ocK"' + (st.keep ? ' checked' : '') + '> Keep Compatible</label>' +
+    '<label>Cap Style</label><select id="ocC" title="Ends of open paths and of strokes">' + [[0, 'Butt'], [2, 'Square'], [1, 'Round'], [3, 'Round Inset'], [4, 'Aligned to Axis']].map(([k, l]) => '<option value="' + k + '"' + (+st.cap === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+    '<p class="ocHint">' + esc(scope) + ' Open paths are always stroked.</p>';
+  setTimeout(() => { if (!$('#ocL')) return; preview(); const lb = $('#ocL'); const sync = () => { const on = lb.classList.contains('on'); $('#ocV').disabled = on; if (on) $('#ocV').value = $('#ocH').value; };
+    lb.onclick = () => { lb.classList.toggle('on'); sync(); preview(); }; $('#ocH').addEventListener('input', sync); }, 30);
+  const r = await dialog('Offset Curve', body, [{ label: 'Cancel' }, { label: 'Offset', primary: true, value: 'ok' }], { side: isEdit(), onInput: preview });
+  const o = $('#ocH') ? read() : st; TL.forEach((L, i) => { L.paths = B[i]; }); drawEdit();
+  if (r !== 'ok') return; app.settings.offsetCurve = o; saveSettings();
+  const run = () => { let sk = 0; const n = applyTo('Offset Curve', (L, on) => { sk += offsetLayerPaths(L, o, on.paths); }); if (sk) toast('Some open paths were left as they are: stroking needs a Horizontal value above 0.', 'warn', 3500); else if (isFont()) toast('Offset Curve: ' + n + ' glyph(s) changed.', 'ok', 1800); };
+  run(); setLastFilter(run, 'Offset Curve');
 }
 
 // ---------------- die Filter ----------------
@@ -187,6 +222,8 @@ function harmonize() {
   const run = () => { n = 0; applyTo('Harmonize', (L, on) => { L.paths = L.paths.map((P, ci) => { if (on.paths && !on.paths.has(ci)) return P; const r = F.harmonizePath(P, on.points && on.points.get(ci)); n += r.done; return r.path; }); }); };
   run(); toast(n ? n + ' smooth point(s) harmonized (equal curvature on both sides, handles kept).' : 'Nothing to harmonize: needs smooth points between two curves.', n ? 'ok' : 'info', 3000);
 }
+function capHeight() { const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +(m.capHeight ?? p.capHeight ?? 700); }
+export const metricOriginY = (k) => [capHeight(), capHeight() / 2, xHeight(), xHeight() / 2, 0][+k] ?? 0;
 function xHeight() { const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +(m.xHeight ?? p.xHeight ?? 500); }
 function stemV() { try { const v = (psStems(app.master) || []).find((x) => !x.horizontal && +x.width > 0); if (v) return +v.width; } catch (e) { /* */ } const p = app.font.project; const m = (p.masters || []).find((x) => x.name === app.master) || {}; return +m.stemV || 0; }
 function cursivyLayer(L, o, on) {
@@ -200,15 +237,16 @@ function cursivyDlg() {
 }
 
 // Path › Transformations (Handbuch: eigener Dialog mit Translate, Origin, Scale mit Schloss, Slant; Cursivy = optisch korrigiert)
-const ORIGINS = [['c', 'Selection Center'], ['bl', 'Bottom Left'], ['b', 'Bottom Center'], ['br', 'Bottom Right'], ['l', 'Left Center'], ['r', 'Right Center'], ['tl', 'Top Left'], ['t', 'Top Center'], ['tr', 'Top Right'], ['o', 'Origin (0, 0)']];
+/* FT3-053: Glyphs-Ursprünge (Export-Syntax Origin 0–4) zuerst, danach Rahmenpunkte */
+const ORIGINS = [['m0', 'Cap Height'], ['m1', 'Half Cap Height'], ['m2', 'x-Height'], ['m3', 'Half x-Height'], ['m4', 'Baseline'], ['c', 'Selection Center'], ['bl', 'Bottom Left'], ['b', 'Bottom Center'], ['br', 'Bottom Right'], ['l', 'Left Center'], ['r', 'Right Center'], ['tl', 'Top Left'], ['t', 'Top Center'], ['tr', 'Top Right'], ['o', 'Origin (0, 0)']];
 export function transformLayer(L, o, on) {
   const pick = (ci, i) => (on.points ? on.points.has(ci) && on.points.get(ci).has(i) : !on.paths || on.paths.has(ci));
   const pts = []; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (pick(ci, i)) pts.push(q.a); }));
   let b = pathsBounds(on.paths || on.points ? L.paths.filter((_, ci) => (on.paths || on.points).has(ci)) : L.paths);
   if (on.points && pts.length) { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); b = { xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys) }; }
   b = b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 }; const k = o.origin || 'c';
-  const cx = k === 'o' ? 0 : /l/.test(k) ? b.xMin : /r/.test(k) ? b.xMax : (b.xMin + b.xMax) / 2;
-  const cy = k === 'o' ? 0 : /^b/.test(k) ? b.yMin : /^t/.test(k) ? b.yMax : (b.yMin + b.yMax) / 2;
+  const cx = k === 'o' ? 0 : /^m\d$/.test(k) ? (b.xMin + b.xMax) / 2 : /l/.test(k) ? b.xMin : /r/.test(k) ? b.xMax : (b.xMin + b.xMax) / 2;
+  const cy = /^m\d$/.test(k) ? metricOriginY(k[1]) : k === 'o' ? 0 : /^b/.test(k) ? b.yMin : /^t/.test(k) ? b.yMax : (b.yMin + b.yMax) / 2;
   const sx = (+o.scaleX || 100) / 100, sy = (o.lock !== false ? +o.scaleX || 100 : +o.scaleY || 100) / 100;
   const t = o.cursivy ? 0 : Math.tan(((+o.slant || 0) * Math.PI) / 180), dx = +o.dx || 0, dy = +o.dy || 0;
   const tp = (p) => { const x = cx + (p[0] - cx) * sx, y = cy + (p[1] - cy) * sy; return [Math.round((x + (y - cy) * t + dx) * 100) / 100, Math.round((y + dy) * 100) / 100]; };
@@ -217,9 +255,9 @@ export function transformLayer(L, o, on) {
   if (o.cursivy && +o.slant) cursivyLayer(L, { angle: +o.slant, oy: cy, strength: 50, useStems: true }, on);
 }
 function transformationsDlg() {
-  filterDialog('transformations', 'Transformations', [{ id: 'dx', label: 'Translate X', type: 'num', def: 0 }, { id: 'dy', label: 'Translate Y', type: 'num', def: 0 }, { id: 'origin', label: 'Origin', type: 'sel', opts: ORIGINS, def: 'c' },
+  filterDialog('transformations', 'Transformations', [{ id: 'dx', label: 'Translate X', type: 'num', def: 0 }, { id: 'dy', label: 'Translate Y', type: 'num', def: 0 }, { id: 'origin', label: 'Origin', type: 'sel', opts: ORIGINS, def: 'm4' },
     { id: 'scaleX', label: 'Scale X %', type: 'num', def: 100 }, { id: 'scaleY', label: 'Scale Y %', type: 'num', def: 100 }, { id: 'lock', label: 'Lock (horizontal value for both axes)', type: 'chk', def: true },
-    { id: 'slant', label: 'Slant °', type: 'num', def: 0 }, { id: 'cursivy', label: 'Cursivy (optically corrected slant, uses the master stems)', type: 'chk', def: false }], transformLayer,
+    { id: 'slant', type: 'slant', def: 0 }], transformLayer,
     'Translate moves by X/Y. Scale and Slant work around the origin.');
 }
 
@@ -236,6 +274,10 @@ export function registerFilters() {
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
+  replaceCmd('fOffset', 'Filter', 'Offset Curve…', '', offsetCurveDlg, { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
+  /* FT3-013/055: Rerun Last Filter und Transformations auch in der Übersicht (gewählte Glyphen) */
+  { const c = commands.find((x) => x.id === 'rerunFilter'); if (c) { const en = c.enabled; c.enabled = () => (en ? en() : true) || (isFont() && app.fontSel.size > 0 && hasLastFilter()); } }
+  { const c = commands.find((x) => x.id === 'transformations'); if (c) c.enabled = E; }
   registerColor(); registerAttributes(); registerErase(); registerToolExtras();
   registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; { const pI = hooks.infoSel, pC = hooks.infoSelChange; hooks.infoSel = () => (pI ? pI() : '') + penInfo(); hooks.infoSelChange = (id, v) => (pC && pC(id, v)) || penInfoChange(id, v); } registerImageTools();
 }

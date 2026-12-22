@@ -22,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   chk(und[0] === before.a[0] && und[1] === before.a[1], 'Undo stellt her');
   // Slant mit Cursivy, Schloss offen
   await p.evaluate(() => { window.__ff.runCmd('transformations'); }); await sleep(300);
-  await p.evaluate(() => { const s = (id, v) => { document.getElementById(id).value = v; }; s('ff_dx', '0'); s('ff_dy', '0'); s('ff_origin', 'c'); s('ff_scaleX', '100'); s('ff_slant', '12'); document.getElementById('ff_cursivy').checked = true; }); await sleep(100);
+  await p.evaluate(() => { const s = (id, v) => { document.getElementById(id).value = v; }; s('ff_dx', '0'); s('ff_dy', '0'); s('ff_origin', 'c'); s('ff_scaleX', '100'); s('ff_slant', '12'); document.getElementById('ff_cursivy').value = '1'; }); await sleep(100);
   await p.evaluate(() => { [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Apply').click(); }); await sleep(250);
   const sl = await p.evaluate(() => window.__ff.app.font.layer('a', window.__ff.app.master).paths[0].pts.map((q) => q.a[0]).join());
   chk(sl !== und.join(), 'Cursivy verändert die Form');
