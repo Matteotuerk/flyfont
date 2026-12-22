@@ -11,7 +11,7 @@ import { drawColorGlyph } from './colorfont.js';
 import { fullLayer } from './gradientui.js';
 import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
-import { hasStroke, strokeOutline, penOf, setPen } from './monoline.js';
+import { hasStroke, strokeOutline, penOf, setPen, freePens } from './monoline.js';
 import { registerColor } from './colorui.js';
 import { registerPixel } from './pixeltool.js';
 import { registerIcons } from './iconfont.js';
@@ -352,14 +352,18 @@ function penSect(L) {
 }
 /* Info-Feld (Handbuch E313): Punkt eines gestrichenen Pfads → Pen-Point-Felder Breite, Höhe, Winkel, Lage, Verlauf ein/aus */
 const PEN_F = [['width', 'W', 'Stroke width at this point (empty = path value)'], ['height', 'H', 'Stroke height at this point'], ['angle', '∠', 'Pen angle in degrees'], ['pos', '⇹', 'Position: −1 right, 0 center, 1 left'], ['progIn', '↘', 'Stroke progression into the pen point (−1 … 2)'], ['progOut', '↗', 'Stroke progression out of the pen point (−1 … 2)']];
+/* frei platzierte Pen Points (FT3-088): Auswahl „pp:Pfad:Nr“ */
+const freeSel = (L) => (isEdit() && L ? [...app.sel].map((k) => /^pp:(\d+):(\d+)$/.exec(k)).filter(Boolean).map((m) => [+m[1], +m[2]]).filter(([ci, k]) => L.paths[ci] && freePens(L.paths[ci])[k]) : []);
+function delFreePens() { const L0 = activeLayer(); const fs = freeSel(L0); if (!fs.length) return false; editLayer('Remove Pen Point', (L) => { for (const ci of new Set(fs.map((x) => x[0]))) { const P = L.paths[ci]; const drop = new Set(fs.filter((x) => x[0] === ci).map((x) => x[1])); const list = freePens(P).filter((_, k) => !drop.has(k)); const at = { ...P.attr }; if (list.length) at.penPoints = list; else delete at.penPoints; P.attr = at; } }); for (const k of [...app.sel]) if (k.startsWith('pp:')) app.sel.delete(k); return true; }
 function penInfo() {
-  if (!isEdit()) return ''; const L = activeLayer(); if (!L) return ''; const sn = penNodesSel(L); if (!sn.length) return '';
-  const pp = sn.map(([ci, i]) => penOf(L.paths[ci].pts[i]) || {}); const P0 = pp[0]; const same = (k) => pp.every((x) => String(x[k] ?? '') === String(P0[k] ?? ''));
+  if (!isEdit()) return ''; const L = activeLayer(); if (!L) return ''; const fs = freeSel(L); const sn = fs.length ? [] : penNodesSel(L); if (!sn.length && !fs.length) return '';
+  const pp = fs.length ? fs.map(([ci, k]) => freePens(L.paths[ci])[k]) : sn.map(([ci, i]) => penOf(L.paths[ci].pts[i]) || {}); const P0 = pp[0]; const same = (k) => pp.every((x) => String(x[k] ?? '') === String(P0[k] ?? ''));
   const has = pp.some((x) => Object.keys(x).length);
   return '<div class="ib-head"><span>Pen Point</span><span class="ib-sc">' + (has ? '' : 'path values') + '</span></div><div class="ib-row c3">' + PEN_F.map(([k, l, t]) => '<label class="ib-f" title="' + esc(t) + '"><span>' + l + '</span><input id="ibpen_' + k + '" value="' + (same(k) ? esc(P0[k] ?? '') : '') + '" placeholder="' + (same(k) ? '–' : 'mixed') + '"></label>').join('') + '</div>';
 }
 function penInfoChange(id, v) {
   const m = /^ibpen_(\w+)$/.exec(id); if (!m) return false; const f = m[1];
+  { const L0 = activeLayer(); const fs = freeSel(L0); if (fs.length) { editLayer('Pen Point', (L) => { for (const [ci, k] of fs) { const P = L.paths[ci]; const list = freePens(P).map((x) => ({ ...x })); const o = list[k]; if (!o) continue; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = f === 'progIn' || f === 'progOut' ? Math.max(-1, Math.min(2, +v)) : +v; P.attr = { ...P.attr, penPoints: list }; } }); return true; } }
   editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = f === 'progIn' || f === 'progOut' ? Math.max(-1, Math.min(2, +v)) : +v; setPen(q, Object.keys(o).length ? o : null); }); return true;
 }
 function editPens(label, fn) { const L0 = activeLayer(); const sn = penNodesSel(L0); if (!sn.length) return false; editLayer(label, (L) => { for (const [ci, i] of sn) { const q = L.paths[ci] && L.paths[ci].pts[i]; if (q) fn(q, L.paths[ci]); } }); return true; }
@@ -419,7 +423,7 @@ function strokeEvent(e) {
   if (k === 'lineJoin') return setStroke('Line Join', (P) => { if (hasStroke(P)) { if (+el.value) P.attr.lineJoin = +el.value; else delete P.attr.lineJoin; } });
   if (k === 'pctIn') { const x = +v; if (isNaN(x) || v === '') return; return setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = 0.5 - Math.max(-100, Math.min(100, x)) / 200; }); }
   if (k === 'posPct') { const x = +v; if (isNaN(x)) return; return setStroke('Stroke Position', (P) => { if (hasStroke(P)) P.attr.strokePos = Math.max(0, Math.min(100, x)) / 100; }); }
-  if (k.startsWith('pen:')) { const f = k.slice(4); return editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = +v; setPen(q, o); }); }
+  if (k.startsWith('pen:')) { const f = k.slice(4); return editPens('Pen Point', (q) => { const o = { ...(penOf(q) || {}) }; if (v === '' || isNaN(+v)) delete o[f]; else o[f] = f === 'progIn' || f === 'progOut' ? Math.max(-1, Math.min(2, +v)) : +v; /* FT3-091: −1 … 2 wie im Info-Feld */ setPen(q, Object.keys(o).length ? o : null); }); }
   if (k === 'strokeWidth') { const w = +v; if (v === '') return setStroke('Remove Stroke', (P) => { if (P.attr) { for (const x of ['strokeWidth', 'strokeHeight', 'strokePos', 'lineCapStart', 'lineCapEnd', 'lineJoin', 'fill']) delete P.attr[x]; if (!Object.keys(P.attr).length) delete P.attr; } }); if (!(w > 0)) return toast('Width must be above 0. Leave it empty to remove the stroke.', 'warn'); app.settings.lastStroke = w; saveSettings(); setStroke('Stroke Width', (P) => { P.attr = { ...(P.attr || {}), strokeWidth: w }; }); } /* Glyphs 4: Breite eintippen legt die Kontur an */
   if (k === 'strokeHeight') setStroke('Stroke Height', (P) => { if (!hasStroke(P)) return; if (v === '' || !(+v > 0)) delete P.attr.strokeHeight; else P.attr.strokeHeight = +v; });
 }
@@ -432,6 +436,8 @@ export function registerStrokes() {
   cmd('addPenPoint', 'Path', 'Add Pen Point', '', addPen, { enabled: () => hasSel() && penNodesSel(activeLayer()).some(([ci, i]) => !penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point width monoline' });
   cmd('removePenPoint', 'Path', 'Remove Pen Point', '', delPen, { enabled: () => penNodesSel(activeLayer()).some(([ci, i]) => !!penOf(activeLayer().paths[ci].pts[i])), hideDisabled: true, syn: 'stroke pen point' });
   hooks.ctx.push((d, ids) => (d.where === 'edit' && !d.items && ids && penNodesSel(activeLayer()).length ? [...ids, '-', 'addPenPoint', 'removePenPoint'] : ids));
+  /* Entf löscht gewählte frei platzierte Pen Points (Handbuch) */
+  window.addEventListener('keydown', (e) => { if ((e.key !== 'Delete' && e.key !== 'Backspace') || e.ctrlKey || e.metaKey || e.altKey) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return; if (!freeSel(activeLayer()).length) return; e.preventDefault(); e.stopPropagation(); delFreePens(); }, true);
   if (!strokeInit) { strokeInit = true; const sb = document.getElementById('sidebar'); if (sb) { sb.addEventListener('click', strokeEvent); sb.addEventListener('change', strokeEvent);
     /* Handbuch: Knopf „an Achse ausgerichtet“ gedrückt halten → Achse wählen (X oder Y) */
     let hold = null; sb.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-stk^="lineCap"][data-v="4"]'); if (!b || b.disabled) return; const k = b.dataset.stk; clearTimeout(hold);

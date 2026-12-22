@@ -10,8 +10,7 @@ import { fitMenu } from './nodeview.js';
 import { ctxPoint, evApi } from './editview.js';
 import { sel as exSel } from './editextras.js';
 import { guideShown } from './guidescope.js';
-import { hasStroke, setPen } from './monoline.js';
-import { insertNode } from './geom.js';
+import { hasStroke } from './monoline.js';
 
 const selPaths = () => [...new Set(selNodes().map(([ci]) => ci))];
 
@@ -79,7 +78,7 @@ function glyphsOrder(d, ids) {
   d.tail = [...(tailX.length ? [...tailX, '-'] : []), 'showInFontView', COPY];
   return out;
 }
-function addPenAt(ci, i, t) { editLayer('Add Pen Point', (L) => { const P = L.paths[ci]; if (!P) return; const k = insertNode(P, i, t); const q = P.pts[k]; const at = P.attr || {}; setPen(q, { width: +at.strokeWidth || 0 }); app.sel.clear(); app.sel.add('n:' + ci + ':' + k); }); }
+function addPenAt(ci, i, t) { /* FT3-088: frei platzierter Pen Point – der Pfad bekommt keinen neuen Knoten */ editLayer('Add Pen Point', (L) => { const P = L.paths[ci]; if (!P) return; const at = P.attr || {}; const list = Array.isArray(at.penPoints) ? at.penPoints.slice() : []; list.push({ s: i, t: Math.round(t * 1000) / 1000, width: +at.strokeWidth || 0 }); P.attr = { ...at, penPoints: list }; app.sel.clear(); app.sel.add('pp:' + ci + ':' + (list.length - 1)); }); }
 export function registerCtxMenu() {
   const E = () => !!activeGlyphName(); const N = () => E() && selNodes().length > 0;
   cmd('reverseSelected', 'Path', 'Reverse Selected Contours', '', reverseSelected, { enabled: N, hideDisabled: true, syn: 'reverse direction selected' });
