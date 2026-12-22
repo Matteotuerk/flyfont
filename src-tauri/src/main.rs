@@ -333,10 +333,51 @@ fn preview_reset(pin: String) -> usize { let mut s = share().lock().unwrap(); s.
 #[tauri::command]
 fn preview_devices() -> usize { share().lock().unwrap().devices.len() }
 
+// ---- URL-Schema ductus://show/?path=…&glyph=…&production=…&layer=… (Handbuch „URL Scheme“) ----
+// Windows: Schema beim Start für den eigenen Benutzer anmelden (HKCU, keine Adminrechte). Läuft Ductus schon,
+// gibt ein zweiter Start seine Links an das laufende Programm weiter (lokaler Port) und beendet sich.
+const LINK_PORT: u16 = 47613;
+static PENDING: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+fn pending() -> &'static Mutex<Vec<String>> { PENDING.get_or_init(|| Mutex::new(Vec::new())) }
+#[tauri::command]
+fn pending_links() -> Vec<String> { let mut p = pending().lock().unwrap(); std::mem::take(&mut *p) }
+fn is_link(a: &str) -> bool { a.to_ascii_lowercase().starts_with("ductus://") }
+fn forward_links() -> bool {
+    let links: Vec<String> = std::env::args().skip(1).filter(|a| is_link(a)).collect();
+    if links.is_empty() { return false; }
+    match std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], LINK_PORT)), std::time::Duration::from_millis(400)) {
+        Ok(mut st) => { let _ = st.write_all(links.join("\n").as_bytes()); true }
+        Err(_) => false,
+    }
+}
+fn listen_links() {
+    if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", LINK_PORT)) {
+        std::thread::spawn(move || { for st in l.incoming() { if let Ok(mut st) = st { let mut s = String::new(); let _ = st.read_to_string(&mut s); let mut p = pending().lock().unwrap(); for line in s.lines() { if is_link(line) { p.push(line.to_string()); } } } } });
+    }
+}
+#[cfg(windows)]
+fn register_scheme() {
+    use std::os::windows::process::CommandExt;
+    let exe = match std::env::current_exe() { Ok(p) => p.to_string_lossy().to_string(), Err(_) => return };
+    let cmd = format!("\"{}\" \"%1\"", exe);
+    let base = "HKCU\\Software\\Classes\\ductus";
+    let runs: Vec<Vec<String>> = vec![
+        vec!["add".into(), base.into(), "/ve".into(), "/d".into(), "URL:Ductus".into(), "/f".into()],
+        vec!["add".into(), base.into(), "/v".into(), "URL Protocol".into(), "/d".into(), "".into(), "/f".into()],
+        vec!["add".into(), format!("{}\\shell\\open\\command", base), "/ve".into(), "/d".into(), cmd, "/f".into()],
+    ];
+    for a in runs { let _ = std::process::Command::new("reg").args(&a).creation_flags(0x0800_0000).status(); }
+}
+#[cfg(not(windows))]
+fn register_scheme() {}
+
 fn main() {
+    if forward_links() { return; }
     SHIFT_AT_START.store(shift_down(), std::sync::atomic::Ordering::Relaxed);
+    listen_links();
+    std::thread::spawn(register_scheme);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit, pending_links])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }
