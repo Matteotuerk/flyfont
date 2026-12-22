@@ -100,8 +100,22 @@ export function moveListItem(p, kind, from, to) {
   const [x] = L.splice(from, 1); L.splice(to, 0, x); if (kind === 'm') fixFirstMaster(p); return true;
 }
 let dragItem = null;
+export function moveAxis(p, from, to) {
+  const n = (p.axes || []).length; if (from === to || from < 0 || to < 0 || from >= n || to >= n) return false;
+  const perm = [...Array(n).keys()]; perm.splice(to, 0, perm.splice(from, 1)[0]); const ap = (arr) => perm.map((k) => arr[k]);
+  p.axes = ap(p.axes);
+  for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; while (l.length < n) l.push(0); const nl = ap(l); m.locs = n > 1 ? nl : undefined; m.loc = nl[0]; }
+  for (const g of app.font.glyphs) for (const L of Object.values(g.layers || {})) { const at = L && L.attr; if (!at) continue; if (Array.isArray(at.coordinates) && at.coordinates.length === n) at.coordinates = ap(at.coordinates); if (Array.isArray(at.axisRules) && at.axisRules.length === n) at.axisRules = ap(at.axisRules); }
+  if (p.axes[0]) p.axisName = p.axes[0].name; return true;
+}
 function bindListDrag() {
   if (root._fiDrag) return; root._fiDrag = true;
+  /* Achsen ziehen: Reihenfolge der Achsen samt Master-/Instanz-Koordinaten und Zwischen-/Klammer-Ebenen (FE3-024) */
+  let axDrag = null;
+  root.addEventListener('dragstart', (e) => { const g = e.target.closest && e.target.closest('[data-ax-drag]'); if (!g) return; axDrag = +g.dataset.axDrag; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'ax'); } catch (er) { /* */ } });
+  root.addEventListener('dragover', (e) => { if (axDrag == null) return; if (e.target.closest && e.target.closest('[data-ax-row]')) e.preventDefault(); });
+  root.addEventListener('drop', (e) => { if (axDrag == null) return; const r = e.target.closest && e.target.closest('[data-ax-row]'); const from = axDrag; axDrag = null; if (!r) return; e.preventDefault(); if (moveAxis(P(), from, +r.dataset.axRow)) { changed('font'); render(); } });
+  root.addEventListener('dragend', () => { axDrag = null; });
   /* Features-Seitenleiste: Einträge ziehen ordnet den Code um; Rechtsklick: Duplicate / Delete */
   let feaDrag = null;
   root.addEventListener('dragstart', (e) => { const b = e.target.closest && e.target.closest('[data-fea-line]'); if (!b) return; feaDrag = +b.dataset.feaLine; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'fea'); } catch (er) { /* */ } b.classList.add('dragging'); });
@@ -391,7 +405,7 @@ function fontPage(p) {
     (gShow('designer') ? field('Designer', 'designer', p.designer, { del: 1 }) : '') + (gShow('designerURL') ? field('Designer URL', 'designerURL', p.designerURL, { del: 1 }) : '') + (gShow('manufacturer') ? field('Manufacturer', 'manufacturer', p.manufacturer, { del: 1 }) : '') + (gShow('copyright') ? field('Copyright', 'copyright', p.copyright, { wide: true, del: 1 }) : '') + (gShow('license') ? field('License', 'license', p.license, { wide: true, area: true, rows: 3, del: 1 }) : '') + '</div>';
   h += fiHooks.fontSects.map((f) => f(p)).join('');
   h += sect('Axes', '<button class="pbtn" id="fiAxMap" title="Axis Mappings: which user value (slider) gives which design value">Mappings…</button><div class="fiMenuWrap"><button class="pbtn add" data-add-ax-menu title="Add axis">+</button>' + (cpPick === 'axes' ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-add-ax="' + t + '" data-name="' + n + '"' + (ax.some((a) => a.tag === t) ? ' disabled' : '') + '>' + n + ' <em>' + t + '</em></button>').join('') + '<button data-add-ax="XXXX" data-name="Custom">Custom… <em>own tag</em></button></div>' : '') + '</div>') +
-    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr"><div class="fiAxName"><input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><button class="fiAxPop" data-ax-pop="' + i + '" title="Predefined axes">▾</button>' + (cpPick === 'axpop' + i ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-ax-set="' + i + '" data-name="' + esc(n) + '" data-tag="' + t + '">' + esc(n) + ' <span class="muted">' + t + '</span></button>').join('') + '</div>' : '') + '</div><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" title="Remove axis">−</button></div>').join('') + '</div>';
+    '<div class="fiTable"><div class="fiTh"><span>Name</span><span>Tag</span><span>Hidden</span><span></span></div>' + ax.map((a, i) => '<div class="fiTr" data-ax-row="' + i + '"><div class="fiAxName">' + (ax.length > 1 ? '<span class="fiAxGrip" draggable="true" data-ax-drag="' + i + '" title="Drag to reorder the axes"></span>' : '') + '<input data-ax="' + i + '" data-f="name" value="' + esc(a.name) + '"><button class="fiAxPop" data-ax-pop="' + i + '" title="Predefined axes">▾</button>' + (cpPick === 'axpop' + i ? '<div class="fiMenu">' + STD_AXES.map(([n, t]) => '<button data-ax-set="' + i + '" data-name="' + esc(n) + '" data-tag="' + t + '">' + esc(n) + ' <span class="muted">' + t + '</span></button>').join('') + '</div>' : '') + '</div><input data-ax="' + i + '" data-f="tag" value="' + esc(a.tag) + '" maxlength="4" spellcheck="false"><input type="checkbox" data-ax="' + i + '" data-f="hidden"' + (a.hidden ? ' checked' : '') + ' title="Hide axis in apps (still works)"><button class="pbtn" data-del-ax="' + i + '" title="Remove axis">−</button></div>').join('') + '</div>';
   h += cpSect(p);
   return h;
 }
