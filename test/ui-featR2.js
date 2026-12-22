@@ -248,6 +248,16 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => document.querySelector('#fiSheet [data-fea-auto="smcp"]').click()); await sleep(250);
   ok(await p.evaluate(() => !document.getElementById('feaAutoView') && !document.querySelector('#fiSheet .feaWrap').hidden && /sub a by a\.sc/.test(document.getElementById('feaCode').value)), 'Häkchen aus: Code steht bearbeitbar im Editor');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-033: Listen-Parameter mit Listeneditor; FE3-018: Nebenversion höchstens 999
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = (P.customParams || []).concat([{ name: 'Remove Glyphs', value: ['a', 'b'] }]); window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="font"]'); await sleep(150);
+  await p.evaluate(() => { const r = [...document.querySelectorAll('#fiSheet .fiTable.cp .fiTr')].find((x) => x.querySelector('[data-cp="Remove Glyphs"]')); r.querySelector('[data-cp-edit]').click(); }); await sleep(250);
+  ok(await p.evaluate(() => document.querySelectorAll('#cpListEd input').length === 2), 'Listeneditor zeigt eine Zeile je Eintrag');
+  await p.evaluate(() => document.querySelector('[data-lr-add]').click()); await sleep(80); await p.keyboard.type('c'); await p.evaluate(() => document.querySelector('#dlgBtns [data-i="1"]').click()); await sleep(200);
+  ok(await p.evaluate(() => { const x = window.__ff.app.font.project.customParams.find((c) => c.name === 'Remove Glyphs'); return x && JSON.stringify(x.value) === '["a","b","c"]'; }), 'Listeneditor: + fügt einen Eintrag hinzu ' + await p.evaluate(() => JSON.stringify((window.__ff.app.font.project.customParams.find((c) => c.name === 'Remove Glyphs') || {}).value)));
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-ver="min"]'); i.value = '12345'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => /\.999$/.test(window.__ff.app.font.project.version)), 'Nebenversion über 999 wird begrenzt ' + await p.evaluate(() => window.__ff.app.font.project.version));
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = P.customParams.filter((c) => c.name !== 'Remove Glyphs'); document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
