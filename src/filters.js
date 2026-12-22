@@ -59,12 +59,14 @@ function formHTML(fields, st) {
   return '<div class="ocGrid">' + fields.map((f) => {
     const v = st[f.id] ?? f.def;
     if (f.type === 'sel') return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><select id="ff_' + f.id + '">' + f.opts.map(([k, t]) => '<option value="' + k + '"' + (String(k) === String(v) ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
+    if (f.type === 'xy') return '<label>' + esc(f.label) + '</label><div class="ocXY">' + f.ids.map((k, i) => '<input type="number" id="ff_' + k + '" value="' + esc(st[k] ?? f.def[i]) + '" title="' + 'XY'[i] + '">').join('') + '</div>';
+    if (f.type === 'chknum') return '<label class="ocChk"><input type="checkbox" id="ff_' + f.chk + '"' + ((st[f.chk] ?? f.chkDef) ? ' checked' : '') + '> ' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '">';
     if (f.type === 'chk') return '<span></span><label class="ocChk"><input type="checkbox" id="ff_' + f.id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
     if (f.type === 'pct') return '<label>' + esc(f.label) + '</label><div class="ocPos"><input type="range" id="ff_' + f.id + '" min="0" max="100" value="' + v + '"><output>' + v + ' %</output></div>';
     return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '"' + (f.step ? ' step="' + f.step + '"' : '') + '>';
   }).join('') + '</div>';
 }
-function readForm(fields) { const o = {}; for (const f of fields) { const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
+function readForm(fields) { const o = {}; for (const f of fields) { if (f.type === 'xy') { for (const k of f.ids) { const e = $('#ff_' + k); if (e) o[k] = +e.value || 0; } continue; } if (f.type === 'chknum') { const c = $('#ff_' + f.chk); if (c) o[f.chk] = c.checked; } const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
 
 // Allgemeiner Filter-Ablauf: Dialog, Vorschau, Anwenden, Rerun merken
 async function filterDialog(id, title, fields, apply, hint) {
@@ -75,7 +77,7 @@ async function filterDialog(id, title, fields, apply, hint) {
   const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
-  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview });
+  const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview, side: !!L0 });
   const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); }
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
@@ -94,7 +96,8 @@ function roughenDlg() {
     (L, o, on) => { let seed = 7; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
 }
 function hatchDlg() {
-  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', label: 'Origin X', type: 'num', def: 0 }, { id: 'oy', label: 'Origin Y', type: 'num', def: 0 }, { id: 'width', label: 'Stroke Width', type: 'num', def: 20 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }, { id: 'offsetPath', label: 'Offset Path', type: 'chk', def: true }],
+  /* Handbuch: Origin, Step Width, Angle, Offset Path (Dicke, abschaltbar → offene Linien); Keep Outline ist Ductus-Zusatz */
+  filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', type: 'xy', ids: ['ox', 'oy'], label: 'Origin', def: [0, 0] }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'width', chk: 'offsetPath', chkDef: true, label: 'Offset Path', type: 'chknum', def: 20 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }],
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width. Without Offset Path the hatch stays as open lines (e.g. for a stroke or a plotter).');
 }
 function extrudeDlg() {

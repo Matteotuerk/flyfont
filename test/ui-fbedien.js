@@ -162,6 +162,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   /* P-A08: Stroke-Abschnitt sitzt sichtbar am unteren Rand der Seitenleiste */
   const pin = await p.evaluate(() => { const sb = document.getElementById('sidebar'); sb.scrollTop = 0; const s = document.querySelector('.palCtx [data-pal="stroke"]'); if (!s) return null; const a = sb.getBoundingClientRect(), r = s.closest('.palCtx').getBoundingClientRect(); return [Math.round(a.bottom), Math.round(r.bottom), Math.round(r.top)]; });
   chk(pin && Math.abs(pin[0] - pin[1]) < 3 && pin[2] < pin[0], 'Stroke fest unten sichtbar ' + JSON.stringify(pin));
+  /* FL04: Filter-Dialog ohne Abdunkeln, Glyphe bleibt sichtbar */
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: true, pts: [q(100, 0), q(400, 0), q(400, 600), q(100, 600)] }]; a.sel = new Set(); window.__ff.changed('layer'); window.__ff.runCmd('fRoundCorners'); }); await sleep(300);
+  const fl = await p.evaluate(() => { const d = document.getElementById('dialog'); const r = d.querySelector('.dlgBox').getBoundingClientRect(); const c = document.getElementById('editCanvas').getBoundingClientRect(); return { side: d.classList.contains('side'), bg: getComputedStyle(d).backgroundColor, cx: (c.left + c.right) / 2, left: r.left }; });
+  chk(fl.side && /0\)$|transparent/.test(fl.bg) && fl.left > fl.cx, 'Filter-Dialog rechts ohne Abdunkeln ' + JSON.stringify(fl));
+  await p.keyboard.press('Escape'); await sleep(150);
+  /* E229: Sharpen Corner mit nur einem Punkt der runden Ecke */
+  await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y, l, r) => ({ a: [x, y], l: l || [x, y], r: r || [x, y] }); L.paths = [{ closed: true, pts: [q(0, 0), q(300, 0), q(300, 250, null, [300, 278]), q(250, 300, [278, 300]), q(0, 300)] }]; a.sel = new Set(['n:0:2']); window.__ff.changed('layer'); }); await sleep(200);
+  await p.evaluate(() => { const c = document.getElementById('editCanvas').getBoundingClientRect(); window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'edit', x: c.left + 100, y: c.top + 100 } })); }); await sleep(200);
+  chk(await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].some((e) => e.textContent.trim() === 'Sharpen Corner')), 'Sharpen Corner im Menü bei einem Punkt');
+  await p.keyboard.press('Escape'); await p.evaluate(() => window.__ff.runCmd('sharpenCorner')); await sleep(200);
+  const spts = await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].pts.map((q) => q.a.join(',')));
+  chk(spts.length === 4 && spts.includes('300,300'), 'Ecke spitz bei 300,300 ' + JSON.stringify(spts));
+  /* E238: Connect Nodes / Close Open Paths an offenen Enden */
+  const menuAt = async (sel) => { await p.evaluate((sel) => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.paths = [{ closed: false, pts: [q(0, 0), q(200, 0)] }, { closed: false, pts: [q(220, 0), q(400, 100)] }]; a.sel = new Set(sel); window.__ff.changed('layer'); const c = document.getElementById('editCanvas').getBoundingClientRect(); window.dispatchEvent(new CustomEvent('ff-context', { detail: { where: 'edit', x: c.left + 100, y: c.top + 100 } })); }, sel); await sleep(200);
+    const r = await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.trim())); await p.keyboard.press('Escape'); return r; };
+  let mi = await menuAt(['n:0:1', 'n:1:0']); chk(mi.includes('Connect Nodes'), 'Connect Nodes bei zwei Enden ' + mi.join('|'));
+  mi = await menuAt(['n:0:1']); chk(mi.includes('Close Open Paths'), 'Close Open Paths bei einem Ende ' + mi.join('|'));
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

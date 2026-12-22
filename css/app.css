@@ -625,3 +625,8 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .atSw { position: relative; display: inline-flex; } .atSw input { width: 30px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
 .atSw.clear::after { content: ''; position: absolute; left: 2px; right: 2px; top: 50%; height: 2px; background: #e5484d; transform: rotate(-30deg); pointer-events: none; }
 .atGrid { display: grid; grid-template-columns: auto 1fr auto 1fr auto 1fr; gap: 3px 5px; align-items: center; font-size: 11px; } .atGrid input { width: 100%; min-width: 0; }
+/* Filter-Dialoge mit Vorschau: ohne Abdunkeln, rechts oben neben der Glyphe (Handbuch: Ergebnis sichtbar) */
+#dialog.side { background: transparent; pointer-events: none; place-items: start end; padding: 64px 260px 0 0; }
+#dialog.side .dlgBox { pointer-events: auto; box-shadow: 0 6px 24px rgba(47,111,223,.22); }
+.ocXY { display: flex; gap: 6px; } .ocXY input { width: 50%; min-width: 0; }
+.tmGrid { display: grid; grid-template-columns: auto 90px auto; gap: 6px 10px; align-items: center; margin: 6px 0 10px; } .tmGrid input:disabled { opacity: .5; }

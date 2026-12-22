@@ -238,9 +238,9 @@ function palRun(id) { $('#palette').hidden = true; const r = (app.settings.recen
 // =============== Dialog ===============
 export function dialog(title, bodyHTML, buttons, opts = {}) {
   return new Promise((res) => {
-    $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false;
+    $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = bodyHTML; $('#dialog').hidden = false; $('#dialog').classList.toggle('side', !!opts.side); /* side: ohne Abdunkeln neben der Glyphe (Filter-Vorschau) */
     $('#dlgBtns').innerHTML = buttons.map((b, i) => '<button class="btn' + (b.primary ? ' primary' : '') + '" data-i="' + i + '">' + esc(b.label) + '</button>').join('');
-    const done = (i) => { $('#dialog').hidden = true; document.removeEventListener('keydown', key, true); res(i == null ? null : buttons[i].value !== undefined ? buttons[i].value : i); };
+    const done = (i) => { $('#dialog').hidden = true; $('#dialog').classList.remove('side'); document.removeEventListener('keydown', key, true); res(i == null ? null : buttons[i].value !== undefined ? buttons[i].value : i); };
     const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } if (e.key === 'Enter' && !(e.target.tagName === 'TEXTAREA' && !e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); const p = buttons.findIndex((b) => b.primary); done(p >= 0 ? p : 0); } };
     document.addEventListener('keydown', key, true);
     $('#dlgBtns').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) done(+b.dataset.i); };
@@ -1027,7 +1027,11 @@ function registerCommands() {
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
-  cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => reconnectNodes('Sharpen Corner'), { enabled: () => S() && selNodes().length >= 2 });
+  cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => { /* ein Punkt: mit dem Nachbarn der runden (bei zwei: kürzeren) Ecken-Kurve zusammenführen */
+    const sn = selNodes(); if (sn.length === 1) { const [ci, i] = sn[0]; const P = activeLayer().paths[ci]; const n = P.pts.length; const cand = [];
+      for (const j of [(i - 1 + n) % n, (i + 1) % n]) { if (!P.closed && (j === i - 1 + n || (i === 0 && j === n - 1) || (i === n - 1 && j === 0))) continue; const [A, B] = j === (i + 1) % n ? [P.pts[i], P.pts[j]] : [P.pts[j], P.pts[i]]; const curve = !near(A.r, A.a) || !near(B.l, B.a); cand.push({ j, curve, d: Math.hypot(A.a[0] - B.a[0], A.a[1] - B.a[1]) }); }
+      const c = cand.filter((x) => x.curve).sort((a, b) => a.d - b.d)[0] || cand.sort((a, b) => a.d - b.d)[0]; if (c) app.sel.add('n:' + ci + ':' + c.j); }
+    reconnectNodes('Sharpen Corner'); }, { enabled: () => S() && selNodes().length >= 1 });
   todo('toCubic', 'Path', 'Convert to Cubic'); todo('toQuadratic', 'Path', 'Convert to Quadratic'); cmd('addHHint', 'Path', 'Add Horizontal Hint', '', () => addStemHint(true), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' }); cmd('removeHints', 'Path', 'Remove Hints', '', () => { const sn = new Set(selNodes().map((x) => x.join(':'))); editLayer('Remove Hints', (L) => { L.hints = sn.size ? (L.hints || []).filter((h) => h.raw || (!sn.has(h.o.join(':')) && !sn.has(h.t.join(':')))) : (L.hints || []).filter((h) => h.raw); if (!L.hints.length) delete L.hints; }); }, { enabled: () => isEdit() && !!(activeLayer() && activeLayer().hints && activeLayer().hints.length), syn: 'stem hint delete' }); cmd('addVHint', 'Path', 'Add Vertical Hint', '', () => addStemHint(false), { enabled: () => isEdit() && (selNodes().length >= 1 || !!(ctxPoint() && !app.sel.size)), syn: 'stem hint hinting' });
   cmd('flipH', 'Path', 'Flip Horizontally', 'Ctrl+Alt+H', () => flipDir('Flip', 'x'), { enabled: E });
   cmd('flipV', 'Path', 'Flip Vertically', 'Ctrl+Alt+V', () => flipDir('Flip', 'y'), { enabled: E });
