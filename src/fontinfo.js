@@ -700,7 +700,11 @@ function bind() {
     if (D.feaAdd != null) { const ta = root.querySelector('#feaCode'); const add = D.feaAdd === 'class' ? '\n@NewClass = [ ];\n' : '\nfeature xxxx {\n    \n} xxxx;\n'; p.features = (p.features || '').replace(/\s*$/, '') + '\n' + add; render(); gotoLine((p.features.split('\n').length) - (D.feaAdd === 'class' ? 1 : 3)); return; }
     if (t.id === 'feaUpdate') { /* Handbuch: Update legt die automatischen Features als Einträge an (Code „# Automatic Code“ wird beim Export erzeugt) */
       if (p.autoFeatures !== false) { const { autoInfo: ai, userFeatures: uf } = await import('./featurespage.js'); const have = new Set(uf(p.features || '').map((f) => f.tag)); const add = (ai(p).tags || []).filter((tg) => !have.has(tg));
-        if (add.length) p.features = ((p.features || '').replace(/\s*$/, '') + '\n\n' + add.map((tg) => 'feature ' + tg + ' {\n    # Automatic Code\n} ' + tg + ';').join('\n\n') + '\n').replace(/^\n+/, ''); }
+        const blk = (tg) => 'feature ' + tg + ' {\n    # Automatic Code\n} ' + tg + ';'; let c0 = p.features || '';
+        /* aalt steht wie in Glyphs immer vor allen anderen Features */
+        if (add.includes('aalt')) { const m = /^\s*feature\s+\w{4}\s*\{/m.exec(c0); const k = m ? m.index + (m[0].length - m[0].trimStart().length) : -1; c0 = k >= 0 ? c0.slice(0, k) + blk('aalt') + '\n\n' + c0.slice(k) : c0.replace(/\s*$/, '') + '\n\n' + blk('aalt') + '\n'; }
+        const rest = add.filter((tg) => tg !== 'aalt');
+        if (add.length) p.features = ((rest.length ? c0.replace(/\s*$/, '') + '\n\n' + rest.map(blk).join('\n\n') + '\n' : c0)).replace(/^\n+/, ''); }
       /* Handbuch: Update legt auch den Präfix „Languagesystems“ und die automatischen Klassen an bzw. frischt sie auf */
       { const FP = await import('./featurespage.js'); let c = p.features || ''; const ls = FP.autoLangsys(FP.autoInfo(p)).join('\n');
         const lre = /^# Prefix: Languagesystems\n(?:languagesystem [^\n]*\n?)*/m;

@@ -190,6 +190,11 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const i = document.querySelector('[data-cp="Remove Glyphs"]'); i.value = 'a.ss01, b*'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
   ok(await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs === 'a.ss01 b*'), 'Remove Glyphs als Parameter landet an der Instanz ' + await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs));
   await p.evaluate(() => { const x = window.__ff.app.font.project.instances[0]; delete x.removeGlyphs; delete x.familyName; delete window.__ff.app.font.project.masters[0].hheaAscender; document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
+  // FE3-097: Update setzt aalt vor alle anderen Features
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = true; P.features = 'feature liga {\n  sub f i by fi;\n} liga;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200); await p.click('#feaUpdate'); await sleep(300);
+  { const c = await p.evaluate(() => window.__ff.app.font.project.features); const ia = c.indexOf('feature aalt'), il = c.indexOf('feature liga'); ok(ia >= 0 && ia < il, 'aalt steht nach Update vor liga (' + ia + ' < ' + il + ')'); }
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
