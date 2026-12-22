@@ -95,12 +95,16 @@
 .cfNone { color: #9aa3b2; }
 .cfList + .pbtn { margin-top: 8px; }
 /* Axis Mappings (axismap.js) */
-.amWrap { display: flex; flex-direction: column; gap: 12px; min-width: 470px; }
-.amHead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .amHead em { color: #6b7f9f; font-style: normal; margin-right: auto; }
-.amRow { display: flex; gap: 12px; align-items: flex-start; } .amCv { border: 1px solid #dde8fa; border-radius: 6px; background: #fff; }
-.amList { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow: auto; }
-.amTh, .amTr { display: grid; grid-template-columns: 70px 70px 26px; gap: 6px; align-items: center; } .amTh { font-size: 11px; color: #6b7f9f; }
-.amTr input { width: 100%; box-sizing: border-box; }
+.dlgBox:has(.amWrap) { width: min(640px, 94vw); }
+.amWrap { display: grid; grid-template-columns: 130px auto; gap: 12px; align-items: start; }
+.amAxes { display: flex; flex-direction: column; gap: 2px; border: 1px solid #dde8fa; border-radius: 6px; padding: 3px; background: #fff; min-height: 240px; }
+.amAx { text-align: left; border: 0; background: none; padding: 5px 7px; border-radius: 4px; cursor: pointer; font: inherit; } .amAx em { color: #6b7f9f; font-style: normal; font-size: 11px; } .amAx:hover { background: #eef4fd; } .amAx.on { background: #2f6fdf; color: #fff; } .amAx.on em { color: #dde8fa; }
+.amAxis { display: flex; gap: 12px; align-items: flex-start; } .amAxis[hidden] { display: none; } .amCv { border: 1px solid #dde8fa; border-radius: 6px; background: #fff; cursor: crosshair; touch-action: none; }
+.amList { display: flex; flex-direction: column; gap: 4px; width: 160px; } .amRows { display: flex; flex-direction: column; gap: 2px; max-height: 196px; overflow: auto; border: 1px solid #dde8fa; border-radius: 6px; padding: 3px; background: #fff; }
+.amTh, .amTr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-items: center; } .amTh { font-size: 11px; color: #6b7f9f; padding: 0 4px; }
+.amTr { padding: 2px; border-radius: 4px; cursor: pointer; } .amTr.sel { background: #dde8fa; } .amTr input { width: 100%; box-sizing: border-box; }
+.amBtns { display: flex; gap: 4px; align-items: center; } .amBtns .sp { flex: 1; } .amBtns .pbtn[disabled] { opacity: .45; }
+.amWrap + .hint { margin-top: 8px; }
 .fiGrid.ext { margin-top: 4px; } .fiGrid.ext span { color: #6b7f9f; }
 /* Compare Family (comparefonts.js) */
 .cfmList { max-height: 62vh; overflow: auto; border: 1px solid #dde8fa; border-radius: 6px; }
