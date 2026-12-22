@@ -27,8 +27,11 @@ const pngOf = (cv) => new Promise((res) => cv.toBlob(async (b) => res(b ? new Ui
 async function strikeGlyph(im, ppem, upm) {
   const el = await loadImg(im.data); if (!el || !el.naturalWidth) return null; const k = ppem / upm;
   const w = Math.max(1, Math.round(el.naturalWidth * Math.abs(im.sx || 1) * k)), h = Math.max(1, Math.round(el.naturalHeight * Math.abs(im.sy || 1) * k));
+  const x = Math.round((im.x || 0) * k), y = Math.round((im.y || 0) * k);
+  /* Handbuch F117: Bild hat schon genau die Pixelgröße → Originaldaten (PNG oder JPEG) unverändert übernehmen, sonst neu als PNG gerechnet */
+  { const m = /^data:image\/(png|jpeg|jpg);base64,(.*)$/i.exec(im.data || ''); if (m && w === el.naturalWidth && h === el.naturalHeight) { const bin = atob(m[2]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { x, y, png: u, tag: /png/i.test(m[1]) ? 'png ' : 'jpg ' }; } }
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(el, 0, 0, w, h);
-  const png = await pngOf(cv); return png ? { x: Math.round((im.x || 0) * k), y: Math.round((im.y || 0) * k), png } : null;
+  const png = await pngOf(cv); return png ? { x, y, png, tag: 'png ' } : null;
 }
 export async function buildSbix(bytes, sizes, master) {
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const n = f.numGlyphs; const upm = f.unitsPerEm;
@@ -42,7 +45,7 @@ export async function buildSbix(bytes, sizes, master) {
   const parts = []; let size = 8 + 4 * strikes.length; const offs = [];
   for (const s of strikes) {
     offs.push(size); const hdr = 4 + 4 * (n + 1); let o = hdr; const go = []; const bodies = [];
-    for (const d of s.datas) { go.push(o); if (d) { const b = new Uint8Array(8 + d.png.length); const dv = new DataView(b.buffer); dv.setInt16(0, d.x); dv.setInt16(2, d.y); b.set([112, 110, 103, 32], 4); b.set(d.png, 8); bodies.push(b); o += b.length; } }
+    for (const d of s.datas) { go.push(o); if (d) { const b = new Uint8Array(8 + d.png.length); const dv = new DataView(b.buffer); dv.setInt16(0, d.x); dv.setInt16(2, d.y); b.set([...(d.tag || 'png ')].map((c) => c.charCodeAt(0)), 4); b.set(d.png, 8); bodies.push(b); o += b.length; } }
     go.push(o); const head = new Uint8Array(hdr); const dv = new DataView(head.buffer); dv.setUint16(0, s.ppem); dv.setUint16(2, 72); go.forEach((v, i) => dv.setUint32(4 + 4 * i, v));
     parts.push(head, ...bodies); size += o;
   }
@@ -91,4 +94,4 @@ export async function sbixPostExport(res, opts) {
   }
   res.sbix = n; return res;
 }
-if (typeof window !== 'undefined') window.__ffSbix = { pick: (L, px) => bitmapOf(L, px), sizes: () => sbixSizes(app.font.project), enabled: () => sbixEnabled(app.font.project) };
+if (typeof window !== 'undefined') window.__ffSbix = { pick: (L, px) => bitmapOf(L, px), build: (b, s, m) => buildSbix(b, s, m), sizes: () => sbixSizes(app.font.project), enabled: () => sbixEnabled(app.font.project) };

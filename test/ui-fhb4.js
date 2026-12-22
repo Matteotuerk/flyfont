@@ -53,6 +53,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.mouse.move(A[0], A[1]); await p.mouse.down(); await p.mouse.move((A[0] + Bp[0]) / 2, A[1], { steps: 4 }); await p.mouse.move(Bp[0], Bp[1], { steps: 4 }); await p.mouse.up(); await sleep(200);
     const h = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('h', a.master).hints[0]; }); chk(JSON.stringify(h.t) === '[0,2]' && JSON.stringify(h.o) === '[0,0]', 'Ziel der Anweisung auf anderen Knoten gezogen ' + JSON.stringify(h));
     await p.evaluate(() => window.__ff.setTool('select')); }
+  // F117: sbix behält JPEG/PNG, wenn das Bild genau die Pixelgröße hat
+  { const r = await p.evaluate(async () => { const a = window.__ff.app; const c = document.createElement('canvas'); c.width = c.height = 40; const g = c.getContext('2d'); g.fillStyle = '#c03030'; g.fillRect(0, 0, 40, 40); const jpg = c.toDataURL('image/jpeg', 0.9);
+      const L = a.font.layer('h', a.master); L.assoc = [{ editable: true, attr: { sbixSize: 40 }, image: { data: jpg, x: 0, y: 0, sx: 25, sy: 25 } }, { editable: true, attr: { sbixSize: 80 }, image: { data: jpg, x: 0, y: 0, sx: 25, sy: 25 } }];
+      const ex = window.__ff.exportFonts({ otf: true }); const f = ((await ex.files) || ex.files)[0]; const t = await window.__ffSbix.build(new Uint8Array(f.data), [40, 80], a.master); const s = String.fromCharCode(...t); return [s.split('jpg ').length - 1, s.split('png ').length - 1]; });
+    chk(r[0] === 1 && r[1] === 1, 'sbix: 40 px bleibt JPEG, 80 px (skaliert) wird PNG ' + JSON.stringify(r)); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();
