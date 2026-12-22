@@ -351,7 +351,8 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 .fiSec { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 .fiSec:first-child { margin-top: 0; }
 .fiSec h3 { margin: 0 !important; font-size: 12px !important; text-transform: uppercase; letter-spacing: .04em; color: var(--mut) !important; }
-.fiSec .pbtn { width: 26px; height: 24px; }
+.fiSec .pbtn { min-width: 26px; width: auto; height: 24px; padding: 0 8px; white-space: nowrap; font-size: 12px; } /* FI24: Textknöpfe nicht abgeschnitten */
+.fiSec { gap: 6px; flex-wrap: wrap; } .fiSec h3 { margin-right: auto !important; }
 .fi span i { font-style: normal; color: var(--mut2); }
 .fiIn { display: flex; gap: 6px; } .fiIn input { flex: 1; min-width: 0; } .fiIn .pbtn { padding: 0 10px; height: 30px; }
 .fi select, .fiLink input { height: 30px; border: 1px solid var(--line2); border-radius: 6px; padding: 0 6px; font: 13px var(--font); background: #fff; }
@@ -655,3 +656,10 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #tabbar .tab.add { flex: 0 0 auto; padding: 0 9px; }
 /* Alt bei offenem Menü: Alternativ-Einträge (Paste Special, Force Extremes, …) */
 #menuPop .mi.altOn, #ctxMenu .mi.altOn { display: none; } #menuPop.alt .mi.altOn, #ctxMenu.alt .mi.altOn { display: flex; } #menuPop.alt .mi.altOff, #ctxMenu.alt .mi.altOff { display: none; }
+#btnKernMode { color: #8a97ad; } #btnKernMode.on { color: #2f6fdf; } #btnKernMode.locked { color: #2f6fdf; }
+#infoBox .ib-f.wide input { padding-left: 40px; } /* E312: Beschriftung „Name“ überlappt den Wert nicht */
+#previewStrip .pvBottom .vfBar { order: 0; } #previewStrip .pvBottom .pvOpts { order: 1; } /* L111: Popup links, Invertieren direkt rechts daneben in der Knopfleiste */
+/* SO10: wie Glyphs steht die Liste der zuletzt geöffneten Dateien links */
+.wcBox.hasRecent { width: min(880px, 94vw); display: grid; grid-template-columns: 210px 1fr; column-gap: 26px; }
+.wcBox.hasRecent > * { grid-column: 2; }
+.wcBox.hasRecent > .wcRecent { grid-column: 1; grid-row: 1 / span 8; margin-top: 0; padding-right: 18px; border-right: 1px solid var(--line); align-self: stretch; overflow: auto; }
