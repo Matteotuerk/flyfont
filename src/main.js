@@ -27,6 +27,7 @@ import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
 import { initAutoAlign } from './autoalign.js';
+import { initGlobalGuide, ggSelected } from './globalguide.js';
 import { initDecompose } from './decomp.js';
 import { initDocs, closeCurrentDoc, nextUntitled, markBlank } from './docs.js';
 import { initCharPicker } from './charpicker.js';
@@ -1095,7 +1096,7 @@ function registerCommands() {
   cmd('sampleText', 'Edit', 'Select Sample Text…', 'Ctrl+Alt+F', sampleTextDlg, { syn: 'text proof words' });
   todo('placeholder', 'Edit', 'Add Placeholder', 'Ctrl+Alt+Shift+P');
   cmd('showAllMasters', 'Edit', 'Show all Masters', '', showAllMasters, { enabled: () => isEdit(), syn: 'masters side by side compare all layers' });
-  cmd('infoSel', 'Edit', 'Info for Selection', 'Ctrl+Alt+I', () => { app.settings.infoBox = true; saveSettings(); renderViewBtns(); renderInfo(); const f = document.querySelector('#infoBox input'); if (f) f.focus(); }, { enabled: isEdit });
+  cmd('infoSel', 'Edit', 'Info for Selection', 'Ctrl+Alt+I', () => { app.settings.infoBox = true; saveSettings(); renderViewBtns(); renderInfo(); const f = (ggSelected() && document.querySelector('#ib_ggfilter')) || document.querySelector('#infoBox input'); if (f) f.focus(); }, { enabled: isEdit }); /* HS3-226: bei gewählter globaler Hilfslinie ins Feld „Glyphs“ (Geltungsbereich) */
   cmd('duplicate', 'Edit', 'Duplicate', '', () => { copySel(false, true); paste(); }, { enabled: S });
   cmd('welcome', 'Edit', 'Start Window', '', showWelcome);
   cmd('validate', 'Edit', 'Validate Font…', '', validateFont, { syn: 'check problems errors' });
@@ -1774,7 +1775,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); initDocs(); initAutoAlign(); initDecompose(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initGlobalGuide(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); initDocs(); initAutoAlign(); initDecompose(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

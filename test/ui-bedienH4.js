@@ -38,6 +38,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await F(() => { const a = window.__ff.app; a.sel.clear(); const g = a.font.glyph('a'); g.keys = { lsb: '=77' }; window.__ff.changed('layer'); }); await sleep(150);
   await F(() => { const i = document.querySelector('#ib_lsb'); i.value = ''; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
   chk(await F(() => !(window.__ff.app.font.glyph('a').keys || {}).lsb), 'LSB-Feld leeren entfernt den Schlüssel');
+  // Globale Hilfslinie: anklicken, Pfeiltasten, Rechtsklick, Geltungsbereich
+  await F(() => { const a = window.__ff.app; a.sel.clear(); a.settings.showGuides = true; a.font.project.masterGuides = { [a.master]: [{ x: 0, y: 600, angle: 0 }] }; const L = a.font.layer('a', a.master); L.paths = []; window.__ff.changed('font'); }); await sleep(200);
+  { const q = await F(() => window.__ff.screenOf([-150, 600])); await p.mouse.click(q[0], q[1]); await sleep(150);
+    await p.keyboard.press('ArrowUp'); await p.keyboard.down('Shift'); await p.keyboard.press('ArrowUp'); await p.keyboard.up('Shift'); await sleep(150);
+    chk(await F(() => { const a = window.__ff.app; return a.font.project.masterGuides[a.master][0].y === 611; }), 'globale Hilfslinie: Klick wählt, ↑ +1, Umschalt+↑ +10');
+    const q2 = await F(() => window.__ff.screenOf([-150, 611])); await p.mouse.click(q2[0], q2[1], { button: 'right' }); await sleep(200);
+    const items = await F(() => [...document.querySelectorAll('#ctxMenu .mi .lb')].map((x) => x.textContent));
+    chk(items.includes('Lock Guide') && items.includes('Delete Guide') && items.includes('Show Measurements'), 'Rechtsklick: Lock, Delete, Show Measurements ' + items.slice(0, 5).join('|'));
+    await p.keyboard.press('Escape'); await sleep(100);
+    const has = await F(() => !!document.querySelector('#ib_ggfilter'));
+    if (has) await F(() => { const i = document.querySelector('#ib_ggfilter'); i.value = 'case == "lower"'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+    chk(has && await F(() => { const a = window.__ff.app; return a.font.project.masterGuides[a.master][0].filter === 'case == "lower"'; }), 'Info-Feld: Geltungsbereich „Glyphs“ der globalen Linie'); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();
