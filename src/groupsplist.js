@@ -47,5 +47,5 @@ export function initGroupsPlist() {
   cmd('clearSidebarGroups', 'Glyph', 'Remove Sidebar Groups', '', () => { app.settings.sidebarGroups = []; saveSettings(); installGroups(); refreshFont(); }, { enabled: () => !!(app.settings.sidebarGroups || []).length });
   addToMenu('Glyph', ['loadSidebarGroups', 'clearSidebarGroups']);
   setItemsHooks.push((cat) => (cat && cat.startsWith('lang:cg_') ? groupLangItems(cat) : null));
-  installGroups(); if (typeof window !== 'undefined') window.__ffGroups = { parseGroups, installGroups };
+  installGroups(); if (typeof window !== 'undefined') window.__ffGroups = { ...(window.__ffGroups || {}), parseGroups, installGroups };
 }

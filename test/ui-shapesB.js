@@ -28,7 +28,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => window.__ff.app.font.layer('A', 'Bold').shOrder) === 'kpp', 'Wieder eingelesen: Reihenfolge bleibt');
   // mehrere gemischte Formen gemeinsam; Undo
   await p.evaluate(() => { window.__ff.app.master = 'Bold'; window.__ff.openEdit('A'); window.__ff.app.settings.sidebar = true; window.__ff.changed('font'); }); await sleep(250);
-  await p.evaluate(() => window.__ffShapes.moveMixed(['k0', 'p0'], 'p1'));
+  await p.evaluate(() => window.__ffShapes.moveMixed(['k0', 'p0'], 'p1')); await sleep(200);
   const xs = () => p.evaluate(() => { const L = window.__ff.app.font.layer('A', 'Bold'); return [...document.querySelectorAll('#sidebar .shRow')].map((r) => (r.dataset.shk === 'k' ? 'k' : L.paths[+r.dataset.shi].pts[0].a[0])).join(','); });
   ok(await xs() === '0,k,100', 'Komponente + Pfad wandern gemeinsam ans Ende (' + await xs() + ')');
   ok(await p.evaluate(() => window.__ff.app.font.layer('A', 'Bold').shOrder) === 'pkp', 'Reihenfolge pkp');

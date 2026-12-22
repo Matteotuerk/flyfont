@@ -10,7 +10,7 @@ const info = (f) => JSON.parse(execFileSync(PY, ['-c', "import json,sys\nfrom fo
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
   let ok = true; const chk = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) ok = false; };
   fs.mkdirSync('/tmp/ffshots', { recursive: true });
-  const file = process.argv[2] || 'PropagateAnchorsTest.glyphs';
+  const file = (process.argv[2] && !process.argv[2].includes('/') ? process.argv[2] : null) || 'PropagateAnchorsTest.glyphs'; /* Gesamttest übergibt einen vollen Pfad: dann die eigene Testdatei */
   await p.evaluate((t) => window.__ff.openText(t, 'M.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/' + file, 'utf8')); await sleep(400);
   const exp = async (name, params, opts = { ttf: true }) => { const d = await p.evaluate((params, opts) => { const pj = window.__ff.app.font.project; pj.customParams = (pj.customParams || []).filter((c) => !/Components|Curve Error/.test(c.name)).concat(params); const r = window.__ff.exportFonts(opts); const f = r.files.find((x) => /\.(ttf|woff)$/.test(x.name)); return Array.from(f.data); }, params, opts); fs.writeFileSync('/tmp/ffshots/' + name, Buffer.from(d)); return info('/tmp/ffshots/' + name); };
   const C = await exp('comp.ttf', []); const D = await exp('dec.ttf', [{ name: 'Decompose Components', value: 1 }]);
