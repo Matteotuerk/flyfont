@@ -37,6 +37,13 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.click('[data-gwsort="name"]'); await sleep(100); const n2 = await names();
   ok(n2.length === n1.length && n2.every((x, i) => !i || n2[i - 1].toLowerCase() >= x.toLowerCase()), 'zweiter Klick dreht um');
   await p.click('[data-gwsort="u"]'); await sleep(100); ok(await p.evaluate(() => document.querySelector('.gwSort.on').textContent === 'Unicode'), 'Unicode-Spalte markiert');
+  // G4-11: Update Glyph Info – Name aus Unicode, Eigenschaften zurück
+  await p.keyboard.press('Escape'); await sleep(100);
+  const r = await p.evaluate(() => { const a = window.__ff.app; const F = a.font; const g = F.addGlyph('uni00E4x'); g.name = 'uni00E4'; F.reindex(); g.unicode = 0xE4; for (const m of F.masters) g.layers[m] = { width: 500, paths: [], components: [], anchors: [] };
+    if (F.glyph('adieresis')) F.removeGlyph('adieresis'); F.glyph('A').extra = { ...(F.glyph('A').extra || {}), category: 'Symbol' };
+    a.fontSel = new Set(['uni00E4', 'A']); window.__ff.runCmd('updateGlyphInfo'); return { n: !!F.glyph('adieresis') && !F.glyph('uni00E4'), u: F.glyph('adieresis') && F.glyph('adieresis').unicode, c: (F.glyph('A').extra || {}).category, sel: [...a.fontSel].join() }; });
+  ok(r.n && r.u === 0xE4, 'Update Glyph Info benennt uni00E4 → adieresis ' + JSON.stringify(r));
+  ok(!r.c && /adieresis/.test(r.sel), 'eigene Kategorie zurückgesetzt, Auswahl folgt dem neuen Namen');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();

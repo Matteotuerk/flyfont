@@ -189,3 +189,26 @@ export async function customGlyphDataDlg() {
 }
 export function mergeRows(cur, add) { const m = new Map(cur.map((r) => [r.name, r])); for (const r of add) m.set(r.name, Object.assign({}, m.get(r.name) || {}, r)); return [...m.values()]; }
 export function setRows(rows) { app.settings.customGlyphData = rows; saveSettings(); applyCustomGlyphData(); app.font.reindex && app.font.reindex(); changed('font'); }
+
+// ================= Glyph › Update Glyph Info (Handbuch: Eigenschaften der gewählten Glyphen einschließlich Name neu aus den Glyphendaten) =================
+// Unbekannter Name mit Unicode → Name aus den Glyphendaten (z. B. uni00E4 → adieresis); bekannter Name → Unicode aus den Daten;
+// eigene Category/Subcategory/Script/Case/Production Name/Writing Direction werden auf die Vorgaben zurückgesetzt (Sort Name nur ohne Häkchen).
+export function updateGlyphInfoFor(names) {
+  const F = app.font; let renamed = 0, changedN = 0; const out = [];
+  for (const nm of names) {
+    const g = F.glyph(nm); if (!g) continue; let name = nm; const known = GW.glyphInfo(nm);
+    const base = nm.split('.')[0]; const suffix = nm.slice(base.length);
+    if (g.unicode != null && (!known || /^(uni[0-9A-F]{4,}|u[0-9A-F]{5,6})$/.test(base))) {
+      const nice = GW.glyphNameFor(String.fromCodePoint(g.unicode)) + suffix;
+      if (nice !== nm && !/^(uni|u)[0-9A-F]+$/.test(nice.split('.')[0]) && !F.glyph(nice) && renameGlyph(nm, nice) !== false) { name = nice; renamed++; }
+    }
+    out.push(name);
+  }
+  editFont('Update Glyph Info', (f) => { for (const nm of out) { const g = f.glyph(nm); if (!g) continue; const info = GW.glyphInfo(nm); let ch = false;
+    if (info) { const u = info.unicode != null ? info.unicode : null; if (u !== g.unicode) { g.unicode = u; ch = true; } }
+    if (g.extra) { for (const k of ['category', 'subCategory', 'script', 'case', 'productionName', 'direction']) if (g.extra[k] != null) { delete g.extra[k]; ch = true; }
+      if (!g.extra.sortNameKeep && g.extra.sortName != null) { delete g.extra.sortName; ch = true; } if (!Object.keys(g.extra).length) delete g.extra; }
+    if (ch) changedN++; } });
+  changed('font');
+  return { renamed, changed: changedN, names: out };
+}
