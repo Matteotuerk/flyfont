@@ -46,7 +46,25 @@ function sect(p, m, i) {
       : '<div class="hint">Extra lines in Edit view, e.g. a height for accents, or an x-height only for small caps (Type x-Height, Filter case == 3).</div>');
 }
 function masterOf(e) { const inp = e.target.closest('.fiMain') && e.target.closest('.fiMain').querySelector('[data-m]'); const P = app.font.project; return inp ? P.masters[+inp.dataset.m] : P.masters[0]; }
+/* Klick auf eine Standard-Metrik (Font Info › Masters): Typ, Name und Geltungsbereich wie in Glyphs 4 – eine Variante mit Filter wird als weitere Metrik angelegt */
+const ZTYPE = { ascender: 'ascender', capHeight: 'cap height', xHeight: 'x-height', baseline: 'baseline', descender: 'descender' };
+async function editStdMetric(k, e) {
+  const { dialog } = await import('./main.js'); const p = app.font.project; const m = masterOf(e) || p.masters[0];
+  const r = await dialog('Metric', '<label class="fl">Type<select id="emType">' + TYPES.map(([t, n]) => '<option value="' + esc(t) + '"' + (t === ZTYPE[k] ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label><label class="fl">Name<input id="emName" spellcheck="false" placeholder="(standard name)"></label><label class="fl">Filter<input id="emFilter" spellcheck="false" placeholder="e.g. case == 3 (small caps)"></label><div class="hint">With a name or filter, this becomes an extra metric (listed under Other Metrics) that starts at the current values.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const type = document.getElementById('emType').value, name = document.getElementById('emName').value.trim(), filter = document.getElementById('emFilter').value.trim();
+  if (!name && !filter && type === ZTYPE[k]) return; if (filter && predicateError(filter)) { const { toast } = await import('./app.js'); toast('Filter: ' + predicateError(filter), 'warn'); return; }
+  const x = {}; if (type) x.type = type; if (name) x.name = name; if (filter) x.filter = filter; if (!x.type && !x.name) x.name = 'Metric'; (p.extraMetrics = p.extraMetrics || []).push(x);
+  for (const mm of p.masters) { const V = valuesOf(mm); while (V.length < p.extraMetrics.length) V.push({}); V[p.extraMetrics.length - 1] = { pos: +(mm[k] ?? p[k] ?? 0) || 0 }; }
+  changed('font'); rerender();
+}
+async function editStemScope(k) {
+  const { dialog } = await import('./main.js'); const p = app.font.project; const st = (p.stemDefs || [])[k]; if (!st) return;
+  const r = await dialog('Stem “' + esc(st.name) + '”', '<label class="fl">Only for glyphs where<input id="stFilter" spellcheck="false" value="' + esc(st.filter || '') + '" placeholder="e.g. case == 3 or name BEGINSWITH &quot;a&quot;"></label><div class="hint">Empty = all glyphs. Hinting and the stem display use this stem only for matching glyphs.</div>', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  if (r !== 'ok') return; const f = document.getElementById('stFilter').value.trim(); if (f && predicateError(f)) { const { toast } = await import('./app.js'); toast('Filter: ' + predicateError(f), 'warn'); return; }
+  if (f) st.filter = f; else delete st.filter; changed('font'); rerender();
+}
 function onClick(e) {
+  { const me = e.target.closest('[data-met-edit]'); if (me && app.font) { e.stopPropagation(); editStdMetric(me.dataset.metEdit, e); return; } const ss = e.target.closest('[data-stem-scope]'); if (ss && app.font) { e.stopPropagation(); editStemScope(+ss.dataset.stemScope); return; } }
   const a = e.target.closest('[data-exm-add],[data-exm-del]'); if (!a || !app.font) return; e.stopPropagation(); const p = app.font.project;
   p.extraMetrics = p.extraMetrics || [];
   if (a.dataset.exmAdd != null) { p.extraMetrics.push({ name: 'Metric ' + (p.extraMetrics.length + 1) }); for (const m of p.masters) valuesOf(m).length = p.extraMetrics.length; for (const m of p.masters) for (let k = 0; k < p.extraMetrics.length; k++) if (!m.extraMetricValues[k]) m.extraMetricValues[k] = {}; }

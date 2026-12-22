@@ -8,7 +8,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(400);
   const vis = () => p.evaluate(() => { const c = document.getElementById('fontCount').textContent; return c; });
-  await p.evaluate(() => { window.__ff.app.settings.customFilters = [{ name: 'Liste', type: 'list', names: ['n', 'A', 'a'] }, { name: 'Smart', type: 'smart', mode: 'all', rules: [{ f: 'name', op: 'contains', v: 'a' }] }, { name: 'Dritter', type: 'smart', mode: 'all', rules: [{ f: 'name', op: 'contains', v: 'dieresis' }] }]; window.__ffInstallFilters(); });
+  await p.evaluate(() => { window.__ff.app.settings.customFilters = [{ name: 'Liste', type: 'list', names: ['n', 'A', 'a'] }, { name: 'Smart', type: 'smart', mode: 'all', rules: [{ f: 'name', op: 'contains', v: 'a' }] }, { name: 'Dritter', type: 'smart', mode: 'all', rules: [{ f: 'name', op: 'contains', v: 'dieresis' }] }]; window.__ff.app.settings.catOpen = { Letter: true }; window.__ffInstallFilters(); });
   await sleep(200);
   const click = async (id, mod) => { if (mod) await p.keyboard.down(mod); await p.click('#fontCats [data-cat="' + id + '"]'); if (mod) await p.keyboard.up(mod); await sleep(200); };
   const cats = await p.evaluate(() => [...document.querySelectorAll('#fontCats [data-cat]')].map((x) => x.dataset.cat));
@@ -27,37 +27,37 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const want = await p.evaluate(() => window.__ff.app.font.glyphs.filter((g) => g.name.includes('a') && g.name.includes('dieresis')).length);
   ok(num(n12) === want && num(n12) < num(n1), 'zwei Filter: nur Glyphen in beiden (' + n12 + ' = ' + want + ')');
   // Umschalt-Klick: Bereich
-  await click('cf:0'); await click('cf:2', 'Shift'); const rng = await p.evaluate(() => window.__ff.app.settings.catMulti); ok(JSON.stringify(rng) === '["cf:0","cf:1","cf:2"]', 'Umschalt-Klick wählt einen Bereich von Filtern ' + JSON.stringify(rng));
+  await click('cf:0'); await click('cf:2', 'Shift'); const rng = await p.evaluate(() => [window.__ff.app.settings.category, ...(window.__ff.app.settings.catMulti || [])].sort()); ok(JSON.stringify(rng) === '["cf:0","cf:1","cf:2"]', 'Umschalt-Klick wählt einen Bereich von Filtern ' + JSON.stringify(rng));
   // Listen-Filter: Reihenfolge der Liste
   await click('cf:0'); const order = await p.evaluate(() => { const m = window.__ff.app; return (window.__ffFontVisible || (() => null))(); });
   const ord = await p.evaluate(async () => { const fv = await import('/tmp/ff/src/fontview.js').catch(() => null); return null; });
   const ord2 = await p.evaluate(() => window.__ffFV ? window.__ffFV.visibleNames() : null);
   ok(ord2 && ord2.join(' ') === 'n A a', 'Listen-Filter zeigt die Glyphen in der Reihenfolge der Liste (' + (ord2 || []).join(' ') + ')');
   // Umbenennen per Return
-  await click('cf:1'); await p.keyboard.press('Enter'); await sleep(150); const hasInp = await p.evaluate(() => !!document.querySelector('#fontCats .cfRename'));
+  await click('cf:1'); await p.keyboard.press('Enter'); await sleep(150); const hasInp = await p.evaluate(() => !!document.querySelector('#fontCats .catRename'));
   await p.keyboard.down('Control'); await p.keyboard.press('a'); await p.keyboard.up('Control'); await p.keyboard.type('Neu'); await p.keyboard.press('Enter'); await sleep(200);
   ok(hasInp && await p.evaluate(() => window.__ff.app.settings.customFilters[1].name === 'Neu'), 'Return benennt den gewählten Filter direkt in der Seitenleiste um');
   // Doppelklick auf den Namen = umbenennen (nicht der Editor)
-  const bx = await p.evaluate(() => { const r = document.querySelector('#fontCats [data-cat="cf:2"] span').getBoundingClientRect(); return [r.left + 40, r.top + r.height / 2]; });
-  await p.mouse.click(bx[0], bx[1], { count: 2 }); await sleep(200); const dbl = await p.evaluate(() => [!!document.querySelector('#fontCats .cfRename'), !!document.querySelector('.sheet:not([hidden]) #cfBody, #cfBody')]); await p.keyboard.press('Escape'); await sleep(100);
+  const bx = await p.evaluate(() => { const r = document.querySelector('#fontCats [data-cat="cf:2"] .catL').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; });
+  await p.mouse.click(bx[0], bx[1], { count: 2 }); await sleep(200); const dbl = await p.evaluate(() => [!!document.querySelector('#fontCats .catRename'), !!document.querySelector('.sheet:not([hidden]) #cfBody, #cfBody')]); await p.keyboard.press('Escape'); await sleep(100);
   ok(dbl[0] && !dbl[1], 'Doppelklick auf den Namen: umbenennen ohne Editor');
   // Ordner, Ordner im Ordner, Ziehen
-  const fo = await p.evaluate(() => { const a = window.__ff.app; a.settings.filterFolders = ['Aussen', 'Innen']; window.__ffInstallFilters(); const F = window.__ffFilters; F.dropFilter('cf:2', 'cfd:Innen'); F.dropFilter('cfd:Innen', 'cfd:Aussen'); F.dropFilter('cf:0', 'cfd:Aussen');
+  const fo = await p.evaluate(() => { const a = window.__ff.app; a.settings.filterFolders = ['Aussen', 'Innen']; a.settings.catOpen = { 'cfd:Aussen': true, 'cfd:Aussen/Innen': true }; window.__ffInstallFilters(); const F = window.__ffFilters; F.dropFilter('cf:2', 'cfd:Innen'); F.dropFilter('cfd:Innen', 'cfd:Aussen'); F.dropFilter('cf:0', 'cfd:Aussen'); a.settings.catOpen = { 'cfd:Aussen': true, 'cfd:Aussen/Innen': true }; window.__ffInstallFilters();
     return { folders: a.settings.filterFolders, filters: a.settings.customFilters.map((f) => f.name + '@' + (f.folder || '')), rows: [...document.querySelectorAll('#fontCats [data-cat^="cf"]')].map((x) => x.dataset.cat + '|' + x.textContent.replace(/\d+$/, '')) }; });
   ok(fo.folders.includes('Aussen/Innen') && fo.filters.includes('Dritter@Aussen/Innen') && fo.filters.includes('Liste@Aussen'), 'Filter und Ordner in Ordner ziehen (' + JSON.stringify(fo.filters) + ')');
-  ok(fo.rows.some((r) => /^cfd:Aussen\/Innen\|▸ Innen/.test(r)), 'verschachtelter Ordner steht in der Seitenleiste (' + fo.rows.join(', ') + ')');
+  ok(fo.rows.some((r) => /^cfd:Aussen\/Innen\|Innen/.test(r)), 'verschachtelter Ordner steht in der Seitenleiste (' + fo.rows.join(', ') + ')');
   await click('cfd:Aussen'); const nOut = await vis(); const wantOut = await p.evaluate(() => window.__ff.app.font.glyphs.filter((g) => ['n', 'A', 'a'].includes(g.name) || g.name.includes('dieresis')).length);
   ok(num(nOut) === wantOut, 'Ordner zeigt alle Glyphen seiner Filter, auch aus Unterordnern (' + nOut + ' = ' + wantOut + ')');
-  // Ziehen mit der Maus: Filter „Neu“ auf den Ordner
-  const src = await p.evaluate(() => { const i = window.__ff.app.settings.customFilters.findIndex((f) => f.name === 'Neu'); const r = document.querySelector('#fontCats [data-cat="cf:' + i + '"]').getBoundingClientRect(); const t = document.querySelector('#fontCats [data-cat="cfd:Aussen/Innen"]').getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2, t.left + 30, t.top + t.height / 2]; });
-  await p.mouse.move(src[0], src[1]); await p.mouse.down(); await p.mouse.move(src[0], src[1] + 8); await p.mouse.move(src[2], src[3], { steps: 5 }); await p.mouse.up(); await sleep(250);
-  ok(await p.evaluate(() => (window.__ff.app.settings.customFilters.find((f) => f.name === 'Neu') || {}).folder === 'Aussen/Innen'), 'Filter mit der Maus auf einen Ordner ziehen');
+  // Ziehen (HTML5 Drag & Drop): Filter „Neu“ auf den inneren Ordner
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.catOpen = { 'cfd:Aussen': true, 'cfd:Aussen/Innen': true }; window.__ffInstallFilters(); const i = a.settings.customFilters.findIndex((f) => f.name === 'Neu'); const src = document.querySelector('#fontCats [data-cat="cf:' + i + '"]'); const dst = document.querySelector('#fontCats [data-cat="cfd:Aussen/Innen"]'); const dt = new DataTransfer();
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }); await sleep(200);
+  ok(await p.evaluate(() => (window.__ff.app.settings.customFilters.find((f) => f.name === 'Neu') || {}).folder === 'Aussen/Innen'), 'Filter auf einen (verschachtelten) Ordner ziehen');
   // Ordner entfernen entfernt die Filter darin
   await click('cfd:Aussen'); await p.evaluate(() => { document.getElementById('cfAddBtn').click(); }); await sleep(100); await p.evaluate(() => document.querySelector('[data-cfm="remove"]').click()); await sleep(200);
   ok(await p.evaluate(() => window.__ff.app.settings.customFilters.length === 0 && !(window.__ff.app.settings.filterFolders || []).length), 'Remove Filter auf einem Ordner entfernt auch seine Filter und Unterordner');
   // „+“ neben Languages: Script einblenden
   const g0 = await p.evaluate(() => !!document.querySelector('#fontCats [data-cat="lang:Greek"]'));
-  await p.click('#fontCats [data-langplus]'); await sleep(150); await p.click('#langPop [data-lang="Greek"]'); await sleep(200);
+  await p.click('#fontCats [data-langplus]'); await sleep(150); await p.click('#langMenu [data-lid="Greek"]'); await sleep(200);
   const g1 = await p.evaluate(() => !!document.querySelector('#fontCats [data-cat="lang:Greek"]'));
   ok(!g0 && g1, 'Plus neben „Languages“ blendet ein Script (Greek) ein');
   // Glyph-Info: Umschalter waagrecht/senkrecht (Handbuch „Metrics“)

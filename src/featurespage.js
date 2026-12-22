@@ -4,7 +4,7 @@ import { app } from './app.js';
 import * as GW from '../engine/fontbuilder.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-export const fea = { sel: null, pick: null }; // sel: gewähltes automatisches Feature; pick: offenes Zusatzfeld (tokens | ckern)
+export const fea = { sel: null, pick: null, multi: new Set(), errs: new Map() }; // sel: gewähltes automatisches Feature; pick: offenes Zusatzfeld (tokens | ckern)
 
 const FEA_NAMES = { aalt: 'Access All Alternates', ccmp: 'Glyph Composition', locl: 'Localized Forms', subs: 'Subscript', sinf: 'Scientific Inferiors', sups: 'Superscript', numr: 'Numerators', dnom: 'Denominators', frac: 'Fractions', ordn: 'Ordinals', case: 'Case-Sensitive Forms', tnum: 'Tabular Figures', pnum: 'Proportional Figures', onum: 'Oldstyle Figures', lnum: 'Lining Figures', zero: 'Slashed Zero', smcp: 'Small Capitals', c2sc: 'Capitals to Small Caps', liga: 'Standard Ligatures', dlig: 'Discretionary Ligatures', hist: 'Historical Forms', titl: 'Titling', salt: 'Stylistic Alternates', swsh: 'Swash', init: 'Initial Forms', medi: 'Medial Forms', fina: 'Final Forms', kern: 'Kerning', mark: 'Mark Positioning', mkmk: 'Mark to Mark', calt: 'Contextual Alternates' };
 const MORE_NAMES = { kern: 'Kerning', mark: 'Mark Positioning', mkmk: 'Mark to Mark Positioning', dist: 'Distances', abvs: 'Above-base Substitutions', blwf: 'Below-base Forms', akhn: 'Akhand', half: 'Half Forms', haln: 'Halant Forms', nukt: 'Nukta Forms', pref: 'Pre-base Forms', pres: 'Pre-base Substitutions', pstf: 'Post-base Forms', psts: 'Post-base Substitutions', rkrf: 'Rakar Forms', rphf: 'Reph Form', vert: 'Vertical Writing', vrt2: 'Vertical Alternates and Rotation', vkna: 'Vertical Kana Alternates', vpal: 'Proportional Alternate Vertical Metrics', size: 'Optical Size', expt: 'Expert Forms', falt: 'Final Glyph on Line Alternates', fwid: 'Full Widths', hwid: 'Half Widths', halt: 'Alternate Half Widths', ital: 'Italics', jalt: 'Justification Alternates', mgrk: 'Mathematical Greek', nalt: 'Alternate Annotation Forms', opbd: 'Optical Bounds', palt: 'Proportional Alternate Widths', pcap: 'Petite Capitals', pkna: 'Proportional Kana', pwid: 'Proportional Widths', rtbd: 'Right Bounds', rtla: 'Right-to-left Alternates', smpl: 'Simplified Forms', twid: 'Third Widths', c2sc: 'Small Capitals From Capitals', afrc: 'Alternative Fractions', cpsp: 'Capital Spacing', curs: 'Cursive Positioning', init: 'Initial Forms', medi: 'Medial Forms', fina: 'Terminal Forms', isol: 'Isolated Forms', rclt: 'Required Contextual Alternates', rvrn: 'Required Variation Alternates', clig: 'Contextual Ligatures', hlig: 'Historical Ligatures', hist: 'Historical Forms', ornm: 'Ornaments', titl: 'Titling', unic: 'Unicase', rlig: 'Required Ligatures', swsh: 'Swash', zero: 'Slashed Zero', calt: 'Contextual Alternates', salt: 'Stylistic Alternates', dlig: 'Discretionary Ligatures', liga: 'Standard Ligatures', smcp: 'Small Capitals', onum: 'Oldstyle Figures', lnum: 'Lining Figures', pnum: 'Proportional Figures' };
@@ -35,21 +35,27 @@ export function featuresPage(p, chk) {
   const code = p.features || ''; const lines = code.split('\n');
   const idx = []; lines.forEach((l, i) => { let m;
     if ((m = /^\s*(@[\w.\-]+)\s*=/.exec(l))) idx.push({ kind: 'Classes', name: m[1], line: i + 1 });
+    if ((m = /^#\s*Prefix:\s*(.+?)\s*$/.exec(l))) { idx.push({ kind: 'Prefix', name: m[1], line: i + 1 }); return; }
     else if ((m = /^\s*(languagesystem|lookup|markClass|table)\b\s*([^\s;{]*)/.exec(l)) && !/^\s*lookup\s+\w+\s*;/.test(l) && !/^\s*(\s{2,}|\t)/.test(l)) idx.push({ kind: 'Prefix', name: m[1] + (m[2] ? ' ' + m[2] : ''), line: i + 1 }); });
   const uf = userFeatures(code); const a = p.autoFeatures !== false ? autoInfo(p) : { tags: [], rules: {} };
   const userTags = new Set(uf.map((f) => f.tag)); const autoOnly = (a.tags || []).filter((t) => !userTags.has(t));
-  const grp = (k, items) => '<div class="fiGrpT">' + k + '</div>' + (items || '<div class="fiGrpE">none</div>');
+  const PLUS = { Prefix: 'data-fea-prefix-new', Classes: 'data-fea-pick="addCls"', Features: 'data-fea-pick="addFea"' };
+  const grp = (k, items) => '<div class="fiGrpT">' + k + (PLUS[k] ? '<button class="feaGPlus" ' + PLUS[k] + ' title="Add ' + (k === 'Classes' ? 'a class' : k === 'Features' ? 'a feature' : 'a prefix') + '">+</button>' : '') + '</div>' + (items || '<div class="fiGrpE">none</div>');
+  /* Fehler je Eintrag (nach Compile): rotes Zeichen, Klick springt zur Fehlerzeile */
+  const errIn = (line) => { const r = entryRange(code, line); if (!r) return 0; const a = lineOf(code, r[0]), z = lineOf(code, Math.max(r[0], r[1] - 1)); for (const [l] of fea.errs) if (l >= a && l <= z) return l; return 0; };
+  const mk = (line) => { const e = errIn(line); return e ? '<i class="feaErrMk" data-fea-errline="' + e + '" title="' + esc(fea.errs.get(e)) + '">!</i>' : ''; };
+  const onL = (line) => (fea.multi.has(line) ? ' class="on"' : '');
   const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
-    return '<button data-fea-line="' + f.line + '" title="' + esc(feaName(f.tag)) + '"><b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
+    return '<button data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em></button>' +
       (can ? '<label class="feaTog" title="Generate automatically: Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + f.tag + '"' + (on ? ' checked' : '') + '> auto</label>' : ''); }).join('');
-  const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em></button>').join('');
+  const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em><i class="feaRef" data-fea-refresh="' + t + '" title="Update this feature from the glyph names">⟳</i></button>').join('');
   /* automatischer Präfix „Languagesystems“ wie in Glyphs: solange der eigene Code keine languagesystem-Zeilen hat */
   const lsAuto = p.autoFeatures !== false && !/^\s*languagesystem\b/m.test(code) ? autoLangsys(a) : null;
   const lsItem = lsAuto ? '<button data-fea-sel="__ls" class="feaGen' + (fea.sel === '__ls' ? ' on' : '') + '" title="Generated automatically from the scripts of your glyphs"><b>Languagesystems <i class="feaA">auto</i></b><em>' + lsAuto.length + ' line(s)</em></button>' : '';
-  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
-    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"><b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
     grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
-    '<div class="fiSideBar"><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
+    '<div class="fiSideBar"><button class="pbtn feaDel" data-fea-del title="Remove the selected entries (Ctrl-click to select several)"' + (fea.multi.size ? '' : ' disabled') + '>−</button><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
   let main = '<div class="fiMain">' + chk('autoFeatures', p.autoFeatures !== false, 'Generate features automatically', 'liga, smcp, frac, locl, ss01 … are written from the glyph names on export') ;
   if (fea.sel === '__ls' && lsAuto) {
     main += '<div class="feaGenBox"><div class="feaGenHead"><b>Languagesystems</b> <span class="muted">automatic prefix</span></div><pre class="feaGenCode">' + esc(lsAuto.join('\n')) + '</pre><div class="hint">Written on export from the scripts of your glyphs (e.g. locl for Turkish). Put your own languagesystem lines into the code to replace them.</div></div>';
@@ -102,8 +108,27 @@ export function insertCkern(code, line) {
 }
 
 // Klicks und Eingaben; gibt true zurück, wenn neu gezeichnet werden soll
+const lineOf = (code, off) => (code.slice(0, off).match(/\n/g) || []).length + 1;
+const offOf = (code, line) => { let o = 0; for (let i = 1; i < line; i++) { const n = code.indexOf('\n', o); if (n < 0) return code.length; o = n + 1; } return o; };
+/* Bereich eines Eintrags im Code (Feature-Block, Klasse bis „;“, Lookup-Block, Präfix bis zum nächsten Präfix/Feature) */
+export function entryRange(code, line) {
+  const a = offOf(code, line); const rest = code.slice(a); const first = rest.split('\n')[0]; let m;
+  const f = userFeatures(code).find((x) => x.line === line); if (f) return [f.start, f.end];
+  if (/^\s*@[\w.\-]+\s*=/.test(first)) { const e = rest.indexOf(';'); return [a, a + (e < 0 ? first.length : e + 1)]; }
+  if ((m = /^\s*lookup\s+(\w+)\s*(\w+\s*)?\{/.exec(first))) { const re = new RegExp('\\}\\s*' + m[1] + '\\s*;'); const r = re.exec(rest); return [a, a + (r ? r.index + r[0].length : first.length)]; }
+  if (/^#\s*Prefix:/.test(first)) { const r = /\n(#\s*Prefix:|[ \t]*feature\s+\w{4}\s*\{)/.exec(rest); return [a, a + (r ? r.index : rest.length)]; }
+  return [a, a + first.length];
+}
+let lastMods = { ctrl: false, shift: false }, lastDown = null;
+if (typeof document !== 'undefined') document.addEventListener('mousedown', (e) => { lastMods = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }; lastDown = e.target; }, true);
 export function featuresClick(t, p) {
-  const D = t.dataset || {};
+  const sub = lastDown && lastDown.closest && lastDown.closest('[data-fea-errline], [data-fea-refresh]'); const D = sub && t.contains(sub) ? sub.dataset : t.dataset || {};
+  if (D.feaErrline != null) { window.__ffFeaGoto && window.__ffFeaGoto(+D.feaErrline); return 'keep'; }
+  if (D.feaRefresh != null) { fea.sel = D.feaRefresh; return true; }
+  if (D.feaPrefixNew != null) { const code = p.features || ''; let n = 1, nm = 'Prefix'; while (new RegExp('^#\\s*Prefix:\\s*' + nm + '\\s*$', 'm').test(code)) nm = 'Prefix ' + ++n; const ins = '# Prefix: ' + nm + '\n\n'; const fp = /^(?!#\s*Prefix:)[ \t]*(feature\s+\w{4}\s*\{|@[\w.\-]+\s*=)/m.exec(code); const at = /^#\s*Prefix:/m.test(code) && fp ? fp.index : 0; p.features = code.slice(0, at) + ins + code.slice(at); fea.multi = new Set([lineOf(p.features, at)]); return true; }
+  if (D.feaDel != null) { let code = p.features || ''; const rs = [...fea.multi].map((l) => entryRange(code, l)).filter(Boolean).sort((x, y) => y[0] - x[0]); for (const [a, z] of rs) { let z2 = z; while (code[z2] === '\n') z2++; code = code.slice(0, a) + code.slice(z2); } p.features = code.replace(/^\n+/, ''); fea.multi.clear(); return true; }
+  if (D.feaLine != null) { const l = +D.feaLine; if (lastMods.ctrl) { if (fea.multi.has(l)) fea.multi.delete(l); else fea.multi.add(l); t.classList.toggle('on', fea.multi.has(l)); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = !fea.multi.size; return 'keep'; }
+    fea.multi = new Set([l]); document.querySelectorAll('[data-fea-line].on').forEach((x) => x.classList.remove('on')); t.classList.add('on'); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = false; return false; }
   if (D.feaSel != null) { fea.sel = D.feaSel; return true; }
   if (D.feaBack != null) { fea.sel = null; return true; }
   if (D.feaPick != null) { fea.pick = fea.pick === D.feaPick ? null : D.feaPick; return true; }
@@ -145,6 +170,9 @@ function addClsBox() {
   return '<div class="fiPick feaAddBox"><div class="ckHead"><b>Add Class</b><span class="spacer"></span><button class="pbtn" data-fea-pick-close>×</button></div><div class="fiPickList"><button data-cls-new=""><b>New Empty Class</b><em>@NewClass = [ ];</em></button>' +
     AUTO_CLASSES.map(([k, d]) => { const n = autoClass(k).length; return '<button data-cls-new="' + k + '"' + (n ? '' : ' disabled') + '><b>@' + k + '</b> <span class="muted">' + n + '</span><em>' + esc(d) + ' – filled from the glyphs of this font</em></button>'; }).join('') + '</div></div>';
 }
+document.addEventListener('keydown', (e) => { if (e.target.id !== 'feaTagQ' || !/^(ArrowDown|ArrowUp|Enter)$/.test(e.key)) return; e.preventDefault(); e.stopPropagation();
+  const L = [...document.querySelectorAll('#feaTagList [data-fea-new]')].filter((b) => !b.hidden && !b.disabled); if (!L.length) return; let i = L.findIndex((b) => b.classList.contains('kbd'));
+  if (e.key === 'Enter') { (L[i < 0 ? 0 : i]).click(); return; } L.forEach((b) => b.classList.remove('kbd')); i = e.key === 'ArrowDown' ? (i + 1) % L.length : (i <= 0 ? L.length - 1 : i - 1); L[i].classList.add('kbd'); L[i].scrollIntoView({ block: 'nearest' }); }, true);
 document.addEventListener('input', (e) => { if (e.target.id !== 'feaTagQ') return; const q = e.target.value.toLowerCase().trim(); document.querySelectorAll('#feaTagList [data-fea-new]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); }); });
 
 /* Capital Spacing (wie Glyphs über das Plus-Menü): Großbuchstaben etwas sperren, Wert nach UPM */
@@ -167,3 +195,22 @@ export function showNoteBar(p, tag) {
     '<input data-fea-note="' + esc(tag) + '" placeholder="Note for ' + esc(tag) + ' (saved in the file, not exported)" value="' + esc((p.featureNotes || {})[tag] || '') + '" spellcheck="false">';
 }
 export function setFeatureNote(p, tag, text) { p.featureNotes = p.featureNotes || {}; if (String(text).trim()) p.featureNotes[tag] = text; else delete p.featureNotes[tag]; if (!Object.keys(p.featureNotes).length) delete p.featureNotes; }
+
+/* Nach Compile: Fehlerzeichen in der Seitenleiste aktualisieren */
+export function markSide(root, code) {
+  root.querySelectorAll('[data-fea-line]').forEach((b) => { const old = b.querySelector('.feaErrMk'); if (old) old.remove(); const r = entryRange(code, +b.dataset.feaLine); const a = lineOf(code, r[0]), z = lineOf(code, Math.max(r[0], r[1] - 1));
+    let e = 0; for (const [l] of fea.errs) if (l >= a && l <= z) { e = l; break; } if (e) b.insertAdjacentHTML('afterbegin', '<i class="feaErrMk" data-fea-errline="' + e + '" title="' + esc(fea.errs.get(e)) + '">!</i>'); });
+}
+/* Korrekturvorschlag (Schraubenschlüssel): unbekannte Glyphe → ähnlichster vorhandener Name */
+function dist(a, b) { const m = a.length, n = b.length; const d = Array.from({ length: m + 1 }, (_, i) => [i]); for (let j = 1; j <= n; j++) d[0][j] = j; for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; }
+export function fixFor(msg, code) {
+  const m = /(?:Glyphe „(.+?)“ gibt es nicht|glyph “(.+?)” does not exist|unknown glyph[^\w]*([\w.\-]+))/i.exec(msg || ''); if (m) { const from = m[1] || m[2] || m[3]; let best = null, bd = 1e9; for (const g of app.font.glyphs) { const d = dist(from, g.name) * 2 + (dist(from.toLowerCase(), g.name.toLowerCase()) ? 0 : -1); if (d < bd) { bd = d; best = g.name; } } if (best && bd <= Math.max(4, (2 * from.length) / 3)) return { from, to: best, label: 'Replace with “' + best + '”' }; }
+  if (/semicolon/i.test(msg || '')) return { semi: true, label: 'Add “;”' };
+  return null;
+}
+export function applyFix(code, line, fx) {
+  const L = code.split('\n'); const i = line - 1; if (!L[i] && L[i] !== '') return code;
+  if (fx.semi) L[i] = L[i].replace(/\s*(#.*)?$/, (m0, c) => ';' + (c ? ' ' + c : ''));
+  else L[i] = L[i].replace(new RegExp('(^|[^\\w.\\-])' + fx.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.\\-])'), (m0, a) => a + fx.to);
+  return L.join('\n');
+}

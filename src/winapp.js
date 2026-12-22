@@ -77,6 +77,8 @@ function logError(kind, msg, stack) {
   const l = errorLog(); const e = { t: new Date().toISOString(), kind, msg: String(msg || '').slice(0, 500), stack: String(stack || '').slice(0, 3000), ver: (app.version || '') };
   if (l.length && l[l.length - 1].msg === e.msg) { l[l.length - 1].n = (l[l.length - 1].n || 1) + 1; } else l.push(e);
   try { localStorage.setItem(LOGK, JSON.stringify(l.slice(-30))); } catch (x) { /* voll */ }
+  /* Settings › User Settings › Send Crash Reports: nur mit eingetragener Adresse, ohne Schriftdaten */
+  if (app.settings.crashReports && app.settings.crashURL) { try { fetch(app.settings.crashURL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...e, name: app.settings.crashName || '', email: app.settings.crashMail || '', platform: window.__TAURI__ ? 'windows' : 'web' }) }).catch(() => {}); } catch (x) { /* */ } }
   if (!logError.shown) { logError.shown = true; toast('Something went wrong. A report was saved on this computer only (Help › Error Reports…).', 'warn', 7000); setTimeout(() => { logError.shown = false; }, 20000); }
 }
 async function showErrorLog() {
@@ -94,7 +96,7 @@ export async function checkUpdates(quiet) {
   if (!isWinApp() && !quiet) { toast('The web version is always up to date. Update checks are for the Ductus app for Windows.', 'info', 6000); }
   const u = app.settings.updateURL; const cur = await appVersion();
   if (!u) { if (!quiet) { const r = await dialog('Check for Updates', '<p>Ductus ' + esc(cur) + '.</p><label class="fl">Address of the version file (JSON with version, url, notes)<input id="updUrl" placeholder="https://…/ductus-version.json" spellcheck="false"></label><label class="chk"><input type="checkbox" id="updAuto"> Check automatically at start</label>', [{ label: 'Cancel' }, { label: 'Save and Check', primary: true, value: 'ok' }]); if (r !== 'ok') return; const v = document.getElementById('updUrl').value.trim(); if (!/^https:\/\//.test(v)) { toast('Please give an https address.', 'warn'); return; } app.settings.updateURL = v; app.settings.updateAuto = document.getElementById('updAuto').checked; saveSettings(); return checkUpdates(); } return; }
-  try { const res = await fetch(u, { cache: 'no-store' }); if (!res.ok) throw new Error('HTTP ' + res.status); const j = await res.json();
+  try { const res = await fetch(u, { cache: 'no-store' }); if (!res.ok) throw new Error('HTTP ' + res.status); const j0 = await res.json(); const j = app.settings.updateBeta && j0.beta && j0.beta.version && cmpVer(j0.beta.version, j0.version || '0') > 0 ? j0.beta : j0; /* Show cutting edge versions */
     if (j.version && cmpVer(j.version, cur) > 0) { const r = await dialog('Update Available', '<p>Ductus ' + esc(j.version) + ' is available (you have ' + esc(cur) + ').</p>' + (j.notes ? '<p class="hint">' + esc(j.notes) + '</p>' : ''), [{ label: 'Later' }, { label: 'Download', primary: true, value: 'ok' }]); if (r === 'ok' && j.url) window.open(j.url, '_blank'); }
     else if (!quiet) toast('Ductus ' + cur + ' is up to date.', 'ok');
   } catch (e) { if (!quiet) toast('Could not check for updates: ' + e.message, 'warn', 6000); }

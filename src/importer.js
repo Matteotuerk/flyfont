@@ -163,14 +163,7 @@ export function fontFromOpenType(bytes, fileName) {
       return code && code.length ? { pts: gp.pts.length, asm: disassemble(code), ...(gp.simple ? { glyf: toB64(d.slice(0, gp.simple.end)) } : {}) } : null; }; } catch (e) { return () => null; } })();
   let nProg = 0, nComp = 0;
   const used = new Set(); const names = [];
-  /* Handbuch „User Settings“: ohne „Keep Glyph Names from Imported Files“ gilt das eigene Namensschema (uni00E9 → eacute, uni00660301.sc → f_acutecomb.sc) */
-  const keep = !!(app.settings && app.settings.keepImportNames); const ch = (h) => { const u = parseInt(h, 16); return isNaN(u) || u > 0x10ffff ? null : GW.glyphNameFor(String.fromCodePoint(u)); };
-  const nice = (n, u) => { if (keep || !n || n === '.notdef') return n; if (u != null) { const x = GW.glyphNameFor(String.fromCodePoint(u)); if (x && /^[A-Za-z_.][\w.\-]*$/.test(x)) return x; }
-    const dot = n.indexOf('.', 1); const base = dot > 0 ? n.slice(0, dot) : n, suf = dot > 0 ? n.slice(dot) : ''; let m;
-    if ((m = base.match(/^uni((?:[0-9A-F]{4})+)$/))) { const parts = m[1].match(/.{4}/g).map(ch); if (parts.every(Boolean)) return parts.join('_') + suf; }
-    if ((m = base.match(/^u([0-9A-F]{5,6})$/))) { const x = ch(m[1]); if (x) return x + suf; }
-    return n; };
-  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? nice(g.name, g.unicode) : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
+  for (let i = 0; i < ot.glyphs.length; i++) { const g = ot.glyphs.get(i); let n = g.name && /^[A-Za-z_.][\w.\-]*$/.test(g.name) ? g.name : g.unicode != null ? GW.glyphNameFor(String.fromCodePoint(g.unicode)) : 'glyph' + i; if (i === 0) n = '.notdef'; else if (!(app.settings && app.settings.keepImportNames)) { const pm = /^(?:uni([0-9A-F]{4})|u([0-9A-F]{5,6}))(\..+)?$/.exec(n); const cp = pm ? parseInt(pm[1] || pm[2], 16) : null; if (cp != null) { const nn = GW.glyphNameFor(String.fromCodePoint(cp)); if (nn && !/^uni|^u[0-9A-F]{5}/.test(nn)) n = nn + (pm[3] || ''); } } /* wie Glyphs: Produktionsnamen → lesbare Namen (Settings › User Settings) */ let k = n, j = 1; while (used.has(k)) k = n + '.' + String(j++).padStart(3, '0'); used.add(k); names.push(k); }
   const nameOf = (i) => names[i] || 'glyph' + i;
   const m = style; const glyphs = [];
   for (let i = 0; i < ot.glyphs.length; i++) {
@@ -185,8 +178,6 @@ export function fontFromOpenType(bytes, fileName) {
     glyphs.push({ name, unicode: uni, ...(more.length ? { moreUnicodes: more } : {}), layers: { [m]: { width: g.advanceWidth || 0, paths, components: comps, anchors: [], ...(tp ? { ttProgram: tp } : {}) } }, keys: {}, leftGroup: '', rightGroup: '' });
   }
   if (ot.outlinesFormat === 'truetype' && glyphs.some((g) => /\.\d{3}$/.test(g.name))) warnings.push('Some glyph names were duplicated and got a number.');
-  if (keep) project.glyphOrder = glyphs.map((g) => g.name); /* Reihenfolge der Datei als glyphOrder (Handbuch „Glyph Order“) */
-  if (app.settings && app.settings.noAutoAlignImport) for (const g of glyphs) for (const L of Object.values(g.layers)) for (const c of L.components || []) c.alignment = -1;
   const f = new Font(project, glyphs);
   try { project.kerning = readKerning(ot, nameOf, glyphs); } catch (e) { warnings.push('Kerning could not be read: ' + e.message); }
   try { const fe = readFeatures(ot, nameOf); project.features = fe.code; if (fe.skipped) warnings.push(fe.skipped + ' feature rule group(s) (contextual, marks) are not imported – the automatic features rebuild most of them.'); } catch (e) { warnings.push('Features could not be read: ' + e.message); }
@@ -221,12 +212,14 @@ export function unzip(u8) {
 const fileLike = (u8) => ({ text: async () => new TextDecoder().decode(u8) });
 
 // ================= Öffnen-Weiche =================
+const noAlign = (f) => { if (app.settings && app.settings.importNoAutoAlign && f && f.project) f.project.autoAlign = false; return f; }; /* Settings › User Settings */
 export async function openFile(file, handle) {
   const n = lower(file.name);
   try {
+    if (n.endsWith('.glyphsproject')) { const PJ = await import('./glyphsproject.js'); PJ.openProjectText(await file.text(), file.name, handle); return; }
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
-    if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
+    if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = noAlign(fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name)); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
@@ -234,7 +227,7 @@ export async function openFile(file, handle) {
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
-  try { if (await openPackageFiles(files, handle)) return; const f = await fontFromFolder(files); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
+  try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
 async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
@@ -244,7 +237,7 @@ export async function openUFOFolder() {
 }
 export async function openAnyDialog() {
   if ('showOpenFilePicker' in window) {
-    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.glyphsproject', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.ttc,.otc,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
 }
@@ -254,8 +247,6 @@ export function initDrop() {
   window.__ffImportOutlines = importOutlinesMany;
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
-    /* Bilder (PNG/JPEG/GIF/WebP) gehören auf eine Glyphen-Kachel oder in die Edit-Ansicht (Handbuch „Images“), nicht ins Öffnen */
-    if (fl && [...e.dataTransfer.files].every((x) => /\.(png|jpe?g|gif|webp)$/i.test(x.name))) { if (e.target && e.target.closest && e.target.closest('canvas')) return; e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); toast('Drop images onto a glyph cell in Font View or onto a glyph in Edit View.', 'info', 3500); return; }
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
     { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai|eps)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }
@@ -445,3 +436,4 @@ export async function clipboardSVG() {
   try { const t = navigator.clipboard && (await navigator.clipboard.readText()); if (t && /<svg[\s>]/i.test(t)) return t; } catch (e) { /* */ }
   return null;
 }
+if (typeof window !== 'undefined') window.__ffOpenFile = openFile;
