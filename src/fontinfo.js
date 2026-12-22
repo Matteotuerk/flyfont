@@ -118,6 +118,10 @@ function bindFiWindow(w) {
   let t = 0; w.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { if (!w.hidden) changed('font'); }, 400); });
   w.addEventListener('change', () => { if (!w.hidden) changed('font'); });
 }
+/* Notes: Markdown-Hervorhebung (Handbuch) – farbige Ebene unter dem Textfeld, gleiche Schrift und Zeilen */
+const mdLine = (l) => { const e = esc(l); if (/^#{1,6}\s/.test(l)) return '<span class="mdH">' + e + '</span>'; let h = e.replace(/^(\s*)([-*+]|\d+\.)(\s)/, '$1<span class="mdL">$2</span>$3');
+  h = h.replace(/(\*\*|__)(?=\S)(.+?)(\1)/g, '<span class="mdM">$1</span><span class="mdB">$2</span><span class="mdM">$3</span>').replace(/(^|[^*])\*(?=\S)([^*]+?)\*(?!\*)/g, '$1<span class="mdM">*</span><span class="mdI">$2</span><span class="mdM">*</span>').replace(/`([^`]+)`/g, '<span class="mdC">`$1`</span>').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="mdA">[$1]($2)</span>'); return h; };
+function notesHL() { const ta = root.querySelector('.fiNotes'), pre = root.querySelector('.fiNotesHL'); if (!ta || !pre) return; const up = () => { pre.innerHTML = ta.value.split('\n').map(mdLine).join('\n') + '\n'; pre.scrollTop = ta.scrollTop; }; ta.addEventListener('input', up); ta.addEventListener('scroll', () => { pre.scrollTop = ta.scrollTop; }); up(); }
 function placeFi() { const box = root && root.querySelector('.shBox'); const P0 = app.settings.fiPos; if (!box || !P0) return; box.style.left = Math.min(P0.x, innerWidth - 80) + 'px'; box.style.top = Math.min(P0.y, innerHeight - 40) + 'px'; box.style.transform = 'none'; }
 const P = () => app.font.project;
 function field(label, key, val, opts = {}) {
@@ -522,10 +526,10 @@ function render() {
   else if (page === 'instances') body = instancesPage(p);
   else if (page === 'features') body = featuresPage2(p, chk);
   else if (page === 'other') body = otherPage(p);
-  else if (page === 'notes') body = sect('Notes') + '<textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea>';
+  else if (page === 'notes') body = sect('Notes') + '<div class="fiNotesWrap"><pre class="fiNotesHL" aria-hidden="true"></pre><textarea class="fiNotes" data-k="note" placeholder="Notes about this font – saved in the file." spellcheck="true">' + esc(p.note || '') + '</textarea></div>';
   const split = page === 'masters' || page === 'instances' || page === 'features';
   root.innerHTML = '<div class="shBox fiWin" tabindex="-1"><header class="fiHead"><div class="shTitle fiTitle"><b>' + esc(app.fileName || 'Untitled') + '</b><span>' + esc(p.familyName || 'Font') + ' · Font Info' + (isDirty() ? ' — Edited' : '') + '</span></div><nav class="shTabs" role="tablist">' + PAGES.map(([id, l]) => '<button role="tab" data-page="' + id + '" class="' + (id === page ? 'on' : '') + '">' + l + '</button>').join('') + '</nav><div class="fiHeadR"><button class="shClose" title="Close (Esc)">Done</button></div></header><div class="shBody' + (split ? ' split' : '') + '">' + body + '</div><button class="fiHelp fiHelpBR" id="fiHelp" title="Help for this tab">?</button></div>';
-  bind(); placeFi(); if (fiActive && !root.contains(document.activeElement)) root.querySelector('.shBox')?.focus({ preventScroll: true });
+  bind(); placeFi(); if (page === 'notes') notesHL(); if (fiActive && !root.contains(document.activeElement)) root.querySelector('.shBox')?.focus({ preventScroll: true });
   if (page === 'features') { syncNums(); if (feaView.z >= 0) showNoteBar(p, viewTag(p.features || '')); const ta = root.querySelector('#feaCode'); if (ta) enhanceFeaEditor(ta, { names: () => app.font.glyphs.map((g) => g.name), classes: () => [...new Set([...((P().features || '').matchAll(/(@[\w.\-]+)\s*=/g))].map((m) => m[1]))], check: () => checkFea() }); }
   if (cpPick === 'cp') { cpListRender(''); const pop = root.querySelector('.cpPop'), btn = root.querySelector('[data-cp-add]'), box = root.querySelector('.shBox'); if (pop && btn && box) { const b = btn.getBoundingClientRect(), r = box.getBoundingClientRect(); pop.style.top = Math.min(b.bottom - r.top + 4, r.height - 320) + 'px'; pop.style.left = Math.max(12, Math.min(b.left - r.left - 380, r.width - 460)) + 'px'; root.querySelector('#cpSearch')?.focus(); } }
   if (page === 'instances') drawInstPreview();

@@ -209,6 +209,11 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 #fiSheet .fiHead { cursor: default; }
 .fiTitle { display: flex; flex-direction: column; line-height: 1.2; } .fiTitle b { font-size: 13px; } .fiTitle span { font-size: 11px; color: var(--mut); font-weight: normal; }
 .shBox:focus { outline: none; }
+.fiNotesWrap { position: relative; height: calc(100% - 50px); min-height: 360px; }
+.fiNotesWrap .fiNotes { position: relative; height: 100%; background: transparent; color: transparent; caret-color: #1f2d44; z-index: 1; }
+.fiNotesHL { position: absolute; inset: 0; margin: 0; overflow: hidden; white-space: pre-wrap; word-wrap: break-word; border: 1px solid transparent; border-radius: 8px; padding: 10px; font: 14px/1.5 var(--font); color: #1f2d44; background: #fff; box-sizing: border-box; pointer-events: none; }
+.fiNotesHL .mdH { color: #1f4fa8; text-shadow: .45px 0 0 currentColor; } .fiNotesHL .mdB { text-shadow: .45px 0 0 currentColor; } .fiNotesHL .mdI { color: #3d5c8a; } .fiNotesHL .mdM, .fiNotesHL .mdL { color: #8fa3c2; } .fiNotesHL .mdC { background: #eef3fb; border-radius: 3px; color: #7a3d8a; } .fiNotesHL .mdA { color: #2f6fdf; text-decoration: underline; }
+.fiNotesWrap .fiNotes::selection { background: rgba(47,111,223,.25); color: transparent; }
 .fiVer input { width: 56px; text-align: right; } .fiVer input[data-ver="min"] { text-align: left; } .fiVer b { padding: 0 2px; }
 .fiStep { display: inline-flex; flex-direction: column; margin-left: 4px; } .fiStep button { border: 1px solid #c9d6ec; background: #fff; color: #456; font-size: 7px; line-height: 9px; height: 12px; width: 18px; padding: 0; cursor: pointer; } .fiStep button:first-child { border-radius: 4px 4px 0 0; border-bottom: 0; } .fiStep button:last-child { border-radius: 0 0 4px 4px; } .fiStep button:hover { background: #eaf1fd; }
 .fiIco { display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 0; }
