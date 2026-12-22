@@ -622,7 +622,9 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .stkIco .stkSeg { display: flex; align-items: center; justify-content: center; padding: 0 2px; }
 .stkSeg:disabled { opacity: .45; cursor: default; }
 /* Auswahlabhängige Regler fest am unteren Rand der Palette (Handbuch) */
-.palCtx { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgba(47,111,223,.07); max-height: 60%; overflow-y: auto; z-index: 2; }
+/* Seitenleiste: oben rollbarer Bereich, unten feste Kontext-Regler (überdecken nichts) */
+#sidebar:has(> .palScroll) { display: flex; flex-direction: column; overflow: hidden; } .palScroll { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+.palCtx { flex: 0 1 auto; background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgba(47,111,223,.07); max-height: 55%; overflow-y: auto; }
 /* Attributes (Ebene mit voller Farbe) */
 .pal[data-pal="attributes"] { position: relative; } .atPlus { position: absolute; right: 30px; top: 5px; width: 20px; height: 20px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--acc, #2f6fdf); font-weight: 600; line-height: 16px; padding: 0; cursor: pointer; }
 .atHead { display: flex; align-items: center; gap: 6px; margin: 6px 0 3px; font-size: 12px; font-weight: 600; } .atHead span { flex: 1; } .atHead .atW { width: 52px; font-weight: 400; }
@@ -639,3 +641,17 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* Zähler im Auswahlteil des Info-Felds: gefülltes Quadrat = gewählt, leeres = gesamt (Handbuch) */
 #infoBox .ib-sq { display: inline-block; width: 7px; height: 7px; border: 1.2px solid currentColor; margin: 0 3px 0 4px; vertical-align: 0; font-style: normal; }
 #infoBox .ib-sq.on { background: currentColor; }
+/* Glyphs 4: Titel in der Werkzeugleiste, Reiter in eigener Zeile über die volle Breite, gleich breit, × erst beim Überfahren */
+#docTitle { display: flex; flex-direction: column; justify-content: center; line-height: 1.15; min-width: 0; max-width: 260px; padding: 0 6px; }
+#docTitle b { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#docTitle span { font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tabbar { display: flex; height: 30px; padding: 0 6px; background: var(--panel); border-bottom: 1px solid var(--line); align-items: stretch; }
+#tabbar #tabs { flex: 1; display: flex; gap: 2px; overflow: hidden; min-width: 0; padding: 2px 0; }
+#tabbar .tab { flex: 1 1 0; min-width: 44px; max-width: none; justify-content: center; position: relative; height: 26px; padding: 0 22px; border-radius: 5px; }
+#tabbar .tab .tx { min-width: 0; }
+#tabbar .tab .x { position: absolute; left: 4px; top: 4px; visibility: hidden; }
+#tabbar .tab:hover .x { visibility: visible; }
+#tabbar .tab.font { padding: 0 14px; }
+#tabbar .tab.add { flex: 0 0 auto; padding: 0 9px; }
+/* Alt bei offenem Menü: Alternativ-Einträge (Paste Special, Force Extremes, …) */
+#menuPop .mi.altOn, #ctxMenu .mi.altOn { display: none; } #menuPop.alt .mi.altOn, #ctxMenu.alt .mi.altOn { display: flex; } #menuPop.alt .mi.altOff, #ctxMenu.alt .mi.altOff { display: none; }

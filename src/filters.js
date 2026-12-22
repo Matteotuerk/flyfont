@@ -3,6 +3,9 @@
 // Jeder Filter: Dialog mit Live-Vorschau in der Edit-Ansicht, wirkt auf die Auswahl (oder alle Pfade),
 // in der Übersicht auf alle gewählten Glyphen (aktueller Master). Rerun Last Filter (Strg+R) wiederholt ihn.
 import { registerAttributes } from './attrpal.js';
+import { registerErase } from './erasetool.js';
+import { registerImageTools } from './imagetools.js';
+import { registerToolExtras } from './toolextras.js';
 import { drawColorGlyph } from './colorfont.js';
 import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
@@ -232,8 +235,8 @@ export function registerFilters() {
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
-  registerColor(); registerAttributes();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange;
+  registerColor(); registerAttributes(); registerErase(); registerToolExtras();
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg; hooks.infoSel = penInfo; hooks.infoSelChange = penInfoChange; registerImageTools();
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------

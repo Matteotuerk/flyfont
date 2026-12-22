@@ -96,7 +96,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAAC07qxWA
   ok(await F(() => { const P = [{ closed: true, pts: [[0, 0], [100, 0], [100, 100], [0, 100]].map((a) => ({ a, l: a, r: a })) }]; return JSON.stringify(window.__ffx.EX.crossings(P, 50)) === '[0,100]'; }), 'Schnittpunkte der Messlinie');
   await p.screenshot({ path: '/tmp/ffshots/editx-measure.png' });
   await F(() => { window.__ff.setTool('select'); window.__ff.runCmd('showMeasure'); }); await sleep(80);
-  ok(await F(() => window.__ff.app.settings.showMeasure === true && window.__ff.commands.find((c) => c.id === 'showMeasure').checked()), 'Show Measurement Line an');
+  ok(await F(() => window.__ff.app.settings.showMeasure === false && !window.__ff.commands.find((c) => c.id === 'showMeasure').checked()), 'Show Measurement Line: standardmäßig an, Befehl schaltet aus');
   ok(!errs.length, 'keine Seitenfehler' + (errs.length ? ': ' + errs[0] : ''));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

@@ -114,10 +114,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => { window.__ff.app.sel = new Set(['n:0:1']); window.__ff.changed('sel'); }); await sleep(200);
   await p.evaluate(() => { const el = document.getElementById('ibpen_progOut'); el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
   const a2 = await area(); chk(a2 > a1 * 1.03, 'Verlauf aus = 2 verteilt die Breite weiter ins Segment (Fläche ' + a1 + ' → ' + a2 + ')');
-  // L047: Taste I = TrueType Instructor (Glyphs 4), nochmal I = HOI
+  // L047: Taste I = TrueType Instructor/HOI (ein Knopf), Umschalt+I wechselt
   await p.evaluate(() => { window.__ff.setTool('select'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); }); await sleep(100);
-  const tl = []; for (let i = 0; i < 3; i++) { await p.keyboard.press('i'); await sleep(80); tl.push(await p.evaluate(() => window.__ff.app.tool)); }
-  chk(tl.join() === 'ttinstr,hoi,ttinstr', 'Taste I: TrueType Instructor, nochmal I: HOI ' + tl.join());
+  const tl = []; const sI = async () => { await p.keyboard.down('Shift'); await p.keyboard.press('I'); await p.keyboard.up('Shift'); };
+  for (const f of [() => p.keyboard.press('i'), sI, () => p.keyboard.press('i'), sI]) { await f(); await sleep(80); tl.push(await p.evaluate(() => window.__ff.app.tool)); }
+  chk(tl.join() === 'ttinstr,hoi,hoi,ttinstr', 'I: TrueType Instructor, Umschalt+I: HOI, I bleibt bei der sichtbaren Variante ' + tl.join());
+  chk(await p.evaluate(() => !document.querySelector('[data-tool="hoi"]') && !!document.querySelector('[data-tool="ttinstr"].hasMenu')), 'ein Knopf für TT Instructor/HOI mit Menü');
   await p.evaluate(() => window.__ff.setTool('select'));
   // K7/K8: Tags-Untermenü nur mit Tags, Strich bei teilweiser Zuordnung
   const tg = await p.evaluate(async () => { const ff = window.__ff; const a = ff.app; for (const g of a.font.glyphs) if (g.extra) delete g.extra.tags; a.fontSel = new Set(['n', 'A']);
@@ -153,7 +155,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const yb = await p.evaluate(() => window.__ff.app.font.bounds('A', window.__ff.app.master).yMax); chk(yb > 405, 'Butt-Ende schräg über 400: ' + yb);
   await p.click('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); await sleep(250);
   const ya = await p.evaluate(() => window.__ff.app.font.bounds('A', window.__ff.app.master).yMax); chk(Math.abs(ya - 400) < 0.6, 'Ende an X-Achse ausgerichtet: yMax 400 = ' + ya);
-  const ph = await p.$('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); const r = await ph.boundingBox(); await p.mouse.move(r.x + 5, r.y + 5); await p.mouse.down(); await sleep(650); await p.mouse.up(); await sleep(150);
+  const ph = await p.$('[data-pal="stroke"] [data-stk="lineCapEnd"][data-v="4"]'); await ph.evaluate((e) => e.scrollIntoView({ block: 'center' })); await sleep(100); const r = await ph.boundingBox(); await p.mouse.move(r.x + 5, r.y + 5); await p.mouse.down(); await sleep(650); await p.mouse.up(); await sleep(150);
   chk(await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].some((e) => e.textContent.includes('Y Axis'))), 'Gedrückt halten → Achsen-Menü');
   await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.includes('Y Axis')).click()); await sleep(250);
   chk(await p.evaluate(() => window.__ff.app.font.layer('A', window.__ff.app.master).paths[0].attr.lineCapEnd) === 6, 'Y-Achse gewählt (6)');

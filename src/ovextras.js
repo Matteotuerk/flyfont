@@ -175,7 +175,7 @@ export function initOverviewExtras() {
   for (const [id, label, fn] of FORMATS) replaceCmd('copyNames:' + id, '', label, '', () => copyNamesAs(id), { enabled: () => app.fontSel.size > 0 });
   replaceCmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => copyNamesAs('slash'), { enabled: () => app.fontSel.size > 0, syn: 'names list python comma unicodes' });
   replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
-  hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, ...(allTags().length ? [{ sub: 'Tags', items: () => tagItems() }] : [])] : [x])) /* Handbuch: ohne Tags in der Schrift kein Tags-Menü */.concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
+  hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, ...(allTags().length ? [{ sub: 'Tags', items: () => tagItems() }] : [])] /* Handbuch: ohne Tags in der Schrift kein Tags-Menü */ : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
   /* „+“ unten links wie Glyphs: legt sofort eine leere Glyphe „newGlyph“ an (Alt-Klick: Add Glyphs-Dialog) */
   { const pb = document.querySelector('.bottombar [data-cmd="addGlyphs"]'); if (pb) { pb.title = 'Add a new glyph (Alt-click: Add Glyphs…)'; pb.addEventListener('click', (e) => { if (e.altKey) return; e.stopImmediatePropagation(); e.stopPropagation(); newGlyphNow(); }, true); } }
   /* Aufklapp-Knopf ganz unten links: Inspector (Glyph-Info) ein/aus, wie Glyphs */

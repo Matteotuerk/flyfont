@@ -1,6 +1,7 @@
 // Ductus – extra drawing tools: Pencil, Primitives (rectangle/oval), Rotate, Scale, Knife, Measurement
-import { app, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
+import { app, curTab, changed, activeGlyphName, activeLayer, snapshotLayer, recordLayer, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';
+import { snapYs, evApi } from './editview.js';
 import { clone, bezPt, pathsBounds } from './model.js';
 import { segOf, insertNode, isLine, sub, add, mul, len } from './geom.js';
 
@@ -9,8 +10,14 @@ const grid = () => gridStep();
 import { gridStep } from './textline.js';
 import { italicAngle } from './nodeview.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
+/* Primitives rasten zusätzlich an den Metriklinien ein (Grundlinie, x-Höhe, Versalhöhe …), wenn nah genug (8 px) */
+const snapM = (p, sc) => { const q = snapP(p); if (app.settings.metricMagnet === false) return q; let best = null; for (const y of snapYs()) if (Math.abs(p[1] - y) * (sc || 1) < 8 && (best == null || Math.abs(p[1] - y) < Math.abs(p[1] - best))) best = y; return best == null ? q : [q[0], best]; };
 
 let D = null; // current drag
+/* Ursprung von Rotate/Scale (per Klick gesetzt); gilt, solange die Auswahl gleich bleibt */
+let origin = null; const selSig = () => activeGlyphName() + '|' + app.master; /* bleibt, bis woanders geklickt wird (auch bei neuer Auswahl) */
+const originNow = () => (origin && origin.sig === selSig() ? origin.p : null);
+export const toolOrigin = () => originNow();
 /* Primitives: einmal klicken öffnet die Maßeingabe (wie Glyphs); die Form beginnt unten links am Klickpunkt */
 async function shapeDialog(at) {
   const oval = app.settings.shapeKind === 'oval'; const last = app.settings.shapeSize || [100, 100];
@@ -133,7 +140,7 @@ function shapePath(a, b, oval, fromCenter, square) {
   let x0 = a[0], y0 = a[1], x1 = a[0] + w, y1 = a[1] + h; if (fromCenter) { x0 = a[0] - w; y0 = a[1] - h; }
   const [l, r, bo, t] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
   const N = (p) => ({ a: snapP(p), l: snapP(p), r: snapP(p), smooth: false });
-  if (!oval) return { closed: true, pts: [N([l, bo]), N([r, bo]), N([r, t]), N([l, t])].reverse() };
+  if (!oval) return { closed: true, pts: [N([l, bo]), N([r, bo]), N([r, t]), N([l, t])] }; /* Handbuch: Außenpfade gegen den Uhrzeigersinn, Start unten links */
   const cx = (l + r) / 2, cy = (bo + t) / 2, rx = (r - l) / 2, ry = (t - bo) / 2, k = 0.5523;
   const S = (p, hl, hr) => ({ a: snapP(p), l: snapP(hl), r: snapP(hr), smooth: true });
   // counter-clockwise like outer contours in PostScript order reversed → clockwise for outer (TrueType-style handled on export)
@@ -152,8 +159,9 @@ export function toolDown(e, p, scale) {
   const tool = app.tool; const L = activeLayer(); if (!L) return;
   if (tool === 'annotate') return; /* Anmerkungen: editextras.js */
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
-  if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
-  if (tool === 'rotate' || tool === 'scale') { const c = selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p }); return; }
+  if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapM(p, scale), b: snapM(p, scale), s0: scale }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
+  /* Handbuch: Klick setzt den Ursprung, Klicken und Ziehen dreht/skaliert die Auswahl um ihn (ohne gesetzten Ursprung: Auswahlmitte) */
+  if (tool === 'rotate' || tool === 'scale') { if (!app.sel.size) { D = { kind: 'origin', start: p, s0: scale, moved: false }; return; } /* Handbuch: wirkt auf die Auswahl; ohne Auswahl setzt ein Klick nur den Ursprung */ const c = originNow() || selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p, s0: scale, moved: false }); return; }
   if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
 }
 export function toolMove(e, p) {
@@ -161,10 +169,12 @@ export function toolMove(e, p) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.move(e, p);
   if (!D) return false; const L = activeLayer(); if (!L) return false;
   if (app.tool === 'pencil') { D.pts.push(p); return true; }
-  if (app.tool === 'shape') { D.b = snapP(p); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if (app.tool === 'shape') { D.b = snapM(p, D.s0); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if (D.kind === 'origin') { if (!D.moved && len(sub(p, D.start)) * (D.s0 || 1) >= 4) { D.moved = true; toast('Select the points, paths or components to transform first.', 'info', 2200); } return false; }
+  if ((app.tool === 'rotate' || app.tool === 'scale') && !D.moved) { if (len(sub(p, D.start)) * (D.s0 || 1) < 4) return false; D.moved = true; }
   if (app.tool === 'rotate') {
     let ang = Math.atan2(p[1] - D.c[1], p[0] - D.c[0]) - Math.atan2(D.start[1] - D.c[1], D.start[0] - D.c[0]);
-    if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12); D.angle = ang;
+    if (e.shiftKey) ang = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2); /* Handbuch: Umschalt = 90°-Schritte */ D.angle = ang;
     const co = Math.cos(ang), si = Math.sin(ang); transformFrom(L, D.orig, (q) => [D.c[0] + (q[0] - D.c[0]) * co - (q[1] - D.c[1]) * si, D.c[1] + (q[0] - D.c[0]) * si + (q[1] - D.c[1]) * co]); changed('layer'); return true;
   }
   if (app.tool === 'scale') {
@@ -181,8 +191,9 @@ export function toolUp(e, p, scale) {
   if (app.tool === 'pencil' && pixelHooks.on()) return pixelHooks.up(e, p);
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
-  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } commit(); return true; }
-  if (app.tool === 'rotate' || app.tool === 'scale') { commit(); return true; }
+  if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } const ci = D.ci; app.sel = new Set((L.paths[ci] ? L.paths[ci].pts : []).map((_, i) => 'n:' + ci + ':' + i)); /* wie Glyphs: die neue Form ist ausgewählt */ commit(); return true; }
+  if (D.kind === 'origin') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; changed('view'); } D = null; return true; }
+  if (app.tool === 'rotate' || app.tool === 'scale') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; D = null; changed('view'); return true; } commit(); return true; }
   if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
   if (D.kind === 'measure') { D.keep = true; return true; }
   return false;
@@ -191,6 +202,7 @@ export function toolUp(e, p, scale) {
 export function drawToolOverlay(ctx, T, scale) {
   if (toolHooks[app.tool] && toolHooks[app.tool].draw) return toolHooks[app.tool].draw(ctx, T, scale);
   if (app.tool === 'measure') drawAllCoords(ctx, T, scale);
+  if ((app.tool === 'rotate' || app.tool === 'scale') && !D) { const o = originNow(); if (o) { const c = T(o); ctx.save(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(c[0], c[1], 5, 0, Math.PI * 2); ctx.moveTo(c[0] - 9, c[1]); ctx.lineTo(c[0] + 9, c[1]); ctx.moveTo(c[0], c[1] - 9); ctx.lineTo(c[0], c[1] + 9); ctx.stroke(); ctx.restore(); } }
   if (!D) return; const font = '11px system-ui, "Segoe UI", sans-serif';
   if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
   if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();
@@ -209,7 +221,8 @@ export function drawToolOverlay(ctx, T, scale) {
       const pts = [D.a, ...hits.map((h) => h.p), D.b];
       for (const h of hits) { const s = T(h.p); ctx.beginPath(); ctx.arc(s[0], s[1], 3, 0, Math.PI * 2); ctx.fillStyle = '#1a9e75'; ctx.fill(); }
       for (let i = 0; i < pts.length - 1; i++) { const m = T([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]); const d = len(sub(pts[i + 1], pts[i])); if (d * scale > 24) pill(ctx, String(Math.round(d * 10) / 10), m[0] - 12, m[1] - 20, font); }
-      const d = sub(D.b, D.a); pill(ctx, 'Δx ' + Math.round(d[0]) + '  Δy ' + Math.round(d[1]) + '  ↔ ' + Math.round(len(d) * 10) / 10, b[0] + 10, b[1] + 6, font);
+      const d = sub(D.b, D.a); let ang = Math.atan2(-d[0], d[1]) * 180 / Math.PI; if (ang < 0) ang += 360; /* Handbuch: gegen den Uhrzeigersinn, 0° = senkrecht nach oben */
+      pill(ctx, 'Δx ' + Math.round(d[0]) + '  Δy ' + Math.round(d[1]) + '  ↔ ' + Math.round(len(d) * 10) / 10 + '  ∠ ' + (Math.round(ang * 10) / 10) + '°', b[0] + 10, b[1] + 6, font);
     }
   }
 }
@@ -232,7 +245,7 @@ function drawAllCoords(ctx, T, scale) {
 }
 /* G beim Ziehen des Lineals legt eine Messhilfslinie an (wie Glyphs) */
 if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
-  if (app.tool !== 'measure' || !D || D.kind !== 'measure' || e.ctrlKey || e.altKey || e.key.toLowerCase() !== 'g') return;
+  if (app.tool !== 'measure' || !D || D.kind !== 'measure' || ((e.ctrlKey || e.altKey) && !tempPrev) || e.key.toLowerCase() !== 'g') return;
   e.preventDefault(); e.stopPropagation(); const L = activeLayer(); if (!L || len(sub(D.b, D.a)) < 1) return;
   const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const d = sub(D.b, D.a);
   (L.guides = L.guides || []).push({ x: Math.round(D.a[0] * 100) / 100, y: Math.round(D.a[1] * 100) / 100, angle: Math.round(Math.atan2(d[1], d[0]) * 18000 / Math.PI) / 100, measure: true });
@@ -242,3 +255,19 @@ function pill(ctx, txt, x, y, font) { ctx.font = font; const w = ctx.measureText
 let ovCtx = null;
 export function toolReset() { D = null; }
 export { knife, pencilPath, shapePath };
+
+/* Handbuch: Strg+Alt (⌘⌥⌃) halten schaltet aus jedem Werkzeug vorübergehend auf Messen (Lineal + Koordinaten); Loslassen kehrt zurück */
+let tempPrev = null; export const tempMeasureFrom = () => tempPrev;
+function tempOff() { if (tempPrev == null) return; if (app.tool === 'measure') app.tool = tempPrev; tempPrev = null; if (D && D.kind === 'measure') D = null; changed('view'); }
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey && e.altKey) || (e.key !== 'Control' && e.key !== 'Alt') || e.shiftKey || tempPrev != null) return; const t = curTab(); if (!t || t.type !== 'edit') return;
+    if (app.tool === 'measure' || app.tool === 'text') return; const ae = document.activeElement; if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) return;
+    tempPrev = app.tool; app.tool = 'measure'; changed('view');
+  }, true);
+  window.addEventListener('keyup', (e) => { if (tempPrev != null && (!e.ctrlKey || !e.altKey)) tempOff(); }, true);
+  window.addEventListener('keydown', (e) => { if (tempPrev != null && e.key !== 'Control' && e.key !== 'Alt' && e.key.toLowerCase() !== 'g') tempOff(); }, true); /* andere Taste (z. B. Strg+Alt+Pfeil): Kürzel normal */
+  window.addEventListener('blur', tempOff);
+  /* Strg+Alt-Ziehen an einem Punkt/Griff bleibt beim Werkzeug (Nudge u. a.); nur auf freier Fläche misst das Lineal */
+  window.addEventListener('pointerdown', (e) => { if (tempPrev == null || e.button !== 0 || e.target !== evApi.canvas()) return; let h = null; try { h = evApi.hitAt(e); } catch (x) { h = null; } if (h) { app.tool = tempPrev; tempPrev = null; } }, true);
+}

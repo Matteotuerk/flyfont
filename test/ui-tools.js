@@ -14,7 +14,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const n0 = (await L()).paths.length;
   // Werkzeugleiste: Reihenfolge
   const order = await p.evaluate(() => [...document.querySelectorAll('#tools [data-tool]')].map((x) => x.dataset.tool).join(','));
-  ok(order === 'select,draw,pencil,shape,rotate,pivot,scale,knife,annotate,hand,zoom,measure,text,hint,ttinstr,hoi', 'Werkzeuge in Glyphs-Reihenfolge (plus jujus Drehpunkt-Werkzeug nach Rotate, Hint- und TrueType-Instructor-Werkzeug am Ende): ' + order);
+  ok(order === 'select,draw,pencil,shape,rotate,pivot,scale,erase,annotate,hand,zoom,measure,text,hint,ttinstr', 'Werkzeuge in Glyphs-Reihenfolge (plus jujus Drehpunkt-Werkzeug nach Rotate, Erase/Knife-Gruppe, Hint- und TrueType-Instructor/HOI-Knopf am Ende): ' + order);
   // Rechteck
   await p.evaluate(() => { window.__ff.setTool('shape'); window.__ff.app.settings.shapeKind = 'rect'; });
   await drag([100, 100], [300, 250]);
@@ -38,9 +38,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Drehen + Skalieren (ganze Glyphe)
   const bb = (L) => { const xs = L.paths.flatMap((P) => P.pts.map((q) => q.a[0])), ys = L.paths.flatMap((P) => P.pts.map((q) => q.a[1])); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   const b0 = bb(await L());
-  await p.evaluate(() => { window.__ff.app.sel.clear(); window.__ff.setTool('scale'); }); await drag([600, 700], [700, 800]);
+  await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(a.font.layer('A', a.master).paths.flatMap((P, ci) => P.pts.map((_, i) => 'n:' + ci + ':' + i))); window.__ff.setTool('scale'); }); /* Handbuch: Rotate/Scale wirken auf die Auswahl */ await drag([600, 700], [700, 800]);
   let b1 = bb(await L()); ok(b1[2] - b1[0] > b0[2] - b0[0] + 5, 'Skalieren vergrößert: ' + (b0[2] - b0[0]) + '→' + (b1[2] - b1[0])); await undo();
-  await p.evaluate(() => window.__ff.setTool('rotate')); await drag([600, 350], [300, 700]);
+  await p.evaluate(() => { const a = window.__ff.app; a.sel = new Set(a.font.layer('A', a.master).paths.flatMap((P, ci) => P.pts.map((_, i) => 'n:' + ci + ':' + i))); window.__ff.setTool('rotate'); }); await drag([600, 350], [300, 700]);
   b1 = bb(await L()); ok(JSON.stringify(b1) !== JSON.stringify(b0), 'Drehen verändert die Form'); await undo();
   ok(JSON.stringify(bb(await L())) === JSON.stringify(b0), 'Undo stellt alles wieder her');
   // Messen: zeichnet nichts in die Glyphe

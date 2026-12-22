@@ -94,7 +94,7 @@ export function registerExtras() {
   replaceCmd('addImage', 'Glyph', 'Add Image…', '', async () => { const f = await EX.pickImage(); if (f) EX.addImageFile(f); }, { syn: 'image picture sketch scan background trace' });
   cmd('imageSettings', 'Glyph', 'Image Settings…', '', () => EX.imageSettings(), { syn: 'image lock opacity scale position remove sketch' });
   tog('showImage', 'View', 'Show Image', '', 'showImage', true, { syn: 'image sketch picture' });
-  tog('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L', 'showMeasure', false, { syn: 'measure line distances sidebearing' });
+  tog('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L', 'showMeasure', true, { syn: 'measure line distances sidebearing' });
   tog('showAnnotations', 'View', 'Show Annotations', '', 'showAnnotations', true, { syn: 'notes annotation' });
   tog('showGroups', 'View', 'Show Group Members', '', 'showGroups', false, { syn: 'kerning groups members' });
   cmd('showKerning', 'View', 'Show Kerning', '', () => { app.settings.showKerning = app.settings.showKerning === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showKerning !== false, syn: 'kerning marks colors pairs' });

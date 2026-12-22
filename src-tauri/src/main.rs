@@ -251,6 +251,16 @@ fn reveal_path(path: String) -> Result<(), String> {
     }
 }
 
+// Window › Minimize (Strg+M), Zoom (maximieren), Beenden (Strg+Q) – Glyphs-Befehle auf Windows
+#[tauri::command]
+fn window_minimize(window: tauri::Window) -> Result<(), String> { window.minimize().map_err(|e| e.to_string()) }
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::Window) -> Result<(), String> {
+    if window.is_maximized().map_err(|e| e.to_string())? { window.unmaximize().map_err(|e| e.to_string()) } else { window.maximize().map_err(|e| e.to_string()) }
+}
+#[tauri::command]
+fn app_quit(app: tauri::AppHandle) { app.exit(0); }
+
 // Start von außen (Kommandozeile, „Öffnen mit“): Dateien, --script, --no-plugins; Umschalt beim Start = ohne Plug-ins
 static SHIFT_AT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[cfg(windows)]
@@ -326,7 +336,7 @@ fn preview_devices() -> usize { share().lock().unwrap().devices.len() }
 fn main() {
     SHIFT_AT_START.store(shift_down(), std::sync::atomic::Ordering::Relaxed);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices])
+        .invoke_handler(tauri::generate_handler![ttfautohint_version, ttfautohint_run, user_files_list, user_file_write, user_file_delete, user_folder_open, read_text_file, font_test_install, font_test_uninstall_all, adobe_fonts_write, reveal_path, launch_args, preview_start, preview_stop, preview_push, preview_reset, preview_devices, window_minimize, window_toggle_maximize, app_quit])
         .run(tauri::generate_context!())
         .expect("Ductus konnte nicht starten");
 }
