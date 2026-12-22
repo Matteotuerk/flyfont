@@ -38,6 +38,9 @@ function remember(name, handle) { const r = app.settings.recent.filter((x) => x 
   if (handle) put('recent:' + name, handle).catch(() => {}); /* Datei-Handle merken: Open Recent öffnet wieder direkt */ }
 async function getKV(k) { try { const d = await idb(); return await new Promise((res) => { const tx = d.transaction('kv'); const r = tx.objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
 export async function hasRecentHandle(name) { return !!(await getKV('recent:' + name)); }
+/* Font Info › Masters › Add Other Font: zuletzt geöffnete Datei lesen, ohne sie zu öffnen */
+export async function readRecent(name) { const h = await getKV('recent:' + name); if (!h || !h.getFile) return null;
+  try { let st = h.queryPermission ? await h.queryPermission({ mode: 'read' }) : 'granted'; if (st !== 'granted' && h.requestPermission) st = await h.requestPermission({ mode: 'read' }); if (st !== 'granted') return null; const file = await h.getFile(); return { name: file.name, text: await file.text() }; } catch (e) { return null; } }
 export async function openRecent(name) {
   const h = await getKV('recent:' + name);
   if (h && h.getFile) {

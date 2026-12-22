@@ -294,3 +294,4 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .ibPrev .ibpLock.on { color: #d9822b; }
 .ibPrev .ibpGrp { display: flex; align-items: center; gap: 4px; color: #7a8394; }
 .ibPrev .ibpGrp input { width: 56px; font: inherit; padding: 1px 4px; border: 1px solid #d5dff0; border-radius: 4px; background: #fff; }
+.aofFont { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; } .aofFont b { font-weight: 600; } [data-aof-file] { align-self: flex-start; }

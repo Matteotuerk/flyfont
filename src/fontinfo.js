@@ -575,14 +575,25 @@ export function mergeOtherFont(f2, only) { const p = P(); let added = 0, missing
     for (const k2 of f2.project.kerning || []) { const v = k2.mv ? k2.mv[m2.name] : k2.value; if (v == null) continue; const e = (p.kerning = p.kerning || []).find((x) => x.left === k2.left && x.right === k2.right); if (e) { e.mv = e.mv || {}; e.mv[n] = v; } } }
   for (const g of app.font.glyphs) for (const m of p.masters) if (!g.layers[m.name]) { const src = g.layers[p.masters[0].name]; if (src) g.layers[m.name] = clone(src); }
   selM = p.masters.length - 1; return { added, missing }; }
-async function addOtherFont() { const { loadFontFromText } = await import('./io.js'); const pick = () => new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs'; inp.onchange = () => res(inp.files[0]); inp.click(); });
-  const f = await pick(); if (!f) return; let f2; try { f2 = loadFontFromText(await f.text(), f.name); } catch (e) { toast(String(e.message || e)); return; }
-  /* Glyphs: Liste der Master der anderen Schrift, Mehrfachwahl, OK/Cancel */
+async function addOtherFont() {
+  /* Handbuch: Liste mit den Mastern der anderen Schriften, Mehrfachwahl, OK/Cancel. Ductus hat je Fenster eine Schrift: angeboten werden die zuletzt geöffneten Dateien und „Other File…“ */
+  const { loadFontFromText, readRecent, hasRecentHandle } = await import('./io.js'); const { dialog } = await import('./main.js');
   const escF = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const { dialog } = await import('./main.js'); const ms = f2.project.masters.map((m) => m.name);
-  const ok = await dialog('Add Other Font', '<p class="dlgHint">Masters of “' + escF(f.name) + '” – choose the ones to add to this font:</p><div class="aofList">' + ms.map((n, i) => '<label class="chk"><input type="checkbox" data-aof="' + i + '" checked> ' + escF(n) + '</label>').join('') + '</div>', [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]);
-  if (ok !== 'ok') return; const only = ms.filter((_, i) => { const c = document.querySelector('[data-aof="' + i + '"]'); return c && c.checked; }); if (!only.length) return;
-  const r = mergeOtherFont(f2, only); toast(r.added + ' master' + (r.added === 1 ? '' : 's') + ' added from “' + f.name + '”' + (r.missing ? '; ' + r.missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
+  const cur = app.fileName; const names = [];
+  for (const n of app.settings.recent || []) if (n !== cur && (await hasRecentHandle(n))) names.push(n);
+  const fonts = []; /* {name, f2} */
+  const addFont = (name, f2) => { const fi = fonts.length; fonts.push({ name, f2 }); return '<div class="aofFont"><b>' + escF(name) + '</b>' + f2.project.masters.map((m, mi) => '<label class="chk"><input type="checkbox" data-aof="' + fi + ':' + mi + '" checked> ' + escF(m.name) + '</label>').join('') + '</div>'; };
+  const body = '<p class="dlgHint">Choose the masters to add to this font.</p><div class="aofList">' + names.map((n, i) => '<div data-aof-slot="' + i + '"><button class="btn sm" data-aof-file="' + i + '" title="Read this file and list its masters">' + escF(n) + ' …</button></div>').join('') + '<div data-aof-slot="o"></div></div><button class="btn sm" data-aof-other>Other File…</button>' + (names.length ? '' : '<p class="dlgHint">No recently opened files can be read directly. Choose a .glyphs file.</p>');
+  const pr = dialog('Add Other Font', body, [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
+  const box = document.getElementById('dlgBody');
+  const load = async (slot, get) => { const r = await get(); if (!r) return; let f2; try { f2 = loadFontFromText(r.text, r.name); } catch (e) { toast(String(e.message || e)); return; } slot.innerHTML = addFont(r.name, f2); };
+  const pick = () => new Promise((res) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs'; inp.onchange = async () => { const f = inp.files[0]; res(f ? { name: f.name, text: await f.text() } : null); }; inp.click(); });
+  box.onclick = (e) => { const fb = e.target.closest('[data-aof-file]'); if (fb) { const n = names[+fb.dataset.aofFile]; load(fb.parentElement, () => readRecent(n)); return; }
+    if (e.target.closest('[data-aof-other]')) { const s = document.createElement('div'); box.querySelector('[data-aof-slot="o"]').appendChild(s); load(s, pick); } };
+  if (!names.length) box.querySelector('[data-aof-other]').click();
+  const ok = await pr; if (ok !== 'ok') return; let added = 0, missing = 0; const from = [];
+  fonts.forEach(({ name, f2 }, fi) => { const only = f2.project.masters.map((m, mi) => { const c = box.querySelector('[data-aof="' + fi + ':' + mi + '"]'); return c && c.checked ? m.name : null; }).filter(Boolean); if (!only.length) return; const r = mergeOtherFont(f2, only); added += r.added; missing += r.missing; from.push(name); });
+  if (!added) return; toast(added + ' master' + (added === 1 ? '' : 's') + ' added from “' + from.join('”, “') + '”' + (missing ? '; ' + missing + ' layers skipped (glyph not in this font)' : '') + '.', 'ok'); render(); changed('font'); }
 function addMasterEmpty(p) { const m0 = p.masters[selM] || p.masters[0]; let n = 'New Master', k = 2; while (p.masters.some((x) => x.name === n)) n = 'New Master ' + k++;
   /* Handbuch: neuer, leerer Master – alle Ebenen leer, Metriken auf Standardwerten */
   const m = { name: n, loc: (+m0.loc || 0) + 100, ascender: 800, capHeight: 700, xHeight: 500, descender: -200, italicAngle: 0 }; if (m0.locs) m.locs = m0.locs.map((v, j) => (j === 0 ? m.loc : v));
@@ -677,6 +688,12 @@ function bind() {
     if (t.id === 'feaUpdate') { /* Handbuch: Update legt die automatischen Features als Einträge an (Code „# Automatic Code“ wird beim Export erzeugt) */
       if (p.autoFeatures !== false) { const { autoInfo: ai, userFeatures: uf } = await import('./featurespage.js'); const have = new Set(uf(p.features || '').map((f) => f.tag)); const add = (ai(p).tags || []).filter((tg) => !have.has(tg));
         if (add.length) p.features = ((p.features || '').replace(/\s*$/, '') + '\n\n' + add.map((tg) => 'feature ' + tg + ' {\n    # Automatic Code\n} ' + tg + ';').join('\n\n') + '\n').replace(/^\n+/, ''); }
+      /* Handbuch: Update legt auch den Präfix „Languagesystems“ und die automatischen Klassen an bzw. frischt sie auf */
+      { const FP = await import('./featurespage.js'); let c = p.features || ''; const ls = FP.autoLangsys(FP.autoInfo(p)).join('\n');
+        const lre = /^# Prefix: Languagesystems\n(?:languagesystem [^\n]*\n?)*/m;
+        if (lre.test(c)) c = c.replace(lre, '# Prefix: Languagesystems\n' + ls + '\n'); else if (!/^\s*languagesystem\b/m.test(c)) c = '# Prefix: Languagesystems\n' + ls + '\n\n' + c.replace(/^\n+/, '');
+        for (const k of FP.autoClassNames()) { const re = new RegExp('^(\\s*@' + k + '\\s*=\\s*\\[)[^\\]]*(\\])', 'm'); if (re.test(c)) c = c.replace(re, (m0, x, y) => x + ' ' + FP.autoClass(k).join(' ') + ' ' + y); }
+        p.features = c; }
       render(); return; }
     if (t.id === 'feaCheck') checkFea();
   };

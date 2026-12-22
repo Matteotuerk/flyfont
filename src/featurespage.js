@@ -178,6 +178,7 @@ function addFeaBox(p) {
     ALL_TAGS.map((t) => '<button data-fea-new="' + t + '"' + (have.has(t) ? ' disabled' : '') + ' data-q="' + (t + ' ' + (feaName(t) || '')).toLowerCase() + '"><b>' + t + '</b>' + (can.has(t) ? ' <i class="feaA">auto</i>' : '') + '<em>' + esc(feaName(t) || '') + '</em></button>').join('') + '</div></div>';
 }
 const AUTO_CLASSES = [['All', 'All exporting glyphs'], ['AllLetters', 'All letters'], ['Uppercase', 'Uppercase letters'], ['Lowercase', 'Lowercase letters'], ['SmallCaps', 'Small capitals (.sc, .smcp)'], ['Figures', 'All figures'], ['DefaultFigures', 'Figures without suffix'], ['CombiningMarks', 'Combining marks (…comb)'], ['Punctuation', 'Punctuation'], ['Ligatures', 'Ligatures (f_i …)']];
+export const autoClassNames = () => AUTO_CLASSES.map(([k]) => k);
 export function autoClass(k) {
   const gs = app.font.glyphs.filter((g) => g.export !== false && g.name !== '.notdef' && g.name !== 'space'); const info = (g) => GW.glyphInfo(g.name) || {};
   const f = { All: () => true, AllLetters: (g) => info(g).category === 'Letter', Uppercase: (g) => info(g).category === 'Letter' && info(g).case === 'upper', Lowercase: (g) => info(g).category === 'Letter' && info(g).case === 'lower' && !/\.(sc|smcp|c2sc)$/.test(g.name),

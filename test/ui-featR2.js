@@ -53,6 +53,7 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { window.__ffAddGlyphsText && window.__ff.addGlyphsFrom('a.sc b.sc'); }); await sleep(200);
   await p.evaluate(() => document.getElementById('feaUpdate').click()); await sleep(300);
   ok(await p.evaluate(() => /feature smcp \{\s*# Automatic Code\s*\} smcp;/.test(window.__ff.app.font.project.features) && [...document.querySelectorAll('[data-fea-line] b')].some((b) => /^smcp/.test(b.textContent.trim()))), 'Update legt automatische Features als Einträge an (smcp)');
+  ok(await p.evaluate(() => /^# Prefix: Languagesystems\nlanguagesystem DFLT dflt;/.test(window.__ff.app.font.project.features) && [...document.querySelectorAll("[data-fea-line] b")].some((b) => b.textContent.trim() === "Languagesystems")), "Update legt den Präfix Languagesystems an");
   await p.evaluate(() => [...document.querySelectorAll('[data-fea-line]')].find((x) => /smcp/.test(x.textContent)).click()); await sleep(150);
   ok(await p.evaluate(() => { const h = document.getElementById('feaHead'); return !h.hidden && !!h.querySelector('[data-fea-auto="smcp"]:checked') && !!h.querySelector('a.pbtn'); }), 'über dem Editor: Generate Feature Automatically + Spec');
   { const r = await p.evaluate(() => { const b = document.querySelector('[data-cls-refresh="Uppercase"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }); await p.mouse.click(r[0], r[1]); await sleep(150); }
