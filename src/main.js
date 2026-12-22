@@ -206,6 +206,7 @@ window.addEventListener('ff-context', (e) => {
   const gn = d.items ? [] : d.where === 'font' ? (d.glyph ? [...app.fontSel] : []) : (activeGlyphName() ? [activeGlyphName()] : []);
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
+  if (d.alt) ctxAltGuide(pop, true);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
   /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
   const layerOnly = d.where === 'layers' && !d.noColor; /* Filtermenü der Layers-Palette: nur die Optionen (Handbuch) */ const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
@@ -223,6 +224,9 @@ window.addEventListener('ff-context', (e) => {
 });
 
 /* Alt während das Kontextmenü offen ist: Glyphen- ↔ Ebenenfarbe umschalten (wie Glyphs) */
+/* Handbuch: Alt gedrückt halten, solange das Kontextmenü offen ist: „Add Guide“ wird „Add Global Guide“ */
+function ctxAltGuide(pop, on) { const b = pop.querySelector('[data-run="addGuide"], [data-run="addGlobalGuide"]'); if (!b) return; b.dataset.run = on ? 'addGlobalGuide' : 'addGuide'; const lb = b.querySelector('.lb'); if (lb) lb.textContent = on ? 'Add Global Guide' : 'Add Guide'; }
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key !== 'Alt') return; const pop0 = $('#ctxMenu'); if (pop0 && !pop0.hidden) ctxAltGuide(pop0, t === 'keydown'); }, true);
 for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key !== 'Alt') return; const pop = $('#ctxMenu'); if (!pop || pop.hidden) return; const lc = pop.querySelector('.ctxLayerCol'), gc = pop.querySelector('.ctxGlyphCol'); if (!lc || !gc) return; e.preventDefault(); lc.hidden = t === 'keyup'; gc.hidden = t === 'keydown'; }, true);
 
 // =============== Befehlssuche (Strg+K) ===============
@@ -263,6 +267,7 @@ export function dialog(title, bodyHTML, buttons, opts = {}) {
 
 // =============== Info-Feld (wie ⓘ) ===============
 function zoomTxt(t) { return t && t.view ? Math.round(t.view.s * (app.font.project.unitsPerEm || 1000)) + ' pt' : ''; }
+let ibTabTo = null; /* Feld, in das Tab gerade springt */
 function renderInfo() {
   const box = $('#infoBox'); if (box.hidden) return; const name = activeGlyphName(); const g = name && app.font.glyph(name);
   if (!g) { box.innerHTML = '<div class="muted" style="padding:4px">No active glyph. Double-click a glyph in the line or in the font overview.</div>'; return; }
@@ -284,7 +289,7 @@ function renderInfo() {
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
   const nP = L.paths.length, nN = L.paths.reduce((t, P) => t + P.pts.length, 0), nC = L.components.length;
   const lc = g.extra && g.extra.color && COLORS.find((c) => c[0] === g.extra.color);
-  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '><span class="ib-cnt" title="' + nP + ' path(s), ' + nN + ' node(s)' + (nC ? ', ' + nC + ' component(s)' : '') + ' in this layer">' + nP + ' ◇ ' + nN + (nC ? ' · ' + nC + ' ⊡' : '') + '</span>' + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
+  let html = '<div class="ib-g3 ib-top"' + (lc ? ' style="background:' + lc[2] + '22;box-shadow:inset 0 3px 0 ' + lc[2] + '"' : '') + '>' /* Handbuch (Glyphs 4): kein Zähler im Glyphenteil – Punkte zählt der Auswahlteil (■ gewählt, □ gesamt) */ + '<input id="ib_name" class="ib-name" value="' + esc(g.name) + '" spellcheck="false" title="Glyph name. Renaming also updates components, kerning and features.">' + '<input id="ib_uni" class="ib-uni" value="' + esc(g.unicode != null ? g.unicode.toString(16).toUpperCase().padStart(4, '0') : '') + '" placeholder="Unicode" spellcheck="false" title="Unicode value (hex)"><button class="ib-gi" id="ib_gi" title="Glyph info: category, script, production name">i</button></div>';
   html += '<div class="ib-g5"><span class="ib-lbl">Kern</span><input id="ib_kl" class="ib-k" value="' + (kL == null || !kLe ? '' : fmt(kL)) + '"' + (kL == null ? ' disabled' : '') + ' placeholder="–" title="' + (kL == null ? 'Kerning with the glyph to the left (none in this line)' : 'Kerning ' + esc(prevN) + ' – ' + esc(name)) + '">' +
     '<span class="ib-mx"><input id="ib_lsb" class="' + kc('lsb') + '" value="' + esc(mv('lsb', lsb)) + '" title="Left sidebearing. Also =n, =|o, +10">' + sub2('lsb', lsb) + '</span>' +
     '<span class="ib-mid" title="Left and right sidebearing">⌖</span>' +
@@ -318,7 +323,7 @@ function renderInfo() {
     if (!cc) {
     const ro9 = refPoint(si); const nN = selNodes().length, nAll = (activeLayer() ? activeLayer().paths.reduce((t, P) => t + P.pts.length, 0) : 0);
     const pick = sgl ? '' : '<span class="ib-ref" title="Reference point for X/Y and for scaling with W/H">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => '<button data-ibo="' + i + '" class="' + (i === (app.settings.ibOrigin ?? 6) ? 'on' : '') + '"></button>').join('') + '</span>';
-    sp += '<div class="ib-head"><span>' + (nSel === 1 && ([...app.sel][0] || '')[0] === 'a' ? 'Anchor <input id="ib_an" class="ib-an" spellcheck="false" value="' + esc((activeLayer().anchors[+[...app.sel][0].split(':')[1]] || {}).name || '') + '">' : nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="Selected points / all points">' + (nN ? nN + ' / ' + nAll + ' ◇' : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
+    sp += '<div class="ib-head"><span>' + (nSel === 1 && ([...app.sel][0] || '')[0] === 'a' ? 'Anchor <input id="ib_an" class="ib-an" spellcheck="false" value="' + esc((activeLayer().anchors[+[...app.sel][0].split(':')[1]] || {}).name || '') + '">' : nSel === 1 ? esc(selKind()) : nSel + ' selected') + '</span><span class="ib-sc" title="■ selected points · □ all points on this layer">' + (nN ? '<i class="ib-sq on"></i>' + nN + ' <i class="ib-sq"></i>' + nAll : '') + '</span>' + pick + '</div><div class="ib-row c2">' +
       f('ib_x', 'X', fmt(sgl ? sgl[0] : ro9[0]), { title: sgl ? 'X position' : 'X position of the reference point' }) + f('ib_y', 'Y', fmt(sgl ? sgl[1] : ro9[1]), { title: sgl ? 'Y position' : 'Y position of the reference point' });
     const hk = nSel === 1 && [...app.sel][0].startsWith('h:') ? [...app.sel][0].split(':') : null;
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
@@ -701,7 +706,11 @@ function reconnectNodes(label) {
   });
 }
 // ---- Hilfslinien ----
-function addGuide() {
+function addGuide(global) {
+  if (global === true) { /* Handbuch: Alt im Kontextmenü = „Add Global Guide“ (gilt im ganzen Master) */ const L0 = activeLayer(); if (!L0) return; const s = selNodes().map(([ci, i]) => L0.paths[ci] && L0.paths[ci].pts[i]).filter(Boolean); let g;
+    if (s.length >= 2) { const a = s[0].a, b = s[s.length - 1].a; g = { x: Math.round((a[0] + b[0]) / 2), y: Math.round((a[1] + b[1]) / 2), angle: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI * 1000) / 1000 }; } else if (s.length === 1) g = { x: Math.round(s[0].a[0]), y: Math.round(s[0].a[1]), angle: 0 }; else { const p = ctxPoint() || [Math.round(L0.width / 2), Math.round((+app.font.project.xHeight || 500) / 2)]; g = { x: Math.round(p[0]), y: Math.round(p[1]), angle: 0 }; }
+    if (g.angle < 0) g.angle += 180; if (g.angle >= 180) g.angle -= 180;
+    editFont('Add Global Guide', () => { const P = app.font.project; P.masterGuides = P.masterGuides || {}; (P.masterGuides[app.master] = P.masterGuides[app.master] || []).push(g); }); return; }
   editLayer('Add Guide', (L) => {
     const s = selNodes().map(([ci, i]) => L.paths[ci] && L.paths[ci].pts[i]).filter(Boolean); let g;
     if (s.length >= 2) { const a = s[0].a, b = s[s.length - 1].a; g = { x: Math.round((a[0] + b[0]) / 2), y: Math.round((a[1] + b[1]) / 2), angle: Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI * 1000) / 1000 }; }
@@ -1117,6 +1126,7 @@ function registerCommands() {
   cmd('openCorner', 'Path', 'Open Corners', '', openCorner, { enabled: () => S() && selNodes().some(([ci, i]) => { const P = activeLayer().paths[ci]; return P && P.closed && !P.pts[i].smooth; }) });
   cmd('reconnectNodes', 'Path', 'Reconnect Nodes', '', reconnectNodes, { enabled: () => S() && selNodes().length >= 2 });
   cmd('addGuide', 'Path', 'Add Guide', '', addGuide, { enabled: E });
+  cmd('addGlobalGuide', 'Path', 'Add Global Guide', '', () => addGuide(true), { enabled: E, syn: 'master guide red' });
   cmd('sharpenCorner', 'Path', 'Sharpen Corner', '', () => { /* ein Punkt: mit dem Nachbarn der runden (bei zwei: kürzeren) Ecken-Kurve zusammenführen */
     const sn = selNodes(); if (sn.length === 1) { const [ci, i] = sn[0]; const P = activeLayer().paths[ci]; const n = P.pts.length; const cand = [];
       for (const j of [(i - 1 + n) % n, (i + 1) % n]) { if (!P.closed && (j === i - 1 + n || (i === 0 && j === n - 1) || (i === n - 1 && j === 0))) continue; const [A, B] = j === (i + 1) % n ? [P.pts[i], P.pts[j]] : [P.pts[j], P.pts[i]]; const curve = !near(A.r, A.a) || !near(B.l, B.a); cand.push({ j, curve, d: Math.hypot(A.a[0] - B.a[0], A.a[1] - B.a[1]) }); }
@@ -1682,9 +1692,11 @@ function bind() {
   $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * ((e.ctrlKey || e.metaKey) ? 100 : e.shiftKey ? 10 : 1); /* Handbuch: Umschalt 10, Strg (⌘) 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }
+    /* Handbuch: Tab / Umschalt+Tab springt ins nächste / vorige Feld – auch nach LSB, Breite, RSB, wenn der Wert das Feld neu aufbaut */
+    if (e.key === 'Tab' && e.target.tagName === 'INPUT' && !e.ctrlKey) { const ins = [...$('#infoBox').querySelectorAll('input:not([disabled]):not([type=checkbox])')].filter((x) => x.offsetParent); const k = ins.indexOf(e.target); if (k >= 0) { e.preventDefault(); const nx = ins[(k + (e.shiftKey ? -1 : 1) + ins.length) % ins.length]; const nid = nx.id; ibTabTo = nid; e.target.dispatchEvent(new Event('change', { bubbles: true })); const go = () => { const n = nid && document.getElementById(nid); if (n && document.activeElement !== n) { n.focus(); n.select(); } }; if (nx.isConnected) { nx.focus(); nx.select(); } requestAnimationFrame(() => { go(); ibTabTo = null; }); return; } }
     if (e.key === 'Enter') { e.target.dispatchEvent(new Event('change', { bubbles: true })); e.target.blur(); } if (e.key === 'Escape') { e.target.blur(); renderInfo(); } });
-  $('#infoBox').addEventListener('focusout', () => setTimeout(renderInfo, 0));
+  $('#infoBox').addEventListener('focusout', () => setTimeout(() => { if (!ibTabTo) renderInfo(); }, 0));
   let ibFresh = null; // like Glyphs: clicking into a field selects its whole value
   $('#infoBox').addEventListener('focusin', (e) => { if (e.target.tagName === 'INPUT') { e.target.select(); ibFresh = e.target; } });
   $('#infoBox').addEventListener('mouseup', (e) => { if (ibFresh === e.target) { e.preventDefault(); ibFresh = null; } });

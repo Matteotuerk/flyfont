@@ -8,7 +8,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
   await p.evaluate(() => { window.__ff.app.settings.infoBox = true; window.__ff.openEdit(['Adieresis'], false); }); await sleep(250);
   const hasInfo = await p.evaluate(() => !document.querySelector('#infoBox').hidden); if (!hasInfo) { await p.evaluate(() => window.__ff.runCmd('infoBox')); await sleep(150); }
-  const cntTxt = await p.evaluate(() => (document.querySelector('#infoBox .ib-cnt') || {}).textContent); ok(/0 ◇ 0 · 2 ⊡/.test(cntTxt || ''), 'Info-Feld zählt Pfade/Punkte/Komponenten (' + cntTxt + ')');
+  ok(await p.evaluate(() => !document.querySelector('#infoBox .ib-cnt')), 'Glyphs 4: kein Zähler im Glyphenteil des Info-Felds');
   await p.evaluate(() => { const a = window.__ff.app; a.sel.clear(); a.sel.add('k:1'); window.__ff.changed('sel'); }); await sleep(150);
   const ref = await p.evaluate(() => (document.querySelector('#ib_cref') || {}).value); ok(ref === 'dieresis', 'Komponenten-Teil zeigt Namen (' + ref + ')');
   await p.screenshot({ path: '/tmp/ffshots/compinfo.png' });

@@ -94,7 +94,7 @@ function hookTop(ctx, S) {
   if (app.settings.showMetrics !== false) { ctx.save(); ctx.font = UI; ctx.fillStyle = 'rgba(47,80,150,0.75)'; ctx.textBaseline = 'top';
     for (const it of S.items) { if (it.nl || it.missing) continue; const x0 = v.ox + it.x * v.s, x1 = v.ox + (it.x + it.w) * v.s; if (x1 < -40 || x0 > S.W + 40 || x1 - x0 < 28) continue;
       const b = app.font.bounds(it.name, app.master); if (!b) continue; const L = app.font.layer(it.name, app.master); const y = v.oy - (it.y + p.descender) * v.s + 4;
-      ctx.textAlign = 'left'; ctx.fillText(fmt(b.xMin), x0 + 2, y); ctx.textAlign = 'right'; ctx.fillText(fmt(L.width - b.xMax), x1 - 2, y); }
+      ctx.textAlign = 'left'; ctx.fillText(fmt(b.xMin), x0 + 2, y); ctx.textAlign = 'right'; ctx.fillText(fmt(L.width - b.xMax), x1 - 2, y); if (x1 - x0 >= 70) { ctx.textAlign = 'center'; ctx.fillText(fmt(L.width), (x0 + x1) / 2, y); } /* Handbuch: Randabstände UND Breite aller Glyphen */ }
     ctx.restore(); }
   const u = evApi.uiState(); if (!u || !u.caretOn || S.items.vertical) return;
   const c = t.cursor ?? t.text.length; const it = S.items.find((x) => x.i === c); const pos = it ? (S.items.rtl ? { x: it.x + it.w + (it.kern || 0) / 2, y: it.y } : { x: it.x - (it.kern || 0) / 2, y: it.y }) : S.items.end; if (!pos) return;

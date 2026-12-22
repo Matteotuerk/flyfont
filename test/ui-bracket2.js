@@ -16,7 +16,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const key = await p.evaluate(() => Object.keys(window.__ff.app.font.glyph('A').layers).find((k) => k.startsWith('~FF')));
   ok(!!key, 'Kopie angelegt ' + key);
   await p.evaluate((k) => { document.querySelector('[data-lkey="' + k + '"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }, key); await sleep(150);
-  await p.evaluate(() => { document.getElementById('lyName').value = ']140]'; }); await p.click('#dlgBtns [data-i="1"]'); await sleep(200);
+  /* Glyphs 4: Kopie-Ebenen werden direkt in der Liste umbenannt (Eingabefeld statt Dialog) */
+  await p.evaluate(() => { const i = document.querySelector('.lyNameEd'); if (i) { i.value = ']140]'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); } else { document.getElementById('lyName').value = ']140]'; document.querySelector('#dlgBtns [data-i="1"]').click(); } }); await sleep(200);
   const A = await p.evaluate(() => { const g = window.__ff.app.font.glyph('A'); return Object.keys(g.layers).filter((k) => g.layers[k].meta && g.layers[k].meta.kind === 'bracket'); });
   ok(A.some((k) => /\[‹140\]$/.test(k)), 'Umbenennen in „]140]“ → Wechsel-Ebene unterhalb 140 ' + A);
   // Play/Pause

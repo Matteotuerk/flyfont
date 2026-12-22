@@ -2,7 +2,7 @@
 import { remapPartsReversed } from './parts.js';
 // In der Übersicht wirken Spiegeln, Skalieren, Drehen, Schrägstellen und Union auf alle gewählten Glyphen (aktueller Master;
 // mit „All masters“ auf alle Master). Remove Overlap, Round Coordinates, Reverse Contours und Decompose arbeiten dort ebenso.
-import { app, editFont, onChange, toast, cmdById, curTab, changed } from './app.js';
+import { app, editFont, onChange, toast, cmdById, cmd, curTab, changed } from './app.js';
 import { pathsBounds } from './model.js';
 import { transformComponent } from './pathplus.js';
 import * as GW from '../engine/fontbuilder.js';
@@ -69,6 +69,8 @@ function wrapUpdateMetrics() {
   const names = () => { if (isFont()) return sel(); const t = curTab(); const nm = t && t.text ? t.text[t.active] : null; return nm && app.font.glyph(nm) ? [nm] : []; };
   c.enabled = () => (isFont() ? sel().length > 0 : !en0 || en0());
   c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
+  /* Handbuch: „Update Metrics for all Masters“ (⌘⌥⌃M). Unter Windows fällt das Kürzel mit Update Metrics (Strg+Alt+M) zusammen → Alt-Klick im Menü oder Befehlssuche */
+  cmd('updateMetricsMasters', '', 'Update Metrics for all Masters', '', () => updateMetricsFor(names(), true), { enabled: () => !c.enabled || c.enabled(), syn: 'metrics keys all masters' });
   for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; setTimeout(() => { menuAlt = false; }, 50); }, true); }
 }
 export function initFontPal() {

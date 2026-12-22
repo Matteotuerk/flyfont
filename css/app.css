@@ -635,3 +635,6 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 #dialog.side .dlgBox { pointer-events: auto; box-shadow: 0 6px 24px rgba(47,111,223,.22); }
 .ocXY { display: flex; gap: 6px; } .ocXY input { width: 50%; min-width: 0; }
 .tmGrid { display: grid; grid-template-columns: auto 90px auto; gap: 6px 10px; align-items: center; margin: 6px 0 10px; } .tmGrid input:disabled { opacity: .5; }
+/* Zähler im Auswahlteil des Info-Felds: gefülltes Quadrat = gewählt, leeres = gesamt (Handbuch) */
+#infoBox .ib-sq { display: inline-block; width: 7px; height: 7px; border: 1.2px solid currentColor; margin: 0 3px 0 4px; vertical-align: 0; font-style: normal; }
+#infoBox .ib-sq.on { background: currentColor; }

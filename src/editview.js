@@ -202,8 +202,9 @@ export function draw() {
     ctx.fillStyle = C.band; ctx.strokeStyle = C.bandLine; ctx.lineWidth = 1; ctx.beginPath(); ui.drag.lassoS.forEach((q, k) => (k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); ctx.closePath(); ctx.fill(); ctx.stroke();
   } else if (ui.drag && ui.drag.kind === 'band' && ui.drag.cur) {
     const a = ui.drag.startS, b = ui.drag.curS; ctx.fillStyle = C.band; ctx.strokeStyle = C.bandLine; ctx.lineWidth = 1;
+    if (ui.drag.slant) { const t = ui.drag.slant, hs = b[1] - a[1], off = -hs * t, w = b[0] - a[0] - off; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0] + w, a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(a[0] + off, b[1]); ctx.closePath(); ctx.fill(); ctx.stroke(); } else {
     ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
-    ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    ctx.strokeRect(Math.min(a[0], b[0]) + 0.5, Math.min(a[1], b[1]) + 0.5, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); }
   }
   if (app.bgEdit && act) { ctx.font = '600 12px ' + UI_FONT; const tx = 'Editing Background  ·  Ctrl+B to go back'; const w = ctx.measureText(tx).width + 20; ctx.fillStyle = '#e0573b'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(W / 2 - w / 2, 10, w, 26, 13) : ctx.rect(W / 2 - w / 2, 10, w, 26); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tx, W / 2, 23); }
   if (act && !preview) drawToolOverlay(ctx, (q) => toScreen(q, act), v.s);
@@ -374,6 +375,8 @@ function drawActive(it, T) {
   { const g0 = app.font.glyph(it.name); if (g0 && g0.extra && +g0.extra.locked) { /* Handbuch: gesperrte Glyphe zeigt ein Schloss oben rechts */ const pr = P(); const S = T([L.width, pr.ascender]); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.3; const x = S[0] - 14, y = S[1] + 6; ctx.beginPath(); ctx.arc(x + 5, y + 4, 3.2, Math.PI, 0); ctx.stroke(); ctx.fillRect(x, y + 4, 10, 8); ctx.strokeRect(x + 0.5, y + 4.5, 10, 8); ctx.restore(); } }
   L.paths.forEach((Pp, ci) => { if (!Pp.pts.length || !pathOff(Pp, ci)) return; if (Pp.locked) { const q = T(Pp.pts[0].a); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(q[0] - 4.5, q[1] - 1, 9, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(q[0], q[1] - 1, 3, Math.PI, 0); ctx.stroke(); ctx.restore(); }
     else { ctx.save(); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); } });
+  /* Handbuch: Punkte eines gesperrten Pfads werden rot, wenn der Zeiger darauf liegt (sie lassen sich nicht ziehen) */
+  if (nodesFg() && ui.lockHover && app.tool === 'select') { const [lci, li] = ui.lockHover.split(':').map(Number); const Pl = L.paths[lci]; const q = Pl && Pl.locked && Pl.pts[li]; if (q) { const A = T(q.a), r = 4 * NS(); ctx.save(); ctx.beginPath(); if (q.smooth) ctx.arc(A[0], A[1], r, 0, Math.PI * 2); else ctx.rect(A[0] - r, A[1] - r, r * 2, r * 2); ctx.fillStyle = '#e5484d'; ctx.fill(); ctx.strokeStyle = '#b4262b'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.restore(); } }
   // Knoten
   if (nodesFg()) L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => {
     const A = T(q.a); const on = app.sel.has('n:' + ci + ':' + i); const col = q.smooth ? C.nodeSmooth : C.node;
@@ -508,6 +511,7 @@ const tol = () => 7 * Math.max(1, NS()) / V().s;
 const NS = () => (+app.settings.nodeSize || 100) / 100;
 /* gesperrte Pfade (Lock Path) und Pfade außerhalb des Fokus (Focus on Selected Path) sind nicht wählbar und zeigen keine Punkte */
 export const focus = { glyph: null, set: null };
+function lockedNodeAt(p) { const L = activeLayer(); if (!L || app.tool !== 'select') return null; const r = 6 / V().s; let best = null, bd = r; L.paths.forEach((Pp, ci) => { if (!Pp.locked) return; Pp.pts.forEach((q, i) => { const d = Math.hypot(q.a[0] - p[0], q.a[1] - p[1]); if (d <= bd) { bd = d; best = ci + ':' + i; } }); }); return best; }
 export function pathOff(Pp, ci) { return !!(Pp && Pp.locked) || (focus.set != null && focus.glyph === activeGlyphName() && !focus.set.has(ci)); }
 function hit(p, opts = {}) {
   const L = activeLayer(); if (!L) return null; const r = tol();
@@ -559,11 +563,11 @@ function onMove(e) {
   if (!isVisible()) return; const r = cv.getBoundingClientRect(); const sp = [e.clientX - r.left, e.clientY - r.top];
   const d = ui.drag; if (d) ui.lastMoveEv = { clientX: e.clientX, clientY: e.clientY };
   if (ui.toolActive && EXTRA_TOOLS.has(app.tool)) { toolMove(e, local(e)); draw(); return; }
-  if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover); ui.hover = h; ui.mouseS = sp; cursorFor(h); ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
+  if (!d) { if (!activeItem()) return; const p = local(e); ui.mouse = snap(p); const h = app.tool === 'select' || app.tool === 'draw' ? hit(p) : null; const prevHover = JSON.stringify(ui.hover) + ui.lockHover; ui.hover = h; ui.mouseS = sp; cursorFor(h); ui.lockHover = h ? null : lockedNodeAt(p); if (ui.lockHover) cv.style.cursor = 'not-allowed'; if (JSON.stringify(h) + ui.lockHover !== prevHover) { draw(); return; } ui.mouseRaw = p; if (app.tool === 'draw' || app.settings.showStems || JSON.stringify(h) !== prevHover) draw(); return; }
   if (d.kind === 'zoomrect') { d.cur = sp; draw(); return; }
   if (d.kind === 'pan') { const t = curTab(); t.view.ox = d.ox + sp[0] - d.start[0]; t.view.oy = d.oy + sp[1] - d.start[1]; draw(); return; }
   const p = local(e);
-  if (d.kind === 'band') { d.cur = p; d.curS = sp; if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
+  if (d.kind === 'band') { d.cur = p; d.curS = sp; if (!d.lasso) { /* Handbuch: Strg beim Ziehen ändert den Winkel der Auswahl (kursiv), loslassen = Größe im Winkel ändern */ const h = p[1] - d.start[1]; if (e.ctrlKey) { if (d.w0 == null) d.w0 = p[0] - d.start[0] - h * (d.slant || 0); if (Math.abs(h) > 1) d.slant = Math.max(-3, Math.min(3, (p[0] - d.start[0] - d.w0) / h)); } else d.w0 = null; } if (d.lasso) { d.lasso.push(p); d.lassoS.push(sp); } bandSelect(d, e.shiftKey, e.altKey); draw(); return; }
   if (d.kind === 'altseg') { if (Math.hypot(sp[0] - d.startS[0], sp[1] - d.startS[1]) < 3) return; altSegStart(d); moveDrag(ui.drag, p, e.shiftKey); return; }
   if (d.kind === 'scale') { scaleDrag(d, p, e); return; }
   if (d.kind === 'pivot') { setPivotAt(p, d.box, e.altKey); return; }
@@ -654,7 +658,7 @@ function selectDown(e, p, sp) {
   const ca = e.altKey && e.ctrlKey, al = e.altKey && !e.ctrlKey; let mode = null, extra = null;
   const curveSeg = h.type === 'seg' && !isLine(segOf(L.paths[h.ci], h.i));
   /* wie Glyphs: Alt-Ziehen an einer bestehenden Auswahl (mehrere Punkte, ganzer Pfad, Komponente) dupliziert sie */
-  const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))));
+  const dupSel = al && allIn && !e.shiftKey && ([...app.sel].some((k) => k[0] === 'k') || L.paths.some((Pp, ci) => Pp.pts.length && (Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i)) || selRuns(Pp, ci).length))); /* Handbuch: Alt-Ziehen an Teilpfaden dupliziert die gewählten Segmente */
   if (dupSel) mode = 'dup';
   else if (curveSeg && !e.shiftKey && !ca) { mode = al ? 'segKeep' : 'seg'; extra = { ci: h.ci, i: h.i, t: h.t }; }
   else if (ca) mode = h.type === 'handle' ? 'equal' : 'nudge';
@@ -670,12 +674,21 @@ function selectDown(e, p, sp) {
   changed('sel');
 }
 // Alt-Ziehen: ganze ausgewählte Pfade und Komponenten kopieren, Kopie wird gezogen
+/* zusammenhängende gewählte Punkte eines teilweise gewählten Pfads (mind. 2 = mind. ein Segment); geschlossene Pfade über das Ende hinweg */
+function selRuns(Pp, ci) {
+  const n = Pp.pts.length; const on = (i) => app.sel.has('n:' + ci + ':' + ((i % n + n) % n)); if (n < 2) return []; const all = Pp.pts.every((_, i) => on(i)); if (all) return [];
+  const runs = []; let start = 0; if (Pp.closed) { start = Pp.pts.findIndex((_, i) => !on(i)); }
+  let cur = []; for (let k = 1; k <= n; k++) { const i = Pp.closed ? (start + k) % n : k - 1; if (on(i)) cur.push(i); else { if (cur.length >= 2) runs.push(cur); cur = []; } if (!Pp.closed && k === n && cur.length >= 2) runs.push(cur); }
+  return runs;
+}
 function duplicateSel(L) {
   const whole = new Set(), comps = [];
   L.paths.forEach((Pp, ci) => { if (Pp.pts.length && Pp.pts.every((_, i) => app.sel.has('n:' + ci + ':' + i))) whole.add(ci); });
+  const parts = []; L.paths.forEach((Pp, ci) => { if (!whole.has(ci)) for (const run of selRuns(Pp, ci)) { const pts = run.map((i) => clone(Pp.pts[i])); pts[0].l = pts[0].a.slice(); pts[pts.length - 1].r = pts[pts.length - 1].a.slice(); pts[0].smooth = false; pts[pts.length - 1].smooth = false; const np = { ...clone({ ...Pp, pts: [] }), pts, closed: false }; delete np.locked; parts.push(np); } });
   for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'k') comps.push(+s[1]); }
   const nsel = new Set();
   for (const ci of whole) { const nci = L.paths.length; L.paths.push(clone(L.paths[ci])); L.paths[nci].pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
+  for (const np of parts) { const nci = L.paths.length; L.paths.push(np); np.pts.forEach((_, i) => nsel.add('n:' + nci + ':' + i)); }
   for (const k of comps) { const nk = L.components.length; L.components.push(clone(L.components[k])); nsel.add('k:' + nk); }
   for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'g') continue; const g = (L.guides || [])[+s[1]]; if (!g) continue; const ng = L.guides.length; L.guides.push(clone(g)); nsel.add('g:' + ng); }
   for (const k of app.sel) { const s = k.split(':'); if (s[0] !== 'a') continue; const a = L.anchors[+s[1]]; if (!a) continue; let nm = a.name + '_'; while (L.anchors.some((x) => x.name === nm)) nm += '_'; const na = L.anchors.length; L.anchors.push({ ...clone(a), name: nm }); nsel.add('a:' + na); }
@@ -847,8 +860,9 @@ export function moveSelection(L, orig, dv, toGrid) {
   }
 }
 function bandSelect(d, shift, nodesOnly) {
-  const L = activeLayer(); const x0 = Math.min(d.start[0], d.cur[0]), x1 = Math.max(d.start[0], d.cur[0]), y0 = Math.min(d.start[1], d.cur[1]), y1 = Math.max(d.start[1], d.cur[1]);
-  const inRect = (q) => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1;
+  const L = activeLayer(); const t = d.slant || 0; const ux = (q) => q[0] - (q[1] - d.start[1]) * t; /* schräge Auswahl: in die gerade Form zurückscheren */
+  const x0 = Math.min(d.start[0], ux(d.cur)), x1 = Math.max(d.start[0], ux(d.cur)), y0 = Math.min(d.start[1], d.cur[1]), y1 = Math.max(d.start[1], d.cur[1]);
+  const inRect = (q) => { const x = ux(q); return x >= x0 && x <= x1 && q[1] >= y0 && q[1] <= y1; };
   const poly = d.lasso && d.lasso.length > 2 ? d.lasso : null;
   const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
   const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
