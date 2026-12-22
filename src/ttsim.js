@@ -28,6 +28,9 @@ export function simulateHints(paths, hints, ppem, upm, stemVal, ctx) {
       if (h.tt === 'ip') { if (!ok(h.t) || !ok(h.p)) continue; const a0 = org(h.o), b0 = org(h.t), a1 = get(h.o), b1 = get(h.t);
         let v = b0 === a0 ? org(h.p) + (a1 - a0) : a1 + (org(h.p) - a0) * (b1 - a1) / (b0 - a0); if ((r ?? 4) !== 4) v = rnd(v, r); set(h.p, v); }
     }
+    { /* Triple Hint: verbundene Stämme halten mindestens 1 px Abstand (wie der Bytecode in ttinstruct.js) */
+      const tri = hs.filter((h) => h.tt === 'stem' && (h.round || 0) & 128 && ok(h.o) && ok(h.t)).map((h) => { const lo = org(h.o) <= org(h.t); return { bot: lo ? h.o : h.t, top: lo ? h.t : h.o }; }).sort((x, y) => org(x.bot) - org(y.bot));
+      for (let i = 1; i < tri.length; i++) { const g = get(tri[i].bot) - get(tri[i - 1].top); if (g < 1) for (const r of [tri[i].bot, tri[i].top]) set(r, get(r) + 1 - g); } }
     // IUP: unberührte Punkte (auch Griffe) zwischen den berührten Nachbarn der Kontur einpassen bzw. mitschieben
     P.forEach((seq, ci) => {
       const val = (e, o) => (o ? orig : cur)[ci][e.i][e.k]; const isTouched = (e) => !!touched[ci][e.i].a; // Griffe gelten als berührt, wenn ihr Punkt berührt ist

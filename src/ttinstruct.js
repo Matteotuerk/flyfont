@@ -163,7 +163,7 @@ export function structMap(L, g) {
   return map;
 }
 const push = (vals) => { const out = []; for (let i = 0; i < vals.length; i += 8) { const ch = vals.slice(i, i + 8); if (ch.every((v) => v < 256)) out.push(0xb0 + ch.length - 1, ...ch); else { out.push(0xb8 + ch.length - 1); for (const v of ch) out.push((v >> 8) & 255, v & 255); } } return out; };
-export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs) {
+export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs, posOf) {
   const code = []; let maxStack = 0;
   for (const axis of [true, false]) { const hs = hints.filter((h) => !!h.h === axis); if (!hs.length) continue; code.push(axis ? 0x00 : 0x01); // SVTCA y / x
     // in der Reihenfolge, in der sie angelegt wurden (wie Glyphs); Delta erst nach IUP
@@ -182,6 +182,11 @@ export function compileGlyph(hints, idxOf, cvtIdx, zoneCvt, ovs) {
         else { const t = idxOf(h.t); if (t == null) continue; code.push(...push([o]), 0x11, ...push([t]), 0x33); tgt = t; } // Shift: SRP1, SHP[rp1]
         if (m != null) code.push(...wrap(m, [...push([tgt]), 0x2f])); maxStack = Math.max(maxStack, 1); continue; }
       const t = idxOf(h.t); if (t == null) continue; const c = cvtIdx(h); const m = h.stem === -1 ? null : mode(h, 0); /* No Stem: Abstand behalten, nicht runden */ const done = hs.slice(0, hk).some((x) => x.tt !== 'delta' && [x.tt === 'shift' || x.tt === 'ip' ? null : x.o, x.t, x.p].some((r) => r && idxOf(r) === o)); code.push(...push([o]), done ? 0x10 : 0x2f, ...wrap(m, [...push([t, c]), m == null ? 0xe9 : 0xed])); maxStack = Math.max(maxStack, 2); } // Stem: MDAP + MIRP[min,rnd?,black]
+    { /* Triple Hint (Handbuch): drei verbundene Stämme halten zueinander mindestens 1 px Abstand – Lücke messen (MD), bei < 64 den oberen Stamm um den Rest schieben (SHPIX) */
+      const tri = hs.filter((h) => h.tt === 'stem' && (h.round || 0) & 128 && idxOf(h.o) != null && idxOf(h.t) != null);
+      if (tri.length >= 2) { const P = (r) => (posOf ? posOf(r, axis) : null); const lo = (h) => { const a = P(h.o), b = P(h.t); return a && b ? Math.min(a, b) : 0; };
+        const E = tri.map((h, i) => { const a = P(h.o), b = P(h.t); const ol = a == null || b == null || a <= b; return { lo: posOf ? lo(h) : i, bot: idxOf(ol ? h.o : h.t), top: idxOf(ol ? h.t : h.o) }; }).sort((x, y) => x.lo - y.lo);
+        for (let i = 1; i < E.length; i++) { const A = E[i - 1], B = E[i]; code.push(...push([B.top, B.bot, B.bot, A.top]), 0x49, 0x20, ...push([64]), 0x50, 0x58, ...push([64]), 0x23, 0x61, ...push([2]), 0x17, 0x38, 0x1b, 0x21, 0x21, 0x21, 0x59); maxStack = Math.max(maxStack, 6); } } }
     code.push(axis ? 0x30 : 0x31); // IUP
     for (const h of hs) { if (h.tt !== 'delta') continue; const q = idxOf(h.o); if (q == null) continue; // Delta nach IUP: DELTAP1/2/3 (Basis 9 ppem, Schritt 1/8 px)
       for (const [pp, v] of Object.entries(h.d || {})) { const ppem = +pp, e = Math.max(-8, Math.min(8, Math.round(+v * 8))); if (!e || ppem < 9 || ppem > 56) continue; const band = Math.floor((ppem - 9) / 16);
@@ -234,7 +239,7 @@ export function instructTTF(bytes, master) {
         for (const h of hs) if (h.tt === 'stem') { const a = nodes(h.o), b = nodes(h.t); const sd = h.stem != null && h.stem >= 0 ? ctx.stems[h.stem] : null; const sv = sd && forGlyph(sd, name) ? stemVal(h.stem) : 0; /* Stamm mit Glyphenfilter gilt nur für passende Glyphen, sonst Auto */ h._d = sv > 0 ? Math.round(sv) : a && b ? Math.round(Math.abs(h.h ? b[1] - a[1] : b[0] - a[0])) : 0; }
         const missing = hs.filter((h) => idxOf(h.o) == null || (h.t && idxOf(h.t) == null) || (h.p && idxOf(h.p) == null)).length; if (missing) warn.push(name + ': ' + missing + ' TrueType hint(s) without a matching point');
         const zoneCvt = (h) => { const a = nodes(h.o); const z = a && zoneFor(ctx, h, a[1], name); if (!z) return null; if (!zc.has(z.name)) { zc.set(z.name, cvt.length); cvt.push(Math.round(z.pos)); zcv.push(z); } return zc.get(z.name); };
-        const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs); for (const h of hs) delete h._d;
+        const c = compileGlyph(hs, idxOf, cvtIdx, zoneCvt, ctx.ovs, (k, y) => { const a = nodes(k); return a ? a[y ? 1 : 0] : null; }); for (const h of hs) delete h._d;
         if (c.code.length && gp.composite) { const cm = gp.composite; const nd = new Uint8Array(cm.end + 2 + c.code.length); nd.set(d.slice(0, cm.end), 0); const ndv = new DataView(nd.buffer); /* WE_HAVE_INSTRUCTIONS an der letzten Komponente, Bytecode dahinter */
           ndv.setUint16(cm.lastFlagAt, ndv.getUint16(cm.lastFlagAt) | 0x100); ndv.setUint16(cm.end, c.code.length); nd.set(c.code, cm.end + 2); d = nd; n++; maxStack = Math.max(maxStack, c.maxStack); maxIns = Math.max(maxIns, c.code.length); }
         else if (c.code.length) { const head = d.slice(0, g.instrStart - 2); const rest = d.slice(g.instrEnd, g.end); /* ohne alte Füllbytes */ const nd = new Uint8Array(head.length + 2 + c.code.length + rest.length);
