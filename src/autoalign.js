@@ -18,7 +18,7 @@ export function alignLayer(f, g, M) {
       const own = compAnchors(c, M);
       for (const a of own) { if (a.name[0] !== '_') continue; if (c.anchor && c.anchor.replace(/_\d+$/, '') !== a.name.slice(1)) continue; const want = c.anchor || a.name.slice(1);
         for (let j = k - 1; j >= 0; j--) { const ha = compAnchors(L.components[j], M).find((x) => x.name === want); if (ha) { placeOn(c, a, ha); return; } } }
-      const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], M).find((x) => x.name === '#exit'); if (ex) { placeOn(c, en, ex); return; }
+      const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], M).find((x) => x.name === '#exit'); if (ex) { placeOn(c, en, ex); cursor = c.x + (CL.width || 0) * (c.sx != null ? +c.sx : 1) + 0; bases++; return; } /* Handbuch: über #exit/#entry verbundene Basen; die Breite endet an der letzten Basis */
       if (own.some((a) => a.name[0] === '_')) return; /* Akzent ohne passenden Anker: bleibt, wo er ist */
     }
     c.x = Math.round(cursor); cursor += (CL.width || 0) * (c.sx != null ? +c.sx : 1); bases++;
@@ -38,5 +38,5 @@ export function syncDependents(name, M) {
 }
 export function initAutoAlign() {
   hooks.derived = hooks.derived || [];
-  hooks.derived.push((name, masters) => { for (const M of masters) syncDependents(name, M); });
+  hooks.derived.push((name, masters) => { const f = app.font; const g = f && f.glyph(name); for (const M of masters) { if (g && f.project.autoAlign !== false && f.masters.includes(M)) alignLayer(f, g, M); /* auch die eigene Glyphe (z. B. nach Add Component) */ syncDependents(name, M); } });
 }

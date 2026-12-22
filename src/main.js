@@ -27,7 +27,7 @@ import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
-import { initAutoAlign } from './autoalign.js';
+import { initAutoAlign, alignLayer } from './autoalign.js';
 import { initGlobalGuide, ggSelected } from './globalguide.js';
 import { initDecompose } from './decomp.js';
 import { initDocs, closeCurrentDoc, nextUntitled, markBlank } from './docs.js';
@@ -1015,7 +1015,8 @@ function realignComponents(onlyUsersOf) {
           if (host) { placeOn(c, a, host); done = true; break; } }
         // Basis-Teile wie Glyphs: #entry dieser Komponente auf #exit der vorigen (z. B. n aus _part.stem + _part.arch)
         if (!done) { const en = own.find((x) => x.name === '#entry'); const ex = en && compAnchors(L.components[k - 1], m).find((x) => x.name === '#exit'); if (ex) placeOn(c, en, ex); }
-        if (+c.x !== ox || +c.y !== oy) moved++; } }
+        if (+c.x !== ox || +c.y !== oy) moved++; }
+      if (f.project.autoAlign !== false) { const w0 = L.width, xs = L.components.map((c) => c.x + ',' + c.y).join(); if (alignLayer(f, g, m) && (L.width !== w0 || L.components.map((c) => c.x + ',' + c.y).join() !== xs)) moved++; } /* automatisch ausgerichtete Basen (auch #exit/#entry) samt Breite */ }
   });
   toast(moved ? moved + ' component(s) realigned to anchors.' : 'All components already sit on their anchors.', moved ? 'ok' : 'info');
 }

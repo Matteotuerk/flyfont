@@ -25,7 +25,7 @@ export function initSelectionInfo() {
     /* Edit-Ansicht wie Glyphs: gewählte globale Hilfslinie → ihr Bereich; Smart-Komponente → ihre Regler; Teil-Glyphe ohne Auswahl → Smart Glyph Settings */
     if (exSel.kind === 'mg' && exSel.k != null) return editGlobalGuide(exSel.k);
     const sc = cmdById.get('smartSettings'); if (sc && sc.enabled && sc.enabled()) return runCmd('smartSettings');
-    const g = activeGlyphName() && app.font.glyph(activeGlyphName()); if (g && !app.sel.size && smartAxesOf(g).length) return runCmd('smartGlyphSettings');
+    const g = activeGlyphName() && app.font.glyph(activeGlyphName()); if (g && !app.sel.size && (smartAxesOf(g).length || /^_(part|smart)\./.test(g.name))) return runCmd('smartGlyphSettings');
     /* HS3-264 Handbuch (Unicode, Production/Sort Name „über Edit › Info for Selection“): ohne Punktauswahl öffnet sich auch in der Edit-Ansicht das Fenster Selection Info für die aktive Glyphe */
     if (!app.sel.size && activeGlyphName()) { app.fontSel = new Set([activeGlyphName()]); return openSelectionInfo(); }
     return run0(...a); };
