@@ -71,7 +71,7 @@ function build() {
 function gearMenu(btn) {
   let m = document.getElementById('kfMenu'); if (m) { m.remove(); return; }
   m = document.createElement('div'); m.id = 'kfMenu'; m.className = 'feaPop'; const r = btn.getBoundingClientRect(); m.style.left = Math.max(8, r.right - 200) + 'px'; m.style.top = (r.top - 8 - 8 * 28) + 'px';
-  m.innerHTML = '<button data-g="table">Table View…</button><button data-g="clean">Clean Up</button><button data-g="compress">Compress</button><button data-g="showall"' + (selRows.size ? '' : ' disabled') + '>Show All Glyphs</button><button data-g="copy">Copy Selected Pairs</button><button data-g="paste">Paste Pairs into ' + esc(app.master) + '</button>'; document.body.appendChild(m);
+  m.innerHTML = '<button data-g="clean">Clean Up</button><button data-g="compress">Compress</button><button data-g="showall"' + (selRows.size ? '' : ' disabled') + '>Show All Glyphs</button><button data-g="copy">Copy Selected Pairs</button><button data-g="paste">Paste Pairs into ' + esc(app.master) + '</button><button data-g="table">Table View…</button>'; /* eigener Eintrag am Menüende */ document.body.appendChild(m);
   m.onmousedown = (e) => { const g = e.target.dataset.g; if (!g) return; e.preventDefault(); m.remove();
     if (g === 'showall') { const ks = [...selRows].map((i) => K()[i]).filter(Boolean); if (ks.length) showAllGlyphs(ks[0]); return; }
     if (g === 'table') openKerningWindow(); else if (g === 'copy') copyPairs(); else if (g === 'paste') pastePairs();
