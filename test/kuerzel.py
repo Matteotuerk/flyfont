@@ -84,7 +84,7 @@ R = [
 ("Ansicht","⌘⇧L","Strg+Umschalt+L","Show Guides",1,""),
 ("Ansicht","⌘⌥B","Strg+Alt+B","Show Background",1,""),
 ("Ansicht","⌘B / ⌘J","Strg+B / Strg+J","Hintergrund bearbeiten / Auswahl in Hintergrund",1,""),
-("Skript","⌥⌘M","Strg+Alt+M?","Macro Panel",0,"Kollision mit Update Metrics unter Windows – prüfen"),
+("Skript","⌥⌘M","Alt+F11","Macro Panel",1,"⌥⌘M und ⌃⌘M (Update Metrics) wären beide Strg+Alt+M; Strg+Alt+M bleibt Update Metrics, Alt+F11 = Windows-Kürzel für den Makro-Editor"),
 ("Skript","⌘⌥R","Strg+Alt+R","letztes Skript",0,"Skripte kommen"),
 ("Skript","⌘⇧Y / ⌘⌥⇧Y","Strg+Umschalt+Y / Strg+Alt+Umschalt+Y","Scripts-Ordner / neu laden",0,"Skripte kommen"),
 ]

@@ -257,6 +257,8 @@ function tokenize(src) {
 // opts: {glyphNames, gid(name), normalize(name), autoLookups: {gpos:[...]}, markGlyphs:Set}
 let classProvider = null; /* Oberfläche: liefert die Kerning-Gruppen der offenen Schrift für Prüfungen ohne fontbuilder */
 export function setKernClassProvider(fn) { classProvider = fn; }
+let includeProvider = null; /* (pfad) → Text der .fea-Datei oder null */
+export function setIncludeProvider(fn) { includeProvider = fn; }
 export function kernGroupClasses(glyphs /* [{name, leftGroup, rightGroup}] */) { const o = {}; for (const g of glyphs) { if (g.rightGroup) (o['@MMK_L_' + g.rightGroup] = o['@MMK_L_' + g.rightGroup] || []).push(g.name); if (g.leftGroup) (o['@MMK_R_' + g.leftGroup] = o['@MMK_R_' + g.leftGroup] || []).push(g.name); } return o; }
 export function compileFeatures(code, opts) {
   const warnings = opts.warnings || [];
@@ -311,7 +313,7 @@ export function compileFeatures(code, opts) {
   const named = {}; // name -> {table, idx}
   const feats = []; // {tag, table, script, lang, lookups:[{table, idx}]}
   const kernPairs = [];
-  const ssNames = {};
+  const ssNames = {}; const tables = {}; const cvParams = {};
   const aaltFrom = [];
   const featureTagsSeen = new Set();
   const gid = opts.gid;
@@ -548,7 +550,16 @@ export function compileFeatures(code, opts) {
       while (peek() !== '}') { const k = next(); if (k === 'name') { const parts = []; while (peek() !== ';') { const tk = toks[p++]; if (tk.str) parts.push(tk.s); } next(); if (parts.length && ctx.feature) ssNames[ctx.feature] = parts[parts.length - 1]; } else if (k !== ';') { while (peek() !== ';') next(); next(); } }
       expect('}'); expect(';'); return;
     }
-    if (t === 'parameters' || t === 'sizemenuname' || t === 'cvParameters' || t === 'feature') {
+    if (t === 'cvParameters') { /* Character Variants: Namen für Menü, Tooltip, Beispieltext, Parameter + Zeichen (FeatureParams) */
+      next(); expect('{'); const C = { label: [], tooltip: [], sample: [], params: [], chars: [] };
+      const nameBlock = () => { const out = []; expect('{'); while (peek() !== '}' && peek() !== undefined) { const k = next(); if (k === 'name') { const nums = []; while (peek() !== ';' && !toks[p].str) nums.push(next()); const txt = toks[p] && toks[p].str ? next() : ''; expect(';'); const n = nums.map((x) => (/^0x/i.test(x) ? parseInt(x, 16) : +x)); out.push({ text: unescName(txt), pid: n.length ? n[0] : 3, lid: n.length > 2 ? n[2] : 0x409 }); } else if (k !== ';') skipStatement(); } expect('}'); if (peek() === ';') next(); return out; };
+      while (peek() !== '}' && peek() !== undefined) { const k = next(); if (k === ';') continue;
+        if (k === 'FeatUILabelNameID') C.label = nameBlock(); else if (k === 'FeatUITooltipTextNameID') C.tooltip = nameBlock(); else if (k === 'SampleTextNameID') C.sample = nameBlock(); else if (k === 'ParamUILabelNameID') C.params.push(nameBlock());
+        else if (k === 'Character') { const v = next(); C.chars.push(/^0x/i.test(v) ? parseInt(v, 16) : /^\d+$/.test(v) ? +v : v.codePointAt(0)); expect(';'); }
+        else { warnings.push('Features: cvParameters “' + k + '” not understood.'); skipStatement(); } }
+      expect('}'); if (peek() === ';') next(); if (ctx.feature) cvParams[ctx.feature] = C; return;
+    }
+    if (t === 'parameters' || t === 'sizemenuname' || t === 'feature') {
       if (t === 'feature' && ctx.feature === 'aalt') { next(); const f = next(); expect(';'); ctx.aaltFeatures = (ctx.aaltFeatures || []).concat(f); return; }
       warnings.push('Features: “' + t + '” is ignored.'); skipStatement(); return;
     }
@@ -556,6 +567,7 @@ export function compileFeatures(code, opts) {
     if (t === 'markClass') { guard(markClassDef); return; }
     if (t === 'valueRecordDef' || t === 'anchorDef') { guard(namedDef); return; }
     if (t === 'subtable') { next(); expect(';'); return; }
+    if (t === 'include') { doInclude(); return; }
     warnings.push('Features: statement “' + t + '” not understood.'); skipStatement();
   }
   const skipStatement = () => { let depth = 0; while (peek() !== undefined) { const t = next(); if (t === '{') depth++; else if (t === '}') { depth--; if (depth <= 0) { while (peek() !== ';' && peek() !== undefined) next(); next(); return; } } else if (t === ';' && depth === 0) return; } };
@@ -588,6 +600,31 @@ export function compileFeatures(code, opts) {
     const lk = useLookup(ctx, 'GPOS', kind);
     for (const g of cls) lk.rules.push({ g, comps: kind === 5 ? comps : [comps[0]] });
   }
+  // ---- include(datei); – Inhalt an dieser Stelle einsetzen (Datei relativ zur Schriftdatei; Quelle: setIncludeProvider) ----
+  let incCount = 0;
+  function doInclude() {
+    const at = p; next(); expect('('); let path = ''; while (peek() !== ')' && peek() !== undefined && peek() !== ';') path += next(); expect(')'); if (peek() === ';') next();
+    path = path.trim(); const src = includeProvider ? includeProvider(path) : null; const ln = lineAt(at);
+    if (src == null) { warnings.push('Features' + (ln ? ', line ' + ln : '') + ': include file “' + path + '” not found (it is looked up next to the font file).'); if (opts.errors) opts.errors.push({ line: ln, msg: 'include file “' + path + '” not found' }); return; }
+    if (++incCount > 200) throw new Error('Too many include() statements (circular include?).');
+    const o = toks[at] ? toks[at].o : 0; const sub = tokenize(String(src)).map((tk) => ({ ...tk, o })); toks.splice(p, 0, ...sub);
+  }
+  // ---- table TAG { … } TAG; ----
+  function readTable() {
+    const tg = next(); expect('{'); const T = (tables[tg] = tables[tg] || {});
+    const num = (x) => (/^-?0x[0-9a-f]+$/i.test(x) ? parseInt(x, 16) : +x);
+    while (peek() !== '}' && peek() !== undefined) {
+      const k = next(); if (k === ';') continue;
+      if (tg === 'GDEF' && k === 'GlyphClassDef') { const cl = []; for (let i = 0; i < 4; i++) { if (peek() === ',' || peek() === ';') cl.push(null); else cl.push(readClass()); if (peek() === ',') next(); } expect(';'); T.glyphClass = cl; continue; }
+      if (tg === 'GDEF' && (k === 'LigatureCaretByPos' || k === 'LigatureCaretByIndex')) { const gs = readClass(); const v = []; while (peek() !== ';') v.push(num(next())); next(); if (k === 'LigatureCaretByPos') for (const g of gs) (T.carets = T.carets || {})[g] = v; else warnings.push('Feature code: LigatureCaretByIndex is not supported in GDEF, use LigatureCaretByPos.'); continue; }
+      if (tg === 'name' && k === 'nameid') { const nums = []; while (peek() !== ';' && !toks[p].str) nums.push(num(next())); const txt = toks[p] && toks[p].str ? next() : ''; expect(';'); (T.names = T.names || []).push({ nid: nums[0], pid: nums.length > 1 ? nums[1] : 3, eid: nums.length > 2 ? nums[2] : 1, lid: nums.length > 3 ? nums[3] : 0x409, text: unescName(txt) }); continue; }
+      const vals = []; while (peek() !== ';' && peek() !== undefined && peek() !== '}') { const tk = toks[p++]; vals.push(tk.str ? tk.s : tk.s); } if (peek() === ';') next();
+      (T.fields = T.fields || {})[k] = vals;
+    }
+    expect('}'); const end = next(); if (end !== tg) warnings.push('Feature code: table ' + tg + ' closed with “' + end + '”.'); if (peek() === ';') next();
+    if (!['GDEF', 'OS/2', 'hhea', 'vhea', 'head', 'name'].includes(tg)) warnings.push('Feature code: table ' + tg + ' is ignored (its values come from Font Info).');
+  }
+  const unescName = (t) => String(t).replace(/\\([0-9a-fA-F]{4}|[0-9a-fA-F]{2})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
   function classDef() { const name = next(); expect('='); const cls = readClass(); expect(';'); classes[name] = cls; }
 
   const allLangSys = () => (langsystems.length ? langsystems : [['DFLT', 'dflt'], ['latn', 'dflt']]);
@@ -615,15 +652,15 @@ export function compileFeatures(code, opts) {
         const ctx = { feature: null, flag: 0, cur: null, script: null, lang: 'dflt', created: [], targets: () => allLangSys() };
         statement(ctx); continue;
       }
-      if (t === 'table') { next(); const tg = next(); warnings.push('Feature code: table ' + tg + ' is ignored (its values come from Font Info).'); skipStatement(); continue; }
-      if (t === 'include') { warnings.push('Features: include is not possible – please paste the code directly.'); skipStatement(); continue; }
+      if (t === 'table') { next(); readTable(); continue; } /* AFDKO-Tabellenblöcke: GDEF, OS/2, hhea, vhea, head, name (BASE/STAT mit Hinweis) */
+      if (t === 'include') { doInclude(); continue; }
       if (t === ';') { next(); continue; }
       warnings.push('Features: “' + t + '” outside a feature not understood.'); if (opts.errors) opts.errors.push({ line: lineAt(p), msg: '“' + t + '” outside a feature not understood' }); skipStatement();
     }
   } catch (e) { const ln = e.line || lineAt(Math.max(0, p - 1)); const msg = String(e.message).replace(/^(Zeile|Line) \d+: /, ''); warnings.push('Features' + (ln ? ', line ' + ln : '') + ': ' + msg + ' (rest skipped).'); if (opts.errors) opts.errors.push({ line: ln, msg }); }
   if (missing.size && opts.errors) for (const m of missing) { const k = toks.findIndex((t) => t.s === m); opts.errors.push({ line: lineAt(k), msg: 'Glyph “' + m + '” does not exist' }); }
   if (missing.size) warnings.push('Feature code: missing glyph(s): ' + [...missing].slice(0, 20).join(', ') + (missing.size > 20 ? ' …' : ''));
-  return { L, feats, named, kernPairs, varVals, ssNames, mfsList, markAttachList, markClasses, markClassGlyphs, langsystems: allLangSys(), featureTags: [...featureTagsSeen], aaltFrom };
+  return { L, feats, named, kernPairs, varVals, ssNames, cvParams, tables, mfsList, markAttachList, markClasses, markClassGlyphs, langsystems: allLangSys(), featureTags: [...featureTagsSeen], aaltFrom };
 }
 
 // Lookups (Regeln mit Glyphennamen) -> Binärtabellen

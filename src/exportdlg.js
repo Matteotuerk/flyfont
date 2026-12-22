@@ -130,6 +130,7 @@ export async function exportDlg() {
 /* Handbuch: Alt + File › Export All exportiert ohne Dialog mit den zuletzt benutzten Einstellungen (Ductus hat eine Schrift offen) */
 export async function exportAllNow() { try { const M = await import('./menuextras.js'); if (M.exportAll) { const n = await M.exportAll(); return { files: new Array(n) }; } } catch (e) { /* weiter wie bisher */ } /* Handbuch: alle offenen Schriften */ const o = Object.assign({}, DEF, app.settings.exportOpts || {}); const inst = (app.font.project.instances || []).filter((x) => x.exports !== false); const dir = o.useDir ? await exportDir() : null; return runExport(o, inst, dir); }
 export async function runExport(o, chosen, dir) {
+  try { const I = await import('./feaincludes.js'); await I.preloadIncludes(); } catch (e) { /* */ } /* include()-Dateien neben der Schrift (Windows-App) */
   if (o.tab === 'metrics') { // Metriken des aktuellen Masters (Metrics-Datei oder AFM)
     const MI = await import('./metricsio.js'); const afm = o.metFmt === 'afm'; const text = afm ? MI.buildAFM(app.font, app.master) : MI.buildMetricsFile(app.font, app.master);
     const name = ((app.font.project.familyName || 'Font') + '-' + (app.master || 'Regular')).replace(/[^\w\-]+/g, '') + (afm ? '.afm' : '.metrics'); const files = [{ name, data: new TextEncoder().encode(text) }];

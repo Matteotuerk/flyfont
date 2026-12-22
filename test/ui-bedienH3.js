@@ -10,9 +10,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let ok = true; const chk = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) ok = false; };
   const F = (f, a) => p.evaluate(f, a);
   const key = (o) => F((o) => document.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, o))), o);
-  // AltGr-Kürzel in der Übersicht: Strg+Alt+M liefert auf deutscher Tastatur „µ“ → Macro Panel
-  await key({ key: 'µ', code: 'KeyM', ctrlKey: true, altKey: true }); await sleep(200);
-  chk(await F(() => { const m = document.getElementById('macroPanel'); return !!(m && !m.hidden && getComputedStyle(m).display !== 'none'); }), 'Übersicht: Strg+Alt+M (auch als µ) öffnet das Macro Panel');
+  // Macro Panel = Alt+F11 (FE3-234: Strg+Alt+M gehört Update Metrics)
+  await key({ key: 'F11', code: 'F11', altKey: true }); await sleep(200);
+  chk(await F(() => { const m = document.getElementById('macroPanel'); return !!(m && !m.hidden && getComputedStyle(m).display !== 'none'); }), 'Übersicht: Alt+F11 öffnet das Macro Panel');
   await F(() => { const m = document.getElementById('macroPanel'); if (m) m.hidden = true; });
   // Edit-Ansicht
   await F(() => { window.__ff.app.settings.infoBox = true; window.__ff.openEdit(['h', 'n'], false); window.__ff.setTool('select'); }); await sleep(250);

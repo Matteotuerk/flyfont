@@ -46,8 +46,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await p.evaluate(() => document.querySelector('#dlgBtns .primary').click()); await sleep(100);
   // MP01
   await p.evaluate(() => { const t = window.__ff.app.tabs.findIndex((x) => x.type === 'font'); if (t >= 0) window.__ff.app.tab = t; window.__ff.changed('tabs'); }); await sleep(150);
-  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('m'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(200);
-  chk(await p.evaluate(() => { const m = document.getElementById('macroPanel'); return !!m && !m.hidden; }), 'Strg+Alt+M öffnet in der Übersicht das Macro Panel');
+  await p.keyboard.down('Alt'); await p.keyboard.press('F11'); await p.keyboard.up('Alt'); await sleep(200);
+  chk(await p.evaluate(() => { const m = document.getElementById('macroPanel'); return !!m && !m.hidden; }), 'Alt+F11 öffnet das Macro Panel (Strg+Alt+M = Update Metrics, FE3-234)');
   chk(!errs.filter((e) => !/pyodide|Python|fetch/i.test(e)).length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();

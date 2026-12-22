@@ -46,6 +46,7 @@ export { proofPDF } from './proof.js';
 export { pathCommand, reverseContour, correctDirection, makeFirstNode, duplicateNode, addExtremesPath, tidyUp, openCorner, reconnectNodes, makeCorner, roundCorners, offsetPaths, roughen, hatchOutline, extrude, roundedFont, shapeOrder } from './pathops.js';
 import { expandTokens } from './tokens.js';
 import { loclCode } from './autolocl.js';
+import { applyFeaTables } from './featables.js';
 import { outputNames } from './prodnames.js';
 import { LANGS as PROP_LANGS } from './propnames.js';
 export { expandTokens, evalNumberExpression } from './tokens.js';
@@ -926,7 +927,7 @@ export function autoFeatures(names) {
 // automatischen Code – außer sie enthalten „# Automatic Code“, dann wird er dort eingefügt.
 const AUTO_ORDER = ['aalt', 'ccmp', 'locl', 'subs', 'sinf', 'sups', 'numr', 'dnom', 'afrc', 'frac', 'ordn', 'case', 'tnum', 'pnum', 'onum', 'lnum', 'zero', 'smcp', 'c2sc', 'pcap', 'c2pc', 'liga', 'dlig', 'hlig', 'hist', 'titl', 'ornm', 'fwid', 'hwid', 'pwid', 'qwid', 'twid', 'hkna', 'vkna', 'pkna', 'hojo', 'ital', 'ruby', 'vrt2', 'salt', 'swsh', 'isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3', 'unic', 'rlig', ...DEVA_ORDER];
 const TOP_MARKS = ['gravecomb', 'acutecomb', 'circumflexcomb', 'tildecomb', 'macroncomb', 'brevecomb', 'dotaccentcomb', 'dieresiscomb', 'hookabovecomb', 'ringcomb', 'hungarumlautcomb', 'caroncomb', 'commaturnedabovecomb', 'horncomb'];
-export function autoFeaCode(names, userCode, skipTags) {
+export function autoFeaCode(names, userCode, skipTags, opts = {}) {
   const has = new Set(names);
   const userTags = new Set([...String(userCode || '').matchAll(/feature\s+(\w{4})\s*\{/g)].map((m) => m[1]));
   for (const t of skipTags || []) userTags.add(t); /* Instanz-Parameter „Remove Features“: auch keine Automatik */
@@ -974,7 +975,7 @@ export function autoFeaCode(names, userCode, skipTags) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const ir = indicRules(names); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  const ir = indicRules(names, opts.indic || {}); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
   if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
@@ -1575,6 +1576,14 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     for (const x of (project.ssNameLangs || {})[t] || []) { const L = PROP_LANGS.find((q) => q[0] === x.language); if (L && x.value && L[2] !== 0x409) ssNameRecords.push({ id, text: x.value, lid: L[2] }); } /* Namen je Sprache (Handbuch: Stylistic-Set-Namen mit Sprachen) */
     const w = new W(); w.u16(0); w.u16(id); compiled.ssParams[t] = w.bytes();
   });
+  /* Character Variants: cvParameters → FeatureParams (Format 0) mit Namen für Menü, Tooltip, Beispieltext, Parameter und Zeichen */
+  for (const t of Object.keys(compiled.cvParams || {}).filter((x) => /^cv\d\d$/.test(x)).sort()) {
+    const C = compiled.cvParams[t]; let nextId = ssNameRecords.length ? Math.max(255, ...ssNameRecords.map((r) => r.id)) + 1 : 256;
+    const addN = (list) => { if (!list || !list.length) return 0; const id = nextId++; for (const r of list) if (r.pid === 3 || r.pid == null) ssNameRecords.push({ id, text: r.text, lid: r.lid !== 0x409 ? r.lid : undefined }); return id; };
+    const lab = addN(C.label), tip = addN(C.tooltip), smp = addN(C.sample); const pIds = C.params.map((pl) => addN(pl)); const first = pIds.length ? pIds[0] : 0;
+    const w = new W(); w.u16(0); w.u16(lab); w.u16(tip); w.u16(smp); w.u16(pIds.length); w.u16(first); w.u16(C.chars.length); for (const c of C.chars) { w.a.push((c >> 16) & 255); w.u16(c & 0xffff); }
+    compiled.ssParams[t] = w.bytes();
+  }
   /* Optical Size (Glyphs-Parameter): „Designgröße; Subfamily-ID; von; bis; Menüname“ (Größen in Zehntelpunkt) → GPOS-Feature „size“ */
   { const os = (project.customParams || []).find((c) => c && c.name === 'Optical Size' && !c.disabled);
     if (os && os.value !== undefined && os.value !== '') { const parts = String(os.value).split(';').map((x) => x.trim()); const [ds, sid, lo, hi] = parts.slice(0, 4).map((x) => Math.round(+x || 0)); const menu = parts.slice(4).join(';').trim();
@@ -1682,8 +1691,12 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const cls = isMark ? 3 : isLig ? 2 : attach ? 1 : 0;
     if (cls) gdefClasses.push([i, cls]);
   }
+  /* table GDEF { GlyphClassDef …; LigatureCaretByPos …; } im Feature-Code ersetzt die automatischen Klassen bzw. Carets */
+  const TG = compiled.tables && compiled.tables.GDEF;
+  if (TG && TG.glyphClass) { gdefClasses.length = 0; TG.glyphClass.forEach((cl, k) => { for (const nme of cl || []) { const i = gid(nme); if (i >= 0) gdefClasses.push([i, k + 1]); } }); gdefClasses.sort((a, b) => a[0] - b[0]); }
   const ligCarets = exported.map((g) => [gid(g.name), (g.anchors || []).filter((a) => /^caret_\d+$/.test(a.name || '')).sort((a, b) => +a.name.slice(6) - +b.name.slice(6)).map((a) => a.x)]).filter((x) => x[1].length);
-  if (layout.GSUB || layout.GPOS || ligCarets.length) extra.GDEF = makeGDEF(gdefClasses, compiled.mfsList.map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), VS && VS.size && layout.GPOS ? VS.bytes() : null, (compiled.markAttachList || []).map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), ligCarets);
+  if (TG && TG.carets) for (const [nme, xs] of Object.entries(TG.carets)) { const i = gid(nme); if (i < 0) continue; const e = ligCarets.find((x) => x[0] === i); if (e) e[1] = xs; else ligCarets.push([i, xs]); }
+  if (layout.GSUB || layout.GPOS || ligCarets.length || (TG && TG.glyphClass)) extra.GDEF = makeGDEF(gdefClasses, compiled.mfsList.map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), VS && VS.size && layout.GPOS ? VS.bytes() : null, (compiled.markAttachList || []).map((m) => m.glyphs.map(gid).filter((x) => x >= 0)), ligCarets);
   if (ssNameRecords.length) { const nt = readTables(otf).tables.name; if (nt) extra.name = appendNames(nt, ssNameRecords); }
   // PostScript-Hinting-Grundlagen: Ausrichtungszonen und Stämme (wie Schriftinfo → Masters in Glyphs)
   if (project.psHinting !== false) {
@@ -1760,6 +1773,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     ulPos: V('underlinePosition', Math.round(upm0 * -0.1)), ulThick: V('underlineThickness', Math.round(upm0 * 0.05)),
     vendor: String(project.vendorID || 'UKWN').slice(0, 4), fsType: +project.fsType || 0, useTypo: project.useTypoMetrics !== false };
   patchVerticalMetrics(otf, vmet);
+  if (compiled.tables) otf = applyFeaTables(otf, compiled.tables, warnings); /* table OS/2/hhea/vhea/head/name im Feature-Code */
 
   const anchorPos = {}; for (const g of exported) for (const a of g.anchors) anchorPos[gid(g.name) + '|' + a.name] = [a.x + metrics[g.name].dx, a.y];
   const result = { otf, warnings, metrics, glyphs, otGlyphs, dirFlags, names, glyphCount: names.length, kernCount: kernPairs.length + kernPairsR.length, kernByGid: font.kerningPairs, feaVarVals: compiled.varVals, anchorPos, vmetrics: Object.assign({}, vmet, { xh: vm('xHeight'), cap: vm('capHeight') }), gposVarRows: VS ? VS.size : 0,
@@ -1774,6 +1788,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     ttf = setTables(ttf, keep);
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));
     patchVerticalMetrics(ttf, vmet);
+    if (compiled.tables) ttf = applyFeaTables(ttf, compiled.tables, []);
     /* Komponenten erhalten wie Glyphs (statt aufzulösen) */
     try { result.ttComposites = ttCompositePlan(project, exported, metrics, gid, { variable: !!opts.variable, braceGlyphs: new Set(rawGlyphs.filter((r) => Object.keys(r.layers || {}).some((k) => braceLocs(k))).map((r) => normalizeName(r.name))) }); ttf = applyComposites(ttf, result.ttComposites); } catch (e) { warnings.push('TrueType components: ' + e.message + ' – glyphs were decomposed.'); }
     result.ttf = ttf;

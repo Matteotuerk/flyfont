@@ -26,14 +26,9 @@ export function loclRules(names) {
       else if (has.has(leg)) put('CAT', { raw: 'sub ' + l + "' " + pc + "' " + l + ' by ' + leg + ';' }); } }
   return byLang;
 }
-/* Eingebaute Auslöser (Handbuch, Feature locl): i-Punkt türkisch, Komma-Akzente rumänisch, katalanischer Mittelpunkt (Ldot), niederländisches IJ mit Akut, Urdu-Ziffern */
+/* Eingebaute Auslöser (Handbuch, Feature locl): niederländisches IJ mit Akut, Urdu-Formen; TRK/ROM/CAT stehen in loclRules */
 export function loclBuiltins(names) {
   const has = new Set(names); const out = {}; const add = (k, r) => { (out[k] = out[k] || []).push(r); };
-  const trk = ['TRK', 'AZE', 'CRT', 'KAZ', 'TAT'];
-  for (const alt of ['idotaccent', 'i.TRK']) if (has.has(alt) && has.has('i') && !has.has('i.loclTRK')) { for (const L of trk) add('latn|' + L, 'sub i by ' + alt + ';'); break; }
-  for (const L of ['ROM', 'MOL']) for (const [c, a] of [['Scedilla', 'Scommaaccent'], ['Tcedilla', 'Tcommaaccent'], ['scedilla', 'scommaaccent'], ['tcedilla', 'tcommaaccent']]) if (has.has(c) && has.has(a) && !has.has(c + '.locl' + L)) add('latn|' + L, 'sub ' + c + ' by ' + a + ';');
-  if (has.has('periodcentered')) { for (const [l, lig] of [['L', 'L_periodcentered_L.loclCAT'], ['l', 'l_periodcentered_l.loclCAT']]) if (has.has(l) && has.has(lig)) add('latn|CAT', 'sub ' + l + ' periodcentered ' + l + ' by ' + lig + ';');
-    for (const [l, d] of [['L', 'Ldot'], ['l', 'ldot']]) if (has.has(l) && has.has(d) && !has.has(l + '_periodcentered_' + l + '.loclCAT')) add('latn|CAT', 'sub ' + l + ' periodcentered by ' + d + ';'); } /* Ligatur l+· → ldot (das folgende l bleibt) */
   for (const [I, J, lig, Ja] of [['Iacute', 'J', 'Iacute_J.loclNLD', 'Jacute'], ['iacute', 'j', 'iacute_j.loclNLD', 'jacute']]) { if (!has.has(I) || !has.has(J)) continue;
     if (has.has(lig)) add('latn|NLD', 'sub ' + I + ' ' + J + ' by ' + lig + ';'); else if (has.has(Ja)) add('latn|NLD', 'sub ' + I + ' ' + J + "' by " + Ja + ';'); }
   for (const n of names) { const m = /^(.+)\.urdu$/.exec(n); if (m && has.has(m[1])) add('arab|URD', 'sub ' + m[1] + ' by ' + n + ';'); }
