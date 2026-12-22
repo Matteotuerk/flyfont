@@ -91,6 +91,35 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(hasUn, 'Rechtsklick auf gesperrte Komponente: „Unlock Component“');
   if (hasUn) { await ev(() => [...document.querySelectorAll('#ctxMenu .mi')].find((x) => x.textContent.trim() === 'Unlock Component').click()); await sleep(150);
     ok(await ev(() => { const a = window.__ff.app; return !a.font.layer('Adieresis', a.master).components[0].locked && a.sel.has('k:0'); }), 'entsperrt und gewählt'); }
+
+  // BT3-004: Add Component – mehrere Treffer mit Strg-Klick, Suche mit mehreren Begriffen
+  await ev(() => { window.__ff.openEdit(['X2']); const a = window.__ff.app; a.font.layer('X2', a.master).components = []; }); await sleep(150);
+  p.evaluate(() => { window.__ff.runCmd('addComponent'); }); await sleep(250);
+  await ev(() => { const s = document.getElementById('acSearch'); s.value = 'adie sis'; s.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(120);
+  const hits = await ev(() => [...document.querySelectorAll('#acList [data-ac] .cpN')].map((x) => x.textContent));
+  ok(hits.length && hits.length === 2 && hits.every((h) => /adie/i.test(h) && /sis/i.test(h)), 'Suche mit zwei Begriffen: ' + hits.join(','));
+  await ev(() => { const s = document.getElementById('acSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(120);
+  const rowsAc = await ev(() => [...document.querySelectorAll('#acList [data-ac]')].slice(0, 3).map((r) => { const b = r.getBoundingClientRect(); return [b.left + 10, b.top + b.height / 2]; }));
+  await p.mouse.click(rowsAc[0][0], rowsAc[0][1]); await p.keyboard.down('Control'); await p.mouse.click(rowsAc[2][0], rowsAc[2][1]); await p.keyboard.up('Control'); await sleep(100);
+  await ev(() => [...document.querySelectorAll('#dlgBtns [data-i]')].pop().click()); await sleep(250);
+  ok(await ev(() => { const a = window.__ff.app; return a.font.layer('X2', a.master).components.length === 2; }), 'zwei Komponenten auf einmal eingefügt');
+
+  // BT3-154: Shape Order – Formen per Ziehen ordnen
+  await ev(() => { const a = window.__ff.app, f = a.font; const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); for (const m of f.masters) { const L = f.layer('X2', m); L.components = []; L.parts = []; L.paths = [{ closed: true, pts: [pt(0, 0), pt(10, 0), pt(10, 10)] }, { closed: true, pts: [pt(100, 0), pt(110, 0), pt(110, 10), pt(100, 10)] }]; } window.__ff.openEdit(['X2']); });
+  p.evaluate(() => { window.__ff.runCmd('fShapeOrder'); }); await sleep(300);
+  await ev(() => { const cells = [...document.querySelectorAll('.soCell')]; const m = cells[0].dataset.so.split('|')[0]; const row = cells.filter((c) => c.dataset.so.startsWith(m + '|')); const dt = new DataTransfer();
+    row[0].dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); row[1].dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); row[1].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); }); await sleep(100);
+  await ev(() => [...document.querySelectorAll('#dlgBtns button')].find((b) => b.textContent.trim() === 'OK').click()); await sleep(250);
+  ok(await ev(() => { const a = window.__ff.app; const f = a.font; return f.layer('X2', f.masters[0]).paths[0].pts.length === 4 && f.layer('X2', f.masters[1]).paths[0].pts.length === 3; }), 'Shape Order: erste Form im ersten Master per Ziehen nach hinten');
+
+  // BT3-151: Verbindungslinien-Ende in einem anderen Master auf die richtige Form ziehen
+  const sc151 = await ev(() => { const a = window.__ff.app, f = a.font; const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); const sq = (x, y, s) => ({ closed: true, pts: [pt(x, y), pt(x + s, y), pt(x + s, y + s), pt(x, y + s)] });
+    for (const m of f.masters) { const L = f.layer('X2', m); L.components = []; L.parts = []; L.paths = m === f.masters[0] ? [sq(0, 0, 100), sq(300, 0, 100)] : [sq(330, 200, 120), sq(30, 200, 120)]; }
+    a.master = f.masters[0]; a.settings.showMasters = true; window.__ff.openEdit(['X2']); window.__ff.setTool('select'); window.__ff.changed('view'); }); await sleep(250);
+  const sc151b = await ev(() => [window.__ff.screenOf([390, 260]), window.__ff.screenOf([90, 260])]);
+  await p.mouse.move(sc151b[0][0], sc151b[0][1]); await p.mouse.down(); await p.mouse.move(sc151b[1][0], sc151b[1][1], { steps: 6 }); await p.mouse.up(); await sleep(200);
+  ok(await ev(() => { const f = window.__ff.app.font; return f.layer('X2', f.masters[1]).paths[0].pts[0].a[0] === 30; }), 'im zweiten Master getauscht (Ende der Verbindungslinie gezogen)');
+  await ev(() => { window.__ff.app.settings.showMasters = false; window.__ff.changed('view'); });
   // BT3-193: Generate Instances öffnet neue Dokumente
   const nd0 = await ev(() => window.__ffDocs.allDocs().length);
   p.evaluate(() => { window.__ff.runCmd('generateInstances'); }); await sleep(250);
