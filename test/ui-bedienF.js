@@ -14,9 +14,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const btn = (label) => F((l) => { const x = [...document.querySelectorAll('#dlgBtns button')].find((y) => y.textContent === l); if (x) x.click(); return !!x; }, label);
   const n0 = await F(() => window.__ff.app.font.glyphs.length);
   /* + legt sofort newGlyph an */
-  await p.click('.bottombar [data-cmd="addGlyphs"]'); await sleep(200);
+  await p.click('#fontView .bottombar [data-cmd="newGlyph"]'); await sleep(200);
   ok(await F(() => !!window.__ff.app.font.glyph('newGlyph')) && !(await dlg()), '„+“ legt sofort „newGlyph“ an');
-  await p.click('.bottombar [data-cmd="addGlyphs"]'); await sleep(200);
+  await p.click('#fontView .bottombar [data-cmd="newGlyph"]'); await sleep(200);
   ok(await F(() => !!window.__ff.app.font.glyph('newGlyph.001')), 'zweites „+“ → newGlyph.001');
   /* − fragt nach */
   await F(() => { const A = window.__ff.app; A.fontSel = new Set(['newGlyph']); window.__ff.changed('sel'); }); await p.click('.bottombar [data-cmd="deleteGlyphs"]'); await sleep(200);

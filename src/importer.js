@@ -247,6 +247,8 @@ export function initDrop() {
   window.__ffImportOutlines = importOutlinesMany;
   window.addEventListener('drop', async (e) => {
     const items = [...(e.dataTransfer.items || [])]; const fl = e.dataTransfer.files[0];
+    /* Bilder (PNG/JPEG/GIF/WebP) gehören auf eine Glyphen-Kachel oder in die Edit-Ansicht (Handbuch „Images“), nicht ins Öffnen */
+    if (fl && [...e.dataTransfer.files].every((x) => /\.(png|jpe?g|gif|webp)$/i.test(x.name))) { if (e.target && e.target.closest && e.target.closest('canvas')) return; e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); toast('Drop images onto a glyph cell in Font View or onto a glyph in Edit View.', 'info', 3500); return; }
     const entry = items[0] && items[0].webkitGetAsEntry && items[0].webkitGetAsEntry();
     if (entry && entry.isDirectory) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); const files = new Map(); await readEntry(entry, entry.name, files); openFolderFiles(files, entry.name); return; }
     { const many = [...(e.dataTransfer.files || [])].filter((x) => /\.(svg|pdf|ai|eps)$/i.test(x.name)); if (many.length > 1 || (many.length === 1 && !activeLayer() && app.font.glyph(baseName(many[0].name)))) { e.preventDefault(); e.stopImmediatePropagation(); document.body.classList.remove('dropping'); importOutlinesMany(many); return; } }

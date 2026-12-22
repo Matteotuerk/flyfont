@@ -305,3 +305,12 @@ export function registerPartCommands() {
   cmd('removeParts', '', 'Remove Corner Component', '', () => removeParts(), { enabled: E });
   cmd('decomposeParts', '', 'Decompose Corner Components', '', () => decomposeParts(), { enabled: () => E() && !!(activeLayer() && activeLayer().parts && activeLayer().parts.length), syn: 'decompose corner cap segment brush' });
 }
+/* Pfad umgedreht (z. B. beim Spiegeln): Bauteile bleiben an denselben Punkten (Handbuch B51: aus einer linken Ecke wird so eine rechte) */
+let FLIPAX = 1; let UNAL = 0;
+export function remapPartsReversed(L, cis, mirrorAx = 0) { FLIPAX = 1; UNAL = mirrorAx; /* unausgerichtete Ecken: an der Spiegelachse umkehren */
+  if (!L || !L.parts || !L.parts.length) return; const set = new Set(cis);
+  const rev = (r) => { if (!r || !set.has(r[0])) return r; const P = L.paths[r[0]]; if (!P) return r; const n = P.pts.length; const i = r[1]; const j = P.closed ? (n - i) % n : n - 1 - i; return r.length > 2 ? [r[0], j, ...r.slice(2)] : [r[0], j]; };
+  for (const P of L.parts) { if (!P.at || !set.has(P.at[0])) continue; const a = rev(P.at), t = P.to ? rev(P.to) : null; if (t) { P.at = t; P.to = a; } else P.at = a;
+    if (P.type === 'corner') { P.raw = P.raw || {}; const o = +P.raw.options || 0; if (o === 0 || o === 1) { const n = 1 - o; if (n) P.raw.options = n; else delete P.raw.options; } } /* Ausrichtung am ausgehenden ↔ eingehenden Segment */
+    /* gespiegelt + umgedreht: Bauteil auf der anderen Seite des Pfads – Höhe umkehren, damit es gespiegelt erscheint */ if (FLIPAX != null) { P.raw = P.raw || {}; const fa = P.type === 'corner' && +(P.raw || {}).options === 4 ? UNAL : FLIPAX; const cur = scaleOf(P); if (fa != null) cur[fa] = -cur[fa]; if (cur[0] === 1 && cur[1] === 1) delete P.raw.scale; else P.raw.scale = cur; if (!Object.keys(P.raw).length) delete P.raw; } }
+}

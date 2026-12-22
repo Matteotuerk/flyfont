@@ -1042,6 +1042,7 @@ function rotateDrag(d, p, e) {
     else if (s2[0] === 'k') { const cp = L.components[+s2[1]]; if (cp) { const r = Rf([cp.x || 0, cp.y || 0]); cp.x = Math.round(r[0]); cp.y = Math.round(r[1]); cp.angle = ((+cp.angle || 0) + deg); } } }
   d.moved = true; changed('layer');
 }
+export const scaleCompHooks = []; /* (c, sx, sy, Sf) → true: Komponente selbst angepasst (Smart-Eigenschaften Width/Height) */
 function scaleDrag(d, p, e) {
   const b = d.box; const fx = d.ix === 1 ? null : (d.ix === 0 ? b.x1 : b.x0), fy = d.iy === 1 ? null : (d.iy === 0 ? b.y0 : b.y1); // fester Gegenpunkt
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2; const alt = e.altKey;
@@ -1066,7 +1067,7 @@ function scaleDrag(d, p, e) {
   for (const k of app.sel) { const s2 = k.split(':');
     if (s2[0] === 'n') { const q = L.paths[+s2[1]] && L.paths[+s2[1]].pts[+s2[2]]; if (!q) continue; q.a = S(q.a); q.l = S(q.l); q.r = S(q.r); }
     else if (s2[0] === 'a') { const an = L.anchors[+s2[1]]; if (an) { const r = S([an.x, an.y]); an.x = r[0]; an.y = r[1]; } }
-    else if (s2[0] === 'k') { const c = L.components[+s2[1]]; if (c) { const r = Sf([c.x || 0, c.y || 0]); c.x = Math.round(r[0]); c.y = Math.round(r[1]); c.sx = (c.sx ?? 1) * sx; c.sy = (c.sy ?? 1) * sy; } } }
+    else if (s2[0] === 'k') { const c = L.components[+s2[1]]; if (c && scaleCompHooks.some((f) => f(c, sx, sy, Sf))) continue; if (c) { const r = Sf([c.x || 0, c.y || 0]); c.x = Math.round(r[0]); c.y = Math.round(r[1]); c.sx = (c.sx ?? 1) * sx; c.sy = (c.sy ?? 1) * sy; } } }
   d.moved = true; changed('layer');
 }
 export function selectionInfo() {

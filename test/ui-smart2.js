@@ -28,6 +28,15 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const i = document.getElementById('ib_cbw'); i.focus(); i.value = '250'; i.dispatchEvent(new Event('change', { bubbles: true })); i.blur(); }); await sleep(150);
   const c1 = await p.evaluate(() => { const c = window.__ff.app.font.glyph('I').layers.Regular.components[0]; return [c.piece && c.piece.Width, c.sx || 1]; });
   ok(c1[0] === 250 && c1[1] === 1, 'W 250 → Width 250, nicht skaliert ' + c1);
+  // Handbuch „Width & Height Properties“: Bounding-Box-Ziehen ändert Width statt zu skalieren
+  await p.evaluate(() => { const a = window.__ff.app; a.font.glyph('I').layers.Regular.components[0].piece = { Width: 200 }; a.setTool ? 0 : 0; window.__ff.setTool('select'); a.sel = new Set(['k:0']); window.__ff.changed('sel'); }); await sleep(250);
+  const hb = await p.evaluate(() => { const u = window.__ffUi(); const h = (u.boxH || []).find((x) => x.ix === 2 && x.iy === 1); const r = document.querySelector('#editCanvas, #edit canvas, canvas.editCanvas'); return h ? [h.x, h.y] : null; });
+  const cvr = await p.evaluate(() => { const c = window.__ff && document.querySelector('canvas#cv, #editView canvas, canvas'); const els = [...document.querySelectorAll('canvas')].filter((x) => x.offsetWidth > 300); const r = els[0].getBoundingClientRect(); return [r.left, r.top]; });
+  if (hb) { const b0 = await box(); const s = await p.evaluate(() => window.__ff.app.tabs[window.__ff.app.tab].view.s); await p.mouse.move(cvr[0] + hb[0], cvr[1] + hb[1]); await p.mouse.down(); await p.mouse.move(cvr[0] + hb[0] + 30, cvr[1] + hb[1], { steps: 4 }); await p.mouse.move(cvr[0] + hb[0] + 60 * s, cvr[1] + hb[1], { steps: 4 }); await p.mouse.up(); await sleep(200);
+    const c2 = await p.evaluate(() => { const c = window.__ff.app.font.glyph('I').layers.Regular.components[0]; return [c.piece && c.piece.Width, c.sx || 1, c.x]; }); const b1 = await box();
+    ok(c2[1] === 1 && c2[0] > 215 && Math.abs(b1[0] - b0[0]) < 1.5 && Math.abs((b1[1] - b0[1]) - (c2[0] - 200)) < 1.5, 'Rahmen rechts ziehen: Width ' + c2[0] + ' statt Skalierung, linke Kante bleibt (' + b0 + ' → ' + b1 + ')'); }
+  else ok(false, 'Rahmen-Griffe der Smart-Komponente fehlen');
+  await p.evaluate(() => { window.__ff.runCmd('undo'); const a = window.__ff.app; const c = a.font.glyph('I').layers.Regular.components[0]; c.piece = { Width: 250 }; c.x = 50; a.font.touch(); window.__ff.changed('layer'); }); await sleep(150);
   // Smart Handle: Griff an Anker „Width“ ziehen
   const hs = await p.evaluate(() => window.__ffSH.smartHandles(window.__ff.app.font.glyph('I').layers.Regular, 'Regular'));
   ok(hs.length === 1 && hs[0].axis === 'Width' && Math.round(hs[0].at[0]) === 300, 'Griff an der rechten Kante ' + JSON.stringify(hs.map((h) => h.at)));

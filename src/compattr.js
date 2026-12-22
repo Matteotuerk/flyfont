@@ -6,6 +6,8 @@ import { hostAnchors, attachTo } from './anchors.js';
 import { compMatrix, transformPath, pathsBounds } from './model.js';
 import { dialog } from './main.js';
 import { takeMenuAlt } from './fontpal.js';
+import { scaleCompHooks, evApi } from './editview.js';
+if (typeof window !== 'undefined') window.__ffUi = () => evApi.uiState();
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => String(Math.round(n * 100) / 100);
@@ -16,6 +18,26 @@ function compBounds(c) {
   const f = app.font; const sub = f.smartPaths(c, f.masterOfKey(c.ref, app.master)) || f.flatPaths(c.ref, app.master);
   return pathsBounds(sub.map((P) => transformPath(P, compMatrix(c))));
 }
+/* Smart-Eigenschaft „Width“/„Height“ so setzen, dass die Komponente die Größe num bekommt (linear zwischen den Polen); false = keine solche Eigenschaft */
+export function solveSmartDim(c, dimW, num) {
+  const sg = app.font.glyph(c.ref); const ax = ((sg && sg.extra && sg.extra.smartAxes) || []).find((a) => a.name === (dimW ? 'Width' : 'Height') || a.name.toLowerCase() === (dimW ? 'width' : 'height')); if (!ax) return false;
+  const dim = (v) => { const bb = compBounds({ ...c, piece: { ...(c.piece || {}), [ax.name]: v } }); return bb ? (dimW ? bb.xMax - bb.xMin : bb.yMax - bb.yMin) : null; };
+  const d0 = dim(+ax.bottom), d1 = dim(+ax.top); if (d0 == null || d1 == null || Math.abs(d1 - d0) < 0.01) return false;
+  let v = +ax.bottom + (num - d0) / (d1 - d0) * (+ax.top - +ax.bottom);
+  c.piece = { ...(c.piece || {}), [ax.name]: Math.round(v * 100) / 100 }; return true;
+}
+/* Handbuch „Width & Height Properties“: Bounding-Box-Ziehen an einer Smart-Komponente ändert Width/Height statt zu skalieren; ohne beide Eigenschaften geht es nicht */
+scaleCompHooks.push((c, sx, sy, Sf) => {
+  const sg = app.font.glyph(c.ref); const axes = (sg && sg.extra && sg.extra.smartAxes) || []; if (!axes.length) return false;
+  const hasW = axes.some((a) => /^width$/i.test(a.name)), hasH = axes.some((a) => /^height$/i.test(a.name)); if (!hasW && !hasH) return true;
+  const b = compBounds(c); if (!b) return true; const p0 = Sf([b.xMin, b.yMin]), p1 = Sf([b.xMax, b.yMax]);
+  if (hasW && Math.abs(sx - 1) > 1e-6) solveSmartDim(c, true, Math.abs(p1[0] - p0[0]));
+  if (hasH && Math.abs(sy - 1) > 1e-6) solveSmartDim(c, false, Math.abs(p1[1] - p0[1]));
+  const b2 = compBounds(c); if (b2) { const tx = hasW && Math.abs(sx - 1) > 1e-6 ? Math.min(p0[0], p1[0]) : b.xMin, ty = hasH && Math.abs(sy - 1) > 1e-6 ? Math.min(p0[1], p1[1]) : b.yMin;
+    /* die feste Seite bleibt stehen */ const fixR = sx > 0 && Math.abs(Sf([b.xMax, 0])[0] - b.xMax) < 1e-6 && Math.abs(sx - 1) > 1e-6, fixT = sy > 0 && Math.abs(Sf([0, b.yMax])[1] - b.yMax) < 1e-6 && Math.abs(sy - 1) > 1e-6;
+    c.x = Math.round((+c.x || 0) + (fixR ? b.xMax - b2.xMax : tx - b2.xMin)); c.y = Math.round((+c.y || 0) + (fixT ? b.yMax - b2.yMax : ty - b2.yMin)); }
+  return true;
+});
 const refOf = (b, o) => [b.xMin + (b.xMax - b.xMin) * (o % 3) / 2, b.yMax - (b.yMax - b.yMin) * Math.floor(o / 3) / 2];
 
 // Zusatz für das Info-Feld bei genau einer gewählten Komponente: Schrägstellung, dann Bezugspunkt + X/Y/W/H

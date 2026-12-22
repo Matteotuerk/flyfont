@@ -1,4 +1,5 @@
 // Ductus – Palette auch in der Schriftübersicht (Handbuch: Palette, Transformations „in Font View und Edit View“).
+import { remapPartsReversed } from './parts.js';
 // In der Übersicht wirken Spiegeln, Skalieren, Drehen, Schrägstellen und Union auf alle gewählten Glyphen (aktueller Master;
 // mit „All masters“ auf alle Master). Remove Overlap, Round Coordinates, Reverse Contours und Decompose arbeiten dort ebenso.
 import { app, editFont, onChange, toast, cmdById, curTab, changed } from './app.js';
@@ -36,13 +37,14 @@ function fontLayersHTML() {
 export function transformFonts(label, fn, originOf) {
   const ns = sel(); if (!ns.length) { toast('Select glyphs first.', 'info'); return; }
   const flip = (() => { const c = [0, 0], b = { xMin: -1, xMax: 1, yMin: -1, yMax: 1 }; const o = fn([0, 0], c, b), x = fn([1, 0], c, b), y = fn([0, 1], c, b); return (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0]) < 0; })();
+  const flipAx = (() => { const c = [0, 0], b = { xMin: -1, xMax: 1, yMin: -1, yMax: 1 }; return fn([1, 0], c, b)[0] - fn([0, 0], c, b)[0] < 0 ? 0 : 1; })();
   let k = 0;
   editFont(label, (f) => { for (const nm of ns) for (const m of masters()) { const L = f.layer(nm, m); if (!L) continue; const b = pathsBounds(f.flatPaths(nm, m)); if (!b) continue;
-    const c = originOf(b); const tp = (p) => fn(p, c, b);
+    const c = originOf(b, L); const tp = (p) => fn(p, c, b);
     for (const P of L.paths) for (const q of P.pts) { q.a = tp(q.a).map(r2); q.l = tp(q.l).map(r2); q.r = tp(q.r).map(r2); }
     for (const a of L.anchors) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); }
     for (const co of L.components) transformComponent(co, tp);
-    if (flip) L.paths = L.paths.map(reverseP); k++; } });
+    if (flip) { L.paths = L.paths.map(reverseP); remapPartsReversed(L, L.paths.map((_, i) => i), flipAx); } k++; } });
   toast(label + ': ' + k + ' layer(s) in ' + ns.length + ' glyph(s).', 'ok', 2200);
 }
 function batch(label, fn) { const ns = sel(); if (!ns.length) { toast('Select glyphs first.', 'info'); return; } let k = 0; editFont(label, (f) => { for (const nm of ns) for (const m of masters()) { const L = f.layer(nm, m); if (L) { fn(L, f, nm, m); k++; } } }); toast(label + ': ' + k + ' layer(s) in ' + ns.length + ' glyph(s).', 'ok', 2200); }

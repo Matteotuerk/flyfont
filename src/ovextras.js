@@ -111,23 +111,24 @@ export function setTags(names, tags, mode = 'set') {
 export const allTags = () => [...new Set(app.font.glyphs.flatMap(tagsOf))].sort();
 
 // ---------- Markierungen in den Kacheln ----------
+const CUSTOM_KEYS = ['category', 'subCategory', 'script', 'productionName', 'case', 'direction', 'sortName', 'sortNameKeep'];
+function customProps(g) { const X = g.extra || {}; return CUSTOM_KEYS.some((k) => X[k] != null && X[k] !== ''); }
 function tileMarks(ctx, g, r, cell, sel) {
   if (g.missing) return;
-  /* Ebenen-Farbe des aktuellen Masters: rechte Hälfte der Zelle (wie Glyphs) */
-  { const L = g.layers && g.layers[app.master]; if (L && L.color != null) { const C = Array.isArray(L.color) ? 'rgba(' + L.color.slice(0, 3).join(',') + ',0.28)' : (COLORS[+L.color] || [])[2]; if (C) { ctx.save(); ctx.globalAlpha = Array.isArray(L.color) ? 1 : 0.28; ctx.fillStyle = C; ctx.fillRect(r.x + r.w / 2, r.y, r.w / 2, r.h - 18); ctx.restore(); } } }
   /* Unicode-Anzeiger unten rechts neben dem Namen */
   if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9; ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); }
   /* schwarzes i: eigene Glyph-Eigenschaften (Kategorie, Produktionsname …) weichen von der Datenbank ab */
-  { const x = g.extra || {}; if (x.category || x.subCategory || x.productionName || x.script || x.case || x.sortName) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
+  { if (customProps(g)) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
   const x1 = r.x + r.w - 4; let y = r.y + 4;
   const dot = (color, title) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x1 - 3, y + 3, 3, 0, Math.PI * 2); ctx.fill(); y += 9; };
   // Notiz: kleines Blatt-Symbol
-  if (g.extra && g.extra.note) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
+  /* Handbuch: gelbe Notiz = Anmerkung auf der aktiven Master-Ebene (dazu weiterhin die Glyph-Notiz); schwarzes „i“ = eigene Glyph-Eigenschaften */
+  const LA = g.layers && g.layers[app.master]; if ((LA && LA.annotations && LA.annotations.length) || (g.extra && g.extra.note)) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
   // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
   // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
-  const st = metricState(g); if (st === 'stale') { ctx.fillStyle = '#2f6fdf'; ctx.beginPath(); ctx.moveTo(x1 - 7, y + 7); ctx.lineTo(x1 - 3.5, y); ctx.lineTo(x1, y + 7); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 2.4, 1, 2.6); ctx.fillRect(x1 - 4, y + 5.6, 1, 0.9); y += 10; } else if (st === 'orphan') dot('#1fb5b0');
+  const st = metricState(g); if (st === 'orphan') dot('#1fb5b0'); /* veraltet: Warndreieck oben rechts zeichnet fontview.js */
   // Master nicht kompatibel
-  if (isIncompat(g)) { ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(x1 - 6, y + 6); ctx.lineTo(x1 - 3, y); ctx.lineTo(x1, y + 6); ctx.closePath(); ctx.stroke(); y += 10; }
+  /* nicht kompatibel: rote Ecke oben links zeichnet fontview.js (Handbuch) */
   // Tags: kleines Etikett links oben
   /* Unicode-Wert oben links (Einstellung „Display Unicode value“) */
   let ty = r.y + 4; if (app.settings.cellUnicode && g.unicode != null && cell >= 48) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + 5, ty + 1); ty += 13; }
@@ -162,7 +163,7 @@ export function initOverviewExtras() {
   { const side = document.getElementById('fontSide'); if (side && !document.getElementById('giToggle')) { const b = document.createElement('button'); b.id = 'giToggle'; b.className = 'giToggle'; b.title = 'Show or hide the glyph info (Ctrl+Shift+I)';
       const upd = () => { const on = app.settings.fontInfoPanel !== false; b.innerHTML = '<svg viewBox="0 0 12 12" width="10" height="10"><path d="' + (on ? 'M2 4 L6 8 L10 4' : 'M2 8 L6 4 L10 8') + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'; b.classList.toggle('on', on); };
       b.onclick = () => { const R = window.__ff && window.__ff.runCmd; if (R) R('toggleInfo'); upd(); }; side.appendChild(b); upd(); window.addEventListener('ff-fontsel', upd); } }
-  tileHooks.push(tileMarks);
+  tileHooks.push(tileMarks); if (typeof window !== 'undefined') window.__ffOv = { tileMarks, customProps };
   // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
   { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
     if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }
