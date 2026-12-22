@@ -57,6 +57,10 @@ export function registerPixel() {
   cmd('fPixelate', 'Filter', 'Pixelate…', '', pixelateDlg, { enabled: () => (curTab().type === 'font' ? app.fontSel.size > 0 : !!activeGlyphName()), syn: 'pixel font bitmap grid raster' });
   cmd('tool_pixel', 'Tool', 'Pixel tool (variant of Pencil)', 'X', () => { app.settings.pencilKind = 'pixel'; saveSettings(); setTool('pencil'); }, { tool: true, enabled: () => curTab().type === 'edit' });
   if (init) return; init = true;
+  /* Handbuch: Pixel = X, oder Umschalt+B bei aktivem Bleistift (wechselt Bleistift ↔ Pixel) */
+  window.addEventListener('keydown', (e) => { if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || (e.key !== 'B' && e.code !== 'KeyB')) return; if (app.tool !== 'pencil' || curTab().type !== 'edit') return;
+    const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); app.settings.pencilKind = app.settings.pencilKind === 'pixel' ? 'pencil' : 'pixel'; saveSettings(); setTool('pencil'); changed('tool'); }, true);
   const tools = document.getElementById('tools'); if (!tools) return;
   // Rechtsklick (oder Halten) auf das Pencil-Werkzeug: Pencil / Pixel (wie Rectangle / Oval beim Formen-Werkzeug)
   tools.addEventListener('contextmenu', (e) => { const b = e.target.closest('[data-tool="pencil"]'); if (!b) return; e.preventDefault(); e.stopImmediatePropagation();

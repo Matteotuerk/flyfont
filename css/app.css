@@ -659,7 +659,7 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .clAddRow { flex-wrap: wrap; gap: 4px; } .clAddRow .pbtn { padding: 2px 7px; font-size: 11px; }
 #btnKernMode { color: #8a97ad; } #btnKernMode.on { color: #2f6fdf; } #btnKernMode.locked { color: #2f6fdf; }
 #infoBox .ib-f.wide input { padding-left: 40px; } /* E312: Beschriftung „Name“ überlappt den Wert nicht */
-#previewStrip .pvBottom .vfBar { order: 0; } #previewStrip .pvBottom .pvOpts { order: 1; } #previewStrip .pvBottom .vfAxBar { order: 2; } /* L111: Popup links, Invertieren direkt rechts daneben in der Knopfleiste */
+#previewStrip .pvBottom .pvOpts { order: 0; } #previewStrip .pvBottom .vfBar { order: 1; } /* L111: Popup links, Invertieren direkt rechts daneben in der Knopfleiste */
 /* SO10: wie Glyphs steht die Liste der zuletzt geöffneten Dateien links */
 .wcBox.hasRecent { width: min(880px, 94vw); display: grid; grid-template-columns: 210px 1fr; column-gap: 26px; }
 .wcBox.hasRecent > * { grid-column: 2; }

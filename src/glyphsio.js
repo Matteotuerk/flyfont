@@ -93,7 +93,7 @@ export function readLayers(d, font) {
     for (const L of gd.layers || []) {
       let FL;
       if (L.associatedMasterId) { FL = associatedLayer(g, L, names[ids.indexOf(L.associatedMasterId)], font); if (!FL) continue; if (FL.meta) FL.meta.ord = gd.layers.indexOf(L); } /* Reihenfolge der Datei (Palette Layers) */
-      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
+      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; if (L.attr && L.attr.axisRules) FL.masterAlt = JSON.parse(JSON.stringify([].concat(L.attr.axisRules))); else delete FL.masterAlt; } /* Master-Ebene als Alternate */
       if (+L.visible) FL.visible = true; else delete FL.visible; /* Ebenen-Auge */
       if (L.color != null && L.color !== '') FL.color = Array.isArray(L.color) ? L.color.map(Number) : +L.color; else delete FL.color; /* Ebenenfarbe (Set Layer Color) */
       for (const k of ['vertWidth', 'vertOrigin']) if (L[k] != null && L[k] !== '') FL[k] = +L[k]; else delete FL[k]; /* senkrechte Metrik (View › Vertical) */
@@ -249,7 +249,8 @@ export function buildGlyphsText(font) {
     for (const L of gd.layers || []) {
       let FL;
       if (L.associatedMasterId) { const k = spKeyOf[L.layerId]; FL = k && g.layers[k]; if (!FL) continue; if (FL.meta && FL.meta.ord != null) ordOf.set(L, FL.meta.ord); if (FL.meta && FL.meta.id) L.layerId = FL.meta.id; if (FL.meta && FL.meta.name && (+d['.formatVersion'] >= 3 || FL.meta.kind === 'smart')) L.name = FL.meta.name; }
-      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue; }
+      else { const m = names[ids.indexOf(L.layerId)]; FL = m && g.layers[m]; if (!FL) continue;
+        if (FL.masterAlt) L.attr = { ...(L.attr || {}), axisRules: FL.masterAlt.map((r) => ({ ...r })) }; else if (L.attr && L.attr.axisRules) { const at = { ...L.attr }; delete at.axisRules; if (Object.keys(at).length) L.attr = at; else delete L.attr; } } /* Master-Ebene als Alternate */
       L.width = r3(FL.width); if (FL.visible) L.visible = 1; else delete L.visible;
       if (FL.color != null) L.color = Array.isArray(FL.color) ? T(...FL.color) : FL.color; else delete L.color;
       for (const k of ['vertWidth', 'vertOrigin']) if (FL[k] != null) L[k] = FL[k]; else delete L[k];

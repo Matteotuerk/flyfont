@@ -3,7 +3,7 @@
 // Ebenen-Palette, Re-Interpolate, Show all Masters und die Interpolation für die Vorschau.
 import { COLORS } from './fontview.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks, saveSettings } from './app.js';
-import { clone, newLayer, partsHook } from './model.js';
+import { clone, newLayer, partsHook, rawHook } from './model.js';
 import { tracePath } from './geom.js';
 import * as GW from '../engine/fontbuilder.js';
 import { sourceWeights, locsOf, virtualMasters } from '../engine/varmodel.js';
@@ -172,18 +172,40 @@ export async function addAlternateLayer(range) {
   change('Add Alternate Layer', name, (gg) => { const L = clone(gg.layers[app.master]); delete L.meta; L.meta = { kind: 'bracket', master: app.master }; gg.layers[key] = L; });
   selectLayer(key); toast('Alternate layer ' + layerLabel(g, key) + ' added. Draw the other shape here; it must stay compatible with the other alternate layers.', 'ok', 5000);
 }
-/* Glyphs: auch eine Master-Ebene kann Alternate sein (Kontextmenü › Alternate). Für den Export ist es gleich, ob der Master oder eine
-   andere Ebene die Wechselform trägt: der Master behält die Grundform, seine bisherige Zeichnung wird die Wechsel-Ebene mit dem Bereich;
-   gibt es schon eine „[]“-Ebene (Grundform), wird diese zur Master-Zeichnung. */
-export async function masterAsAlternate(m) {
-  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); selectLayer(m); const before = new Set(Object.keys(g.layers));
-  await addAlternateLayer(); const g2 = app.font.glyph(name); const nk = Object.keys(g2.layers).find((k) => !before.has(k)); if (!nk) return;
-  const empty = Object.keys(g2.layers).find((k) => k !== nk && g2.layers[k].meta && g2.layers[k].meta.kind === 'bracket' && g2.layers[k].meta.master === m && /\[\s*\]$/.test(k));
-  if (empty) { change('Master as Alternate', name, (gg) => { const E = clone(gg.layers[empty]); delete E.meta; E.anchors = E.anchors || []; gg.layers[m] = Object.assign(gg.layers[m], { paths: E.paths, components: E.components, anchors: E.anchors, width: E.width }); delete gg.layers[empty]; });
-    toast('“' + m + '” is now the alternate ' + layerLabel(g2, nk) + '; the “[]” drawing became the normal master drawing.', 'ok', 5000); }
-  else toast('The drawing of “' + m + '” is now the alternate ' + layerLabel(g2, nk) + '. Draw the normal shape on the master layer.', 'ok', 5000);
-  selectLayer(nk);
+/* Glyphs-Handbuch: auch eine Master-Ebene kann Alternate sein (Kontextmenü › Alternate). Die Master-Ebene trägt dann die Wechselform
+   und den Achsenbereich (L.masterAlt = axisRules wie in der .glyphs-Datei), eine „[]“-Ebene desselben Masters die normale Form.
+   Für den Export ist es gleich (rawHook tauscht beim Export: Master = „[]“-Zeichnung, Wechsel-Ebene = Master-Zeichnung). */
+export function masterAltKey(m, rules) {
+  const AX = axesOf(); const rs = [].concat(rules || []); const v = (x) => (x === undefined || x === null || x === '' ? null : +x);
+  if (AX.length > 1 && rs.slice(1).some((r) => r && (v(r.min) != null || v(r.max) != null))) return m + ' [' + rs.map((r, i) => [AX[i], r || {}]).filter(([a, r]) => a && (v(r.min) != null || v(r.max) != null)).map(([a, r]) => (a.tag || 'wght').trim() + ' ' + (v(r.min) != null ? fmtN(v(r.min)) : '') + (v(r.max) != null ? '‹' + fmtN(v(r.max)) : '')).join('; ') + ']';
+  const r = rs[0] || {}; return bracketKey(m, v(r.min), v(r.max));
 }
+export function masterAltLabel(g, m) { const L = g && g.layers[m]; if (!L || !L.masterAlt) return ''; const k = masterAltKey(m, L.masterAlt); const fake = { layers: { [k]: { meta: { kind: 'bracket', master: m } } } }; return layerLabel(fake, k); }
+const emptyAltOf = (g, m) => Object.keys(g.layers).find((k) => g.layers[k].meta && g.layers[k].meta.kind === 'bracket' && g.layers[k].meta.master === m && /\[\s*\]$/.test(k));
+export async function masterAsAlternate(m) {
+  const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); const L = g.layers[m]; if (!L) return; selectLayer(m);
+  const AX = axesOf(); const cur = [].concat(L.masterAlt || []); const ml = masterLocs(masterObj(m));
+  const val = (i, k) => { const r = cur[i]; if (r && r[k] !== undefined && r[k] !== null) return fmtN(+r[k]); return !L.masterAlt && i === 0 && k === 'min' ? fmtN(ml[0]) : ''; };
+  const body = '<p class="dlgHint">The master layer “' + esc(app.font.masterLabel(m)) + '” becomes an Alternate layer: its drawing is used inside this axis range. Add a layer to this master, make it Alternate and leave both fields empty (“[]”) for the normal drawing. Empty field = no limit.</p>' +
+    (AX.length ? AX : [{ name: 'Weight', tag: 'wght' }]).map((a, i) => '<label class="dlgRow"><span>' + esc(a.name || a.tag) + ' from</span><input data-mamin="' + i + '" value="' + val(i, 'min') + '" style="width:70px"> up to <input data-mamax="' + i + '" value="' + val(i, 'max') + '" style="width:70px"></label>').join('');
+  const btns = [{ label: 'Cancel', value: null }]; if (L.masterAlt) btns.push({ label: 'Not Alternate', value: 'off' }); btns.push({ label: 'OK', primary: true, value: 'ok' });
+  const r = await dialog('Master Layer as Alternate', body, btns); if (!r) return;
+  if (r === 'off') { change('Master Layer Not Alternate', name, (gg) => { delete gg.layers[m].masterAlt; }); toast('“' + app.font.masterLabel(m) + '” is a normal master layer again.', 'ok', 3000); return; }
+  const rules = (AX.length ? AX : [0]).map((_, i) => { const lo = document.querySelector('[data-mamin="' + i + '"]').value.trim(), hi = document.querySelector('[data-mamax="' + i + '"]').value.trim(); const o = {}; if (lo !== '') o.min = +lo; if (hi !== '') o.max = +hi; return o; });
+  if (rules.some((o) => Object.values(o).some((x) => isNaN(x)))) { toast('Enter numbers for the axis limits.', 'warn'); return; }
+  if (!rules.some((o) => Object.keys(o).length)) { toast('Enter at least one limit; for “[]” add a sub layer instead.', 'warn'); return; }
+  change('Master Layer as Alternate', name, (gg) => { gg.layers[m].masterAlt = rules; });
+  toast('“' + app.font.masterLabel(m) + '” is now the Alternate layer ' + masterAltLabel(app.font.glyph(name), m) + '.' + (emptyAltOf(g, m) ? '' : ' Add a “[]” layer for the normal drawing.'), 'ok', 5000);
+}
+/* Export: Master-als-Alternate in die gewohnte Form bringen (Master = „[]“, Wechsel-Ebene = Master-Zeichnung) */
+rawHook.fn = (font, g, raw, s) => {
+  for (const m of font.masters) { const L = g.layers[m]; if (!L || !L.masterAlt) continue; const ak = masterAltKey(m, L.masterAlt); if (g.layers[ak]) continue; /* gibt es schon eine gleiche Ebene: nicht doppeln */
+    raw.layers[ak] = { contours: font.flatPaths(g.name, m).map((P) => ({ pts: P.pts.map((p) => ({ a: p.a.slice(), l: p.l.slice(), r: p.r.slice() })), ...(P.closed ? {} : { open: true }) })), anchors: L.anchors.map((a) => ({ ...a })), width: L.width };
+    if (s.masterMetrics && s.masterMetrics[m]) s.masterMetrics[ak] = s.masterMetrics[m];
+    const ek = emptyAltOf(g, m); if (!ek || !raw.layers[ek]) continue;
+    raw.layers[m] = raw.layers[ek]; delete raw.layers[ek]; if (s.masterMetrics) { s.masterMetrics[m] = s.masterMetrics[ek]; delete s.masterMetrics[ek]; }
+    if (s.components) { delete s.components[m]; if (!Object.keys(s.components).length) { delete s.components; if (s.mode === 'components') delete s.mode; } } }
+};
 export function reinterpolateLayer(key) {
   const name = activeGlyphName(); if (!name) return; const g = app.font.glyph(name); key = key || activeKey();
   if (isMasterKey(key)) { toast('Re-Interpolate works on intermediate, alternate and backup layers, not on masters.', 'info', 4000); return; }
@@ -209,16 +231,16 @@ let edBusyHooked = false;
 function inlineRename(row, key) {
   if (!edBusyHooked) { edBusyHooked = true; const prev = hooks.sidebarBusy; hooks.sidebarBusy = () => { const a = document.activeElement; return !!(a && a.classList && a.classList.contains('lyNameEd')) || (prev ? prev() : false); }; }
   const nEl = row.querySelector('.lyN'); if (!nEl || row.querySelector('.lyNameEd')) return; const g = app.font.glyph(activeGlyphName()); const L = g && g.layers[key]; if (!L) return;
-  const inp = document.createElement('input'); inp.className = 'lyNameEd'; inp.value = L.meta.name || ''; inp.spellcheck = false; nEl.replaceWith(inp); inp.focus(); inp.select(); let done = false;
-  const fin = (ok) => { if (done) return; done = true; const v = inp.value; if (ok && v.trim() && v.trim() !== (L.meta.name || '')) renameLayer(key, v); else changed('layers'); };
+  const inp = document.createElement('input'); inp.className = 'lyNameEd'; inp.value = L.meta.kind === 'brace' || L.meta.kind === 'bracket' ? layerLabel(g, key) : L.meta.name || ''; const v0 = inp.value; inp.spellcheck = false; nEl.replaceWith(inp); inp.focus(); inp.select(); let done = false;
+  const fin = (ok) => { if (done) return; done = true; const v = inp.value; /* Bedien-Abgleich P-D14: Feld schließt sofort (Fokus zurück an die Fläche) */ if (document.activeElement === inp) inp.blur(); if (ok && v.trim() && v.trim() !== v0.trim()) renameLayer(key, v); else changed('layers'); };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.preventDefault(); fin(false); } });
   inp.addEventListener('blur', () => fin(true)); inp.addEventListener('click', (e) => e.stopPropagation()); inp.addEventListener('mousedown', (e) => e.stopPropagation());
 }
 export async function renameLayer(key, preset) {
   const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
   const kind = L.meta.kind;
-  if (kind === 'brace') { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
-  if (kind === 'bracket') { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
+  if (kind === 'brace' && preset == null) { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
+  if (kind === 'bracket' && preset == null) { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
     const r = await dialog('Alternate Layer Range', body, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; return rekey(name, key, bracketKey(L.meta.master, document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim())); }
   let nn = preset;
   if (nn == null) { const r = await dialog('Rename Layer', '<label class="dlgRow"><span>Name</span><input id="lyName" value="' + esc(L.meta.name || '') + '"></label>', [{ label: 'Cancel', value: null }, { label: 'Rename', primary: true, value: 'ok' }]); if (r !== 'ok') return;
@@ -308,9 +330,12 @@ function initLayerDrag(sb) {
 // sichtbare Ebenen: feine blaue Linie, wenn eine andere Ebene der Glyphe aktiv ist
 export function drawVisibleLayers(ctx, L, T) {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !Object.values(g.layers).includes(L)) return;
-  const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L); if (!ks.length) return;
+  const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L);
+  const cl = []; for (const m of app.font.masters) for (const e of (g.layers[m] && g.layers[m].assoc) || []) if (e !== L && e.raw && +e.raw.visible && e.paths) cl.push(e); /* sichtbare Farbebenen */
+  if (!ks.length && !cl.length) return;
   ctx.save(); { const vc = (app.settings.drawColors || {}).visLayer; ctx.strokeStyle = vc || 'rgba(47,111,223,0.45)'; if (vc) ctx.globalAlpha = 0.6; } /* Farbe in Settings › Appearance (Handbuch) */ ctx.lineWidth = 1; ctx.beginPath();
   for (const k of ks) for (const Pp of app.font.flatPaths(name, k)) tracePath(ctx, Pp, T);
+  for (const e of cl) for (const Pp of e.paths) tracePath(ctx, Pp, T);
   ctx.stroke(); ctx.restore();
 }
 const FUNNEL = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10L7 6.5V10L5 11V6.5z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>';
@@ -340,7 +365,7 @@ export function layersPaletteHTML(g) {
   app.font.masters.forEach((m, i) => {
     if (S.lyOnlyCur && m !== akM) return;
     const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0; const st = L && layerStruct(L);
-    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"' + lcStyle(L) + '><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(app.font.masterLabel(m)) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    h += '<div class="layerRow lyMaster' + (m === ak ? ' on' : '') + (lySelHas(g, m) ? ' msel' : '') + '" data-lkey="' + esc(m) + '" draggable="false"' + lcStyle(L) + '><span class="dot"></span>' + eye(L, m) + '<span class="lyN">' + esc(app.font.masterLabel(m)) + (L && L.masterAlt ? ' <b class="lyAltM" title="This master layer is an Alternate layer">' + esc(masterAltLabel(g, m)) + '</b>' : '') + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
     for (const k of subLayers(g, m)) {
       const X = g.layers[k]; const kind = X.meta.kind; if (S.lyHideBackup && kind === 'backup' && k !== ak) continue; const bad = isBad(g, k, st);
       const tip = { brace: 'Intermediate layer: an extra master for this glyph at this place in the design space', bracket: 'Alternate layer: replaces the master drawing inside this axis range', smart: 'Smart component layer: the other end of a smart axis', backup: 'Backup layer: a copy to try things out (not exported)' }[kind];
@@ -366,7 +391,7 @@ function layerMenu(key, x, y) {
     { label: 'Duplicate', run: () => duplicateLayer(key) },
     '-',
     { label: 'Intermediate', checked: kind === 'brace', disabled: m || kind === 'brace' || kind === 'smart', run: () => convertLayer(key, 'brace') },
-    { label: 'Alternate', checked: kind === 'bracket', disabled: kind === 'bracket' || kind === 'smart', run: () => (m ? masterAsAlternate(key) : convertLayer(key, 'bracket')) },
+    { label: 'Alternate', checked: kind === 'bracket' || (m && !!(g.layers[key] && g.layers[key].masterAlt)), disabled: (!m && kind === 'bracket') || kind === 'smart', run: () => (m ? masterAsAlternate(key) : convertLayer(key, 'bracket')) },
     { label: 'Backup', checked: kind === 'backup', disabled: m || kind === 'backup' || kind === 'smart', run: () => convertLayer(key, 'backup') },
     '-',
     { label: 'Use as Master', disabled: m || kind === 'smart', run: () => useAsMaster(key) },
@@ -389,7 +414,7 @@ export function initLayers() {
       if (last.k === k && now - last.t < 450) { last = { k: null, t: 0 }; setTimeout(() => { const row = sb.querySelector('[data-lkey="' + CSS.escape(k) + '"]'); if (row) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }, 0); } else last = { k, t: now }; }, true); }
   let dblGuard = 0;
   sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { if (performance.now() - dblGuard < 300) return; dblGuard = performance.now(); e.stopPropagation(); const k = r.dataset.lkey; const g = app.font.glyph(activeGlyphName()); const kind = g && g.layers[k] && g.layers[k].meta.kind;
-    if (kind === 'backup') { inlineRename(r, k); return; } renameLayer(k); } }, true);
+    if (kind) { inlineRename(r, k); return; } renameLayer(k); } }, true);
   sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
   // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
   onChange((what) => {

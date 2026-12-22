@@ -33,6 +33,9 @@ export function initAnchorEdit() {
     const k = activeLayer().anchors.length - 1; app.sel.clear(); app.sel.add('a:' + k); changed('sel');
     requestAnimationFrame(() => renameAnchorInline(k));
   };
+  /* Bedien-Abgleich K176: Klick auf die Zeichenfläche nimmt den Fokus aus Eingabefeldern (Info-Feld, Zoom …),
+     sonst landen Return/Tasten dort statt bei Anker und Werkzeug */
+  window.addEventListener('mousedown', (e) => { if (!e.target || e.target.id !== 'editCanvas') return; const a = document.activeElement; if (a && a !== document.body && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable) && !a.classList.contains('anchorEd')) a.blur(); }, true);
   /* Return mit genau einem gewählten Anker = umbenennen */
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.ctrlKey || e.altKey || e.shiftKey || ed) return; const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;

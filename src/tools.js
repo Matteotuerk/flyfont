@@ -193,7 +193,7 @@ export function toolUp(e, p, scale) {
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
   if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } const ci = D.ci; app.sel = new Set((L.paths[ci] ? L.paths[ci].pts : []).map((_, i) => 'n:' + ci + ':' + i)); /* wie Glyphs: die neue Form ist ausgewählt */ commit(); return true; }
   if (D.kind === 'origin') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; changed('view'); } D = null; return true; }
-  if (app.tool === 'rotate' || app.tool === 'scale') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; D = null; changed('view'); return true; } commit(); return true; }
+  if (app.tool === 'rotate' || app.tool === 'scale') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; { const u = evApi.uiState && evApi.uiState(); if (u) u.refPoint = origin.p.slice(); } /* Handbuch: Klick mit Drehen/Skalieren setzt auch den Bezugspunkt der Transformations-Palette (Fadenkreuz) */ D = null; changed('view'); return true; } commit(); return true; }
   if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
   if (D.kind === 'measure') { D.keep = true; return true; }
   return false;

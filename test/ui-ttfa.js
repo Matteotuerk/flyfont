@@ -32,14 +32,14 @@ const PY = '/tmp/ttfa/v/bin/python'; const HAVE = fs.existsSync(PY);
   const tables = (u8) => { const n = (u8[4] << 8) | u8[5]; const t = []; for (let i = 0; i < n; i++) t.push(String.fromCharCode(...u8.slice(12 + 16 * i, 16 + 16 * i))); return t; };
   const doExport = async (flavor) => {
     await p.evaluate(() => { window.__dl = []; if (!window.__oc) { window.__oc = URL.createObjectURL; URL.createObjectURL = (bl) => { window.__dl.push(bl); return window.__oc(bl); }; } window.__ff.runCmd('export'); }); await sleep(400);
-    await p.evaluate((fl) => { if (fl === 'web') document.querySelector('[data-ex-tab="web"]').click(); else { document.querySelector('[data-ex-tab="otf"]').click(); document.querySelector('[name="exFl"][value="ttf"]').checked = true; } const c = document.querySelector('#exC'); if (c.checked) c.click(); const d = document.querySelector('#exD'); if (d && d.checked) d.click(); }, flavor);
+    await p.evaluate((fl) => { if (fl === 'web') { document.querySelector('[data-ex-tab="otf"]').click(); document.querySelector('[name="exFl"][value="ttf"]').checked = true; const pl = document.querySelector('#exPlain'); if (pl.checked) pl.click(); for (const id of ['#exWoff', '#exWoff2']) { const w = document.querySelector(id); if (!w.checked) w.click(); } } else { document.querySelector('[data-ex-tab="otf"]').click(); document.querySelector('[name="exFl"][value="ttf"]').checked = true; const pl = document.querySelector('#exPlain'); if (!pl.checked) pl.click(); for (const id of ['#exWoff', '#exWoff2']) { const x = document.querySelector(id); if (x.checked) x.click(); } } const c = document.querySelector('#exC'); if (c.checked) c.click(); const d = document.querySelector('#exD'); if (d && d.checked) d.click(); }, flavor);
     await p.click('#dlgBtns [data-i="1"]'); for (let i = 0; i < 60; i++) { await sleep(250); if (await p.evaluate(() => window.__dl.length)) break; } await sleep(300);
     return p.evaluate(async () => Promise.all(window.__dl.map(async (bl) => Array.from(new Uint8Array(await bl.arrayBuffer())))));
   };
   let f0 = await doExport('ttf'); chk(f0.length >= 1 && !tables(f0[0]).includes('fpgm'), 'Browser: TTF ohne TrueType-Hints exportiert');
   if (!HAVE) { console.log('übersprungen: ttfautohint-py fehlt'); }
   else {
-    await p.evaluate(() => { window.__TAURI__ = { core: { invoke: (c, a) => window.__ttfaNode(c, a) } }; });
+    await p.evaluate(() => { window.__TAURI__ = { core: { invoke: (c, a) => window.__ttfaNode(c, a) } }; window.__ff.app.settings.exportAsk = false; });
     await p.evaluate(() => { window.__ff.runCmd('ttfAutohint'); }); await sleep(200); await p.click('#taTest'); await sleep(1500);
     chk(/Found: ttfautohint 1\./.test(await p.$eval('#taMsg', (e) => e.textContent)), 'Test-Knopf findet ttfautohint');
     await p.click('#dlgBtns [data-i="0"]'); await sleep(100);

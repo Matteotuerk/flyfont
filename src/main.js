@@ -26,6 +26,8 @@ import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
+import { initDocs, closeCurrentDoc, nextUntitled, markBlank } from './docs.js';
+import { initCharPicker } from './charpicker.js';
 import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
@@ -63,7 +65,7 @@ import { initGenerateInstances } from './geninstances.js';
 import { initShapesPalette } from './shapespal.js';
 import { initCompAttr, compInfoExtra, compInfoChange } from './compattr.js';
 import { updateCompatPanel, registerCompatCommands } from './compat.js';
-import { vfLoc, glyphAt, renderVfBar, allInstancesItems } from './vfpreview.js';
+import { vfLoc, glyphAt, renderVfBar, renderVfPop, allInstancesItems } from './vfpreview.js';
 import { previewOpts, renderPreviewOpts, previewMirror } from './previewopts.js';
 
 const $ = (s) => document.querySelector(s);
@@ -109,7 +111,7 @@ TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr 
 function renderTools() {
   /* Werkzeuggruppen (Handbuch): ein Knopf, Symbol und Tipp zeigen die aktive Variante; Eck-Dreieck = Menü (halten oder Rechtsklick) */
   if (app.tool === 'hoi' || app.tool === 'ttinstr') app.settings.iKind = app.tool; if (app.tool === 'knife' || app.tool === 'erase') app.settings.cutKind = app.tool; /* Gruppen merken die zuletzt benutzte Variante */
-  const vIcon = (t) => (t.id === 'ttinstr' && app.settings.iKind === 'hoi' && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
+  const vIcon = (t) => (t.id === 'ttinstr' && (app.tool === 'hoi' || (app.tool !== 'ttinstr' && app.settings.iKind !== 'ttinstr' && app.font && app.font.masters.length >= 2)) && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
   const isOn = (t) => app.tool === t.id || (t.id === 'erase' && app.tool === 'knife') || (t.id === 'ttinstr' && app.tool === 'hoi');
   const hasHoi = TOOLS.some((x) => x.id === 'hoi');
   $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || t.id === 'erase' || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
@@ -182,7 +184,7 @@ function miHTML(c) {
   return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
 }
 /* Handbuch: bei gedrückter Alt-Taste (⌥) zeigen offene Menüs Alternativ-Einträge an derselben Stelle */
-export const ALT_SWAP = { paste: 'pasteSpecial', closeTab: 'reopenTab', addExtremes: 'forceExtremes', assignBg: 'bgClear', correctDirection: 'correctDirectionAll', export: 'exportAll', runLastScript: 'reloadScripts', addGuide: 'addGlobalGuide', bgCopy: 'bgAdd' };
+export const ALT_SWAP = { paste: 'pasteSpecial', closeTab: 'reopenTab', addExtremes: 'forceExtremes', assignBg: 'bgClear', correctDirection: 'correctDirectionAll', export: 'exportAll', runLastScript: 'reloadScripts', addGuide: 'addGlobalGuide', bgCopy: 'bgAdd', /* Handbuch: Glyph-/Path-Einträge mit * – mit ⌥ für alle Master (Bedien-Abgleich K251/K041) */ updateMetrics: 'updateMetricsMasters', addComponent: 'addComponentAll', createComposite: 'createCompositeAll', decompose: 'decomposeAll', tidy: 'tidyAll', removeOverlap: 'removeOverlapAll' };
 const ALT_OF = new Set(Object.values(ALT_SWAP));
 function menuHTML(items) {
   let html = ''; let pendingSep = false; const here = new Set(items.filter((x) => typeof x === 'string'));
@@ -1002,11 +1004,9 @@ function updateMetrics(all) {
   editFont('Update Metrics', (f) => { for (const m of f.masters) for (const nm of names) { const g = f.glyph(nm); for (const k of ['width', 'lsb', 'rsb']) { const kk = keyFor(f, nm, m, k); if (!kk) continue; const r = evalMetric(f, nm, m, k, kk.key); if (r && !isNaN(r.value)) { applyMetricValue(f, nm, m, k, r.value); n++; } } } });
   toast(n ? n + ' value(s) updated from metrics keys.' : 'No metrics keys found (e.g. =n in the LSB field).', n ? 'ok' : 'info');
 }
-async function newFontDlg() {
-  if (isDirty()) { const r = await dialog('New Font', '<p>The current font has unsaved changes. It stays in the autosave until you change something new.</p>', [{ label: 'Cancel' }, { label: 'Save first', value: 'save' }, { label: 'New Font', primary: true, value: 'ok' }]); if (r === 'save') { if (!(await save())) return; } else if (r !== 'ok') return; }
-  const r2 = await dialog('New Font', '<input type="text" id="dlgFam" value="Untitled" spellcheck="false"><div class="hint">Family name. Glyphs for A–Z, a–z, figures and punctuation are created.</div>', [{ label: 'Cancel' }, { label: 'Create', primary: true, value: 'ok' }]);
-  if (r2 !== 'ok') return; const fam = $('#dlgFam').value.trim() || 'New Font'; setFont(Font.create(fam), fam + '.glyphs');
-}
+/* Handbuch: File › New (Strg+N) legt sofort ein neues Dokument mit den ASCII-Glyphen an; das bisherige bleibt offen (Window-Menü) */
+function newFontDlg() { const fn = nextUntitled(); const f = Font.create(fn.replace(/\.glyphs$/, ''));
+  for (let c = 0x21; c < 0x7f; c++) { const n = f.glyphForChar(String.fromCharCode(c)); if (n && !f.glyph(n)) f.addGlyph(n); } /* alle ASCII-Glyphen */ f.rev = 0; setFont(f, fn); }
 async function exportDlg() {
   const p = app.font.project; const inst = p.instances || [];
   const body = '<p>Format</p><label class="chk"><input type="checkbox" id="exO" checked> OpenType/CFF (.otf)</label><label class="chk"><input type="checkbox" id="exT"> TrueType (.ttf)</label><label class="chk"><input type="checkbox" id="exW"> Web (.woff)</label>' +
@@ -1052,9 +1052,9 @@ function registerCommands() {
   // Edit
   cmd('undo', 'Edit', () => 'Undo' + (canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
   cmd('redo', 'Edit', () => 'Redo' + (canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => redo());
-  cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: E });
-  cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: E });
-  cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: E });
+  cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: () => E() || (isEdit() && app.tool === 'text') });
+  cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Text-Werkzeug: auch ohne aktive Glyphe Text kopieren */
+  cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Bedien-Abgleich K196: auch in einen geleerten Text einfügen */
   cmd('delete', 'Edit', 'Clear', 'Delete,Backspace', () => (isFont() ? toast('To remove glyphs, press Ctrl+Delete (Glyph › Remove Glyph).', 'info', 2200) : deleteSel())); /* K038: in der Übersicht entfernt nur Strg+Entf (Handbuch) */
   cmd('deleteAllM', '', 'Delete in All Masters', 'Alt+Delete,Alt+Backspace', () => allM(deleteSel), { enabled: () => isEdit() && app.sel.size > 0 });
   cmd('breakSel', '', 'Delete and Break Path', 'Shift+Delete,Shift+Backspace', breakSel, { enabled: () => isEdit() && app.sel.size > 0 });
@@ -1096,7 +1096,7 @@ function registerCommands() {
   todo('transformMetrics', 'Glyph', 'Transform Metrics');
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
-  cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
+  cmd('createCompositeAll', '', 'Create Composite in all Masters', '', /* ⌘⌥⌃C fällt unter Windows mit ⌘⌃C (Strg+Alt+C) zusammen: Alt-Klick im Menü */ () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
   cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && (selNodes().length > 0 || [...app.sel].some((x) => x.startsWith('k:'))), syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');
@@ -1306,7 +1306,8 @@ function recentItems() { const r = app.settings.recent || []; return r.length ? 
 // ---- File ----
 async function closeFont() {
   if (isDirty()) { const r = await dialog('Close', '<p>The font has unsaved changes.</p>', [{ label: 'Cancel' }, { label: 'Save', value: 'save' }, { label: 'Don’t Save', value: 'ok', primary: true }]); if (r === 'save') { if (!(await save())) return; } else if (r !== 'ok') return; }
-  setFont(Font.create('Untitled'), 'Untitled.glyphs'); app.font.rev = app.savedRev; showWelcome();
+  if (closeCurrentDoc()) return; /* weitere offene Dokumente: zum nächsten wechseln */
+  setFont(Font.create('Untitled'), 'Untitled.glyphs'); app.font.rev = app.savedRev; markBlank(); showWelcome();
 }
 async function revertFont() {
   const h = app.fileHandle; if (!h) return; const r = await dialog('Revert', '<p>Discard all changes since the last save?</p>', [{ label: 'Cancel' }, { label: 'Revert', primary: true, value: 'ok' }]); if (r !== 'ok') return;
@@ -1569,7 +1570,7 @@ function onKey(e) {
   if (isEdit() && /^Arrow/.test(e.key) && (e.ctrlKey || e.altKey) && !(e.getModifierState && e.getModifierState('AltGraph') && !e.ctrlKey) && arrowKey(e)) { e.preventDefault(); return; }
   // Text-Werkzeug: Tippen geht vor
   const altGr = e.getModifierState && e.getModifierState('AltGraph');
-  if (isEdit() && app.tool === 'text' && (!e.ctrlKey || altGr) && !e.metaKey) {
+  if (isEdit() && app.tool === 'text' && (!e.ctrlKey || altGr || e.key === 'Home' || e.key === 'End') && !e.metaKey) { /* Strg+Pos1/Ende: Textanfang/-ende */
     if (e.key === 'Escape') { setTool('select'); e.preventDefault(); return; }
     if (textKey(e)) { e.preventDefault(); return; }
   }
@@ -1756,7 +1757,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initCharPicker(); initDocs(); onChange(() => renderVfPop()); setTimeout(() => renderVfPop(), 0); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

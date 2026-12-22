@@ -243,7 +243,7 @@ export function smartGeomAt(raw, axes, piece, masters, value, warnings = []) {
   }
   if (!poleGeoms.length) return base;
   const sig = (g) => (g.contours || []).map((c) => c.pts.length).join(',') + '|' + (g.anchors || []).map((a) => a.name).join(',');
-  if (poleGeoms.some((x) => sig(x.g) !== sig(base))) { warnings.push('Smart-Komponente „' + raw.name + '“: Pol-Ebenen passen nicht zur Master-Ebene (Punktzahl/Anker verschieden).'); return base; }
+  if (poleGeoms.some((x) => sig(x.g) !== sig(base))) { warnings.push('Smart component “' + raw.name + '”: pole layers do not match the master layer (different points or anchors).'); return base; }
   const x = {};
   for (const ax of axes) {
     const vm = mp[ax.name] === 'bottom' ? +ax.bottom : +ax.top, vp = mp[ax.name] === 'bottom' ? +ax.top : +ax.bottom;
@@ -318,7 +318,7 @@ export function interpolateRaw(raw, masters, value, warnings, noBrackets) {
       if (value === m1.loc) return g1;
       if (value === m2.loc) return g2;
       if (!compatible(g1, g2)) {
-        warnings.push('„' + raw.name + '“ ist zwischen ' + m1.name + ' und ' + m2.name + ' nicht kompatibel (Konturen/Punkte unterschiedlich). Der nächste Master wird verwendet.');
+        warnings.push('“' + raw.name + '” is not compatible between ' + m1.name + ' and ' + m2.name + ' (different paths or points). The nearest master is used.');
         return value - m1.loc < m2.loc - value ? g1 : g2;
       }
       const t = (value - m1.loc) / (m2.loc - m1.loc);
@@ -352,7 +352,7 @@ function interpolateND(raw, layers, masters, sp, value, warnings) {
   const gs = use.map((x) => layers[x.m.name]);
   const bad = gs.find((g) => !compatible(gs[0], g));
   if (bad) {
-    warnings.push('„' + raw.name + '“ ist zwischen den Mastern nicht kompatibel (Konturen/Punkte unterschiedlich). Der nächste Master wird verwendet.');
+    warnings.push('“' + raw.name + '” is not compatible between the masters (different paths or points). The nearest master is used.');
     let best = use[0]; for (const x of use) if (x.w > best.w) best = x; return layers[best.m.name];
   }
   const g = blendGeoms(gs, use.map((x) => x.w));
@@ -411,11 +411,11 @@ function evalKey(key, side, ctx, depth) {
   if (!key) return null;
   if (/^-?\d+(\.\d+)?$/.test(key)) return +key;
   const m = key.match(/^(\|)?([^+\-*/@\s]+)\s*(?:@\s*(-?\d+))?\s*(?:([+\-*/])\s*(-?\d+(?:\.\d+)?))?$/);
-  if (!m) { ctx.warnings.push('Metrik-Schlüssel „' + key + '“ nicht verstanden.'); return null; }
+  if (!m) { ctx.warnings.push('Metrics key “' + key + '” not understood.'); return null; }
   const mirrored = !!m[1];
   const ref = normalizeName(m[2]);
   const refM = ctx.resolve(ref, depth + 1);
-  if (!refM) { ctx.warnings.push('Metrik-Schlüssel verweist auf unbekannten Glyph „' + m[2] + '“.'); return null; }
+  if (!refM) { ctx.warnings.push('Metrics key refers to an unknown glyph “' + m[2] + '”.'); return null; }
   const realSide = (side === 'lsb') !== mirrored ? 'lsb' : 'rsb';
   let v = side === 'width' ? refM.advance : m[3] !== undefined ? sidebearingAt(ctx.byName[ref], refM, +m[3], realSide) : refM[realSide];
   if (m[4]) { const n = +m[5]; v = m[4] === '+' ? v + n : m[4] === '-' ? v - n : m[4] === '*' ? v * n : v / n; }
@@ -661,7 +661,7 @@ function kernSubtables(pairs, devOf /* (l, r, v) -> varIdx|null */, rtl) { /* rt
     const devOff = (l, r, v) => { const ix = devOf(l, r, v); if (ix == null) return 0; if (!devAt.has(ix)) { devAt.set(ix, off); devs.push(varDevice(ix)); off += 6; } return devAt.get(ix); };
     // Geräte-Offsets zählen ab Beginn des PairSets (OpenType-Spezifikation, ValueRecord in PairPosFormat1)
     const pairSets = ls.map((l, k) => { const b = new W(); const list = byLeft.get(l); b.u16(list.length); for (const [r, v] of list) { b.u16(r); if (rtl) b.i16(v); b.i16(v); if (devOf) { const o = devOff(l, r, v); if (rtl) b.u16(o ? o - psOffs[k] : 0); b.u16(o ? o - psOffs[k] : 0); } } return b.bytes(); });
-    if (off > 65535) throw new Error('Kerning-Tabelle zu groß');
+    if (off > 65535) throw new Error('Kerning table too large');
     const w = new W();
     w.u16(1); w.u16(covOff); w.u16(rtl ? (devOf ? 0x0055 : 0x0005) : (devOf ? 0x0044 : 0x0004)); w.u16(0); w.u16(ls.length);
     psOffs.forEach((o) => w.u16(o)); pairSets.forEach((p) => w.raw(p)); w.raw(cov); devs.forEach((d) => w.raw(d));
@@ -727,7 +727,7 @@ function makeGPOS(lookups) {
     const w = new W(); w.u16(lk.type); w.u16(0); w.u16(lk.subtables.length);
     let off = 6 + 2 * lk.subtables.length;
     lk.subtables.forEach((s) => { w.u16(off); off += s.length; }); lk.subtables.forEach((s) => w.raw(s));
-    if (w.length > 65000) throw new Error('Zu viele Kerning-Paare (Tabelle zu groß).');
+    if (w.length > 65000) throw new Error('Too many kerning pairs (table too large).');
     return w.bytes();
   });
   const ll = new W(); ll.u16(lookupBytes.length);
@@ -1249,7 +1249,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       const list = compAt(st.components); if (!list || !list.length) continue;
       // auch leere Glyphen sind gültige Komponenten (nur noch nicht gebaute Komponenten-Glyphen nicht)
       const haveC = (r) => have(r) || !!(map[r] && (map[r].compPos || !((project.glyphSettings[r] || project.glyphSettings[map[r].src] || {}).components)));
-      if (!list.every((c) => haveC(c.ref))) { if (pass === 3) warnings.push('„' + n + '“: Komponente(n) fehlen: ' + list.filter((c) => !haveC(c.ref)).map((c) => c.ref).join(', ')); continue; }
+      if (!list.every((c) => haveC(c.ref))) { if (pass === 3) warnings.push('“' + n + '”: missing component(s): ' + list.filter((c) => !haveC(c.ref)).map((c) => c.ref).join(', ')); continue; }
       let g = map[n];
       if (!g) { g = { name: n, src: key, settings: settingsAt(S(key)), contours: [], anchors: [], artboardWidth: 0, auto: true }; glyphs.push(g); map[n] = g; }
       // Lage der Komponenten-Glyphen mit allen Glyphen berechnen (Metrikschlüssel/verschachtelte Komponenten)
@@ -1294,13 +1294,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     if (map[n] && map[n].contours.length) continue;
     const r = String(project.composites[name]).split('+').map((x) => normalizeName(x.trim())).filter(Boolean);
     const missing = r.filter((x) => !have(x));
-    if (missing.length) { warnings.push('„' + n + '“: Komponente(n) fehlen: ' + missing.join(', ')); continue; }
+    if (missing.length) { warnings.push('“' + n + '”: missing component(s): ' + missing.join(', ')); continue; }
     let g = map[n];
     if (!g) { g = { name: n, src: name, settings: S(name), contours: [], anchors: [], artboardWidth: 0, auto: true }; glyphs.push(g); map[n] = g; }
     buildComposite(g, r);
   }
   // Rezept aus den Glyph-Einstellungen, bei dem Teile fehlen -> Warnung (wie Platzhalter in Glyphs)
-  for (const g of glyphs) if (!g.contours.length && g.settings.recipe) { const miss = String(g.settings.recipe).split('+').map((x) => normalizeName(x.trim())).filter((x) => !have(x)); if (miss.length) warnings.push('„' + g.name + '“: Komponente(n) fehlen: ' + miss.join(', ')); }
+  for (const g of glyphs) if (!g.contours.length && g.settings.recipe) { const miss = String(g.settings.recipe).split('+').map((x) => normalizeName(x.trim())).filter((x) => !have(x)); if (miss.length) warnings.push('“' + g.name + '”: missing component(s): ' + miss.join(', ')); }
   if (project.autoComposites) {
     // Varianten: zu jedem gezeichneten "a.sc" entsteht "adieresis.sc" usw. (bevorzugt Akzente mit gleicher Endung)
     const suffixes = [...new Set(glyphs.filter((g) => g.contours.length && /^[A-Za-z]+\.[\w.]+$/.test(g.name) && GLYPH_DB[g.name.split('.')[0]]).map((g) => g.name.slice(g.name.indexOf('.'))))];
@@ -1325,7 +1325,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   for (const pair of String((inst && inst.renameGlyphs) || '').split(/[\s,]+/).filter((x) => x.includes('='))) {
     const [x, y] = pair.split('=').map((t) => normalizeName(t.trim()));
     const gx = glyphs.find((g) => g.name === x), gy = glyphs.find((g) => g.name === y);
-    if (!gx || !gy) { warnings.push('Glyphen tauschen: „' + pair + '“ – Glyph fehlt.'); continue; }
+    if (!gx || !gy) { warnings.push('Rename Glyphs: “' + pair + '” – glyph missing.'); continue; }
     gx.name = y; gy.name = x;
   }
   map = byName();
@@ -1358,7 +1358,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   }
   // Überlappungen entfernen (Export; nicht bei Farbschriften/variablen Fonts)
   if (opts.removeOverlap && project.removeOverlap !== false && !project.colorFont) {
-    for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Überlappung in „' + g.name + '“ konnte nicht entfernt werden.'); } } }
+    for (const g of exported) { if (g.contours.length > 1 && g.settings.keepOverlap !== true) { try { g.contours = correctPathDirection(removeOverlap(g.contours)); } catch (e) { warnings.push('Could not remove overlap in “' + g.name + '”.'); } } }
   }
   applyExportFilters(exported, filtersOf(project, opts.instance, 'Filter'), warnings, metrics, fCtx);
   UNI_OF = {}; for (const n in project.glyphSettings || {}) { const u = project.glyphSettings[n].unicode; if (u) { const v = parseInt(String(u).split(/[ ,]+/)[0].replace(/^U\+/i, ''), 16); if (!isNaN(v)) UNI_OF[normalizeName(n)] = v; } }
@@ -1378,7 +1378,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     // U+0000 (NULL) kann opentype.js nicht in die Zeichentabelle schreiben: weglassen und melden
     const has0 = unicodes.includes(0); const u1 = unicodes.filter((u) => u !== 0);
     const og = new opentype.Glyph({ name: g.name, unicode: u1[0], unicodes: u1, advanceWidth: zeroWidthMark(g) ? 0 : Math.max(0, GRID > 1 ? gridRound(m.advance) : Math.round(m.advance)), path: contoursToPath(g.contours, m.dx) });
-    if (has0 && !warned0) { warned0 = true; warnings.push('„' + g.name + '“: Unicode U+0000 (NULL) wird nicht in die Zeichentabelle geschrieben (wird von Programmen ohnehin nicht angezeigt).'); }
+    if (has0 && !warned0) { warned0 = true; warnings.push('“' + g.name + '”: Unicode U+0000 (NULL) is not written to the character map (programs do not display it anyway).'); }
     // Hints von Hand (wie in Glyphs gesetzt) gehen vor die automatische Erkennung
     const mh0 = g.settings && g.settings.hints; const mh = mh0 && mh0.ref ? instHints(mh0, g.hintSrc) : mh0; if (mh && ((mh.h || []).length || (mh.v || []).length || (mh.g || []).length)) og.__manHints = { h: (mh.h || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1])), hi: Math.round(Math.max(q[0], q[1])) })).concat((mh.g || []).map(([y, top]) => (top ? { lo: Math.round(y), hi: Math.round(y) - 20 } : { lo: Math.round(y) + 21, hi: Math.round(y) }))).sort((a, b) => a.lo - b.lo), v: (mh.v || []).map((q) => ({ lo: Math.round(Math.min(q[0], q[1]) + (m.dx || 0)), hi: Math.round(Math.max(q[0], q[1]) + (m.dx || 0)) })).sort((a, b) => a.lo - b.lo) };
     otGlyphs.push(og);
@@ -1502,9 +1502,9 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         note: st.note || '', tags: st.tags || [], countOfTags: (st.tags || []).length, countOfUnicodes: uni ? 1 : 0, hasComponents: !!(gl && gl.components && gl.components.length) || !!(project.composites || {})[n], isSmartGlyph: !!(st.smartAxes && st.smartAxes.length), isCornerGlyph: /^_corner\./.test(n), colorIndex: st.color != null ? st.color : null };
     });
     const layerValue = (gname, prop) => {
-      const g2 = normalizeName(gname), m = metrics[g2]; if (!m) throw new Error('Token: Glyphe „' + gname + '“ fehlt');
+      const g2 = normalizeName(gname), m = metrics[g2]; if (!m) throw new Error('Token: glyph “' + gname + '” is missing');
       if (prop === 'width') return m.advance; if (prop === 'LSB') return m.lsb; if (prop === 'RSB') return m.rsb;
-      const am = /^anchors\.([^.]+)\.(x|y)$/.exec(prop); if (am) { const a = ((map[g2] && map[g2].anchors) || []).find((q) => q.name === am[1]); if (!a) throw new Error('Token: Anker „' + am[1] + '“ fehlt in ' + gname); return Math.round((am[2] === 'x' ? a.x + (m.dx || 0) : a.y)); }
+      const am = /^anchors\.([^.]+)\.(x|y)$/.exec(prop); if (am) { const a = ((map[g2] && map[g2].anchors) || []).find((q) => q.name === am[1]); if (!a) throw new Error('Token: anchor “' + am[1] + '” is missing in ' + gname); return Math.round((am[2] === 'x' ? a.x + (m.dx || 0) : a.y)); }
       if (prop === 'bounds.origin.x' && m.bounds) return Math.round(m.bounds.xMin + (m.dx || 0)); if (prop === 'bounds.size.width' && m.bounds) return Math.round(m.bounds.xMax - m.bounds.xMin);
       return null;
     };
@@ -1598,7 +1598,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   let layout = {};
   /* variable Werte aus dem Feature-Code („pos a 10 (wght:700) 20;“): Werte derselben Regel in den anderen Mastern → Variationen */
   if (GV && compiled.varVals && compiled.varVals.length) { let nv = 0; for (const v of compiled.varVals) { const dev = {}; for (const k of ['xPla', 'yPla', 'xAdv', 'yAdv']) { const others = GV.masters.map((m) => { const o = m.fea && m.fea[v.vk]; return o ? o[k] || 0 : v[k] || 0; }); const ix = VS.idx(gvD(v[k] || 0, others)); if (ix != null) { dev[k] = ix; nv++; } } if (Object.keys(dev).length) v.dev = dev; } if (nv) warnings.push('Feature code: ' + nv + ' variable positioning value(s) vary along the axes.'); }
-  try { layout = buildLayout(compiled, gid, lookups, warnings, { featureVariations: opts.featureVariations }); } catch (e) { warnings.push('Features konnten nicht geschrieben werden: ' + e.message); }
+  try { layout = buildLayout(compiled, gid, lookups, warnings, { featureVariations: opts.featureVariations }); } catch (e) { warnings.push('Features could not be written: ' + e.message); }
   const featLog = [...(layout.GSUBfeatures || []), ...(layout.GPOSfeatures || [])];
 
   if (colorTables && !colorTables.v1) { font.tables.colr = colorTables.colr; font.tables.cpal = colorTables.cpal; }

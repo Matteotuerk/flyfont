@@ -15,6 +15,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const flat = await p.evaluate(() => window.__ffMet.flatKerning(window.__ff.app.font, window.__ff.app.master).map((x) => x.join(' ')).sort().join(','));
   ok(flat === 'T o -80,V o -40', 'Gruppen-Kerning als Glyphenpaare, Ausnahme gewinnt: ' + flat);
   const exp = async (fmt) => { await p.evaluate(() => { window.__ff.runCmd('export'); }); await sleep(200); await p.click('[data-ex-tab="metrics"]'); await sleep(80);
+    await p.click('#dlgBtns .primary'); await sleep(150); /* Handbuch: Format erst nach „Next…“ */
     await p.click('[name="exMetFmt"][value="' + fmt + '"]'); await p.click('#dlgBtns .primary');
     let f = null; for (let i = 0; i < 50 && !f; i++) { await sleep(100); f = fs.readdirSync(DL).find((n) => n.endsWith('.' + fmt) && !n.endsWith('.crdownload')); } return f ? fs.readFileSync(path.join(DL, f), 'utf8') : null; };
   const afm = await exp('afm');

@@ -24,8 +24,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Vorschau
   if (!(await p.evaluate(() => window.__ff.app.settings.preview))) await p.click('#pvEye'); await sleep(250);
   ok(await p.evaluate(() => !document.querySelector('#previewStrip').hidden && document.querySelector('#pvEye').classList.contains('on')), 'Auge blendet die Vorschau ein');
-  const vb = await p.evaluate(() => { const s = document.querySelector('#previewStrip').getBoundingClientRect(); const e = document.querySelector('#previewStrip .vfBar select').getBoundingClientRect(); const o = document.querySelector('#previewStrip .pvOpts').getBoundingClientRect(); return { l: e.left - s.left, b: s.bottom - e.bottom, opt: o.left - e.right, first: document.querySelector('#previewStrip .vfBar select option').textContent }; });
-  ok(vb.l < 30 && vb.b < 40 && vb.opt > -5 && vb.first === '-', 'Instanz-Popup unten links, „-“ zuerst, Invert/Flip rechts daneben ' + JSON.stringify(vb));
+  const vb = await p.evaluate(() => { const v = document.querySelector('#pvEye').getBoundingClientRect(); const e = document.querySelector('#vfPop select').getBoundingClientRect(); return { l: e.left - v.right, dy: Math.abs((e.top + e.bottom) / 2 - (v.top + v.bottom) / 2), first: document.querySelector('#vfPop select option').textContent }; });
+  ok(vb.l >= 0 && vb.l < 20 && vb.dy < 12 && vb.first === '-', 'Instanz-Popup unten links direkt neben dem Auge (Handbuch L076), „-“ zuerst ' + JSON.stringify(vb));
   // aktive Glyphe mittig, ganzer Text
   const ink = () => p.evaluate(() => { const c = document.querySelector('#previewCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let mn = 1e9, mx = -1; for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x++) { if (d[(y * c.width + x) * 4] < 128) { mn = Math.min(mn, x); mx = Math.max(mx, x); } } return { mn, mx, w: c.width }; });
   await p.evaluate(() => { const t = window.__ff.app.tabs[window.__ff.app.tab]; t.active = 0; window.__ff.changed('active'); }); await sleep(200);
@@ -42,12 +42,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => /Always Center Active Glyph/.test(document.querySelector('#ctxMenu').textContent)), 'Rechtsklick: Always Center Active Glyph');
   await p.keyboard.press('Escape');
   // Instanzen: Show All Instances mit Augen
-  await p.evaluate(() => { const s = document.querySelector('.vfBar select'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(200);
+  await p.evaluate(() => { const s = document.querySelector('#vfPop select'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(200);
   const ne = await p.evaluate(() => document.querySelectorAll('.vfBar .vfEye.on').length); ok(ne > 1, 'Show All Instances: Auge je Instanz (' + ne + ')');
   await p.evaluate(() => document.querySelector('.vfBar .vfEye').click()); await sleep(150);
   ok(await p.evaluate(() => document.querySelectorAll('.vfBar .vfEye.on').length) === ne - 1, 'Auge aus blendet die Instanz aus');
   await p.evaluate(() => document.querySelector('.vfBar .vfEye:not(.on)').click()); await sleep(100);
-  await p.evaluate(() => { const s = document.querySelector('.vfBar select'); s.value = 'master'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  await p.evaluate(() => { const s = document.querySelector('#vfPop select'); s.value = 'master'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
   // Preview Panel als Fenster
   await p.evaluate(() => window.__ff.runCmd('previewPanel')); await sleep(250);
   ok(await p.evaluate(() => { const w = document.querySelector('#pvWin'); return w && !w.hidden && w.contains(document.querySelector('#previewCanvas')) && document.querySelector('#previewCanvas').clientWidth > 200; }), 'Window › Preview Panel: eigenes Fenster mit Vorschau');
@@ -68,7 +68,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await p.evaluate(() => window.__ff.app.font.project.masters.some((m) => m.iconName === 'Bold_Condensed')), 'iconName wird wieder gelesen');
   // ein Master: Instanz-Popup bleibt
   await p.evaluate(() => { const f = window.__ff.app.font; f.project.masters.splice(1); f.masters.splice(1); window.__ff.openEdit(['a'], true); window.__ff.changed('font'); }); await sleep(300);
-  ok(await p.evaluate(() => !!document.querySelector('#previewStrip .vfBar select option[value="all"]') && document.querySelector('#masterIcons').hidden), 'nur ein Master: Instanz-Popup mit Show All Instances, keine Master-Symbole');
+  ok(await p.evaluate(() => !!document.querySelector('#vfPop select option[value="all"]') && document.querySelector('#masterIcons').hidden), 'nur ein Master: Instanz-Popup mit Show All Instances, keine Master-Symbole');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 400));
   await b.close(); console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
 })();
