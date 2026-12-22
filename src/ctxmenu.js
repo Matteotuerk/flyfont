@@ -19,14 +19,14 @@ function reverseSelected() { const cis = selPaths(); if (!cis.length) return; ed
 function psAutohint() {
   const L = activeLayer(); if (!L) return; const hs = psHintsFor(L);
   if (!hs.length) return toast('No stems found for PostScript hints.', 'info', 2500);
-  editLayer('Autohint', (L2) => { L2.hints = (L2.hints || []).filter((h) => h.tt || h.ghost || h.raw).concat(hs); });
-  toast(hs.length + ' PostScript stem hints added.', 'ok', 2000);
+  editLayer('Autohint', (L2) => { L2.hints = (L2.hints || []).filter((h) => h.tt || h.raw).concat(hs); });
+  { const ng = hs.filter((h) => h.ghost).length; toast((hs.length - ng) + ' PostScript stem hints' + (ng ? ' and ' + ng + ' ghost hint(s)' : '') + ' added.', 'ok', 2000); }
 }
 // Autohint für mehrere Glyphen (Auswahl der Schriftübersicht), aktueller Master
 const targets = () => (curTab().type === 'font' ? [...app.fontSel] : activeGlyphName() ? [activeGlyphName()] : []).filter((n) => app.font.glyph(n));
 function psAutohintMany() {
   const names = targets(); let n = 0, h = 0;
-  editFont('Autohint', (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; const hs = psHintsFor(L); if (!hs.length) continue; L.hints = (L.hints || []).filter((x) => x.tt || x.ghost || x.raw).concat(hs); n++; h += hs.length; } });
+  editFont('Autohint', (f) => { for (const nm of names) { const L = f.layer(nm, app.master); if (!L || !L.paths.length) continue; const hs = psHintsFor(L); if (!hs.length) continue; L.hints = (L.hints || []).filter((x) => x.tt || x.raw).concat(hs); n++; h += hs.length; } });
   toast(h + ' PostScript stem hints added in ' + n + ' glyph(s).', 'ok', 2200);
 }
 function psHintsFor(L) {
@@ -34,10 +34,12 @@ function psHintsFor(L) {
   for (const P of L.paths) { if (!P.closed || !P.pts.length) continue; const n = P.pts.length; cmds.push({ type: 'M', x: P.pts[0].a[0], y: P.pts[0].a[1] });
     for (let i = 1; i <= n; i++) { const A = P.pts[i - 1], B = P.pts[i % n]; const line = A.r[0] === A.a[0] && A.r[1] === A.a[1] && B.l[0] === B.a[0] && B.l[1] === B.a[1];
       cmds.push(line ? { type: 'L', x: B.a[0], y: B.a[1] } : { type: 'C', x1: A.r[0], y1: A.r[1], x2: B.l[0], y2: B.l[1], x: B.a[0], y: B.a[1] }); } cmds.push({ type: 'Z' }); }
-  const upm = +app.font.project.unitsPerEm || 1000; const st = findStems(cmds, upm * 0.35, true);
+  const upm = +app.font.project.unitsPerEm || 1000; const pj = app.font.project; const m = (pj.masters || []).find((x) => x.name === app.master) || {}; const mv = (k) => +(m[k] ?? pj[k]);
+  const ov = Math.abs(+(m.overshoot ?? pj.overshoot ?? 12)) || 12; const zones = [[-ov, 0]]; for (const k of ['xHeight', 'capHeight', 'ascender']) if (mv(k) > 0) zones.push([mv(k), mv(k) + ov]); if (mv('descender') < 0) zones.push([mv('descender') - ov, mv('descender')]);
+  const st = findStems(cmds, upm * 0.35, true, zones); /* Handbuch: Autohint nutzt die Zonen und setzt Ghost Hints */
   const near = (c, v, other) => { let best = null, bd = 1.5; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { const d = Math.abs(q.a[c] - v); if (d <= bd && (best == null || d < bd || Math.abs(q.a[1 - c] - other) < Math.abs(best.o - other))) { bd = d; best = { r: [ci, i], o: q.a[1 - c] }; } })); return best; };
   const hs = [];
-  for (const [k, horiz] of [['h', true], ['v', false]]) for (const s of st[k] || []) { const c = horiz ? 1 : 0; const a = near(c, s.lo, 0); if (!a) continue; const b = near(c, s.hi, a.o); if (!b) continue; hs.push({ h: horiz, o: a.r, t: b.r }); }
+  for (const [k, horiz] of [['h', true], ['v', false]]) for (const s of st[k] || []) { const c = horiz ? 1 : 0; if (horiz && (s.hi - s.lo === -20 || s.lo - s.hi === 21)) { const top = s.hi - s.lo === -20; const g = near(1, top ? s.lo : s.hi, 0); if (g) hs.push({ h: true, o: g.r, ghost: top ? 'top' : 'bottom' }); continue; } const a = near(c, s.lo, 0); if (!a) continue; const b = near(c, s.hi, a.o); if (!b) continue; hs.push({ h: horiz, o: a.r, t: b.r }); }
   return hs;
 }
 const SEP = { space: ' ', line: '\n', comma: ', ', slash: '' };

@@ -4,7 +4,8 @@
 // Alt-Klick auf einen Punkt oder eine Hint-Marke entfernt die Hints dort. Hints wirken beim OTF/CFF-Export.
 // Auswahl wie Glyphs (Handbuch F19–F21): Klick auf eine Hint-Marke wählt (Umschalt = mehrere, Tab/Umschalt+Tab = nächster/voriger),
 // Info-Feld mit Position/Breite/Knoten, Ziehen an den blauen Markern bindet das Ende an einen anderen Knoten; Entf löscht.
-import { app, activeLayer, editLayer, toast, changed, onChange, activeGlyphName, curTab } from './app.js';
+import { app, activeLayer, editLayer, toast, changed, onChange, activeGlyphName, curTab, cmdById } from './app.js';
+import { replaceCmd } from './extras.js';
 import { EXTRA_TOOLS, toolHooks } from './tools.js';
 import { evApi, evHooks } from './editview.js';
 import { hintGeom, hintBadges, drawBadge, HINT_COL } from './hinting.js';
@@ -181,7 +182,18 @@ function selectToolHooks() {
   window.addEventListener('pointerup', (e) => { if (!drag) return; drag = false; up(e, evApi.local(e), sc()); e.stopImmediatePropagation(); }, true);
   evHooks.activeOver.push((ctx, it, T, L) => { if (selOn() && SEL.size && L === activeLayer()) { ckSel(); drawSel(ctx, T, L); } });
 }
+/* FT3-122: Handbuch nennt für Stamm-Hints nur Punktpaare; ein einzelner Punkt + Add Vertical Hint wählt keinen zweiten Punkt selbst,
+   sondern legt einen freien senkrechten Hint an diesem Punkt an (Breite = senkrechter Stamm des Masters), der im Info-Feld eingestellt wird */
+function wrapVHint() {
+  const old = cmdById.get('addVHint'); if (!old) return setTimeout(wrapVHint, 50); if (old.__fv) return; const run0 = old.run;
+  const c = replaceCmd('addVHint', null, null, null, () => { const L = activeLayer(); const sn = [...app.sel].filter((k) => k[0] === 'n').map((k) => k.split(':').slice(1).map(Number));
+    if (sn.length !== 1 || !L) return run0(); const q = L.paths[sn[0][0]] && L.paths[sn[0][0]].pts[sn[0][1]]; if (!q) return run0();
+    const P = app.font.project; const mi = Math.max(0, app.font.masters.indexOf(app.master)); const m = (P.masters || [])[mi] || {}; const w = Math.round(+(m.stemV ?? P.stemV) || 80);
+    let k = -1; editLayer('Add Vertical Hint', (L2) => { L2.hints = (L2.hints || []).concat([{ h: false, free: [Math.round(q.a[0]), w] }]); k = L2.hints.length - 1; });
+    if (k >= 0) { SEL.clear(); SEL.add(k); changed('view'); } }, { enabled: old.enabled }); c.__fv = true;
+}
 export function initHintTool() {
+  setTimeout(wrapVHint, 0);
   setTimeout(selectToolHooks, 0);
   EXTRA_TOOLS.add('hint'); toolHooks.hint = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderBox());

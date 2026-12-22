@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // drei Stems
   for (const [x, y] of [[P0, P2], [P1, P3], [P4, P5]]) { await sel([x, y]); await p.keyboard.press('s'); await sleep(80); }
   let h = await tt(); const st = h.map((x, k) => [x, k]).filter(([x]) => x.tt === 'stem').map(([, k]) => k);
-  chk(st.length === 3 && h.every((x) => x.round == null), 'drei Stems, Standardrundung Round (' + st.length + ')');
+  chk(st.length === 3 && st.every((k) => h[k].round === 4), 'drei Stems, Standard No Rounding wie im Handbuch (' + st.length + ')');
   // Info-Feld: fünf Rundungs-Symbole, GDI = 3
   await p.evaluate((k) => { window.__ffTT.ttUI.sel = k; window.__ff.changed('view'); }, st[0]); await sleep(120);
   chk(await p.evaluate(() => document.querySelectorAll('#ttHint .thR button').length) === 5, 'fünf Rundungsknöpfe mit Symbolen');

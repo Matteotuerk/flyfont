@@ -108,7 +108,7 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) { if (tool) drawInstOutline(ctx, name, T); if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
+  const AL = activeLayer(); const olOn = app.settings.ttOutlines !== false; /* Handbuch: Show Pixel Preview im Kontextmenü schaltet blauen und roten Umriss (FT3-173) */ if (AL) { if (tool && olOn) drawInstOutline(ctx, name, T); if (r.hinted === 'manual' && olOn) drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
 }
 
 // roter gehinteter Umriss (wie im Glyphs-Instructor)
@@ -144,7 +144,7 @@ let lastName = null;
 function renderBar() {
   const S = st(); const wrap = $('#editWrap'); if (!wrap) return; let bar = $('#ttBar'), wat = $('#ttWater');
   const tool = app.tool === 'ttinstr'; const show = (S.on || tool) && curTab() && curTab().type === 'edit';
-  if (!show) { if (bar) bar.hidden = true; if (wat) wat.hidden = true; return; }
+  if (!show) { if (bar) bar.hidden = true; if (wat) wat.hidden = true; const pw = document.getElementById('pvWin'); if (pw) pw.classList.remove('ttIn'); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'ttBar'; bar.className = 'ttBar'; wrap.appendChild(bar);
     bar.addEventListener('click', (e) => { const b = e.target.closest('[data-ttp]'); if (b) setPpem(st().ppem + +b.dataset.ttp); if (e.target.closest('[data-ttx]')) { st().on = false; saveSettings(); changed('view'); } if (e.target.closest('[data-ttd]')) { st().dir = st().dir === 'x' ? 'y' : 'x'; saveSettings(); changed('view'); } });
     bar.addEventListener('change', (e) => { if (e.target.id === 'ttMode') { st().mode = e.target.value; saveSettings(); changed('view'); } if (e.target.id === 'ttPx') setPpem(+e.target.value); }); }
@@ -152,6 +152,8 @@ function renderBar() {
     wat.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; dg = { y: e.clientY, top: wat.scrollTop, moved: false }; wat.setPointerCapture(e.pointerId); });
     wat.addEventListener('pointermove', (e) => { if (!dg) return; const d = e.clientY - dg.y; if (Math.abs(d) > 3) dg.moved = true; if (dg.moved) wat.scrollTop = dg.top - d; });
     wat.addEventListener('pointerup', (e) => { const g = dg; dg = null; if (!g || g.moved) return; const r = document.elementFromPoint(e.clientX, e.clientY); const row = r && r.closest && r.closest('[data-ttw]'); if (row) setPpem(+row.dataset.ttw); }); }
+  { /* Handbuch F64: die gehintete Liste gibt es auch im Preview Panel (Window › Preview Panel) – dort statt rechts in der Edit-Ansicht */ const pw = document.getElementById('pvWin'); const pv = tool && pw && !pw.hidden ? pw.querySelector('.pvBody') : null;
+    if (pv) { if (wat.parentNode !== pv) pv.appendChild(wat); wat.classList.add('inPv'); pw.classList.add('ttIn'); } else { if (wat.parentNode !== wrap) wrap.appendChild(wat); wat.classList.remove('inPv'); if (pw) pw.classList.remove('ttIn'); } }
   bar.hidden = false; wat.hidden = false; const sig = S.ppem + '|' + S.mode + '|' + tool + '|' + S.dir + '|' + (app.settings.ttwScale || 1);
   if (bar.dataset.sig !== sig) { bar.dataset.sig = sig; bar.innerHTML = '<input id="ttPx" type="number" min="6" max="200" value="' + S.ppem + '"><span>px</span><button data-ttp="1" title="Larger">▲</button><button data-ttp="-1" title="Smaller">▼</button>' +
     '<select id="ttMode">' + MODES.map(([k, l]) => '<option value="' + k + '"' + (S.mode === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' + (tool ? '<button data-ttd="1" class="ttDir" title="Hint direction (X): ' + (S.dir === 'x' ? 'horizontal' : 'vertical') + '">' + (S.dir === 'x' ? '⇄ x' : '⇅ y') + '</button>' : '<button data-ttx="1" title="Hide the TrueType view">×</button>'); }

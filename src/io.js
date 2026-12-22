@@ -6,6 +6,7 @@ import { makeWOFF2 } from '../engine/woff2.js';
 import { addHOIBraces } from './hoi.js';
 import { prepParams, postParams, localInterpolationRaws } from '../engine/moreparams.js';
 import { incompatible } from './compat.js';
+import { scaleFont } from '../engine/gridtools.js';
 import { applyExportParams, effectiveInstance, cpValue, instanceProject, instanceOutput, buildProject } from '../engine/exportparams.js';
 import { buildGlyphsText, readBackgrounds, readLayers, readZones, readDims } from './glyphsio.js';
 import { readTTZones } from './ttformat.js';
@@ -129,7 +130,8 @@ export function exportFonts(opts) {
     const pj = prepParams(buildProject(instanceProject(project, inst0)), names); const out = instanceOutput(inst0);
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
-    const pjI = { ...pj }; const rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
+    let pjI = { ...pj }; let rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
+    { const su = Math.round(+cpValue(pj, 'Scale to UPM') || 0); if (su >= 16 && su <= 16384 && su !== +(pjI.unitsPerEm || 1000)) { const r = scaleFont(pjI, rawsI, su); pjI = r.project; rawsI = r.raws; } } /* Scale to UPM (Instanz-Parameter) */
     const r = GW.buildFont(pjI, rawsI, { instance: inst, ttf: opts.ttf || (web.length && !(opts.webCff && !asTT)) || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
     const pst = (b, o) => { try { return postParams(applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)), pj); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
@@ -143,7 +145,7 @@ export function exportFonts(opts) {
   }
   if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
     const vfs = (project.vfSettings || []).filter((v) => v.active !== false);
-    for (const v of vfs.length ? vfs : [null]) { let pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project;
+    for (const v of vfs.length ? vfs : [null]) { let pj = v ? { ...project, customParams: [...(project.customParams || []), ...(v.customParams || []).filter((c) => !c.disabled)] } : project; pj = instanceProject(pj, null); /* Add/Replace Feature, Class, Prefix auch im Variable Font */
       { const dis = String(cpValue(pj, 'Disable Masters') || '').split(/\s*[,;\n]\s*/).map((x) => x.trim()).filter(Boolean); /* Teil-Designraum wie Glyphs: Master weglassen */
         if (dis.length) { const ms = pj.masters.filter((m) => !dis.includes(m.name)); if (ms.length < 2) { warnings.push('Disable Masters: fewer than two masters left, variable font ' + (v ? v.name : '') + ' skipped.'); continue; }
           const lo = Math.min(...ms.map((m) => +m.loc)), hi = Math.max(...ms.map((m) => +m.loc)); pj = { ...pj, masters: ms, instances: (pj.instances || []).filter((it) => +it.loc >= lo && +it.loc <= hi) }; } }

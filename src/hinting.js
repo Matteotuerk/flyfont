@@ -95,7 +95,31 @@ async function hintingPreview() {
   try { document.fonts.delete(A); document.fonts.delete(B); } catch (e) { /* egal */ }
 }
 
+/* Handbuch (FT3-129): die Werte eines gewählten Hints stehen im Info-Feld – das Hint-Feld (PS oder TT) nimmt dessen Platz ein, solange ein Hint gewählt ist */
+let dockQueued = false;
+export function dockHintBox() {
+  dockQueued = false; const ib = document.getElementById('infoBox'); const wrap = document.getElementById('editWrap'); if (!wrap) return;
+  const box = ['psHintBox', 'ttHint'].map((id) => document.getElementById(id)).find((b) => b && !b.hidden);
+  if (!box) { if (ib) ib.classList.remove('hintDocked'); return; }
+  box.classList.add('docked'); const wr = wrap.getBoundingClientRect();
+  if (ib && !ib.hidden && ib.offsetWidth) { ib.classList.add('hintDocked'); const r = ib.getBoundingClientRect(); box.style.left = Math.round(r.left - wr.left) + 'px'; box.style.top = Math.round(r.top - wr.top) + 'px'; box.style.minWidth = Math.round(r.width) + 'px'; box.style.right = 'auto'; box.style.bottom = 'auto'; }
+  else { box.style.left = Math.round(wr.width / 2 - box.offsetWidth / 2) + 'px'; box.style.top = 'auto'; box.style.bottom = '64px'; box.style.right = 'auto'; box.style.minWidth = ''; }
+}
+const queueDock = () => { if (dockQueued) return; dockQueued = true; requestAnimationFrame(dockHintBox); };
+/* Master-Parameter smallCapHeight (Handbuch): bei Kapitälchen (.sc/.smcp/.c2sc oder case smallCaps) steht die Kapitälchenhöhe statt der x-Höhe */
+export function smallCapHeightOf(project, m) { if (!m) return NaN; const L = m.customParams || ((project && project.masterParams) || {})[m.name] || []; const c = L.find((x) => x && x.name === 'smallCapHeight' && !x.disabled); return c && c.value !== '' && isFinite(+c.value) ? +c.value : m.smallCapHeight != null && isFinite(+m.smallCapHeight) ? +m.smallCapHeight : NaN; }
+export const isSmallCap = (name) => { if (!name) return false; if (/\.(sc|smcp|c2sc)(\.|$)/.test(name)) return true; const st = ((app.font && app.font.project.glyphSettings) || {})[name]; return !!(st && /small/i.test(st.case || '')); };
+/* Master-Parameter ascender / capHeight / descender / xHeight mit „Schrift: Wert“ (Handbuch, z. B. „cyrillic: 720“): gilt in der Edit-Ansicht für Glyphen dieser Schrift */
+const SCRIPT_KEYS = { ascender: 'Ascender', capHeight: 'Cap Height', descender: 'Descender', xHeight: 'x-Height' };
+function scriptMetrics(out, m, n) { if (!m || !n) return out; const P = app.font.project; const L = m.customParams || (P.masterParams || {})[m.name] || []; const own = L.filter((c) => c && !c.disabled && SCRIPT_KEYS[c.name] && /:/.test(String(c.value))); if (!own.length) return out;
+  const E = window.__ffExm; const sc = String((E && E.glyphProps ? E.glyphProps(n)('script') : '') || '').toLowerCase(); if (!sc) return out;
+  const v = {}; for (const c of own) { const [k, x] = String(c.value).split(':'); if (k.trim().toLowerCase() === sc && isFinite(+x)) v[SCRIPT_KEYS[c.name]] = +x; }
+  return out.map((x) => (v[x.label] != null ? { ...x, y: v[x.label] } : x)); }
+function smallCapLines() { const prev = hooks.metricLines; hooks.metricLines = (out, m, n) => { out = prev ? prev(out, m, n) : out; out = scriptMetrics(out, m, n); const h = smallCapHeightOf(app.font && app.font.project, m); if (!isFinite(h) || !isSmallCap(n)) return out;
+  return out.map((x) => (x.label === 'x-Height' ? { ...x, label: 'Small Cap Height', y: h } : x)); }; window.__ffMetricLines = (n) => { const P = app.font.project; const m = (P.masters || []).find((x) => x.name === app.master) || {}; return hooks.metricLines([{ label: 'Ascender', y: +(m.ascender ?? P.ascender) }, { label: 'Cap Height', y: +(m.capHeight ?? P.capHeight) }, { label: 'x-Height', y: +(m.xHeight ?? P.xHeight) }, { label: 'Descender', y: +(m.descender ?? P.descender) }], m, n); }; }
 export function registerHinting() {
+  setTimeout(smallCapLines, 0);
+  if (typeof window !== 'undefined') { import('./app.js').then((A) => A.onChange && A.onChange(queueDock)); import('./editview.js').then((E) => E.evHooks && E.evHooks.over.push(() => { queueDock(); })); window.addEventListener('resize', queueDock); }
   cmd('showHints', 'View', 'Show Hints', '', () => { app.settings.showHints = app.settings.showHints === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showHints !== false });
   cmd('addGhostHint', 'Path', 'Add Ghost Hint', '', addGhostHint, { enabled: () => isEdit() && selNodes().length === 1, syn: 'hint hinting ghost edge top bottom' });
   cmd('flipGhostHint', 'Path', 'Flip Ghost Hints (top ↔ bottom)', '', flipGhost, { enabled: () => isEdit() && !!activeLayer() && (activeLayer().hints || []).some((h) => h.ghost) });

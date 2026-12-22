@@ -46,6 +46,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const PY = '/tmp/tt
   const pid = await p.evaluate(() => { const a = window.__ff.app; const m = window.__ffTTV.pointIndexes('adieresis', a.font.layer('adieresis', a.master)); return m ? m.size : 0; });
   chk(pid > 0, 'Show Point Indexes zeigt Nummern an Komponenten-Punkten (' + pid + ')');
   // Variable Font: Anweisungen auch dort in der Composite-Glyphe
+  /* Handbuch: „Decompose Brace Layers“ ist im VF standardmäßig an – „a“ hat eine Zwischenebene, also wird adieresis dort aufgelöst */
+  { const d0 = await p.evaluate(async () => { const opts = { variable: true }; const res = window.__ff.exportFonts(opts); await window.__ffTTA.postExport(res, opts); return Array.from(res.files[0].data); }); fs.writeFileSync('/tmp/ffshots/ttcivf0.ttf', Buffer.from(d0));
+    chk(execFileSync(PY, ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/ttcivf0.ttf')\nprint(f['glyf']['adieresis'].isComposite())"]).toString().trim() === 'False', 'Variable Font: Decompose Brace Layers (Standard) löst Komponenten auf Glyphen mit Zwischenebenen auf'); }
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = (P.customParams || []).concat([{ name: 'Decompose Brace Layers', value: 0 }]); });
   const vf = await p.evaluate(async () => { const opts = { variable: true }; const res = window.__ff.exportFonts(opts); await window.__ffTTA.postExport(res, opts); return Array.from(res.files[0].data); });
   fs.writeFileSync('/tmp/ffshots/ttcivf.ttf', Buffer.from(vf));
   const rv = execFileSync(PY, ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/ttcivf.ttf')\ng=f['glyf']['adieresis']\nprint(g.isComposite(), hasattr(g,'program') and len(g.program.getBytecode()))"]).toString().trim();

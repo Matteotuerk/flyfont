@@ -90,7 +90,9 @@ export function setPrivateDict(cff, priv) {
 
 // Stämme pro Glyphe (einfaches Autohinting wie „Autohint“ in Glyphs): gegenläufige waagrechte bzw. senkrechte Kanten
 // paaren, die sich überlappen, und daraus nicht-überlappende hstem/vstem-Hinweise bilden.
-export function findStems(commands, maxStem, overlap = false) {
+/* zones (optional, Handbuch Autohint): [[unten, oben], …] – Kanten in Zonen werden bevorzugt; waagrechte Kanten in einer Zone ohne passenden Stamm
+   bekommen einen Ghost Hint (obere Zone: Breite −20, untere Zone/Grundlinie: −21) */
+export function findStems(commands, maxStem, overlap = false, zones = null) {
   const hE = [], vE = []; let x = 0, y = 0, sx = 0, sy = 0;
   const addH = (yy, a, b, dir) => hE.push({ p: yy, a: Math.min(a, b), b: Math.max(a, b), dir });
   const addV = (xx, a, b, dir) => vE.push({ p: xx, a: Math.min(a, b), b: Math.max(a, b), dir });
@@ -121,7 +123,8 @@ export function findStems(commands, maxStem, overlap = false) {
       if (e2.p <= e1.p || e1.dir !== lowDir * sgn || e2.dir !== -lowDir * sgn) continue;
       const wdt = e2.p - e1.p; if (wdt < 3 || wdt > maxStem) continue;
       const ov = Math.min(e1.b, e2.b) - Math.max(e1.a, e2.a); if (ov <= 0) continue;
-      cands.push({ lo: Math.round(e1.p), hi: Math.round(e2.p), score: wdt - ov * 0.25 });
+      const inZ = (v) => !!(zones && lowDir === 1 && zones.some((z) => v >= z[0] - 1 && v <= z[1] + 1)); /* Stamm mit Kante in einer Zone zuerst */
+      cands.push({ lo: Math.round(e1.p), hi: Math.round(e2.p), score: wdt - ov * 0.25 - (inZ(e1.p) || inZ(e2.p) ? maxStem : 0) });
     }
     cands.sort((a, b) => a.score - b.score);
     const chosen = [];
@@ -131,7 +134,14 @@ export function findStems(commands, maxStem, overlap = false) {
     for (const c of cands) { if (c.hi <= c.lo) continue; if (chosen.some((s) => !(c.hi < s.lo || c.lo > s.hi))) continue; chosen.push(c); if (chosen.length >= 12) break; }
     return chosen.sort((a, b) => a.lo - b.lo);
   };
-  return { h: pair(hE, 1), v: pair(vE, -1) };
+  const H = pair(hE, 1);
+  if (zones && zones.length) { const used = (v) => H.some((s) => Math.abs(s.lo - v) <= 1 || Math.abs(s.hi - v) <= 1); const add = [];
+    for (const z of zones) { const top = z[0] > 0; /* Grundlinie und Unterlängen-Zonen sind untere Zonen */ let best = null;
+      for (const e of hE) { if (e.p < z[0] - 1 || e.p > z[1] + 1) continue; const isTop = e.dir === -sgn; if (isTop !== top) continue; const v = Math.round(e.p); if (used(v) || add.some((g) => g.e === v)) continue; if (!best || e.b - e.a > best.b - best.a) best = e; }
+      if (best) { const v = Math.round(best.p); const g = top ? { lo: v, hi: v - 20, e: v } : { lo: v + 21, hi: v, e: v };
+        if (!H.concat(add).some((s) => { const [a0, a1] = [Math.min(s.lo, s.hi), Math.max(s.lo, s.hi)]; const [b0, b1] = [Math.min(g.lo, g.hi), Math.max(g.lo, g.hi)]; return !(b1 < a0 || b0 > a1); })) add.push(g); } }
+    for (const g of add) { delete g.e; H.push(g); } H.sort((a, b) => Math.min(a.lo, a.hi) - Math.min(b.lo, b.hi)); }
+  return { h: H, v: pair(vE, -1) };
 }
 // Charstring-Operationen (für den angepassten opentype.js-Schreiber): hstem/vstem mit relativen Werten
 // Hint-Ersetzung (hintmask) wie beim Autohint von Glyphs/AFDKO: überlappende Stämme werden nie gleichzeitig aktiv.

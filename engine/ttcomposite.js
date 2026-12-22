@@ -37,10 +37,12 @@ export function glyphComps(g, metrics, gid) {
 export function compositePlan(project, exported, metrics, gid, opts = {}) {
   const dec = cpOn(project, opts.variable ? 'Decompose Components in Variable Font' : 'Decompose Components'); if (dec === true) return [];
   const dg = cpOn(project, 'Decompose Glyphs'); const decList = dec || dg ? [...(dec ? listOf(dec) : []), ...(dg && dg !== true ? listOf(dg) : [])] : null; /* Decompose Glyphs: diese Glyphen immer als Umriss */ const keepT = !!cpOn(project, 'Keep Transformed Components'), keepO = !!cpOn(project, 'Keep Overlapping Components');
+  const dbp = (project.customParams || []).find((x) => x && x.name === 'Decompose Brace Layers' && !x.disabled); const decBrace = !!opts.variable && !!opts.braceGlyphs && opts.braceGlyphs.size > 0 && !(dbp && (dbp.value === false || dbp.value === 0 || dbp.value === '0'));
   const byName = new Map(exported.map((g) => [g.name, g])); const out = [];
   for (const g of exported) {
     if (!g.isComposite || !g.compPos || !g.compPos.length || g.filtered || (decList && decList.includes(g.name))) continue;
     if (g.compPos.some((c) => (c.piece && Object.keys(c.piece).length) || gid(c.ref) < 0 || !byName.has(c.ref))) continue;
+    if (decBrace && g.compPos.some((c) => opts.braceGlyphs.has(c.ref))) continue; /* Decompose Brace Layers (Handbuch, Standard an): Komponenten auf Glyphen mit Zwischenebenen im VF auflösen */
     const tr = g.compPos.some((c) => c.sx != null || c.angle || c.slant); if (tr && !keepT) continue;
     if (tr && g.compPos.some((c) => c.slant)) continue; // Neigung lässt sich als 2×2 schreiben, Glyphs löst sie aber auf
     const comps = glyphComps(g, metrics, gid); const rings = [];

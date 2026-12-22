@@ -328,6 +328,10 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .sgLItem { text-align: left; border: 0; background: none; padding: 4px 6px; border-radius: 6px; font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sgLItem.on { background: #e6efff; color: #2f6fdf; } .sgLItem i { color: #8a93a6; font-size: 11px; }
 .sgPole { display: flex; gap: 14px; align-items: center; padding: 4px 0; } .sgPole b { width: 80px; }
+
+/* Handbuch F64: gehintete Liste des TrueType Instructors im Preview Panel */
+.pvWin.ttIn .pvBody #previewStrip { display: none; }
+.pvWin .pvBody > .ttWater.inPv { position: static; flex: 1; width: auto; max-height: none; border: 0; border-radius: 0 0 10px 10px; }
 /* Plugin Manager: Vorschaubild, Website, Spenden (Runde 3 FE3-240) */
 .pmShot { max-width: 120px; max-height: 60px; margin-top: 4px; border: 1px solid #dfe7f3; border-radius: 4px; cursor: zoom-in; align-self: flex-start; }
 .pmLinks { display: flex; gap: 10px; font-size: 11px; margin-top: 2px; } .pmLinks a { color: #2f6fdf; text-decoration: none; } .pmLinks a:hover { text-decoration: underline; } .pmDonate { color: #c0457a !important; }

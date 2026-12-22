@@ -70,6 +70,9 @@ export function readTTZones(d, font) {
 }
 // Glyphs-Parameter „Master Color“ (r, g, b, a je 0–255) ↔ CSS-Farbe
 export const mcCss = (v) => (Array.isArray(v) && v.length >= 3 ? 'rgba(' + v[0] + ',' + v[1] + ',' + v[2] + ',' + (v.length > 3 ? +v[3] / 255 : 1) + ')' : null);
+/* Master-Parameter „Master Stroke Color“ / „Master Background Color“ (Handbuch; nur Anzeige in Ductus). Werte r,g,b,a (0–255) als Liste, Text oder #hex */
+export function masterParamCss(project, pm, name) { if (!pm) return null; const L = pm.customParams || ((project && project.masterParams) || {})[pm.name] || []; const c = L.find((x) => x && x.name === name && !x.disabled); if (!c) return null; const v = c.value;
+  if (Array.isArray(v)) return mcCss(v.map(Number)); const s = String(v).trim(); if (/^#[0-9a-f]{3,8}$/i.test(s)) return s; const n = s.match(/-?\d+(?:\.\d+)?/g); return n && n.length >= 3 ? mcCss(n.map(Number)) : null; }
 export function writeTTZones(d, font) {
   (d.fontMaster || []).forEach((fm, i) => { const m = font.project.masters[i]; if (!m) return; const cp = (fm.customParameters || []).filter((c) => !/^(TTFZones|TTFStems|TTFBlueFuzz)$/.test(c.name));
     if (m.ttStems) cp.push({ name: 'TTFStems', value: m.ttStems.map((z) => optOut(z, nameId(d, font))) });

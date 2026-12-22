@@ -84,6 +84,9 @@ async function pickImage(multi) {
 }
 const readURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 const imgSize = (url) => new Promise((res) => { const e = new Image(); e.onload = () => res([e.naturalWidth, e.naturalHeight]); e.onerror = () => res([100, 100]); e.src = url; });
+/* Handbuch: Bilder (JPEG, PNG, PDF, TIFF, PSD …) auf die Glyphe in der Edit-Ansicht ziehen = Bild der Ebene; SVG nur auf einer SVG-Farbebene (FT3-110/199) */
+export const svgLayerActive = () => { const L = activeLayer(); return !!(L && L.attr && +L.attr.svg === 1); };
+export const dropIsImage = (x) => /\.(png|jpe?g|gif|webp|bmp|tiff?|psd|pdf)$/i.test(x.name) || /^image\/(png|jpeg|gif|webp|bmp|tiff)$/.test(x.type || '') || x.type === 'application/pdf' || ((/\.svg$/i.test(x.name) || x.type === 'image/svg+xml') && svgLayerActive());
 /* Daten-URL + Größe; PDF/TIFF/PSD über imgdecode.js (FT3-199). Bei Fehlern Meldung und null */
 export async function imageData(file) {
   if (imgKind(file)) { toast('Reading ' + file.name + '…', 'info', 1500); try { return await decodeImage(file); } catch (e) { toast('Could not read ' + file.name + ': ' + ((e && e.message) || e), 'warn', 6000); return null; } }
@@ -427,7 +430,7 @@ export function initEditExtras() {
     window.addEventListener('pointerup', () => { if (mdrag) { mdrag = false; saveSettings(); } }, true); }
   window.addEventListener('keydown', onKey, true);
   /* FT3-199: auch PDF, TIFF und PSD (Dateityp ist beim Ziehen oft leer – dann zählt die Endung) */
-  const isImg = (x) => (x.type || '').startsWith('image/') || x.type === 'application/pdf' || !!imgKind(x);
+  const isImg = dropIsImage;
   cv.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((i) => i.kind === 'file' && ((i.type || '').startsWith('image/') || i.type === 'application/pdf' || !i.type))) { e.preventDefault(); e.stopPropagation(); } }, true);
   cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find(isImg); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
   initInfoLocks(); annoBar();

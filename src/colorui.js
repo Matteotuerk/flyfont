@@ -125,7 +125,7 @@ const cEye = (e) => { const on = !!(e.raw && +e.raw.visible); return '<span clas
 function layerRows(g, m) {
   const FL = g.layers[m]; const list = (FL && FL.assoc) || []; if (!list.length) return ''; const pals = getPalettes(app.font.project); const s = app.subLayer;
   return list.map((e, i) => { const on = s && s.name === g.name && s.master === m && s.i === i && app.master === m; const idx = colorIndexOf(e);
-    return '<div class="layerRow lySub lyColor' + (on ? ' on' : '') + (e.editable ? '' : ' ro') + '" data-cmaster="' + esc(m) + '" data-ci="' + i + '" title="' + esc(kindOf(e)) + ' layer of master ' + esc(m) + '"><span class="lyIcon">◐</span>' + cEye(e) + '<span class="lyN">' + esc(e.name || kindOf(e)) + '</span><span class="k">' + (isColorLayer(e) ? swatch(idx, pals) : '') + '</span></div>'; }).join('');
+    return '<div draggable="true" class="layerRow lySub lyColor' + (on ? ' on' : '') + (e.editable ? '' : ' ro') + '" data-cmaster="' + esc(m) + '" data-ci="' + i + '" title="' + esc(kindOf(e)) + ' layer of master ' + esc(m) + '"><span class="lyIcon">◐</span>' + cEye(e) + '<span class="lyN">' + esc(e.name || kindOf(e)) + '</span><span class="k">' + (isColorLayer(e) ? swatch(idx, pals) : '') + '</span></div>'; }).join('');
 }
 /* Ebene in eine Farbebene der Art kind wandeln: aus einer Zusatz-Ebene (g.layers[key]) oder einer vorhandenen Farbebene (assoc) */
 function toColorKind(kind, from) {
@@ -175,6 +175,15 @@ function onLayerRow(e) {
 }
 export function registerColor() {
   hooks.layerRows = layerRows; hooks.layerMenuExtra = layerMenuExtra;
+  /* FT3-101: Farbebenen in der Layers-Palette per Ziehen umordnen (Reihenfolge = Stapel, unten zuerst gezeichnet) */
+  let cDrag = null; const rowOf = (e) => e.target && e.target.closest && e.target.closest('.lyColor[data-ci]');
+  document.addEventListener('dragstart', (e) => { const r = rowOf(e); if (!r) return; cDrag = { m: r.dataset.cmaster, i: +r.dataset.ci }; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', 'color-layer'); } catch (er) { /* */ } });
+  document.addEventListener('dragover', (e) => { if (!cDrag) return; const r = rowOf(e); if (!r || r.dataset.cmaster !== cDrag.m) return; e.preventDefault(); document.querySelectorAll('.lyColor.dropBefore').forEach((x) => x.classList.remove('dropBefore')); r.classList.add('dropBefore'); });
+  document.addEventListener('drop', (e) => { if (!cDrag) return; const d = cDrag; cDrag = null; document.querySelectorAll('.lyColor.dropBefore').forEach((x) => x.classList.remove('dropBefore')); const r = rowOf(e); if (!r || r.dataset.cmaster !== d.m) return; e.preventDefault(); e.stopPropagation();
+    const to = +r.dataset.ci; if (to === d.i) return; const name = activeGlyphName(); if (!name) return;
+    editFont('Layer Order', (f) => { const g = f.glyph(name); const FL = g && g.layers[d.m]; if (!FL || !FL.assoc) return; const [x] = FL.assoc.splice(d.i, 1); FL.assoc.splice(to, 0, x); });
+    const s = app.subLayer; if (s && s.master === d.m && s.i === d.i) s.i = to; changed('layer'); }, true);
+  document.addEventListener('dragend', () => { cDrag = null; document.querySelectorAll('.lyColor.dropBefore').forEach((x) => x.classList.remove('dropBefore')); });
   { const sb = document.getElementById('sidebar'); if (sb && !sb.__clRows) { sb.__clRows = true; sb.addEventListener('click', onLayerRow, true); sb.addEventListener('contextmenu', onLayerRow, true); } }
   hooks.palettes.push(colorPalette);
   cmd('colorPalettes', 'Window', 'Color Palettes…', '', paletteDialog, { syn: 'colr cpal color font palette colour' });

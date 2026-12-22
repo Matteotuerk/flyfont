@@ -7,7 +7,7 @@ import { replaceCmd } from './extras.js';
 import { registerErase } from './erasetool.js';
 import { registerImageTools } from './imagetools.js';
 import { registerToolExtras } from './toolextras.js';
-import { drawColorGlyph, patternsReady } from './colorfont.js';
+import { drawColorGlyph, patternsReady, colorContours } from './colorfont.js';
 import { fullLayer } from './gradientui.js';
 import { tracePath } from './geom.js';
 import { app, curTab, activeGlyphName, activeLayer, editLayer, editFont, cmd, toast, saveSettings, hooks } from './app.js';
@@ -219,25 +219,43 @@ async function shapeOrderDlg() {
 }
 
 // ---------------- Glyph as Image ----------------
+const colorOf = (name) => { const g = app.font.glyph(name); if (!g || !g.layers[app.master]) return null; try { const cs = colorContours(app.font, g, app.master); return cs && cs.length ? cs : null; } catch (e) { return null; } };
 function glyphSVG(name, o) {
   const paths = app.font.flatPaths(name, app.master).filter((P) => P.closed !== false); const L = app.font.layer(name, app.master); const p = app.font.project;
   const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
   const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad; const T = (v) => (v[0] + pad).toFixed(1) + ' ' + (asc + pad - v[1]).toFixed(1);
-  let d = ''; for (const P of paths) { if (!P.pts.length) continue; d += 'M' + T(P.pts[0].a); for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; d += ' C' + T(a.r || a.a) + ' ' + T(b.l || b.a) + ' ' + T(b.a); } d += 'Z'; }
+  const dOf = (ps) => { let d = ''; for (const P of ps) { if (!P.pts.length) continue; d += 'M' + T(P.pts[0].a); for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; d += ' C' + T(a.r || a.a) + ' ' + T(b.l || b.a) + ' ' + T(b.a); } d += 'Z'; } return d; };
   const bg = o.bg ? '<rect width="100%" height="100%" fill="#ffffff"/>' : '';
-  return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.round(W * o.size / H) + '" height="' + Math.round(o.size) + '">' + bg + '<path d="' + d + '" fill="' + (o.color || '#000') + '" fill-rule="nonzero"/></svg>', W, H };
+  /* Handbuch F136: Farbglyphen (Farbebenen, volle Farbe) in ihren Farben, mit Deckkraft und Verläufen */
+  const cs = colorOf(name); let body;
+  if (cs) { let defs = ''; body = cs.map((c, k) => { let fill = c.color || '#000000'; const G = c.gradient; if (G && G.stops && G.stops.length) { const id = 'gr' + k; const Q = (q) => T(q).split(' '); const st = G.stops.map((x) => '<stop offset="' + (+x.o || 0) + '" stop-color="' + x.color + '"' + (x.alpha != null && x.alpha < 1 ? ' stop-opacity="' + x.alpha + '"' : '') + '/>').join('');
+      if (G.type === 'radial') { const c0 = Q(G.start); defs += '<radialGradient id="' + id + '" gradientUnits="userSpaceOnUse" cx="' + c0[0] + '" cy="' + c0[1] + '" r="' + (+G.r || 0).toFixed(1) + '">' + st + '</radialGradient>'; } else { const a0 = Q(G.start), a1 = Q(G.end); defs += '<linearGradient id="' + id + '" gradientUnits="userSpaceOnUse" x1="' + a0[0] + '" y1="' + a0[1] + '" x2="' + a1[0] + '" y2="' + a1[1] + '">' + st + '</linearGradient>'; } fill = 'url(#' + id + ')'; }
+      return '<path d="' + dOf([c]) + '" fill="' + fill + '"' + (c.alpha != null && c.alpha < 1 ? ' fill-opacity="' + c.alpha + '"' : '') + ' fill-rule="nonzero"/>'; }).join(''); if (defs) body = '<defs>' + defs + '</defs>' + body; }
+  else body = '<path d="' + dOf(paths) + '" fill="' + (o.color || '#000') + '" fill-rule="nonzero"/>';
+  return { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + Math.round(W * o.size / H) + '" height="' + Math.round(o.size) + '">' + bg + body + '</svg>', W, H };
 }
 /* Vektor-PDF einer Glyphe: eine Seite in Punkt (1 Einheit = Höhe/(asc−desc)), Umriss als Pfad mit nonzero-Füllung */
 export function glyphPDF(name, o) {
   const paths = app.font.flatPaths(name, app.master).filter((P) => P.closed !== false && P.pts.length); const L = app.font.layer(name, app.master); const p = app.font.project;
   const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
-  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = (o.size || 512) / H; const f = (v) => (Math.round(v * 1000) / 1000).toString();
+  /* Point To Unit Ratio (Handbuch): so viele Einheiten = 1 pt; bestimmt den Maßstab des PDF statt der gewählten Höhe */ const pr = (p.customParams || []).find((c) => c && c.name === 'Point To Unit Ratio' && !c.disabled); const ptu = pr ? +pr.value : 0;
+  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = ptu > 0 ? 1 / ptu : (o.size || 512) / H; const f = (v) => (Math.round(v * 1000) / 1000).toString();
   const X = (v) => f((v[0] + pad) * k), Y = (v) => f((v[1] - desc + pad) * k);
   const hex = (o.color || '#000000').replace('#', ''); const rgb = [0, 2, 4].map((i) => f(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
-  let c = ''; if (o.bg) c += '1 1 1 rg 0 0 ' + f(W * k) + ' ' + f(H * k) + ' re f\n'; c += rgb + ' rg\n';
-  for (const P of paths) { c += X(P.pts[0].a) + ' ' + Y(P.pts[0].a) + ' m\n'; for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; const r = a.r || a.a, l = b.l || b.a; c += X(r) + ' ' + Y(r) + ' ' + X(l) + ' ' + Y(l) + ' ' + X(b.a) + ' ' + Y(b.a) + ' c\n'; } c += 'h\n'; }
-  if (paths.length) c += 'f\n';
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(W * k) + ' ' + f(H * k) + '] /Contents 4 0 R /Resources << >> >>', '<< /Length ' + c.length + ' >>\nstream\n' + c + 'endstream'];
+  const trace = (ps, dx = 0, dy = 0) => { let t = ''; for (const P of ps) { if (!P.pts.length) continue; const S = (v) => [v[0] + dx, v[1] + dy]; t += X(S(P.pts[0].a)) + ' ' + Y(S(P.pts[0].a)) + ' m\n'; for (let i = 0; i < P.pts.length; i++) { const a = P.pts[i], b = P.pts[(i + 1) % P.pts.length]; const r = S(a.r || a.a), l = S(b.l || b.a), e = S(b.a); t += X(r) + ' ' + Y(r) + ' ' + X(l) + ' ' + Y(l) + ' ' + X(e) + ' ' + Y(e) + ' c\n'; } t += 'h\n'; } return t; };
+  const col3 = (h) => { const x = (h || '#000000').replace('#', ''); return [0, 2, 4].map((i) => f(parseInt(x.slice(i, i + 2), 16) / 255)).join(' '); };
+  let c = ''; if (o.bg) c += '1 1 1 rg 0 0 ' + f(W * k) + ' ' + f(H * k) + ' re f\n';
+  const extra = []; const gs = new Map(); const shades = []; const gsOf = (a) => { const key = f(a); if (!gs.has(key)) gs.set(key, 'GS' + gs.size); return '/' + gs.get(key) + ' gs\n'; };
+  const cs = colorOf(name);
+  if (cs) { /* Handbuch F135/F136: Farbglyphe mit Farben, Deckkraft, Verläufen (PDF-Shading) und Schatten (versetzt, ohne Weichzeichnen) */
+    for (const cc of cs) { if (cc.shadow) { const sh = cc.shadow; c += 'q\n' + gsOf(sh.a == null ? 0.5 : sh.a) + col3(sh.hex) + ' rg\n' + trace([cc], sh.x, -sh.y) + 'f\nQ\n'; }
+      const G = cc.gradient; if (G && G.stops && G.stops.length) { const fn = (a, b) => '<< /FunctionType 2 /Domain [0 1] /C0 [' + col3(a.color) + '] /C1 [' + col3(b.color) + '] /N 1 >>'; const S = G.stops.slice().sort((x, y) => x.o - y.o); const func = S.length < 2 ? fn(S[0], S[0]) : S.length === 2 ? fn(S[0], S[1]) : '<< /FunctionType 3 /Domain [0 1] /Functions [' + S.slice(1).map((x, i) => fn(S[i], x)).join(' ') + '] /Bounds [' + S.slice(1, -1).map((x) => f(x.o)).join(' ') + '] /Encode [' + S.slice(1).map(() => '0 1').join(' ') + '] >>';
+          const P0 = (q) => [f((q[0] + pad) * k), f((q[1] - desc + pad) * k)]; const co = G.type === 'radial' ? [...P0(G.start), 0, ...P0(G.start), f((+G.r || 0) * k)] : [...P0(G.start), ...P0(G.end)];
+          shades.push('<< /ShadingType ' + (G.type === 'radial' ? 3 : 2) + ' /ColorSpace /DeviceRGB /Coords [' + co.join(' ') + '] /Function ' + func + ' /Extend [true true] >>'); c += 'q\n' + trace([cc]) + 'W n\n/Sh' + (shades.length - 1) + ' sh\nQ\n'; continue; }
+      c += 'q\n' + (cc.alpha != null && cc.alpha < 1 ? gsOf(cc.alpha) : '') + col3(cc.color) + ' rg\n' + trace([cc]) + 'f\nQ\n'; } }
+  else { c += rgb + ' rg\n' + trace(paths); if (paths.length) c += 'f\n'; }
+  const res = '<< ' + (gs.size ? '/ExtGState << ' + [...gs].map(([a, n]) => '/' + n + ' << /ca ' + a + ' >>').join(' ') + ' >> ' : '') + (shades.length ? '/Shading << ' + shades.map((x, i) => '/Sh' + i + ' ' + x).join(' ') + ' >> ' : '') + '>>';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(W * k) + ' ' + f(H * k) + '] /Contents 4 0 R /Resources ' + res + ' >>', '<< /Length ' + c.length + ' >>\nstream\n' + c + 'endstream'];
   let out = '%PDF-1.4\n'; const off = []; objs.forEach((ob, i) => { off.push(out.length); out += (i + 1) + ' 0 obj\n' + ob + '\nendobj\n'; });
   const xr = out.length; out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + off.map((x) => String(x).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
   return out;

@@ -3,7 +3,7 @@
 import { app, onChange, curTab, saveSettings, toast } from './app.js';
 
 const T = () => window.__TAURI__ && window.__TAURI__.core;
-const st = { url: '', pin: '', devices: 0 };
+const st = { url: '', pin: '', devices: 0, content: null }; /* content: anderer Inhalt für den Server (TT-Hinting-Vorschau, ttwebpreview.js) */
 const newPin = () => String(Math.floor(1000 + Math.random() * 9000));
 
 /* SVG der aktuellen Textzeile (bzw. der Glyphenauswahl in der Übersicht) im aktuellen Master */
@@ -21,7 +21,7 @@ export function previewSVG() {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + (-pad) + ' 0 ' + (W + 2 * pad) + ' ' + H + '" preserveAspectRatio="xMidYMid meet"><path d="' + d + '" fill="#1d2a44" fill-rule="nonzero"/></svg>';
 }
 let timer = 0;
-function push() { if (!st.url || !T()) return; clearTimeout(timer); timer = setTimeout(() => { T().invoke('preview_push', { svg: previewSVG() }).catch(() => {}); }, 250); }
+function push() { if (!st.url || !T()) return; clearTimeout(timer); timer = setTimeout(() => { Promise.resolve(st.content ? st.content() : previewSVG()).then((svg) => T().invoke('preview_push', { svg })).catch(() => {}); }, st.content ? 1200 : 250); }
 export async function toggle(on) {
   if (!T()) { toast('External Preview needs the Ductus app for Windows.', 'info'); return st; }
   if (on) { st.pin = app.settings.previewPin || (app.settings.previewPin = newPin()); saveSettings(); try { st.url = await T().invoke('preview_start', { pin: st.pin }); push(); } catch (e) { toast('External Preview: ' + (e.message || e), 'warn'); app.settings.externalPreview = false; saveSettings(); } }
@@ -30,7 +30,7 @@ export async function toggle(on) {
 }
 async function reset() { if (!T()) return st; st.pin = app.settings.previewPin = newPin(); saveSettings(); await T().invoke('preview_reset', { pin: st.pin }).catch(() => {}); st.devices = 0; return st; }
 export function initShare() {
-  window.__ffShare = { state: () => st, toggle, reset, previewSVG };
+  window.__ffShare = { state: () => st, toggle, reset, previewSVG, push };
   onChange(() => push());
   if (app.settings.externalPreview && T()) toggle(true);
   if (T()) setInterval(async () => { if (st.url) st.devices = await T().invoke('preview_devices').catch(() => st.devices); }, 5000);
