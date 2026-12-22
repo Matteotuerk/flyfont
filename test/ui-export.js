@@ -37,7 +37,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Export-Dialog
   await p.evaluate(() => { window.__ff.runCmd('export'); }); await sleep(200);
   ok(await p.evaluate(() => !!document.querySelector('#exR') && !!document.querySelector('#exH') && !!document.querySelector('#exC') && !!document.querySelector('#exD')), 'Export-Dialog: Remove Overlap, Autohint, Prüfung, Export Destination');
-  await p.click('[data-ex-tab="web"]'); await sleep(40); ok(await p.evaluate(() => !document.querySelector('[data-pane="web"]').hidden), 'Reiter Webfont');
+  ok(await p.evaluate(() => [...document.querySelectorAll('[data-ex-tab]')].map((b) => b.textContent).join(',')) === 'OTF,Variable Fonts,UFO,Metrics', 'Reiter wie Glyphs 4: OTF, Variable Fonts, UFO, Metrics');
+  ok(await p.evaluate(() => !!document.querySelector('[data-pane="otf"] #exPlain') && !!document.querySelector('[data-pane="otf"] #exWoff') && !!document.querySelector('[data-pane="otf"] #exWoff2')), 'OTF-Reiter: Häkchen .otf / WOFF / WOFF2');
   await p.screenshot({ path: '/tmp/ffshots/ex-dialog.png' });
   await p.click('[data-ex-tab="otf"]'); await p.click('#dlgBtns .primary'); await sleep(300);
   ok(await p.evaluate(() => document.querySelector('#dlgTitle').textContent === 'Before Export' && document.querySelectorAll('.pf.err').length > 0), 'Vor dem Export: Fehlerliste erscheint');

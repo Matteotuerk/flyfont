@@ -287,7 +287,7 @@ export function compileFeatures(code, opts) {
     if (t === 'NULL') return [];
     const g = glyph(t); return g ? [g] : [];
   };
-  const warnClass = (c) => { warnings.push('Feature-Code: Klasse ' + c + ' unbekannt.'); return []; };
+  const warnClass = (c) => { warnings.push('Feature code: unknown class ' + c + '.'); return []; };
   const range = (a, b) => {
     // a-z, A-Z, a.sc-z.sc, uni0041-uni005A, cid
     const m1 = a.match(/^(.*?)([A-Za-z0-9])(\.[\w.]+)?$/), m2 = b.match(/^(.*?)([A-Za-z0-9])(\.[\w.]+)?$/);
@@ -298,7 +298,7 @@ export function compileFeatures(code, opts) {
       for (let c = m1[2].charCodeAt(0); c <= m2[2].charCodeAt(0); c++) { const nm = m1[1] + String.fromCharCode(c) + (m1[3] || ''); if (names.has(nm)) out.push(nm); }
       return out;
     }
-    warnings.push('Feature-Code: Bereich ' + a + '-' + b + ' nicht verstanden.'); return out;
+    warnings.push('Feature code: range ' + a + '-' + b + ' not understood.'); return out;
   };
 
   // Ergebnis-Strukturen
@@ -419,13 +419,13 @@ export function compileFeatures(code, opts) {
     if (left.length === 1 && right.length === 1) {
       const from = left[0]; let to = right[0];
       if (to.length === 1 && from.length > 1) to = from.map(() => right[0][0]);
-      if (from.length !== to.length) { warnings.push('Feature-Code: ungleich lange Klassen (' + from.length + ' ≠ ' + to.length + ').'); return; }
+      if (from.length !== to.length) { warnings.push('Feature code: classes of different length (' + from.length + ' ≠ ' + to.length + ').'); return; }
       const lk = targetLookup || useLookup(ctx, 'GSUB', 1);
       from.forEach((f, i) => lk.rules.push([f, to[i]]));
       return lk;
     }
     if (left.length > 1 && right.length === 1) {
-      if (right[0].length !== 1) { warnings.push('Feature-Code: Ligatur muss ein einzelner Glyph sein.'); return; }
+      if (right[0].length !== 1) { warnings.push('Feature code: a ligature must be a single glyph.'); return; }
       const lk = targetLookup || useLookup(ctx, 'GSUB', 4);
       const combos = left.reduce((acc, cls) => acc.flatMap((a) => cls.map((g) => a.concat([g]))), [[]]);
       for (const c of combos) lk.rules.push([c, right[0][0]]);
@@ -438,7 +438,7 @@ export function compileFeatures(code, opts) {
       if (right.some((r) => r.length > 1 && r.length !== left[0].length)) warnings.push('Features: classes in a multiple substitution must have the same number of glyphs.');
       return lk;
     }
-    warnings.push('Feature-Code: Ersetzung nicht verstanden.');
+    warnings.push('Feature code: substitution not understood.');
   }
   // Kontext-Regel: seq mit markierten Teilen; right = Ersetzung (inline) oder null
   function contextual(ctx, table, seq, right, posValues) {
@@ -551,7 +551,7 @@ export function compileFeatures(code, opts) {
     warnings.push('Features: statement “' + t + '” not understood.'); skipStatement();
   }
   const skipStatement = () => { let depth = 0; while (peek() !== undefined) { const t = next(); if (t === '{') depth++; else if (t === '}') { depth--; if (depth <= 0) { while (peek() !== ';' && peek() !== undefined) next(); next(); return; } } else if (t === ';' && depth === 0) return; } };
-  const guard = (fn) => { try { fn(); } catch (e) { warnings.push('Feature-Code: ' + e.message + '.'); while (peek() !== ';' && peek() !== '}' && peek() !== undefined) next(); if (peek() === ';') next(); } };
+  const guard = (fn) => { try { fn(); } catch (e) { warnings.push('Feature code: ' + e.message + '.'); while (peek() !== ';' && peek() !== '}' && peek() !== undefined) next(); if (peek() === ';') next(); } };
   const markClasses = {}; const markClassGlyphs = new Set();
   function namedDef() {
     const k = next();
@@ -604,14 +604,14 @@ export function compileFeatures(code, opts) {
         const ctx = { feature: null, flag: 0, cur: null, script: null, lang: 'dflt', created: [], targets: () => allLangSys() };
         statement(ctx); continue;
       }
-      if (t === 'table') { next(); const tg = next(); warnings.push('Feature-Code: table ' + tg + ' wird ignoriert (die Werte kommen aus der Schriftinfo).'); skipStatement(); continue; }
+      if (t === 'table') { next(); const tg = next(); warnings.push('Feature code: table ' + tg + ' is ignored (its values come from Font Info).'); skipStatement(); continue; }
       if (t === 'include') { warnings.push('Features: include is not possible – please paste the code directly.'); skipStatement(); continue; }
       if (t === ';') { next(); continue; }
       warnings.push('Features: “' + t + '” outside a feature not understood.'); if (opts.errors) opts.errors.push({ line: lineAt(p), msg: '“' + t + '” outside a feature not understood' }); skipStatement();
     }
   } catch (e) { const ln = e.line || lineAt(Math.max(0, p - 1)); const msg = String(e.message).replace(/^(Zeile|Line) \d+: /, ''); warnings.push('Features' + (ln ? ', line ' + ln : '') + ': ' + msg + ' (rest skipped).'); if (opts.errors) opts.errors.push({ line: ln, msg }); }
   if (missing.size && opts.errors) for (const m of missing) { const k = toks.findIndex((t) => t.s === m); opts.errors.push({ line: lineAt(k), msg: 'Glyph “' + m + '” does not exist' }); }
-  if (missing.size) warnings.push('Feature-Code: Glyph(en) fehlen: ' + [...missing].slice(0, 20).join(', ') + (missing.size > 20 ? ' …' : ''));
+  if (missing.size) warnings.push('Feature code: missing glyph(s): ' + [...missing].slice(0, 20).join(', ') + (missing.size > 20 ? ' …' : ''));
   return { L, feats, named, kernPairs, varVals, ssNames, mfsList, markAttachList, markClasses, markClassGlyphs, langsystems: allLangSys(), featureTags: [...featureTagsSeen], aaltFrom };
 }
 

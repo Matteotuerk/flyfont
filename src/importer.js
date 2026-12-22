@@ -13,6 +13,7 @@ import { inflate } from 'pako';
 const lower = (n) => String(n || '').toLowerCase();
 export const FONT_EXT = /\.(otf|ttf|woff)$/i;
 import { isTTC, chooseFromTTC } from './ttc.js';
+import { parseType1 } from './type1.js';
 
 // ================= OTF / TTF / WOFF =================
 const P2 = (p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
@@ -126,6 +127,10 @@ export function readCFFPrivate(cff, off, size) {
 export function psPrivate(ot, project, bytes) {
   const top = ot.tables.cff && ot.tables.cff.topDict; if (!top || !top.private || !bytes) return false;
   const cff = GW.readTables(bytes).tables['CFF ']; if (!cff) return false; const pd = readCFFPrivate(cff, +top.private[1], +top.private[0]);
+  return applyPSPrivate(project, pd);
+}
+/* Private-DICT-Werte (CFF oder Type 1) → Overshoots, Stämme, Blue-Parameter */
+export function applyPSPrivate(project, pd) {
   const m = project.masters[0]; const arr = (v) => (Array.isArray(v) ? v.map(Number) : v != null ? [+v] : []);
   const pairs = (v) => { const a = arr(v); const out = []; for (let i = 0; i + 1 < a.length; i += 2) out.push([a[i], a[i + 1]]); return out; };
   const zones = pairs(pd.blueValues).concat(pairs(pd.otherBlues)); let any = false;
@@ -187,6 +192,37 @@ export function fontFromOpenType(bytes, fileName) {
   return f;
 }
 
+// ================= Type 1 (.pfb/.pfa; Handbuch „Opening Font Files“) =================
+export function fontFromType1(bytes, fileName) {
+  const T = parseType1(bytes); const I = T.info; const warnings = [];
+  const upm = Math.round(1 / (Math.abs(I.fontMatrix[0]) || 0.001)) || 1000; const sc = upm * (I.fontMatrix[0] || 0.001); /* Einheiten auf upm */
+  const fam = I.familyName || (I.fontName || fileName.replace(/\.[^.]+$/, '')).split('-')[0];
+  let style = (I.fullName && fam && I.fullName.startsWith(fam) ? I.fullName.slice(fam.length).trim() : '') || I.weight || 'Regular'; if (/^(Book|Roman|Normal|Medium)$/i.test(style) && !/Medium/i.test(I.weight || '')) style = 'Regular';
+  const byName = new Map(T.glyphs.map((g) => [g.name, g]));
+  const S = (v) => Math.round(v * sc * 100) / 100;
+  const cmdsOf = (g) => g.cmds.map((c) => { const o = { type: c.type }; for (const k of ['x', 'y', 'x1', 'y1', 'x2', 'y2']) if (c[k] != null) o[k] = S(c[k]); return o; });
+  const bbox = (n, top) => { const g = byName.get(n); if (!g || !g.cmds.length) return null; let v = top ? -1e9 : 1e9; for (const c of g.cmds) if (c.y != null) v = top ? Math.max(v, S(c.y)) : Math.min(v, S(c.y)); return v; };
+  const project = clone(GW.DEFAULT_PROJECT);
+  const capH = bbox('H', true) ?? Math.round(upm * 0.7), xH = bbox('x', true) ?? Math.round(upm * 0.5), asc = bbox('d', true) ?? bbox('h', true) ?? Math.round(upm * 0.75), desc = bbox('p', false) ?? Math.round(-upm * 0.25);
+  const wc = { thin: 100, hairline: 100, extralight: 200, ultralight: 200, light: 300, regular: 400, book: 400, roman: 400, normal: 400, medium: 500, semibold: 600, demibold: 600, bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900 }[String(I.weight || '').toLowerCase().replace(/[\s-]/g, '')] || 400;
+  Object.assign(project, { familyName: fam, styleName: style, unitsPerEm: upm, ascender: Math.round(asc), descender: Math.round(desc), capHeight: Math.round(capH), xHeight: Math.round(xH), italicAngle: I.italicAngle || 0,
+    copyright: I.copyright || I.notice || '', version: (String(I.version || '').match(/\d+\.\d+/) || ['1.000'])[0] });
+  project.masters = [{ name: style, loc: wc }]; project.instances = [{ name: style, loc: wc, weightClass: wc }];
+  try { applyPSPrivate(project, { blueValues: I.blueValues.map((v) => v * sc), otherBlues: I.otherBlues.map((v) => v * sc), stdHW: I.stdHW, stdVW: I.stdVW, stemSnapH: I.stemSnapH, stemSnapV: I.stemSnapV }); } catch (e) { /* ohne Zonen weiter */ }
+  const uniOf = (n) => { try { const gi = GW.glyphInfo(n); return gi && gi.unicode != null ? gi.unicode : null; } catch (e) { return null; } };
+  const enc = new Map(); for (const [code, n] of T.encoding) if (!enc.has(n)) enc.set(n, code);
+  const glyphs = []; let nSeac = 0, nErr = 0;
+  for (const g of T.glyphs) { if (g.name === '.notdef') continue; if (g.error) nErr++;
+    let paths = []; try { paths = commandsToPaths(cmdsOf(g)); } catch (e) { nErr++; }
+    const comps = []; if (g.seac && g.seac.base && g.seac.accent) { comps.push({ ref: g.seac.base, x: 0, y: 0 }, { ref: g.seac.accent, x: S(g.seac.dx), y: S(g.seac.dy) }); nSeac++; }
+    let uni = uniOf(g.name); if (uni == null && enc.has(g.name) && enc.get(g.name) >= 32) uni = /^(uni|u)[0-9A-F]{4,6}$/.test(g.name) ? parseInt(g.name.replace(/^uni|^u/, ''), 16) : null;
+    glyphs.push({ name: g.name, unicode: uni, layers: { [style]: { width: S(g.width), paths, components: comps, anchors: [] } }, keys: {}, leftGroup: '', rightGroup: '' }); }
+  if (nSeac) warnings.push(nSeac + ' accented glyph(s) (seac) became components.');
+  if (nErr) warnings.push(nErr + ' glyph(s) could not be read completely.');
+  warnings.push('Type 1 fonts carry no kerning or OpenType features; hints were not imported.');
+  const f = new Font(project, glyphs); f.reindex(); f.warnings = warnings; f.rev = 0; return f;
+}
+
 // ================= UFO =================
 // files: Map pfad -> Datei (File) aus einem Ordner; liest .ufo oder .designspace
 export async function fontFromFolder(files) {
@@ -219,11 +255,12 @@ export async function openFile(file, handle) {
     if (n.endsWith('.glyphsproject')) { const PJ = await import('./glyphsproject.js'); PJ.openProjectText(await file.text(), file.name, handle); return; }
     if (n.endsWith('.glyphs')) { openText(await file.text(), file.name, handle); return; }
     if (/\.(ttc|otc)$/.test(n)) { const u8 = new Uint8Array(await file.arrayBuffer()); if (!isTTC(u8)) throw new Error('not a font collection'); const c = await chooseFromTTC(u8, file.name); if (!c) return; const f = fontFromOpenType(c.data, file.name); setFont(f, (c.name || file.name.replace(/\.[^.]+$/, '')).replace(/[\\/:*?"<>|]+/g, '') + '.glyphs'); toast('Imported “' + (c.name || file.name) + '” from the collection: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
+    if (/\.(pfb|pfa)$/.test(n)) { const f = noAlign(fontFromType1(new Uint8Array(await file.arrayBuffer()), file.name)); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Opened “' + file.name + '”: ' + f.glyphs.length + ' glyphs. Save it as a source file with File › Save As…', 'ok', 5000); return; }
     if (FONT_EXT.test(n)) { const t0 = performance.now(); const f = noAlign(fontFromOpenType(new Uint8Array(await file.arrayBuffer()), file.name)); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported “' + file.name + '”: ' + f.glyphs.length + ' glyphs, ' + (f.project.kerning || []).length + ' kerning pairs (' + Math.round(performance.now() - t0) + ' ms). Save as .glyphs to keep your work.', 'ok', 6000); return; }
     if (/\.(ufoz|zip)$/.test(n)) { const z = unzip(new Uint8Array(await file.arrayBuffer())); const m = new Map([...z].map(([p, d]) => [p, fileLike(d)])); if (await openPackageFiles(m)) return; const f = await fontFromFolder(m); setFont(f, file.name.replace(/\.[^.]+$/, '') + '.glyphs'); toast('Imported UFO “' + file.name + '”: ' + f.glyphs.length + ' glyphs.', 'ok', 5000); return; }
     if (/\.(svg|pdf|ai|eps)$/.test(n)) { await importOutlinesFile(file); return; }
     if (n.endsWith('.fea')) { await importFeaDlg(file); return; }
-    toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
+    toast('Ductus cannot open “' + file.name + '”. Supported: .glyphs, .otf, .ttf, .ttc, .pfb, .woff, .ufoz, UFO folders, .svg/.pdf outlines.', 'err', 7000);
   } catch (e) { console.error(e); toast('Could not open “' + file.name + '”: ' + e.message, 'err', 8000); }
 }
 export async function openFolderFiles(files, label, handle) {
@@ -237,9 +274,9 @@ export async function openUFOFolder() {
 }
 export async function openAnyDialog() {
   if ('showOpenFilePicker' in window) {
-    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.glyphsproject', '.otf', '.ttf', '.ttc', '.otc', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { const [h] = await window.showOpenFilePicker({ types: [{ description: 'Fonts', accept: { 'application/octet-stream': ['.glyphs', '.glyphsproject', '.otf', '.ttf', '.ttc', '.otc', '.pfb', '.pfa', '.woff', '.ufoz'] } }] }); const f = await h.getFile(); await openFile(f, /\.glyphs$/i.test(f.name) ? h : null); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.ttc,.otc,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.glyphs,.otf,.ttf,.ttc,.otc,.pfb,.pfa,.woff,.ufoz,.zip'; inp.onchange = () => { if (inp.files[0]) openFile(inp.files[0]); }; inp.click();
 }
 // Ablegen: Schriften, UFO-Ordner und Umriss-Dateien (vor dem einfachen .glyphs-Ablegen)
 export function initDrop() {

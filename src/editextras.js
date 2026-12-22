@@ -1,7 +1,7 @@
 // Ductus – edit view extras: background image (Sketching), Annotation tool, global guides and guides from the rulers,
 // Placeholder, kerning marks in the text, Show Group Members, measurement line (Measurement tool / Show Measurement Line)
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, editFont, snapshotLayer, recordLayer, snapshotFont, recordFont, toast, cmdById, hooks, saveSettings } from './app.js';
-import { evHooks, evApi, insertText, layout, ctxPoint } from './editview.js';
+import { evHooks, evApi, insertText, layout, ctxPoint, drawGuideLock } from './editview.js';
 import { dialog } from './main.js';
 import { PH, nameAt, gridStep } from './textline.js';
 import { kernValue } from './model.js';
@@ -14,7 +14,7 @@ const UI = '11px system-ui, "Segoe UI", sans-serif';
 const fmt = (v) => String(Math.round(v * 10) / 10);
 const rg = (v) => { const g = gridStep(); return g ? Math.round(v / g) * g : Math.round(v * 100) / 100; };
 const isEdit = () => { const t = curTab(); return t && t.type === 'edit'; };
-const COL = { guideG: 'rgba(214,64,96,0.85)', anno: '#d93b3b', annoBg: 'rgba(255,240,240,0.95)',  /* pos/neg: negativ blau, positiv gelb (siehe unten) */ };
+const COL = { guideG: 'rgba(222,52,46,0.85)', anno: '#d93b3b', annoBg: 'rgba(255,240,240,0.95)',  /* pos/neg: negativ blau, positiv gelb (siehe unten) */ };
 /* Kerning-Farben aus Settings › Appearance (Handbuch: Kerning-Anzeige-Farben einstellbar) */
 const rgbaOf = (hex, d) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return d; const n = parseInt(m[1], 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ','; };
 Object.defineProperty(COL, 'neg', { get: () => rgbaOf(((app.settings || {}).drawColors || {}).kernNeg, 'rgba(47,111,223,') });
@@ -122,8 +122,8 @@ evHooks.activeOver.push((ctx, it, T, L) => {
   if (app.settings.showGuides !== false) (((app.font.project.masterGuides || {})[app.master]) || []).forEach((gd, k) => {
     if (!guideShown(gd)) return; /* Bereich der globalen Hilfslinie (Info for Selection) */
     const a = (+gd.angle || 0) * Math.PI / 180, dir = [Math.cos(a), Math.sin(a)]; const A = T([gd.x - dir[0] * 30000, gd.y - dir[1] * 30000]), B = T([gd.x + dir[0] * 30000, gd.y + dir[1] * 30000]), Pc = T([gd.x, gd.y]);
-    const on = sel.kind === 'mg' && sel.k === k, hot = (evApi.uiState().drag || {}).gSnap === 'm' + k; ctx.strokeStyle = on || hot ? '#2f6fdf' : COL.guideG; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-    ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? '#2f6fdf' : '#fff'; ctx.fill(); ctx.stroke();
+    const on = sel.kind === 'mg' && sel.k === k, hot = (evApi.uiState().drag || {}).gSnap === 'm' + k; ctx.strokeStyle = COL.guideG; ctx.lineWidth = hot ? 2 : on ? 1.4 : 1; /* Handbuch: globale Hilfslinien rot, gewählt = gefüllter Knauf */ ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    if (gd.locked) drawGuideLock(ctx, Pc[0], Pc[1], COL.guideG); else { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? COL.guideG : '#fff'; ctx.fill(); ctx.stroke(); }
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
   // annotations
@@ -267,7 +267,7 @@ function onDown(e) {
   if (app.tool !== 'select') { clearSel(); return; }
   const h = evApi.hitAt(e); if (h) { if (sel.kind) { clearSel(); changed('view'); } return; }
   const tol = 6 / s; const mg = (app.font.project.masterGuides || {})[app.master] || [];
-  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && guideDist(g, p) < tol) : -1;
+  const gk = app.settings.showGuides !== false ? mg.findIndex((g) => guideShown(g) && !g.locked && guideDist(g, p) < tol) /* Handbuch: gesperrte Hilfslinien sind nicht wählbar */ : -1;
   if (gk >= 0) { stop(e); app.sel.clear(); sel.kind = 'mg'; sel.k = gk; if (!mg[gk].locked) drag = { kind: 'mg', k: gk, start: p, orig: { ...mg[gk] }, before: snapshotFont() }; changed('sel'); return; }
   const im = L.image; const el = im && imageEl(im);
   if (im && app.settings.showImage !== false && inPoly(p, imageCorners(im, el))) {
@@ -399,6 +399,12 @@ function initInfoLocks() {
 }
 
 export function initEditExtras() {
+  /* Handbuch: gesperrte Hilfslinie – Rechtsklick auf das Schloss › Unlock Guide (lokal und global) */
+  hooks.ctx.push((d, ids) => { if (d.where === 'font' || curTab().type !== 'edit') return ids; const p = ctxPoint(); const L = activeLayer(); if (!p || !L) return ids; const s = (curTab().view || {}).s || 1; const tol = 8 / s;
+    const lk = (L.guides || []).findIndex((g) => g.locked && Math.hypot(g.x - p[0], g.y - p[1]) < tol); const mg = (app.font.project.masterGuides || {})[app.master] || []; const gk = mg.findIndex((g) => g.locked && Math.hypot(g.x - p[0], g.y - p[1]) < tol);
+    if (lk >= 0) return [{ label: 'Unlock Guide', run: () => editLayer('Unlock Guide', (L2) => { if (L2.guides[lk]) delete L2.guides[lk].locked; }) }, '-'].concat(ids);
+    if (gk >= 0) return [{ label: 'Unlock Guide', run: () => editFont('Unlock Guide', (F) => { const g = F.project.masterGuides[app.master][gk]; if (g) delete g.locked; }) }, '-'].concat(ids);
+    return ids; });
   setTimeout(() => hooks.ctx.push(imageCtx), 20); /* nach der Glyphs-Reihenfolge (ctxmenu.js) */
   const cv = evApi.canvas(); if (!cv) return setTimeout(initEditExtras, 100);
   cv.addEventListener('pointerdown', onDown, true); cv.addEventListener('pointermove', onMove, true); cv.addEventListener('pointerup', onUp, true); cv.addEventListener('dblclick', onDbl, true);

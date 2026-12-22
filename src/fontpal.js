@@ -2,7 +2,7 @@
 import { remapPartsReversed } from './parts.js';
 // In der Übersicht wirken Spiegeln, Skalieren, Drehen, Schrägstellen und Union auf alle gewählten Glyphen (aktueller Master;
 // mit „All masters“ auf alle Master). Remove Overlap, Round Coordinates, Reverse Contours und Decompose arbeiten dort ebenso.
-import { app, editFont, onChange, toast, cmdById, cmd, curTab, changed } from './app.js';
+import { app, editFont, onChange, toast, cmdById, cmd, curTab, changed, saveSettings } from './app.js';
 import { pathsBounds, compMatrix, transformPath } from './model.js';
 import { subtractContours, intersectContours } from '../engine/overlap.js';
 import { transformComponent } from './pathplus.js';
@@ -26,14 +26,29 @@ export function fontPaletteHTML(pal, transform, more = {}) {
 /* Glyphs: Ebenen-Palette auch in der Übersicht – Ebenen der gewählten Glyphe; Klick auf einen Master zeigt ihn im Raster, Auge = sichtbar im Hintergrund */
 const escP = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const EYE_S = '<svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true"><path d="M1.8 10 C4.2 5.6 7 4.2 10 4.2 C13 4.2 15.8 5.6 18.2 10 C15.8 14.4 13 15.8 10 15.8 C7 15.8 4.2 14.4 1.8 10 Z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2.8" fill="currentColor"/></svg>';
+const FUN_S = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2 3h12l-4.5 5.2V13l-3-1.5V8.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+let flSel = null; /* gewählte Unter-Ebene in der Übersicht (für −) */
+const flBtns = (one) => '<div class="prow lyBtns"><button class="pbtn" data-flact="add" title="Add a copy of the master layer (backup) to the selected glyphs">+</button><button class="pbtn" data-flact="del" title="Delete the selected layer"' + (one && flSel ? '' : ' disabled') + '>−</button><span class="lyGrip"></span><button class="pbtn lyFilt' + (app.settings.lyOnlyCur || app.settings.lyHideBackup ? ' on' : '') + '" data-flact="filter" title="Filter the layer list">' + FUN_S + '</button><button class="pbtn" data-flact="menu" title="More">⋯</button></div>';
 function fontLayersHTML() {
-  const ns = sel(); if (ns.length !== 1) return '<div class="lyEmpty">' + (ns.length ? ns.length + ' glyphs selected.' : 'Select a glyph.') + '</div>';
+  const ns = sel(); if (ns.length !== 1) return '<div class="lyEmpty">' + (ns.length ? ns.length + ' glyphs selected.' : 'Select a glyph.') + '</div>' + (ns.length ? flBtns(false) : '');
   const g = app.font.glyph(ns[0]); let h = '<div class="lyList fpLayers">';
   app.font.masters.forEach((m, i) => { const L = g.layers[m]; const n = L ? L.paths.length + L.components.length : 0;
-    h += '<div class="layerRow lyMaster' + (m === app.master ? ' on' : '') + '" data-flkey="' + escP(m) + '"><span class="dot"></span><span class="lyEye' + (L && L.visible ? ' on' : '') + '" data-fleye="' + escP(m) + '">' + EYE_S + '</span><span class="lyN">' + escP(m) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
-    for (const [k, X] of Object.entries(g.layers)) { if (!X || !X.meta || X.meta.master !== m) continue; const kind = X.meta.kind;
-      h += '<div class="layerRow lySub ' + kind + '" data-flkey="' + escP(k) + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '⇄', backup: '·' }[kind] || '·') + '</span><span class="lyEye' + (X.visible ? ' on' : '') + '" data-fleye="' + escP(k) + '">' + EYE_S + '</span><span class="lyN">' + escP(X.meta.name || k) + '</span></div>'; } });
-  return h + '</div>';
+    h += '<div class="layerRow lyMaster' + (m === app.master ? ' on' : '') + '" data-flkey="' + escP(m) + '"><span class="dot"></span><span class="lyEye' + (L && L.visible ? ' on' : '') + '" data-fleye="' + escP(m) + '">' + EYE_S + '</span><span class="lyN">' + escP(app.font.masterLabel(m)) + '</span><span class="k">' + (n ? n + (n === 1 ? ' shape' : ' shapes') : 'empty') + (i < 9 ? ' · Ctrl+' + (i + 1) : '') + '</span></div>';
+    if (app.settings.lyOnlyCur && m !== app.master) return;
+    for (const [k, X] of Object.entries(g.layers)) { if (!X || !X.meta || X.meta.master !== m) continue; const kind = X.meta.kind; if (kind === 'backup' && app.settings.lyHideBackup) continue;
+      h += '<div class="layerRow lySub ' + kind + (k === flSel ? ' msel' : '') + '" data-flkey="' + escP(k) + '"><span class="lyIcon">' + ({ brace: '{ }', bracket: '[ ]', smart: '⇄', backup: '·' }[kind] || '·') + '</span><span class="lyEye' + (X.visible ? ' on' : '') + '" data-fleye="' + escP(k) + '">' + EYE_S + '</span><span class="lyN">' + escP(X.meta.name || k) + '</span></div>'; } });
+  if (flSel && !g.layers[flSel]) flSel = null;
+  return h + '</div>' + flBtns(true);
+}
+const stampF = () => { const d = new Date(); return d.toLocaleString('en-US', { month: 'short' }) + ' ' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+async function flAction(a, b) {
+  const ns = sel(); const S = app.settings; const save = () => { saveSettings(); changed('sel'); };
+  if (a === 'add') { if (!ns.length) return; editFont('Add Layer', (F) => { for (const n of ns) { const g = F.glyph(n); const src = g && g.layers[app.master]; if (!src) continue; const L = JSON.parse(JSON.stringify(src)); delete L.visible; L.meta = { kind: 'backup', master: app.master, name: stampF() }; g.layers['~FF' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)] = L; } }); toast(ns.length + ' backup layer(s) added in “' + app.font.masterLabel(app.master) + '”.', 'ok'); return; }
+  if (a === 'del') { const g = ns.length === 1 && app.font.glyph(ns[0]); if (!g || !flSel || !g.layers[flSel] || app.font.masters.includes(flSel)) return; const k = flSel; flSel = null; editFont('Delete Layer', (F) => { delete F.glyph(g.name).layers[k]; }); toast('Layer deleted.', 'ok'); return; }
+  const items = a === 'filter'
+    ? [{ label: 'Show Only Layers of the Current Master', checked: !!S.lyOnlyCur, run: () => { S.lyOnlyCur = !S.lyOnlyCur; save(); } }, { label: 'Hide Backup Layers', checked: !!S.lyHideBackup, run: () => { S.lyHideBackup = !S.lyHideBackup; save(); } }]
+    : [{ label: 'Add Backup Layer', run: () => flAction('add') }, { label: 'Delete Layer', disabled: !flSel, run: () => flAction('del') }, { label: 'Delete All Backup Layers', disabled: !ns.length, run: () => editFont('Delete Backup Layers', (F) => { for (const n of ns) { const g = F.glyph(n); if (g) for (const k of Object.keys(g.layers)) if (g.layers[k].meta && g.layers[k].meta.kind === 'backup') delete g.layers[k]; } }) }];
+  const M = await import('./main.js'); M.popMenu(b, items);
 }
 // Transformation (fn(p, origin, box)) auf die gewählten Glyphen; Ursprung je Glyphe aus ihrem Umriss
 export function transformFonts(label, fn, originOf) {
@@ -71,6 +86,7 @@ function wrapUpdateMetrics() {
   const names = () => { if (isFont()) return sel(); const t = curTab(); const nm = t && t.text ? t.text[t.active] : null; return nm && app.font.glyph(nm) ? [nm] : []; };
   c.enabled = () => (isFont() ? sel().length > 0 : !en0 || en0());
   c.run = () => { const a = menuAlt || !!app.settings.allMasters; menuAlt = false; updateMetricsFor(names(), a); };
+  if (!cmdById.get('updateMetricsMasters')) cmd('updateMetricsMasters', '', 'Update Metrics for all Masters', '', () => updateMetricsFor(names(), true), { enabled: c.enabled, syn: 'metrics keys all masters' });
   /* Handbuch: „Update Metrics for all Masters“ (⌘⌥⌃M). Unter Windows fällt das Kürzel mit Update Metrics (Strg+Alt+M) zusammen → Alt-Klick im Menü oder Befehlssuche */
   cmd('updateMetricsMasters', '', 'Update Metrics for all Masters', '', () => updateMetricsFor(names(), true), { enabled: () => !c.enabled || c.enabled(), syn: 'metrics keys all masters' });
   for (const id of ['#menuPop', '#ctxMenu']) { const m = document.querySelector(id); if (m) m.addEventListener('click', (e) => { menuAlt = !!e.altKey; setTimeout(() => { menuAlt = false; }, 50); }, true); }
@@ -115,11 +131,14 @@ export function initFontPal() { wrapCurveCmds();
   const sb = document.getElementById('sidebar'), grip = document.getElementById('sideGrip'); if (!sb) return; const home = sb.parentNode;
   const place = () => { const fv = document.getElementById('fontView'); const want = isFont() ? fv : home; if (want && sb.parentNode !== want) { if (grip) want.appendChild(grip); want.appendChild(sb); } };
   onChange(place); setTimeout(place, 0);
+  /* Bedien-Abgleich T11/T14/P-L03: Palette folgt der Auswahl im Raster sofort (Maus und Tastatur) */
+  let selT = 0; window.addEventListener('ff-fontsel', () => { if (!isFont() || sb.hidden) return; cancelAnimationFrame(selT); selT = requestAnimationFrame(() => changed('fontsel')); });
   sb.addEventListener('click', (e) => { if (!isFont()) return; const ey = e.target.closest('[data-fleye]'); const g = app.font.glyph(sel()[0]);
     if (ey && g) { e.stopPropagation(); const k = ey.dataset.fleye; editFont('Layer Visibility', (f) => { const L = f.glyph(g.name).layers[k]; if (L) { if (L.visible) delete L.visible; else L.visible = true; } }); return; }
-    const r = e.target.closest('[data-flkey]'); if (!r || !g) return; const k = r.dataset.flkey; const m = app.font.masters.includes(k) ? k : (g.layers[k] && g.layers[k].meta && g.layers[k].meta.master);
+    { const fb = e.target.closest('[data-flact]'); if (fb) { e.stopPropagation(); if (!fb.disabled) flAction(fb.dataset.flact, fb); return; } }
+    const r = e.target.closest('[data-flkey]'); if (!r || !g) return; const k = r.dataset.flkey; flSel = app.font.masters.includes(k) ? null : k; const m = app.font.masters.includes(k) ? k : (g.layers[k] && g.layers[k].meta && g.layers[k].meta.master);
     const i = app.font.masters.indexOf(m); if (i >= 0) { const c = cmdById.get('master' + (i + 1)); if (c) c.run(); else { app.master = m; changed('master'); } }
-    if (!app.font.masters.includes(k)) { toast('Special layers are edited in the Edit view (double-click the glyph).', 'info', 2200); } });
+    if (!app.font.masters.includes(k)) changed('sel'); });
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'fpAll') { app.settings.fpAllMasters = e.target.checked; changed('sel'); } }, true);
   setTimeout(() => {
     for (const id of ['flipH', 'flipV', 'rotL', 'rotR', 'scaleSel', 'rotateSel', 'scaleDown', 'scaleUp', 'rotCcw', 'rotCw', 'slantLeft', 'slantRight', 'slantDown', 'slantUp']) { const x = cmdById.get(id); if (!x) continue; const en = x.enabled; x.enabled = () => (isFont() ? sel().length > 0 : (en ? en() : true)); }

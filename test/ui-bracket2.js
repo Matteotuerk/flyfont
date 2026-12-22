@@ -27,7 +27,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('#previewStrip .vfBar [data-vfplay="0"]'); await sleep(700);
   const v1 = await p.evaluate(() => +document.querySelector('#previewStrip .vfBar input[type=range]').value);
   ok(v1 !== v0 && await p.evaluate(() => window.__ff.app.settings.vfPreview.mode === 'custom'), 'Play bewegt den Regler (' + v0 + ' → ' + Math.round(v1) + ')');
-  ok(await p.evaluate(() => document.querySelector('#previewStrip .vfBar select').value === 'custom'), 'Auswahl springt auf Custom');
+  ok(await p.evaluate(() => document.querySelector('#vfPop select').value === 'custom'), 'Auswahl springt auf Custom');
   await p.click('#previewStrip .vfBar [data-vfplay="0"]'); await sleep(100);
   const v2 = await p.evaluate(() => +document.querySelector('#previewStrip .vfBar input[type=range]').value); await sleep(400);
   const v3 = await p.evaluate(() => +document.querySelector('#previewStrip .vfBar input[type=range]').value);

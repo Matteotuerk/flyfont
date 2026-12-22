@@ -163,6 +163,7 @@ export class Font {
         const b = this.bounds(g.name, k);
         s.masterMetrics[k] = b ? { lsb: String(r2(b.xMin)), rsb: String(r2(L.width - b.xMax)), lsbNum: r2(b.xMin), rsbNum: r2(L.width - b.xMax) } : { width: String(r2(L.width)) };
       }
+      if (!opts.save && rawHook.fn) rawHook.fn(this, g, raw, s);
       if (g.extraMetrics) Object.assign(s.masterMetrics, clone(g.extraMetrics));
       { const hvOf = (L0) => { const hv = { h: [], v: [], ref: { h: [], v: [] } }; // Stamm-Hints für den Export (CFF), mit Punkt-Bezug für Instanzen
         for (const h of ((L0 && L0.hints) || []).filter((x) => x.ghost && !x.raw)) { const a = L0.paths[h.o[0]] && L0.paths[h.o[0]].pts[h.o[1]]; if (a) (hv.g = hv.g || []).push([a.a[1], h.ghost === 'top']); }
@@ -198,6 +199,8 @@ export class Font {
 
 // Hook für Bauteile (Ecken-, Kappen-, Segment-Komponenten, Pinsel): src/parts.js setzt apply(font, name, key, L) → Pfade
 export const partsHook = { apply: null };
+/* layers.js: Master-Ebene als Alternate beim Export umsetzen */
+export const rawHook = { fn: null };
 // Sonder-Ebene aus dem Engine-Format
 export function specialMeta(key, masters) {
   const b = GW.braceLocs(key); if (b) { let best = masters[0], d0 = Infinity; for (const m of masters) { const l = m.locs && m.locs.length ? m.locs : [m.loc]; const d = l.reduce((s2, v, i) => s2 + Math.abs(+v - (b[i] != null ? b[i] : +v)), 0); if (d < d0) { d0 = d; best = m; } } return { kind: 'brace', master: best && best.name }; }
