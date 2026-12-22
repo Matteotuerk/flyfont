@@ -366,3 +366,13 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .giF select { height: 26px; border: 1px solid var(--line2); border-radius: 5px; font: 12px var(--font); background: #fff; min-width: 0; }
 /* L123/S1: Suchfeld der Übersicht oben links über der Seitenleiste */
 .fsSearch { padding: 8px 8px 4px; position: sticky; top: 0; background: var(--panel); z-index: 2; } .fsSearch .search { width: 100%; box-sizing: border-box; } .fsSearch .search input { flex: 1; min-width: 0; }
+/* L124/FI7: Aktionsknopf (Zahnrad) unten links; FI22: ••• bei gedrückter Alt-Taste */
+.cfAddBtn.cfActBtn { margin: 0 4px 0 0; border: 0; padding: 3px 5px; display: inline-flex; align-items: center; gap: 2px; color: #5a6f8f; border-radius: 5px; } .cfAddBtn.cfActBtn:hover { background: #eef4fd; color: #2f6fdf; }
+.cfPlus .dots { display: none; } #dialog.altKey .cfPlus .dots { display: inline; } #dialog.altKey .cfPlus .pl { display: none; }
+/* N1/N5: Listenansicht bleibt in ihrem Platz, rollt waagrecht; Spaltenränder ziehbar */
+.fontMain { min-width: 0; } #fontList { min-width: 0; overflow: hidden; }
+#fontList .flHead { overflow: hidden; } #fontList .flHead, #fontList .flRows, #fontList .flSpacer { width: var(--flW); min-width: 100%; } #fontList .flHead { width: auto; grid-template-columns: var(--flCols) 1fr; }
+#fontList .flRow { right: auto; width: var(--flW); min-width: 100%; }
+.flHead span { position: relative; } .flRz { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; } .flRz:hover { background: rgba(47,111,223,.25); }
+/* FE18: Vorschau der Exporte steht im Fluss und verdeckt beim Rollen nichts */
+.instPrevWrap { position: static !important; padding-bottom: 4px; }
