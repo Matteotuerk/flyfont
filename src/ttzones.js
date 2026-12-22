@@ -100,7 +100,7 @@ export function ttContext(master) {
   const fromMain = (L, x, k) => L.find((y) => y.name === x.name) || L[k] || {}; /* Filter + Deltas gelten laut Handbuch vom Haupt-Master aus */
   /* Familienzonen (Handbuch): TTFZones als Schrift-Parameter, gleiche Anzahl wie im Master; gelten bis TTFFamilyZonesThreshold ppem */
   const fz = (() => { const v = ttParam('TTFZones', null); return Array.isArray(v) ? v : null; })();
-  const zones = ttZones(master).map((z, k) => { const o = fromMain(mz, z, k); const f = fz && fz[k]; const fp = f && typeof f === 'object' ? +(f.position ?? f.pos) : NaN; return { name: z.name, pos: +z.position || 0, size: +z.size || 0, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null, ...(isFinite(fp) ? { fpos: fp } : {}) }; });
+  const zones = ttZones(master).map((z, k) => { const o = fromMain(mz, z, k); const f = fz && fz[k]; const fp = f && typeof f === 'object' ? +(f.position ?? f.pos) : NaN; return { name: z.name, pos: +z.position || 0, size: +z.size || 0, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null, ...(z.align || o.align ? { align: z.align || o.align } : {}), ...(isFinite(fp) ? { fpos: fp } : {}) }; });
   const S0 = ttStems(master); const S = S0 && S0.map((z, k) => { const o = fromMain(msd, z, k); return { ...z, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null }; });
   const ps = psStems(master);
   return { zones, fuzz, ovs: ttParam('TTFOvershootSuppressionBelowPPM', 0), thr: ttParam('TTFZoneRoundingThreshold', 0.09375), minDist: ttParam('TTFMinimumDistance', 0.25), famThr: ttParam('TTFFamilyZonesThreshold', 0), noDiag: (() => { const v = ttParam('TTFDontPreserveDiagonals', 0); return !!v && v !== '0'; })(), gasp: ttParam('gasp Table', null),

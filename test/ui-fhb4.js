@@ -1,5 +1,6 @@
 // Runde 4 Handbuch-Punkte Filter-Strang: F123 SBIX to SVG Pixelgröße
-const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = require('fs');
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core'); const fs = require('fs'); const { execFileSync } = require('child_process');
+const py = (f, code) => execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('" + f + "')\n" + code]).toString().trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1300, height: 800 } });
@@ -26,6 +27,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 30 && !(await p.evaluate(() => window.__pushed.length)); i++) await sleep(200);
   chk(await p.evaluate(() => /data:font\/ttf;base64/.test(window.__pushed[window.__pushed.length - 1] || '')), 'App: Server bekommt die Vorschauseite mit gehinteter Schrift');
   await p.click('#dlgBtns [data-i="0"]'); await sleep(200); await p.evaluate(() => { delete window.__TAURI__; });
+  // F44: Zone mit Align an eine andere Zone
+  { const d = await p.evaluate(async () => { const a = window.__ff.app; window.__ff.setTool('select'); const P = a.font.project; const m = P.masters.find((x) => x.name === a.master); const xh = +(m.xHeight ?? P.xHeight), ch = +(m.capHeight ?? P.capHeight);
+      m.ttZones = [{ name: 'cap', position: ch, size: 16 }, { name: 'xh', position: xh, size: 30, align: 'cap' }, { name: 'base', position: 0, size: -16 }];
+      const L = a.font.layer('a', a.master); let hi = null; L.paths.forEach((Pp, ci) => Pp.pts.forEach((q, i) => { if (!hi || q.a[1] > hi[2]) hi = [ci, i, q.a[1]]; })); L.hints = [{ tt: 'anchor', h: true, o: [hi[0], hi[1]] }]; window.__ff.changed('layer');
+      const ex = window.__ff.exportFonts({ ttf: true, hinting: true, flavor: 'ttf' }); const f = ((await ex.files) || ex.files).find((x) => /\.ttf$/.test(x.name)); return Array.from(window.__ffTTI.instructTTF(new Uint8Array(f.data), a.master).bytes); });
+    fs.writeFileSync('/tmp/ffshots/align.ttf', Buffer.from(d)); const A = py('/tmp/ffshots/align.ttf', "print(' '.join(f['prep'].program.getAssembly()), list(f['cvt '].values))").replace(/\/\*.*?\*\//g, ' ').replace(/\s+/g, ' ');
+    chk(/RCVT\[ \] PUSHB\[ \] \d+ RCVT\[ \] SUB\[ \] ROUND\[00\] PUSHB\[ \] \d+ RCVT\[ \] ROUND\[00\] ADD\[ \] WCVTP/.test(A), 'Align: prep rundet den Abstand zur Zielzone ' + A.slice(-160)); }
+  // F10: Instanz-Parameter Autohint erzwingt Stamm-Hints trotz „Autohint“ aus im Export
+  { const d = await p.evaluate(() => { const a = window.__ff.app; for (const m of a.font.masters) a.font.layer('h', m).hints = []; window.__ff.changed('layer'); const ms = a.font.project.masters; const r = window.__ff.exportFonts({ otf: true, autohint: false, instances: [{ name: 'X', loc: +ms[0].loc, weightClass: 400, customParams: [{ name: 'Autohint', value: 1 }] }] }); return Array.from(r.files[0].data); });
+    fs.writeFileSync('/tmp/ffshots/ah.otf', Buffer.from(d)); const o = py('/tmp/ffshots/ah.otf', "cs=f['CFF '].cff.topDictIndex[0].CharStrings['h']\ncs.decompile()\nprint(cs.program)");
+    const d2 = await p.evaluate(() => { const ms = window.__ff.app.font.project.masters; return Array.from(window.__ff.exportFonts({ otf: true, autohint: false, instances: [{ name: 'X', loc: +ms[0].loc, weightClass: 400 }] }).files[0].data); }); fs.writeFileSync('/tmp/ffshots/ah0.otf', Buffer.from(d2));
+    const o2 = py('/tmp/ffshots/ah0.otf', "cs=f['CFF '].cff.topDictIndex[0].CharStrings['h']\ncs.decompile()\nprint(cs.program)");
+    chk(/stem/.test(o) && !/stem/.test(o2), 'Autohint-Parameter der Instanz: Stämme trotz Export-Häkchen aus'); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();

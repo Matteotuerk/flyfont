@@ -62,6 +62,7 @@ export function instanceProject(project, inst) {
   if (pre.length || cls.length) fea = pre.concat(cls).join('\n') + '\n\n' + fea;
   { /* Disable Masters (Instanz): genannte Master tragen nicht zur Interpolation bei */ const dis = allOf(own0, 'Disable Masters').flatMap((v) => String(v).split(/\s*[,;\n]\s*/)).map((x) => x.trim()).filter(Boolean);
     if (dis.length && (project.masters || []).length > 1) { const ms = project.masters.filter((m) => !dis.includes(m.name)); if (ms.length) pj.masters = ms; } }
+  { /* Autohint (Instanz, Handbuch F10): erzwingt Autohinting für diese Instanz, gleich was im Export-Fenster steht (aus = keine automatischen Stämme) */ const ah = allOf(own0, 'Autohint'); if (ah.length) { const v = ah[ah.length - 1]; const on = !(v === false || v === 0 || v === '0'); if (on) { pj.psHinting = true; pj.psStemHints = true; } else pj.psStemHints = false; } }
   pj.features = fea; if (rmTags.length) pj.removeFeatures = (project.removeFeatures || []).concat(rmTags);
   // Reencode Glyphs: "name=XXXX" (mehrere Werte mit Komma). Wer den Wert vorher hatte, verliert ihn.
   const re = allOf(own, 'Reencode Glyphs').flatMap((v) => listOf(v)).filter((x) => x.includes('='));
