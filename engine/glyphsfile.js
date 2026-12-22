@@ -13,6 +13,7 @@ import { removeOverlap, subtractContours } from './overlap.js';
 // ---------- OpenStep-Property-List: Schreiben ----------
 class Tuple { constructor(items) { this.items = items; } } // einzeilige Arrays (Punkte, pos, scale ...)
 const T = (...items) => new Tuple(items);
+class Esc012 { constructor(s) { this.s = String(s); } } /* „Use Line Breaks“ aus: Zeilenumbrüche im Feature-Code als \012 */
 const BARE = /^[A-Za-z_$+./:][A-Za-z0-9_$+./:-]*$/;
 function num(v) { const r = Math.round(v * 1000) / 1000; return String(Object.is(r, -0) ? 0 : r); }
 function str(s) {
@@ -24,6 +25,7 @@ function ser(v, out) {
   if (v instanceof Tuple) { out.push('(' + v.items.map((x) => (typeof x === 'number' ? num(x) : typeof x === 'boolean' ? (x ? '1' : '0') : x && typeof x === 'object' ? (() => { const o = []; ser(x, o); return o.join(''); })() : str(x))).join(',') + ')'); return; } // Knoten-Daten: (x,y,l,{name = …;})
   if (typeof v === 'number') { out.push(num(v)); return; }
   if (typeof v === 'boolean') { out.push(v ? '1' : '0'); return; }
+  if (v instanceof Esc012) { out.push('"' + v.s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\012') + '"'); return; }
   if (typeof v === 'string') { out.push(str(v)); return; }
   if (Array.isArray(v)) {
     out.push('(\n');
@@ -37,7 +39,12 @@ function ser(v, out) {
   }
   out.push('""');
 }
-export function stringifyPlist(v) { const out = []; ser(v, out); return out.join('') + '\n'; }
+export function stringifyPlist(v) { const out = []; ser(escFea(v), out); return out.join('') + '\n'; }
+/* Handbuch „Use Line Breaks“: ausgeschaltet → Zeilenumbrüche in Feature-Code, Klassen und Präfixen als \012 schreiben */
+function escFea(d) { if (!d || typeof d !== 'object' || Array.isArray(d)) return d; const ul = (d.customParameters || []).find((c) => c && c.name === 'Use Line Breaks' && !(c.disabled === 1 || c.disabled === true));
+  if (!ul || !(ul.value === 0 || ul.value === '0' || ul.value === false)) return d; const o = { ...d };
+  for (const k of ['features', 'classes', 'featurePrefixes']) if (Array.isArray(o[k])) o[k] = o[k].map((f) => (f && typeof f.code === 'string' && f.code.includes('\n') ? { ...f, code: new Esc012(f.code) } : f));
+  return o; }
 
 // ---------- OpenStep-Property-List: Lesen ----------
 export function parsePlist(text) {

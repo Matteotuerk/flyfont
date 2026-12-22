@@ -1164,6 +1164,13 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     instLocs = pad(!inst ? m0 : inst.locs ? locsOf(inst) : byName ? locsOf(byName) : [+inst.loc]);
   }
 
+  /* Handbuch: „Color Layers to COLR“ / „Color Layers to SVG“ bei geschichteten Farbschriften – alle Master mit „Master Color“ werden als Farbebenen
+     einer Glyphe gestapelt (erster Master oben), Farbe und Deckkraft aus Master Color */
+  const cpOnLC = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return !!x && x.value !== false && x.value !== '0' && +x.value !== 0; };
+  const colorMs = masters.filter((m) => Array.isArray(m.masterColor) && m.masterColor.length >= 3);
+  const layeredColor = colorMs.length >= 2 && (cpOnLC('Color Layers to COLR') || cpOnLC('Color Layers to SVG'));
+  if (layeredColor) { project.colorFont = true; if (cpOnLC('Color Layers to SVG')) project.svgTable = true; project.__layeredNoCOLR = !cpOnLC('Color Layers to COLR'); }
+  const mcHex = (mc) => '#' + mc.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(+v || 0))).toString(16).padStart(2, '0')).join('');
   const wY = inst ? weightYOf(project, inst) : null;
   // 1. Geometrie je Glyph (ggf. interpoliert)
   const glyphs = []; const rawByName = Object.fromEntries(rawGlyphs.map((r) => [r.name, r]));
@@ -1178,6 +1185,9 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     let contours = (geom.contours || []).filter((c) => c.pts && c.pts.length >= 2);
     if (project.addExtremes) contours = contours.map((c) => ({ ...c, pts: addExtremes(c.pts) }));
     contours = fixDir(name + '#src', contours);
+    if (layeredColor) { const parts = []; for (const m of colorMs.slice().reverse()) { const Lm = raw.layers && raw.layers[m.name]; if (!Lm) continue; const al = m.masterColor[3] != null ? +m.masterColor[3] / 255 : 1;
+        for (const c of correctPathDirection((Lm.contours || []).filter((c) => c.pts && c.pts.length >= 2))) parts.push({ ...c, color: mcHex(m.masterColor), ...(al < 1 ? { alpha: Math.round(al * 1000) / 1000 } : {}) }); }
+      if (parts.length) contours = parts; }
     // Seitenabstände pro Master interpolieren (Glyphs speichert Metriken pro Master)
     let settings = settingsAt(S(raw.name), raw, geom);
     /* eigene Hints der aktiven Alternate-Ebene bzw. der Intermediate-Ebene genau an dieser Stelle (Handbuch F31) */
@@ -1341,7 +1351,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   // Custom Parameter „Remove Glyphs“ (mit * als Platzhalter wie in Glyphs)
   const removePats = ((inst && inst.removeGlyphs) || '').split(/[\s,]+/).filter(Boolean).map((t) => (t.includes('*') ? new RegExp('^' + t.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$') : normalizeName(t)));
   const removed = (n) => removePats.some((r) => (typeof r === 'string' ? r === n : r.test(n)));
-  let exported = glyphs.filter((g) => g.settings.export !== false && g.name !== '.notdef' && !(g.name.startsWith('_') && g.settings.export !== true) && !removed(g.name));
+  /* Export Glyphs (Handbuch): genannte Glyphen werden zusätzlich exportiert, auch ohne Export-Haken */ const forcePats = ((inst && inst.exportGlyphs) || '').split(/[\s,]+/).filter(Boolean).map((t) => (t.includes('*') ? new RegExp('^' + t.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$') : t)); const forced = (n) => forcePats.some((p) => (typeof p === 'string' ? p === n : p.test(n)));
+  let exported = glyphs.filter((g) => ((g.settings.export !== false && !(g.name.startsWith('_') && g.settings.export !== true)) || forced(g.name)) && g.name !== '.notdef' && !removed(g.name));
   const order = project.glyphOrder && project.glyphOrder.length ? project.glyphOrder.map(normalizeName) : [];
   if (order.length) exported = exported.slice().sort((a, b) => { const ia = order.indexOf(a.name), ib = order.indexOf(b.name); return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib); });
   /* wie Glyphs: nach .notdef kommen NULL, CR und space nach vorn; „TrueType Keep GlyphOrder“ lässt die Reihenfolge der Datei stehen (nur space rückt nach vorn) */
@@ -1399,7 +1410,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     const cpv = (n) => { const x = (project.customParams || []).find((c) => c && c.name === n && !c.disabled); return x ? x.value : undefined; };
     const PALS = project.cpalPalettes ? project.cpalPalettes.slice() : null; const kC = +cpv('Color Palette for CPAL'); if (PALS && kC > 0 && PALS[kC]) PALS.unshift(...PALS.splice(kC, 1));
     const kS = cpv('Color Palette for SVG'); const svgPal = project.cpalPalettes && kS !== undefined && project.cpalPalettes[+kS] ? project.cpalPalettes[+kS] : null;
-    const noCOLR = cpv('Export COLR Table') !== undefined && !+cpv('Export COLR Table');
+    const noCOLR = (cpv('Export COLR Table') !== undefined && !+cpv('Export COLR Table')) || !!project.__layeredNoCOLR;
     const NP = PALS && PALS.length ? Math.max(...PALS.map((x) => x.length)) : 0;
     const colorIdx = (hex) => { let i = palette.indexOf(hex); if (i < 0) { palette.push(hex); i = palette.length - 1; } return i; };
     const svgDocs = [];
@@ -1662,6 +1673,8 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
       const zoneK = (k) => { const h = vm(k); const o = Math.abs(zOv(k, 1)); return o ? [h, h + o] : null; };
       const bo = Math.abs(zOv('baseline', -1));
       let blues = [bo ? [-bo, 0] : null, zoneK('xHeight'), zoneK('capHeight'), zoneK('ascender')].filter(Boolean);
+      { /* smallCapHeight (Master-Parameter): eigene Zone mit dem Overshoot der x-Höhe, wie die automatischen Zonen in Glyphs */ const sch = zvAt((m) => { const L = m.customParams || (project.masterParams || {})[m.name] || []; const c = L.find((x) => x && x.name === 'smallCapHeight' && !x.disabled); return c && isFinite(+c.value) ? +c.value : undefined; });
+        if (sch != null && sch > 0 && !blues.some((z) => Math.abs(z[0] - sch) < 1)) { const o = Math.abs(zOv('xHeight', 1)) || ov; blues.push([sch, sch + o]); } }
       const exN = masters.length ? Math.min(...masters.map((m) => (m.extraZones || []).length)) : 0;
       const exOther = [];
       for (let i = 0; i < exN; i++) { const pos = zvAt((m) => (m.extraZones ? m.extraZones[i].pos : undefined)), sz = zvAt((m) => (m.extraZones ? m.extraZones[i].size : undefined)); if (pos == null || !sz) continue; const r = sz > 0 ? [pos, pos + sz] : [pos + sz, pos]; if (pos < 0) exOther.push(r); else blues.push(r); }
@@ -1704,6 +1717,11 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
   /* AAT: Präfix „morx“ → morx-Tabelle („Export AAT“ / „Export morx Table“ = 0 schaltet ab) */
   if (project.__morx) { const cpv = (n) => { const c = (project.customParams || []).find((x) => x && x.name === n && !x.disabled); return c ? c.value : undefined; }; const off = (v) => v === 0 || v === false || v === '0'; if (!off(cpv('Export AAT')) && !off(cpv('Export morx Table'))) { const mt = buildMorx(project.__morx, gid, warnings); if (mt) extra.morx = mt; } }
   // SVG-Farbschrift (wie Glyphs-Parameter „Export SVG Table“): dieselben Farbebenen als SVG-Dokumente
+  /* Export kern Table (Handbuch): zusätzlich alte kern-Tabelle (Version 0, Format 0) mit den aufgelösten Paaren für ältere Programme */
+  if (cpOn('Export kern Table') && kernPairs.length) { const P = kernPairs.filter((x) => x[0] > 0 && x[1] > 0 && x[2]).sort((x, y) => x[0] - y[0] || x[1] - y[1]); const sub = []; for (let i = 0; i < P.length; i += 10900) sub.push(P.slice(i, i + 10900));
+    const w = new W(); w.u16(0); w.u16(sub.length);
+    for (const S of sub) { const n = S.length; let es = 0; while ((1 << (es + 1)) <= n) es++; const sr = (1 << es) * 6; w.u16(0); w.u16(14 + 6 * n); w.u16(1); w.u16(n); w.u16(sr); w.u16(es); w.u16(n * 6 - sr); for (const [l, r, v] of S) { w.u16(l); w.u16(r); w.u16(Math.round(v) & 0xffff); } }
+    extra.kern = w.bytes(); }
   if (colorTables_svg) extra['SVG '] = makeSVGTable(colorTables_svg);
   if (colorTables && colorTables.v1) { extra.COLR = colorTables.v1.colr; extra.CPAL = colorTables.v1.cpal; }
   otf = setTables(otf, extra, ['ltag']);
@@ -1734,7 +1752,7 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
     patchMacStyle(ttf, (nm.bold ? 1 : 0) | (nm.italic ? 2 : 0));
     patchVerticalMetrics(ttf, vmet);
     /* Komponenten erhalten wie Glyphs (statt aufzulösen) */
-    try { result.ttComposites = ttCompositePlan(project, exported, metrics, gid, { variable: !!opts.variable }); ttf = applyComposites(ttf, result.ttComposites); } catch (e) { warnings.push('TrueType components: ' + e.message + ' – glyphs were decomposed.'); }
+    try { result.ttComposites = ttCompositePlan(project, exported, metrics, gid, { variable: !!opts.variable, braceGlyphs: new Set(rawGlyphs.filter((r) => Object.keys(r.layers || {}).some((k) => braceLocs(k))).map((r) => normalizeName(r.name))) }); ttf = applyComposites(ttf, result.ttComposites); } catch (e) { warnings.push('TrueType components: ' + e.message + ' – glyphs were decomposed.'); }
     result.ttf = ttf;
     if (opts.woff) result.woff = makeWOFF(ttf);
   }

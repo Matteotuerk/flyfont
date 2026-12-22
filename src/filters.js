@@ -231,7 +231,8 @@ function glyphSVG(name, o) {
 export function glyphPDF(name, o) {
   const paths = app.font.flatPaths(name, app.master).filter((P) => P.closed !== false && P.pts.length); const L = app.font.layer(name, app.master); const p = app.font.project;
   const m = (p.masters || []).find((x) => x.name === app.master) || {}; const asc = +(m.ascender ?? p.ascender ?? 800), desc = +(m.descender ?? p.descender ?? -200);
-  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = (o.size || 512) / H; const f = (v) => (Math.round(v * 1000) / 1000).toString();
+  /* Point To Unit Ratio (Handbuch): so viele Einheiten = 1 pt; bestimmt den Maßstab des PDF statt der gewählten Höhe */ const pr = (p.customParams || []).find((c) => c && c.name === 'Point To Unit Ratio' && !c.disabled); const ptu = pr ? +pr.value : 0;
+  const pad = +o.pad || 0, W = L.width + 2 * pad, H = asc - desc + 2 * pad, k = ptu > 0 ? 1 / ptu : (o.size || 512) / H; const f = (v) => (Math.round(v * 1000) / 1000).toString();
   const X = (v) => f((v[0] + pad) * k), Y = (v) => f((v[1] - desc + pad) * k);
   const hex = (o.color || '#000000').replace('#', ''); const rgb = [0, 2, 4].map((i) => f(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
   let c = ''; if (o.bg) c += '1 1 1 rg 0 0 ' + f(W * k) + ' ' + f(H * k) + ' re f\n'; c += rgb + ' rg\n';

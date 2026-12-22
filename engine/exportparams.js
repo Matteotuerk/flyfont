@@ -15,14 +15,15 @@ export function matchAny(name, pats) { return pats.some((t) => { const re = wild
 // Instanz für den Export: Schrift-Parameter „Remove Glyphs“, „Keep Glyphs“ und „Rename Glyphs“ zur Instanz dazunehmen
 export function effectiveInstance(project, inst, glyphNames) {
   const remove = listOf(cpValue(project, 'Remove Glyphs'));
-  const keep = listOf(cpValue(project, 'Keep Glyphs')).concat(listOf(cpValue(project, 'Export Glyphs')));
+  const keep = listOf(cpValue(project, 'Keep Glyphs')); const force = listOf(cpValue(project, 'Export Glyphs')); /* Export Glyphs: zusätzlich, nicht „nur diese“ */
   const rename = listOf(cpValue(project, 'Rename Glyphs')).filter((x) => x.includes('='));
-  if (!remove.length && !keep.length && !rename.length) return inst;
+  if (!remove.length && !keep.length && !rename.length && !force.length) return inst;
   const out = Object.assign({}, inst || { name: project.styleName || 'Regular', loc: project.masters && project.masters[0] ? project.masters[0].loc : 400, weightClass: 400 });
   let rm = listOf(out.removeGlyphs).concat(remove);
   // Keep Glyphs: alles andere fällt weg (.notdef und space bleiben immer)
   if (keep.length) for (const n of glyphNames) if (!matchAny(n, keep) && n !== '.notdef' && n !== 'space' && !rm.includes(n)) rm.push(n);
   if (rm.length) out.removeGlyphs = [...new Set(rm)].join(' ');
+  if (force.length) out.exportGlyphs = force.join(' ');
   if (rename.length) out.renameGlyphs = listOf(out.renameGlyphs).concat(rename).join(' ');
   return out;
 }
@@ -38,10 +39,14 @@ export function removeClassDef(code, name) { return String(code).replace(new Reg
 const prefixRe = (name) => new RegExp('(^|\\n)# Prefix: ' + reEsc(String(name).trim()) + '[ \\t]*\\n[\\s\\S]*?(?=\\n# Prefix: |\\n[ \\t]*@[\\w.\\-]+\\s*=|\\n[ \\t]*feature\\s|$)');
 export const hasPrefix = (code, name) => prefixRe(name).test(String(code));
 export function removePrefix(code, name, by = '') { return String(code).replace(prefixRe(name), (m, pre) => pre + by); }
+export const FEA_PARAMS = new Set(['Add Feature', 'Replace Feature', 'Remove Features', 'Add Class', 'Replace Class', 'Remove Classes', 'Add Prefix', 'Replace Prefix', 'Remove Prefixes']);
 export function instanceProject(project, inst) {
-  const own = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled);
-  if (!own.length) return project;
-  const pj = Object.assign({}, project, { customParams: own.concat(project.customParams || []) });
+  const own0 = ((inst && inst.customParams) || []).filter((c) => c && c.name && !c.disabled);
+  /* Handbuch: Add/Replace/Remove Feature, Class, Prefix gelten auch als Schrift-Parameter (vor denen der Instanz) */
+  const fontFea = (project.customParams || []).filter((c) => c && !c.disabled && FEA_PARAMS.has(c.name));
+  if (!own0.length && !fontFea.length) return project;
+  const own = fontFea.concat(own0);
+  const pj = Object.assign({}, project, { customParams: own0.concat(project.customParams || []) });
   let fea = String(project.features || ''); const rmTags = [];
   for (const v of allOf(own, 'Remove Features')) for (const t of listOf(v)) { fea = removeFeatureBlocks(fea, t); rmTags.push(t); }
   for (const v of allOf(own, 'Replace Feature')) { const [t, c] = splitTagCode(v); if (!t) continue; fea = removeFeatureBlocks(fea, t) + '\n\nfeature ' + t + ' {\n' + c + '\n} ' + t + ';\n'; }
@@ -55,6 +60,8 @@ export function instanceProject(project, inst) {
   for (const v of allOf(own, 'Replace Prefix')) { const [n, c] = splitTagCode(v); if (n && hasPrefix(fea, n)) fea = removePrefix(fea, n, '# Prefix: ' + n + '\n' + c + '\n'); else if (c) pre.push(c); }
   for (const v of allOf(own, 'Add Prefix')) { const [, c] = splitTagCode(v); if (c) pre.push(c); }
   if (pre.length || cls.length) fea = pre.concat(cls).join('\n') + '\n\n' + fea;
+  { /* Disable Masters (Instanz): genannte Master tragen nicht zur Interpolation bei */ const dis = allOf(own0, 'Disable Masters').flatMap((v) => String(v).split(/\s*[,;\n]\s*/)).map((x) => x.trim()).filter(Boolean);
+    if (dis.length && (project.masters || []).length > 1) { const ms = project.masters.filter((m) => !dis.includes(m.name)); if (ms.length) pj.masters = ms; } }
   pj.features = fea; if (rmTags.length) pj.removeFeatures = (project.removeFeatures || []).concat(rmTags);
   // Reencode Glyphs: "name=XXXX" (mehrere Werte mit Komma). Wer den Wert vorher hatte, verliert ihn.
   const re = allOf(own, 'Reencode Glyphs').flatMap((v) => listOf(v)).filter((x) => x.includes('='));
@@ -160,7 +167,7 @@ export function applyExportParams(bytes, project, opts = {}) {
     const cr = P('codePageRanges'); if (cr != null && os2.length >= 86) { const w = [0, 0]; for (const b of listOf(cr).map((x) => CODEPAGE_BITS[x] ?? +x)) if (b >= 0 && b < 64) w[b >> 5] = (w[b >> 5] | (1 << (b & 31))) >>> 0; dv.setUint32(78, w[0]); dv.setUint32(82, w[1]); ch = true; }
     const wws = P('Has WWS Names'); if (wws !== undefined) { const f = dv.getUint16(62); dv.setUint16(62, on(wws) ? f | 256 : f & ~256); ch = true; }
     /* Durchstreichen: Schrift/Instanz, sonst nächster Master */
-    for (const [pn, off] of [['strikeoutSize', 26], ['strikeoutPosition', 28]]) { const v = P(pn) ?? masterCp(project, opts.instance, pn); if (v != null && v !== '' && !isNaN(+v)) { dv.setInt16(off, Math.round(+v)); ch = true; } }
+    for (const [pn, off] of [['subscriptXSize', 10], ['subscriptYSize', 12], ['subscriptXOffset', 14], ['subscriptYOffset', 16], ['superscriptXSize', 18], ['superscriptYSize', 20], ['superscriptXOffset', 22], ['superscriptYOffset', 24], ['strikeoutSize', 26], ['strikeoutPosition', 28]]) { /* Hoch-/Tiefstellung (OS/2) wie Glyphs */ const v = P(pn) ?? masterCp(project, opts.instance, pn); if (v != null && v !== '' && !isNaN(+v)) { dv.setInt16(off, Math.round(+v)); ch = true; } }
     if (ch) { tables['OS/2'] = os2; touched = true; }
   }
   return touched ? writeTables(flavor, tables) : bytes;

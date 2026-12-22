@@ -106,7 +106,13 @@ export function dockHintBox() {
   else { box.style.left = Math.round(wr.width / 2 - box.offsetWidth / 2) + 'px'; box.style.top = 'auto'; box.style.bottom = '64px'; box.style.right = 'auto'; box.style.minWidth = ''; }
 }
 const queueDock = () => { if (dockQueued) return; dockQueued = true; requestAnimationFrame(dockHintBox); };
+/* Master-Parameter smallCapHeight (Handbuch): bei Kapitälchen (.sc/.smcp/.c2sc oder case smallCaps) steht die Kapitälchenhöhe statt der x-Höhe */
+export function smallCapHeightOf(project, m) { if (!m) return NaN; const L = m.customParams || ((project && project.masterParams) || {})[m.name] || []; const c = L.find((x) => x && x.name === 'smallCapHeight' && !x.disabled); return c && c.value !== '' && isFinite(+c.value) ? +c.value : m.smallCapHeight != null && isFinite(+m.smallCapHeight) ? +m.smallCapHeight : NaN; }
+export const isSmallCap = (name) => { if (!name) return false; if (/\.(sc|smcp|c2sc)(\.|$)/.test(name)) return true; const st = ((app.font && app.font.project.glyphSettings) || {})[name]; return !!(st && /small/i.test(st.case || '')); };
+function smallCapLines() { const prev = hooks.metricLines; hooks.metricLines = (out, m, n) => { out = prev ? prev(out, m, n) : out; const h = smallCapHeightOf(app.font && app.font.project, m); if (!isFinite(h) || !isSmallCap(n)) return out;
+  return out.map((x) => (x.label === 'x-Height' ? { ...x, label: 'Small Cap Height', y: h } : x)); }; window.__ffMetricLines = (n) => { const P = app.font.project; const m = (P.masters || []).find((x) => x.name === app.master) || {}; return hooks.metricLines([{ label: 'x-Height', y: +(m.xHeight ?? P.xHeight) }], m, n); }; }
 export function registerHinting() {
+  setTimeout(smallCapLines, 0);
   if (typeof window !== 'undefined') { import('./app.js').then((A) => A.onChange && A.onChange(queueDock)); import('./editview.js').then((E) => E.evHooks && E.evHooks.over.push(() => { queueDock(); })); window.addEventListener('resize', queueDock); }
   cmd('showHints', 'View', 'Show Hints', '', () => { app.settings.showHints = app.settings.showHints === false; saveSettings(); changed('view'); }, { checked: () => app.settings.showHints !== false });
   cmd('addGhostHint', 'Path', 'Add Ghost Hint', '', addGhostHint, { enabled: () => isEdit() && selNodes().length === 1, syn: 'hint hinting ghost edge top bottom' });

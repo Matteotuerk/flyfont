@@ -25,7 +25,9 @@ export function psStems(master) {
 export const ttZones = (master) => { const m = pmOf(master); return m.ttZones || psZones(master); };
 export const ttStems = (master) => { const m = pmOf(master); return m.ttStems || null; };
 // Schrift-Parameter (als Custom Parameter der Schrift gespeichert)
-export function ttParam(name, def) { const x = (app.font.project.customParams || []).find((c) => c && c.name === name && !c.disabled); if (!x) return def; const v = x.value; return typeof v === 'object' ? v : isFinite(+v) ? +v : def; }
+const ALIAS = { TTFMinimumDistance: 'TTMinimumDistance', TTFZoneRoundingThreshold: 'TTZoneRoundingThreshold' }; /* Handbuch-Namen zuerst, ältere Ductus-Namen weiter lesen */
+export function ttParam(name, def) { if (ALIAS[name]) { const v = ttParam0(name, undefined); return v !== undefined ? v : ttParam0(ALIAS[name], def); } return ttParam0(name, def); }
+function ttParam0(name, def) { const x = (app.font.project.customParams || []).find((c) => c && c.name === name && !c.disabled); if (!x) return def; const v = x.value; return typeof v === 'object' ? v : isFinite(+v) ? +v : def; }
 
 // ---- Font Info › Masters: Abschnitt „TrueType Zones / Stems“ ----
 /* Handbuch (FT3-176): Deltas (Δ) und Glyphenfilter (Globus) gibt es nur am Haupt-Master; gefüllt in Akzentfarbe, sobald gesetzt */
@@ -96,10 +98,12 @@ export function ttContext(master) {
   const fuzz = m.ttBlueFuzz != null ? m.ttBlueFuzz : ttParam('TTFBlueFuzz', 1);
   const main = (P.masters || [])[0] || {}; const mz = main.ttZones || [], msd = main.ttStems || []; const mn = m.name;
   const fromMain = (L, x, k) => L.find((y) => y.name === x.name) || L[k] || {}; /* Filter + Deltas gelten laut Handbuch vom Haupt-Master aus */
-  const zones = ttZones(master).map((z, k) => { const o = fromMain(mz, z, k); return { name: z.name, pos: +z.position || 0, size: +z.size || 0, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null }; });
+  /* Familienzonen (Handbuch): TTFZones als Schrift-Parameter, gleiche Anzahl wie im Master; gelten bis TTFFamilyZonesThreshold ppem */
+  const fz = (() => { const v = ttParam('TTFZones', null); return Array.isArray(v) ? v : null; })();
+  const zones = ttZones(master).map((z, k) => { const o = fromMain(mz, z, k); const f = fz && fz[k]; const fp = f && typeof f === 'object' ? +(f.position ?? f.pos) : NaN; return { name: z.name, pos: +z.position || 0, size: +z.size || 0, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null, ...(isFinite(fp) ? { fpos: fp } : {}) }; });
   const S0 = ttStems(master); const S = S0 && S0.map((z, k) => { const o = fromMain(msd, z, k); return { ...z, filter: o.filter || null, deltas: (o.deltas || {})[mn] || null }; });
   const ps = psStems(master);
-  return { zones, fuzz, ovs: ttParam('TTFOvershootSuppressionBelowPPM', 0), thr: ttParam('TTZoneRoundingThreshold', 0.09375), minDist: ttParam('TTMinimumDistance', 0.25), gasp: ttParam('gasp Table', null),
+  return { zones, fuzz, ovs: ttParam('TTFOvershootSuppressionBelowPPM', 0), thr: ttParam('TTFZoneRoundingThreshold', 0.09375), minDist: ttParam('TTFMinimumDistance', 0.25), famThr: ttParam('TTFFamilyZonesThreshold', 0), gasp: ttParam('gasp Table', null),
     stemVal: (k) => { const L = S || ps; const x = L[k]; return x ? +x.width || 0 : 0; }, stems: S || ps, upm: +P.unitsPerEm || 1000 };
 }
 // Zone eines Snap-Punkts: benannt (h.zone), keine ('-') oder automatisch die Zone, in der der Punkt liegt

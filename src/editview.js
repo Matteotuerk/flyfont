@@ -9,7 +9,7 @@ import { drawPSHints } from './hinting.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, activeKey, tabKey, editLayer, layerStruct, snapshotLayer, recordLayer, editFont, toast, runCmd, hooks, saveSettings } from './app.js';
 import { pathsBounds, kernValue, clone, bezPt } from './model.js';
 import { zonesOf } from './glyphsio.js';
-import { mcCss } from './ttformat.js';
+import { mcCss, masterParamCss } from './ttformat.js';
 import { measureAt, edgesOf } from '../engine/stems.js';
 import { EXTRA_TOOLS, toolDown, toolMove, toolUp, drawToolOverlay } from './tools.js';
 import { sub, add, mul, len, same, round, segOf, segCount, nearestOnSeg, insertNode, tracePath, lerp, isLine, specialTs, lineToCurve } from './geom.js';
@@ -35,7 +35,7 @@ const ui = { hover: null, drag: null, space: false, spaceUsed: false, mouse: nul
 export const MASTER_COLORS = ['#2f6fdf', '#e0573b', '#1a9e75', '#9b51e0', '#c98a00', '#0aa1c4', '#d14f9a', '#5b6b7f'];
 const SHAPE_TINTS = ['rgba(120,190,90,0.16)', 'rgba(80,160,210,0.16)', 'rgba(230,170,60,0.16)', 'rgba(180,110,210,0.16)', 'rgba(220,100,120,0.16)', 'rgba(60,180,170,0.16)'];
 export const COLOR_HEX = { rot: '#e5484d', orange: '#f08c2e', braun: '#9a6b3f', gelb: '#e8c547', 'hellgrün': '#8fd16a', 'grün': '#2f9e44', hellblau: '#6cc4f0', blau: '#2f6fdf', lila: '#8e5cd9', pink: '#e05fb5', grau: '#96aed7', dunkelgrau: '#555555' };
-export function masterColor(i) { const pm = ((app.font && app.font.project.masters) || [])[i]; return (pm && mcCss(pm.masterColor)) || MASTER_COLORS[i % MASTER_COLORS.length]; } /* Glyphs-Parameter Master Color */
+export function masterColor(i) { const pm = ((app.font && app.font.project.masters) || [])[i]; return (pm && (masterParamCss(app.font.project, pm, 'Master Stroke Color') || mcCss(pm.masterColor))) || MASTER_COLORS[i % MASTER_COLORS.length]; } /* Glyphs-Parameter Master Color */
 const inkOf = () => { const P = app.font && app.font.project; const pm = P && (P.masters || [])[Math.max(0, app.font.masters.indexOf(app.master))]; return (pm && mcCss(pm.masterColor)) || C.inactive; };
 const C = {
   bg: '#ffffff', ink: '#17171a', inactive: '#17171a', outline: '#2a2a30', fillActive: 'rgba(40,80,150,0.07)',
@@ -129,7 +129,7 @@ export function draw() {
   const t = curTab(); if (!t.view) fitView(t); if (!t.view) return;
   const v = t.view, p = P();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  applyDrawColors(); ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  applyDrawColors(); { const P = app.font && app.font.project; const pm = P && (P.masters || [])[Math.max(0, app.font.masters.indexOf(app.master))]; ctx.fillStyle = (pm && masterParamCss(P, pm, 'Master Background Color')) || C.bg; } /* Master Background Color */ ctx.fillRect(0, 0, W, H);
   guidesFollowWidth();
   const items = layout(t); const act = items.find((it) => it.i === t.active && !it.nl);
   const preview = ui.space || app.tool === 'text' && false;
