@@ -1,0 +1,42 @@
+// Bedien-Abgleich R23 (Info for Selection in der Übersicht) + U7/GI02 (Glyph Info: Spaltenkopf sortiert)
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8');
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), TXT); await sleep(400);
+  await p.evaluate(() => { const a = window.__ff.app; a.fontSel = new Set(['A']); window.__ff.changed('sel'); }); await sleep(100);
+  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('KeyI'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(200);
+  ok(await p.evaluate(() => { const w = document.getElementById('selInfoWin'); return !!w && !w.hidden; }), 'Strg+Alt+I öffnet in der Übersicht Selection Info');
+  ok(await p.evaluate(() => document.querySelector('[data-si="name"]').value === 'A' && document.querySelector('[data-si="productionName"]').placeholder === 'A'), 'Name und Production Name (Vorgabe grau)');
+  ok(await p.evaluate(() => document.querySelector('[data-si="sortName"]').disabled), 'Sort Name gesperrt ohne Häkchen');
+  await p.click('[data-si-keep]'); await sleep(150);
+  ok(await p.evaluate(() => !document.querySelector('[data-si="sortName"]').disabled), 'Häkchen gibt Sort Name frei');
+  await p.evaluate(() => { const i = document.querySelector('[data-si="sortName"]'); i.value = 'zzA'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.font.glyph('A').extra.sortName === 'zzA' && window.__ff.app.font.glyph('A').extra.sortNameKeep), 'Sort Name gespeichert');
+  // Mehrfachauswahl: Multiple Values, Eingabe gilt für alle
+  await p.evaluate(() => { const a = window.__ff.app; a.font.glyph('a').extra = { ...(a.font.glyph('a').extra || {}), script: 'greek' }; a.fontSel = new Set(['A', 'a']); }); await sleep(450);
+  ok(await p.evaluate(() => { const i = document.querySelector('[data-si="script"]'); return i.value === '' && i.placeholder === 'Multiple Values' && document.querySelector('[data-si="name"]').disabled; }), 'Auswahl folgt: gemischte Werte als „Multiple Values“');
+  await p.evaluate(() => { const i = document.querySelector('[data-si="script"]'); i.value = 'latin'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => ['A', 'a'].every((n) => window.__ff.app.font.glyph(n).extra.script === 'latin')), 'Eingabe gilt für alle gewählten');
+  await p.evaluate(() => { const s = document.querySelector('[data-si="direction"]'); s.value = 'RTL'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.font.glyph('a').extra.direction === 'RTL'), 'Writing Direction');
+  await p.evaluate(() => window.__ff.runCmd('undo')); await sleep(150);
+  ok(await p.evaluate(() => !(window.__ff.app.font.glyph('a').extra || {}).direction), 'Strg+Z');
+  await p.focus('#selInfoWin'); await p.keyboard.press('Escape'); await sleep(100);
+  ok(await p.evaluate(() => document.getElementById('selInfoWin').hidden), 'Esc schließt');
+  // Glyph Info sortieren
+  p.evaluate(() => { window.__ff.runCmd('glyphInfoWin'); }).catch(() => {}); await sleep(300);
+  await p.evaluate(() => { const i = document.getElementById('gwQ'); i.value = 'alpha'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(200);
+  const names = () => p.evaluate(() => [...document.querySelectorAll('.gwRow .gwName')].map((x) => x.textContent.trim()));
+  await p.click('[data-gwsort="name"]'); await sleep(100); const n1 = await names();
+  ok(n1.length > 3 && n1.every((x, i) => !i || n1[i - 1].toLowerCase() <= x.toLowerCase()), 'Klick auf „Name“ sortiert aufsteigend');
+  await p.click('[data-gwsort="name"]'); await sleep(100); const n2 = await names();
+  ok(n2.length === n1.length && n2.every((x, i) => !i || n2[i - 1].toLowerCase() >= x.toLowerCase()), 'zweiter Klick dreht um');
+  await p.click('[data-gwsort="u"]'); await sleep(100); ok(await p.evaluate(() => document.querySelector('.gwSort.on').textContent === 'Unicode'), 'Unicode-Spalte markiert');
+  ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
+  console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
+})();

@@ -143,17 +143,21 @@ export function searchGlyphData(q, limit = 200) {
   return exact.concat(starts, has).slice(0, limit);
 }
 export async function glyphInfoWin() {
-  const pick = new Set();
-  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span><span>Char</span><span>Name</span><span>Unicode</span><span>Category</span><span>Subcategory</span><span>Case</span><span>Script</span><span></span></div><div class="gwList" id="gwList"></div>' +
+  const pick = new Set(); let sortK = '', sortD = 1;
+  const body = '<div class="gwTop"><input id="gwQ" placeholder="Search name, character or Unicode (e.g. ä, adieresis, 00E4, cyrillic)" spellcheck="false"><span class="muted" id="gwN"></span></div><div class="gwHead"><span></span>' + [['u', 'Char'], ['name', 'Name'], ['u', 'Unicode'], ['cat', 'Category'], ['sub', 'Subcategory'], ['cs', 'Case'], ['sc', 'Script']].map(([k, l]) => '<span class="gwSort" data-gwsort="' + k + '" title="Sort">' + l + '</span>').join('') + '<span></span></div><div class="gwList" id="gwList"></div>' +
     '<div class="gwFoot"><button class="pbtn" id="gwCustom" title="Use your own GlyphData.xml (names, Unicodes, categories) – it wins over the built-in data">Custom GlyphData… <span class="muted">' + customGlyphCount() + '</span></button><span class="spacer"></span><span class="muted" id="gwSel"></span></div>';
   const render = () => {
     const rows = searchGlyphData($('#gwQ').value);
+    /* Spaltenkopf sortiert (Handbuch Glyph Info), erneuter Klick dreht um */
+    if (sortK) { const v = (r) => (sortK === 'u' ? (r.u ? parseInt(r.u, 16) : Infinity) : String(r[sortK] || '\uffff').toLowerCase()); rows.sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * sortD; }); }
+    for (const h of document.querySelectorAll('[data-gwsort]')) { h.classList.toggle('on', h.dataset.gwsort === sortK && (h.textContent !== 'Char' || sortK !== 'u')); h.dataset.dir = sortD > 0 ? 'asc' : 'desc'; }
     $('#gwList').innerHTML = rows.map((r) => { const inF = !!app.font.glyph(r.name); const c = r.u ? String.fromCodePoint(parseInt(r.u, 16)) : '';
       return '<label class="gwRow' + (inF ? ' in' : '') + '"><input type="checkbox" data-gw="' + esc(r.name) + '"' + (pick.has(r.name) ? ' checked' : '') + (inF ? ' disabled' : '') + '><span class="gwC">' + esc(/\p{M}/u.test(c) ? '◌' + c : c) + '</span><span class="gwName">' + esc(r.name) + (r.custom ? ' <i class="feaA">custom</i>' : '') + '</span><span>' + (r.u ? 'U+' + r.u : '–') + '</span><span>' + esc(r.cat) + '</span><span>' + esc(r.sub) + '</span><span>' + esc(r.cs) + '</span><span>' + esc(r.sc) + '</span><span class="gwIn">' + (inF ? 'in font' : '') + '</span></label>'; }).join('') || '<div class="muted" style="padding:10px">No glyph found.</div>';
     $('#gwN').textContent = rows.length >= 200 ? 'first 200 matches' : rows.length + ' match(es)'; $('#gwSel').textContent = pick.size ? pick.size + ' selected' : '';
   };
   const pr = dialog('Glyph Info', body, [{ label: 'Close' }, { label: 'Add to Font', primary: true, value: 'ok' }], { onInput: (e) => { const t = e.target; if (t.id === 'gwQ') render(); else if (t.dataset && t.dataset.gw) { if (t.checked) pick.add(t.dataset.gw); else pick.delete(t.dataset.gw); $('#gwSel').textContent = pick.size ? pick.size + ' selected' : ''; } } });
   wide(true); render();
+  for (const h of document.querySelectorAll('[data-gwsort]')) h.onclick = () => { if (sortK === h.dataset.gwsort) sortD = -sortD; else { sortK = h.dataset.gwsort; sortD = 1; } render(); };
   $('#gwCustom').onclick = () => { $('#dialog').hidden = true; customGlyphDataDlg(); };
   const r = await pr; wide(false);
   if (r !== 'ok') return; if (!pick.size) return; addGlyphsFrom([...pick].join(' '));
