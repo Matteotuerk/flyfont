@@ -7,7 +7,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
   await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]'); await sleep(100);
   await p.evaluate(() => { window.__ff.app.font.project.copyright = 'Copyright Test'; window.__ff.runCmd('fontInfo'); }); await sleep(300);
-  ok(await p.evaluate(() => /Other Names and Translations/.test(document.body.textContent)), 'Abschnitt „Other Names and Translations“');
+  ok(await p.evaluate(() => { const h = [...document.querySelectorAll('.fiSec')].find((x) => /General/.test(x.textContent)); return h && !!h.querySelector('[data-fpp="menu"]'); }), '+ bei General (Glyphs 4) für Eigenschaften und Übersetzungen');
   const addKey = async (k) => { await p.click('[data-fpp="menu"]'); await sleep(80); await p.click('[data-fpp="add:' + k + '"]'); await sleep(120); };
   await addKey('copyrights');
   let P = await p.evaluate(() => window.__ff.app.font.project.props);
