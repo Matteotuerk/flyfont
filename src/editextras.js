@@ -434,3 +434,14 @@ evHooks.activeOver.push((ctx, it, T, L) => {
   for (const gd of (((app.font.project.masterGuides || {})[app.master]) || [])) if (gd.measure && guideShown(gd)) drawMeasureGuide(ctx, gd, paths, T);
 });
 if (typeof window !== 'undefined') window.__ffMeasure = { crossings, splitOverlap };
+
+/* Handbuch: auch eine gewählte globale Hilfslinie zeigt im Info-Feld X, Y, Winkel und Namen */
+{ const prevI = hooks.infoSel, prevC = hooks.infoSelChange;
+  const ggOf = () => (sel.kind === 'mg' && app.font ? ((app.font.project.masterGuides || {})[app.master] || [])[sel.k] : null);
+  const fld = (id, lbl, v, tip) => '<label class="ib-f" title="' + tip + '"><span>' + lbl + '</span><input id="' + id + '" value="' + esc(v) + '" spellcheck="false"></label>';
+  hooks.infoSel = () => { const pre = prevI ? prevI() : ''; const g = ggOf(); if (!g) return pre;
+    return pre + '<div class="ib-head"><span>Global Guide</span></div><div class="ib-row c2">' + fld('ib_ggx', 'X', fmt(+g.x || 0), 'Position of the guide knob (all glyphs of this master)') + fld('ib_ggy', 'Y', fmt(+g.y || 0), 'Position of the guide knob (all glyphs of this master)') + fld('ib_ggang', '∠', fmt(+g.angle || 0) + '°', 'Angle in degrees') + '<label class="ib-f wide" title="Name of the guide"><span>Name</span><input id="ib_ggname" value="' + esc(g.name || '') + '" spellcheck="false"></label></div>'; };
+  hooks.infoSelChange = (id, v) => { if (prevC && prevC(id, v)) return true; if (!/^ib_gg(x|y|ang|name)$/.test(id) || !ggOf()) return false; const k = sel.k;
+    editFont('Edit Global Guide', () => { const g = app.font.project.masterGuides[app.master][k]; if (!g) return; const n = parseFloat(String(v).replace(',', '.').replace('°', ''));
+      if (id === 'ib_ggname') { if (v) g.name = v; else delete g.name; } else if (!isNaN(n)) { if (id === 'ib_ggx') g.x = n; else if (id === 'ib_ggy') g.y = n; else g.angle = ((n % 180) + 180) % 180; } });
+    changed('sel'); return true; }; }

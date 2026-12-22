@@ -34,7 +34,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => !(window.__ff.app.settings.feaSnippets || []).length), 'Snippet gelöscht');
   await p.keyboard.press('Escape').catch(() => {});
   ok(await F(() => { const l = window.__ffSnip.parseSnippetPlist('<?xml version="1.0"?><plist version="1.0"><array><dict><key>title</key><string>Kern</string><key>code</key><string>pos A V -50;</string></dict></array></plist>'); const d = window.__ffSnip.parseSnippetPlist('<plist><dict><key>Zwei</key><string>sub a by b;</string></dict></plist>'); return l[0].title === 'Kern' && l[0].code === 'pos A V -50;' && d[0].title === 'Zwei'; }), 'Snippet-.plist (Liste und Wörterbuch) gelesen');
-  await F(() => document.getElementById('sheet').click()); await sleep(150);
+  await F(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   /* .glyphs hin und zurück */
   const back = await F(async () => { const t = window.__ff.glyphsText(); const s = typeof t === 'string' ? t : t.text; window.__ff.app.font.project.featureNotes = null; await window.__ff.openText(s, 'n.glyphs'); await new Promise((r) => setTimeout(r, 300)); return { has: /notes = "?Nur f-Ligaturen/.test(s), n: window.__ff.app.font.project.featureNotes }; });
   ok(back.has && back.n && back.n.liga === 'Nur f-Ligaturen', '.glyphs: Notiz im Feature gespeichert und wieder gelesen ' + JSON.stringify(back.n));

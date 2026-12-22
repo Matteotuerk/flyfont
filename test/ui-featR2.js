@@ -109,6 +109,17 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const i = document.querySelector('.fiGlobeRow input'); i.value = 'Testschrift'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(80);
   ok(await p.evaluate(() => { const x = (window.__ff.app.font.project.props || []).find((q) => q.key === 'familyNames'); return !!x && x.values.some((v) => v.language !== 'dflt' && v.value === 'Testschrift') && !!document.querySelector('.fiGlobe.on'); }), 'Globus: Familienname in weiterer Sprache direkt am Feld');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // E307: gewählte globale Hilfslinie zeigt X/Y/Winkel/Name im Info-Feld
+  await p.evaluate(() => { const a = window.__ff.app; a.font.project.masterGuides = { [a.master]: [{ x: -150, y: 300, angle: 0 }] }; a.settings.infoBox = true; window.__ff.openEdit(['n'], false); window.__ff.setTool('select'); }); await sleep(200);
+  { const y = await p.evaluate(() => window.__ff.screenOf([-150, 300])); await p.mouse.click(y[0], y[1]); await sleep(200); }
+  ok(await p.evaluate(() => { const x = document.getElementById('ib_ggx'), y = document.getElementById('ib_ggy'); return !!x && x.value === '-150' && y.value === '300' && !!document.getElementById('ib_ggname'); }), 'Globale Hilfslinie: X/Y/Winkel/Name im Info-Feld');
+  await p.evaluate(() => { const x = document.getElementById('ib_ggy'); x.value = '420'; x.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => { const a = window.__ff.app; return a.font.project.masterGuides[a.master][0].y === 420; }), 'Y im Info-Feld verschiebt die globale Hilfslinie');
+  // G4-16: weit außerhalb eingefügte Umrisse → Rückfrage „Correct Bounds?“
+  await p.evaluate(() => { window.__ffx.IM.insertOutlines({ paths: [{ closed: true, pts: [[5000, 5000], [5100, 5000], [5100, 5100]].map((a) => ({ a, l: a, r: a })) }], box: { x: 0, y: 0, w: 6000, h: 6000 } }, 'Paste'); }); await sleep(400);
+  ok(await p.evaluate(() => /Correct Bounds/.test(document.body.textContent)), 'Weit außerhalb eingefügt: Rückfrage „Correct Bounds?“');
+  await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Correct'); b.click(); }); await sleep(250);
+  ok(await p.evaluate(() => { const L = window.__ff.app.font.layer('n', window.__ff.app.master); const P = L.paths[L.paths.length - 1]; return Math.min(...P.pts.map((q) => q.a[0])) === 0 && Math.min(...P.pts.map((q) => q.a[1])) === 0; }), 'Correct setzt die Umrisse auf Grundlinie/x 0');
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

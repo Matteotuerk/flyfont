@@ -40,7 +40,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(await F(() => !!document.querySelector('.feaFind .feaFindQ') && document.activeElement.classList.contains('feaFindQ')), 'Strg+F öffnet die Suche');
   await p.keyboard.type('liga'); await p.keyboard.press('Enter'); await sleep(80);
   ok(await F(() => { const ta = document.getElementById('feaCode'); return ta.value.slice(ta.selectionStart, ta.selectionEnd) === 'liga'; }), 'Enter springt zum Treffer');
-  await p.keyboard.press('Escape'); await sleep(80); ok(await F(() => !document.querySelector('.feaFind') && !document.getElementById('sheet').hidden), 'Esc schließt nur die Suche');
+  await p.keyboard.press('Escape'); await sleep(80); ok(await F(() => !document.querySelector('.feaFind') && !document.getElementById('fiSheet').hidden), 'Esc schließt nur die Suche');
   // + Feature: Pfeiltasten + Return
   await F(() => [...document.querySelectorAll('.fiGrpT')].find((x) => x.textContent.startsWith('Features')).querySelector('.feaGPlus').click()); await sleep(150);
   await p.click('#feaTagQ'); await p.keyboard.type('small cap'); await sleep(80); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter'); await sleep(150);
