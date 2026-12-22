@@ -162,7 +162,7 @@
 /* Font Info: mehrere Master gewählt, unterschiedliche Werte */
 .fiMulti::placeholder { color: #9aa3b2; font-style: normal; }
 /* Annotation (Glyphs 4): Palette statt Info-Feld, unten mittig; Text direkt auf der Fläche */
-.annoBar { top: auto !important; bottom: 14px; }
+.annoBar:not(.atInfo) { top: auto !important; bottom: 14px; }
 #infoBox.annoHide { display: none !important; }
 .annoBar button { color: #b42323 !important; }
 .annoBar button.on { background: #fde3e3 !important; border-color: #eea0a0 !important; }
@@ -222,12 +222,51 @@
 .tTop .tRef.on { background: #e3ecfb; border-color: #2f6fdf; color: #2f6fdf; }
 .tOrigin.off button { opacity: .55; }
 .dimAr .dimV { width: 40px; }
-/* Transformations: Pfeilpaar an jedem Zahlenfeld */
-.tNum { position: relative; }
-.tNum .tStep { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 11px; display: flex; flex-direction: column; }
-.tNum .tStep button { flex: 1; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative; min-height: 0; }
-.tNum .tStep button::after { content: ''; position: absolute; left: 2px; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; }
-.tNum .tStep button[data-d="1"]::after { bottom: 1px; border-bottom: 4px solid #7a879b; }
-.tNum .tStep button[data-d="-1"]::after { top: 1px; border-top: 4px solid #7a879b; }
-.tNum .tStep button:hover::after { border-bottom-color: #2f6fdf; border-top-color: #2f6fdf; }
-.tNum:has(.tStep) input { padding-right: 12px; }
+/* Palette wie Glyphs-Bild: Chevron links vor dem Titel */
+.palH { justify-content: flex-start; gap: 7px; }
+.palH::after { display: none; }
+.palH::before { content: ''; width: 5px; height: 5px; border-right: 1.4px solid var(--mut2); border-bottom: 1.4px solid var(--mut2); transform: rotate(45deg); margin: -3px 1px 0 1px; flex: none; }
+.pal.closed .palH::before { transform: rotate(-45deg); margin-top: 0; }
+/* Transformations: Kopfzeile Raster | Bezugspunkt | Metrikpunkt, Spiegeln eigene Zeile mittig */
+.tTop { justify-content: center; gap: 10px; margin-bottom: 4px; }
+.tTop .tRef { margin-left: 0; }
+.tMetricPick svg { display: block; color: #5d6b82; }
+.tMetricPick .tmDot { fill: #fff; stroke: #7a879b; stroke-width: 1; cursor: pointer; }
+.tMetricPick .tmDot:hover { stroke: #2f6fdf; }
+.tMetricPick .tmDot.on { fill: #2f6fdf; stroke: #2f6fdf; }
+.tFlipRow { justify-content: center; margin: 0 0 8px; }
+.tFlip.tFlipRow button { width: 34px !important; height: 30px !important; }
+.tFlip.tFlipRow button svg { width: 22px; height: 22px; }
+/* Zeilen: Knopf | Schloss | Feld | Pfeilpaar | Knopf */
+.tRow { grid-template-columns: 30px 16px 1fr 12px 30px; gap: 4px; }
+.tRow > button { width: 30px !important; height: 28px !important; }
+.tRow .tMid { position: relative; height: 26px; }
+.tRow .tMid .tLock { position: absolute; left: -8px; top: 13px; width: 30px; height: 26px; z-index: 1; }
+.tRow.sub { margin-top: 0; }
+.tStep { display: flex; flex-direction: column; height: 22px; width: 12px; }
+.tStep button { flex: 1; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative; min-height: 0; }
+.tStep button::after { content: ''; position: absolute; left: 2px; border-left: 4px solid transparent; border-right: 4px solid transparent; }
+.tStep button[data-d="1"]::after, .tStep.off button:first-child::after { bottom: 1px; border-bottom: 4.5px solid #7a879b; }
+.tStep button[data-d="-1"]::after, .tStep.off button:last-child::after { top: 1px; border-top: 4.5px solid #7a879b; }
+.tStep button:hover::after { border-bottom-color: #2f6fdf; border-top-color: #2f6fdf; }
+.tStep.off { opacity: .4; pointer-events: none; }
+.tNum input { padding-right: 20px; }
+/* Ausrichten: alle sechs in einer Zeile, zentriert */
+.tIcons { justify-content: center; flex-wrap: nowrap; gap: 1px; }
+.tIcons button { width: 30px !important; height: 28px !important; }
+/* Fit Curve: Felder oben links/rechts, darunter − Knöpfe + */
+.fitTop { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
+.fitTop .fitBal { width: 30px; height: 26px; border: 1px solid transparent; border-radius: 6px; background: none; color: #333942; cursor: pointer; display: grid; place-items: center; }
+.fitTop .fitBal:hover { background: #e3ebf8; border-color: var(--line); }
+.fitRow { padding: 6px 0 6px; }
+.fitDots::before { pointer-events: none; z-index: 0; left: 22px; right: 22px; }
+.fitDots button.fitPm { width: 20px; height: 20px; border: 0; border-radius: 4px; background: none; font-size: 15px; line-height: 18px; color: var(--mut); z-index: 1; }
+.fitDots button.fitPm:hover { background: #e6efff; color: #2f6fdf; }
+.dimAr .dimV { width: 40px; }
+/* Anmerkungs-Palette an der Stelle des Info-Felds (Handbuch: das Info-Feld wird zur Palette) */
+.annoBar.atInfo { transform: translateX(-50%); bottom: auto; }
+/* Text Preview: großes Textfeld, in der Schrift selbst gesetzt (TP02) */
+.tpBody { display: flex; flex-direction: column; }
+.tpBody .tpArea { flex: 1; width: 100%; min-height: 60px; border: 0; outline: 0; resize: none; padding: 10px 12px; background: #fff; color: #17171a; font-kerning: normal; font-feature-settings: "kern" 1, "liga" 1, "calt" 1; }
+.tpBody .tpArea.inv { background: #17171a; color: #fff; caret-color: #9fc0ff; }
+.tpWin.tpAll .tpBody .tpArea { flex: none; height: 54px; font: 13px system-ui, "Segoe UI", sans-serif; border-bottom: 1px solid #e6edf8; }

@@ -123,12 +123,16 @@ async function editAnnoText(k) {
   const r = await dialog('Annotation', '<input type="text" id="anTxt" value="' + esc(an.text || '') + '" spellcheck="true" placeholder="Note">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
   if (r !== 'ok') return; const v = document.getElementById('anTxt').value; editLayer('Edit Annotation', (L2) => { L2.annotations[k].text = v; });
 }
+/* Bedien-Abgleich P-K01: die Anmerkungs-Palette sitzt dort, wo sonst das Info-Feld steht (unter der aktiven Glyphe) */
+function syncAnnoBar(bar) { const ib = document.getElementById('infoBox'); if (!bar || bar.hidden || !ib || !ib.style.top || ib.parentElement !== bar.parentElement) return; bar.style.left = ib.style.left; bar.style.top = ib.style.top; bar.classList.add('atInfo'); }
+evHooks.top.push(() => { const bar = document.getElementById('annoBar'); if (bar && !bar.hidden) requestAnimationFrame(() => syncAnnoBar(bar)); });
 function annoBar() {
   let bar = document.getElementById('annoBar'); const show = isEdit() && app.tool === 'annotate';
   if (!bar) { const wrap = evApi.canvas() && evApi.canvas().parentElement; if (!wrap || !show) return; bar = document.createElement('div'); bar.id = 'annoBar'; bar.className = 'annoBar'; wrap.appendChild(bar);
     bar.onclick = (e) => { const b = e.target.closest('[data-anno]'); if (!b) return; app.settings.annoType = b.dataset.anno; annoBar(); }; }
   bar.hidden = !show; { const ib = document.getElementById('infoBox'); if (ib) ib.classList.toggle('annoHide', show); } if (!show) return; const cur = app.settings.annoType || 'text';
   /* Handbuch: mit dem Annotation-Werkzeug wird das Info-Feld zur kleinen Anmerkungs-Palette; erstes Symbol = Auswahl */
+  syncAnnoBar(bar);
   bar.innerHTML = ANNO.map(([id, lbl, sym]) => '<button data-anno="' + id + '" class="' + (id === cur ? 'on' : '') + '" title="' + lbl + (id === 'select' ? ' (click, Shift-click; Ctrl+A selects all)' : ' annotation') + '">' + sym + '</button>').join('');
 }
 
