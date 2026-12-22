@@ -8,6 +8,8 @@ import { readTables } from '../engine/fontbuilder.js';
 import * as opentype from 'opentype.js';
 import { ttContext } from './ttzones.js';
 import { simulateHints } from './ttsim.js';
+import { vfLoc, glyphAt } from './vfpreview.js';
+import { masterLocs } from './layers.js';
 import { app, curTab, activeLayer, activeGlyphName, changed, onChange, cmd, saveSettings, toast, commands, cmdById } from './app.js';
 import { evHooks } from './editview.js';
 import { exportFonts } from './io.js';
@@ -46,9 +48,21 @@ function rasterHinted(fam, ch, ppem, upm, width, sub) {
   const d = g.getImageData(0, 0, c.width, c.height).data; const cov = new Float32Array(c.width * c.height); for (let i = 0; i < cov.length; i++) cov[i] = d[i * 4 + 3] / 255;
   return { cov, w: pw, h: ph, sub, px0: -1, asc };
 }
+/* hb TrueType Instructor: gewählte Instanz (Popup unten links). Weicht sie vom Master ab, zeigt der Instructor
+   blau ihren Umriss vor dem Hinting, rot nach dem Hinting, und die Pixel gehören zur Instanz. */
+export function ttInstLoc() {
+  if (app.tool !== 'ttinstr') return null; const l = vfLoc(); if (!l) return null; const m = app.font.project.masters.find((x) => x.name === app.master);
+  const ml = m ? masterLocs(m) : null; return ml && ml.every((v, i) => Math.abs(v - l[i]) < 1e-6) ? null : l;
+}
+function instHinted(name, ppem, loc) {
+  const L = app.font.layer(name, app.master); const G = glyphAt(name, loc); if (!L || !G) return null; if (!(L.hints || []).some((h) => h.tt)) return null;
+  const upm = +app.font.project.unitsPerEm || 1000; const ctx = ttContext(app.master); return simulateHints(G.paths.map((P) => ({ ...P, pts: P.pts.map((q) => ({ ...q, a: q.a.slice(), l: q.l.slice(), r: q.r.slice() })) })), L.hints, ppem, upm, ctx.stemVal, ctx);
+}
 const cache = new Map();
 export function rasterFor(name, ppem, mode) {
   const L = app.font.layer(name, app.master); if (!L) return null; const upm = +app.font.project.unitsPerEm || 1000;
+  { const il = ttInstLoc(); if (il) { const G = glyphAt(name, il); if (G) { const sub = mode === 'cleartype' ? 3 : 1; const key = ['inst', name, il.join(','), ppem, sub, app.font.rev, JSON.stringify(L.hints || null)].join('|'); if (cache.has(key)) return cache.get(key);
+    const hp = instHinted(name, ppem, il); const r = rasterOutline(hp || G.paths, G.width, ppem, upm, sub); r.hinted = hp ? 'manual' : false; cache.set(key, r); return r; } } }
   let paths = app.font.flatPaths(name, app.master); const sub = mode === 'cleartype' ? 3 : 1;
   const g = app.font.glyph(name); const fam = hinted.face && g && g.unicode != null ? hinted.face : null;
   const man = !fam && ((L.hints || []).some((h) => h.tt) || (L.components || []).length > 0); // eigene TT-Anweisungen: Pixel aus dem gehinteten Umriss
@@ -92,11 +106,16 @@ export function drawTTView(ctx, name, width, T) {
   for (let x = 0; x <= r.w; x++) { const a = T([x0 + x * u, yT]), b = T([x0 + x * u, yB]); ctx.moveTo(Math.round(a[0]) + 0.5, a[1]); ctx.lineTo(Math.round(b[0]) + 0.5, b[1]); }
   for (let y = 0; y <= r.h; y++) { const a = T([x0, yT - y * u]), b = T([x1, yT - y * u]); ctx.moveTo(a[0], Math.round(a[1]) + 0.5); ctx.lineTo(b[0], Math.round(b[1]) + 0.5); }
   ctx.stroke(); ctx.restore();
-  const AL = activeLayer(); if (AL) { if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
+  const AL = activeLayer(); if (AL) { if (tool) drawInstOutline(ctx, name, T); if (r.hinted === 'manual') drawHintedOutline(ctx, name, S.ppem, T); drawTTHints(ctx, AL, T); if (app.settings.ttPointIdx) drawPointIdx(ctx, name, AL, T); }
 }
 
 // roter gehinteter Umriss (wie im Glyphs-Instructor)
+function strokePaths(ctx, paths, T) { ctx.beginPath(); for (const P of paths) { if (!P.pts.length) continue; const n = P.pts.length; let a = T(P.pts[0].a); ctx.moveTo(a[0], a[1]);
+    for (let i = 1; i <= (P.closed === false ? n - 1 : n); i++) { const A = P.pts[i - 1], B = P.pts[i % n]; const c1 = T(A.r), c2 = T(B.l), b = T(B.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b[0], b[1]); } if (P.closed !== false) ctx.closePath(); } ctx.stroke(); }
+/* blauer Umriss der gewählten Instanz vor dem Hinting (nur wenn sie nicht dem Master entspricht) */
+export function drawInstOutline(ctx, name, T) { const il = ttInstLoc(); const G = il && glyphAt(name, il); if (!G) return false; ctx.save(); ctx.strokeStyle = 'rgba(47,111,223,0.9)'; ctx.lineWidth = 1.2; strokePaths(ctx, G.paths, T); ctx.restore(); return true; }
 function drawHintedOutline(ctx, name, ppem, T) {
+  { const il = ttInstLoc(); if (il) { const hp = instHinted(name, ppem, il); if (hp) { ctx.save(); ctx.strokeStyle = 'rgba(214,40,40,0.9)'; ctx.lineWidth = 1.2; strokePaths(ctx, hp, T); ctx.restore(); } return; } }
   const hp = hintedPaths(name, ppem); if (!hp) return; ctx.save(); ctx.strokeStyle = 'rgba(214,40,40,0.9)'; ctx.lineWidth = 1.2; ctx.beginPath();
   for (const P of hp) { if (!P.pts.length) continue; const n = P.pts.length; let a = T(P.pts[0].a); ctx.moveTo(a[0], a[1]);
     for (let i = 1; i <= (P.closed === false ? n - 1 : n); i++) { const A = P.pts[i - 1], B = P.pts[i % n]; const c1 = T(A.r), c2 = T(B.l), b = T(B.a); ctx.bezierCurveTo(c1[0], c1[1], c2[0], c2[1], b[0], b[1]); } if (P.closed !== false) ctx.closePath(); }
@@ -150,7 +169,7 @@ function drawPixelLine(ctx, S) {
 }
 
 export function registerTTView() {
-  window.__ffTTV = { hintedPaths, rasterFor, pointIndexes };
+  window.__ffTTV = { hintedPaths, rasterFor, pointIndexes, ttInstLoc };
   setTimeout(() => { const old = cmdById.get('showPixel'); const i = old ? commands.indexOf(old) : -1;
     const c = cmd('showPixel', 'View', 'Show Pixel Preview', '', () => { app.settings.pixelPreview = !app.settings.pixelPreview; saveSettings(); changed('view'); }, { checked: () => !!app.settings.pixelPreview, syn: 'pixel preview raster small size ppem bitmap' });
     if (i >= 0) { commands.splice(commands.length - 1, 1); commands[i] = c; } }, 0); // nach main.js (dort noch als „soon“ angelegt)

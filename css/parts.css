@@ -295,3 +295,5 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .ibPrev .ibpGrp { display: flex; align-items: center; gap: 4px; color: #7a8394; }
 .ibPrev .ibpGrp input { width: 56px; font: inherit; padding: 1px 4px; border: 1px solid #d5dff0; border-radius: 4px; background: #fff; }
 .aofFont { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; } .aofFont b { font-weight: 600; } [data-aof-file] { align-self: flex-start; }
+/* L076: Instanz-Popup unten links neben dem Vorschau-Auge */
+#instPop { border: 1px solid var(--line2); border-radius: 6px; padding: 1px 4px; font: 12px var(--font); background: #fff; color: #33405a; max-width: 160px; margin-right: 4px; }
