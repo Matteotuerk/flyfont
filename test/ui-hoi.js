@@ -9,7 +9,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(300);
   const M = await p.evaluate(() => { const f = window.__ff.app.font; const ms = f.project.masters.map((m) => [m.name, +m.loc]).sort((a, b) => a[1] - b[1]); window.__ff.openEdit(['A'], true); window.__ff.app.master = ms[0][0]; window.__ff.changed('master'); return ms; }); await sleep(250);
   console.log('Master', JSON.stringify(M));
-  await p.keyboard.press('Escape'); await p.keyboard.press('i'); await sleep(100); await p.keyboard.press('i'); await sleep(150); /* Glyphs 4: I = TrueType Instructor, nochmal I = HOI */
+  await p.keyboard.press('i'); await sleep(100); await p.keyboard.press('i'); await sleep(150); /* Glyphs 4: I = TrueType Instructor, nochmal I = HOI */
   ok(await p.evaluate(() => window.__ff.app.tool) === 'hoi', 'Taste I (zweimal) wählt das HOI-Werkzeug');
   ok(await p.evaluate(() => !document.getElementById('hoiBox').hidden), 'Info-Feld unten rechts mit Achsenwahl');
   // Knopf in der Mitte der ersten Spanne (Punkt 0 von Pfad 0, Master 0 → Master 1)
