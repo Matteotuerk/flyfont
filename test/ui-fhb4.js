@@ -47,6 +47,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     fs.writeFileSync('/tmp/ffshots/f79.ttf', Buffer.from(r.b)); const A = py('/tmp/ffshots/f79.ttf', "print(' '.join(f['glyf']['h'].program.getAssembly()))");
     chk(/MIAP\[1\]/.test(A) && !/MDAP/.test(A.split('MIRP')[0]), 'Stamm an der Grundlinie rastet an der Zone ein (MIAP) ' + A.replace(/\/\*.*?\*\//g, '').replace(/\s+/g, ' ').slice(0, 100));
     chk(r.w.some((x) => /^Problem compiling TrueType instructions in “h”: 1 instruction/.test(x)), 'Meldung „Problem compiling TrueType instructions“ ' + JSON.stringify(r.w.slice(0, 1))); }
+  // F66: Ziel einer gewählten Anweisung auf einen anderen Knoten ziehen
+  { await p.evaluate(() => { const a = window.__ff.app; const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y], smooth: false }); const L = a.font.layer('h', a.master); L.paths = [{ closed: true, pts: [pt(100, 0), pt(400, 0), pt(400, 80), pt(100, 80), pt(100, 40)] }]; L.hints = [{ tt: 'stem', h: true, o: [0, 0], t: [0, 3], round: 4 }]; window.__ff.setTool('ttinstr'); window.__ff.changed('layer'); window.__ffTT.ttUI.sel = 0; window.__ff.changed('view'); }); await sleep(300);
+    const S = (q) => p.evaluate((q) => window.__ff.screenOf(q), q); const A = await S([100, 80]), Bp = await S([400, 80]);
+    await p.mouse.move(A[0], A[1]); await p.mouse.down(); await p.mouse.move((A[0] + Bp[0]) / 2, A[1], { steps: 4 }); await p.mouse.move(Bp[0], Bp[1], { steps: 4 }); await p.mouse.up(); await sleep(200);
+    const h = await p.evaluate(() => { const a = window.__ff.app; return a.font.layer('h', a.master).hints[0]; }); chk(JSON.stringify(h.t) === '[0,2]' && JSON.stringify(h.o) === '[0,0]', 'Ziel der Anweisung auf anderen Knoten gezogen ' + JSON.stringify(h));
+    await p.evaluate(() => window.__ff.setTool('select')); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   console.log(ok ? 'alles ok' : 'FEHLER'); await b.close(); process.exit(ok ? 0 : 1);
 })();

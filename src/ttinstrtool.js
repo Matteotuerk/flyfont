@@ -31,6 +31,9 @@ function down(e, p, s) {
   const k = badgeAt(p); if (k >= 0) { /* Umschalt-Klick: mehrere Anweisungen (Make Triple Hint); Ziehen: Anweisung an einen anderen Punkt setzen (FT3-156/159) */
     if (e.shiftKey) { if (ttUI.sel != null) ttUI.multi.add(ttUI.sel); if (ttUI.multi.has(k)) ttUI.multi.delete(k); else ttUI.multi.add(k); ttUI.sel = k; } else { ttUI.multi.clear(); ttUI.sel = k; ttUI.drag = { k, p0: p, to: null, s }; }
     app.sel.clear(); B = null; changed('view'); return; }
+  { /* Handbuch F66 „Click and drag to reposition instructions“: auch das Ziel (bzw. der Interpolate-Punkt) der gewählten Anweisung lässt sich auf einen anderen Knoten ziehen */
+    const h = ttUI.sel != null && L.hints && L.hints[ttUI.sel]; const n0 = h && h.tt && nearNode(L, p, 8 / s);
+    if (n0 && !e.shiftKey) { const f = h.t && h.t[0] === n0[0] && h.t[1] === n0[1] ? 't' : h.p && h.p[0] === n0[0] && h.p[1] === n0[1] ? 'p' : null; if (f) { ttUI.drag = { k: ttUI.sel, f, p0: p, to: null, s }; app.sel.clear(); B = null; changed('view'); return; } } }
   ttUI.sel = null; ttUI.multi.clear(); const n = nearNode(L, p, 8 / s);
   if (n) { const id = key(n, L); if (e.shiftKey) { if (app.sel.has(id)) app.sel.delete(id); else app.sel.add(id); } else if (!app.sel.has(id)) { app.sel.clear(); app.sel.add(id); } B = null; changed('sel'); return; }
   if (!e.shiftKey) app.sel.clear(); B = { a: p, b: p, add: e.shiftKey, base: new Set(app.sel) }; changed('sel');
@@ -44,8 +47,8 @@ function move(e, p) {
 }
 function up() {
   if (ttUI.drag) { const d = ttUI.drag; ttUI.drag = null; const L = activeLayer(); const h = L && L.hints && L.hints[d.k];
-    if (d.moved && d.to && h && h.tt) { const n = d.to.slice(0, 2); const clash = (h.t && h.t[0] === n[0] && h.t[1] === n[1]) || (h.p && h.p[0] === n[0] && h.p[1] === n[1]);
-      if (!clash && !(h.o[0] === n[0] && h.o[1] === n[1])) editLayer('Move TrueType Instruction', (L2) => { const x = L2.hints[d.k]; if (x) x.o = n; }); }
+    if (d.moved && d.to && h && h.tt) { const n = d.to.slice(0, 2); const f = d.f || 'o'; const same = (r) => r && r[0] === n[0] && r[1] === n[1]; const clash = ['o', 't', 'p'].some((g) => g !== f && same(h[g]));
+      if (!clash && !same(h[f])) editLayer('Move TrueType Instruction', (L2) => { const x = L2.hints[d.k]; if (x) x[f] = n; }); }
     changed('view'); return true; }
   if (!B) return false; B = null; changed('view'); return true; }
 function draw(ctx, T) {
