@@ -11,4 +11,10 @@ ok(/language TRK;[\s\S]*sub i by idotaccent/.test(L) && /language AZE;/.test(L),
 ok(/language ROM;[\s\S]*sub Scedilla by Scommaaccent/.test(L) && /language MOL;[\s\S]*sub scedilla by scommaaccent/.test(L), 'locl ROM/MOL aus Scommaaccent/Scedilla');
 ok(/language CAT;[\s\S]*sub l periodcentered l by l_periodcentered_l\.loclCAT/.test(L) && /sub L' periodcentered\.case' L by Ldot/.test(L), 'locl CAT: l·l-Ligatur und altes Ŀ');
 let err = null; try { compileFeatures(r.code, { glyphNames: names }); } catch (e) { err = e.message; } ok(!err, 'Code kompiliert' + (err ? ': ' + err : ''));
+// Gujarati: Halbform, Reph, Rakar wie Devanagari
+const gj = 'ka-gujarati kha-gujarati ra-gujarati halant-gujarati k-gujarati reph-gujarati rakar-gujarati k_ra-gujarati'.split(' ');
+const rg = autoFeaCode(gj, ''); const G = (t) => (rg.rules[t] || []).join('\n');
+ok(/sub ka-gujarati halant-gujarati by k-gujarati/.test(G('half')) && /sub ra-gujarati halant-gujarati by reph-gujarati/.test(G('rphf')) && /sub ka-gujarati halant-gujarati ra-gujarati by k_ra-gujarati/.test(G('rkrf')), 'Gujarati: half, rphf, rkrf');
+ok(rg.langsys.some((x) => x[0] === 'gjr2') && rg.langsys.some((x) => x[0] === 'gujr'), 'Sprachsysteme gjr2/gujr');
+err = null; try { compileFeatures(rg.code, { glyphNames: gj }); } catch (e) { err = e.message; } ok(!err, 'Gujarati-Code kompiliert' + (err ? ': ' + err : ''));
 console.log(fails ? fails + ' FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);

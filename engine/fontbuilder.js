@@ -1,6 +1,6 @@
 // Glyphs-Werkstatt – Schrift-Engine
 // Baut aus den Glyphen-Daten, die das Panel aus Illustrator liest, eine fertige Schrift.
-import { devaRules, DEVA_ORDER } from './autodeva.js';
+import { devaRules, DEVA_ORDER, indicRules } from './autodeva.js';
 import { preprocessFea, applyConditions } from './feapre.js';
 import * as opentype from 'opentype.js';
 import { parseROS, toCIDKeyed, post3 } from './cidcff.js';
@@ -966,8 +966,8 @@ export function autoFeaCode(names, userCode, skipTags) {
   // locl: Endungen .loclXXX (Sprache), wie Glyphs
   const lc = loclCode(names); if (lc.code) add('locl', lc.code);
   // Devanagari (Halbformen, Reph, Rakar, Konjunkte) und Sprachsysteme für Devanagari/Arabisch
-  const dv = devaRules(names); for (const t in dv) for (const l of dv[t]) add(t, l);
-  if (Object.keys(dv).length) lc.langsys.push(['dev2', 'dflt'], ['deva', 'dflt']);
+  const ir = indicRules(names); const dv = ir.rules; for (const t in dv) for (const l of dv[t]) add(t, l);
+  if (Object.keys(dv).length) lc.langsys.push(...ir.langsys); /* Handbuch: alle südasiatischen Schriften, nicht nur Devanagari */
   if (names.some((n) => /-ar(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'fina', 'rlig'].some((t) => rules[t])) lc.langsys.push(['arab', 'dflt']);
   if (names.some((n) => /-syriac(\.|$)|-syr(\.|$)/.test(n)) && ['isol', 'init', 'medi', 'med2', 'fina', 'fin2', 'fin3'].some((t) => rules[t])) lc.langsys.push(['syrc', 'dflt']);
   // aalt: alle Alternativen eines Glyphs
