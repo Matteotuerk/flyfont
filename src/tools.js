@@ -11,6 +11,10 @@ import { italicAngle } from './nodeview.js';
 const snapP = (p) => [round(p[0], grid()), round(p[1], grid())];
 
 let D = null; // current drag
+/* Ursprung von Rotate/Scale (per Klick gesetzt); gilt, solange die Auswahl gleich bleibt */
+let origin = null; const selSig = () => activeGlyphName() + '|' + app.master + '|' + [...app.sel].sort().join(',');
+const originNow = () => (origin && origin.sig === selSig() ? origin.p : null);
+export const toolOrigin = () => originNow();
 /* Primitives: einmal klicken öffnet die Maßeingabe (wie Glyphs); die Form beginnt unten links am Klickpunkt */
 async function shapeDialog(at) {
   const oval = app.settings.shapeKind === 'oval'; const last = app.settings.shapeSize || [100, 100];
@@ -133,7 +137,7 @@ function shapePath(a, b, oval, fromCenter, square) {
   let x0 = a[0], y0 = a[1], x1 = a[0] + w, y1 = a[1] + h; if (fromCenter) { x0 = a[0] - w; y0 = a[1] - h; }
   const [l, r, bo, t] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
   const N = (p) => ({ a: snapP(p), l: snapP(p), r: snapP(p), smooth: false });
-  if (!oval) return { closed: true, pts: [N([l, bo]), N([r, bo]), N([r, t]), N([l, t])].reverse() };
+  if (!oval) return { closed: true, pts: [N([l, bo]), N([r, bo]), N([r, t]), N([l, t])] }; /* Handbuch: Außenpfade gegen den Uhrzeigersinn, Start unten links */
   const cx = (l + r) / 2, cy = (bo + t) / 2, rx = (r - l) / 2, ry = (t - bo) / 2, k = 0.5523;
   const S = (p, hl, hr) => ({ a: snapP(p), l: snapP(hl), r: snapP(hr), smooth: true });
   // counter-clockwise like outer contours in PostScript order reversed → clockwise for outer (TrueType-style handled on export)
@@ -153,7 +157,8 @@ export function toolDown(e, p, scale) {
   if (tool === 'annotate') return; /* Anmerkungen: editextras.js */
   if (tool === 'pencil') { D = begin('Pencil', { pts: [p] }); return; }
   if (tool === 'shape') { D = begin(app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle', { a: snapP(p), b: snapP(p) }); L.paths.push(shapePath(D.a, D.b, app.settings.shapeKind === 'oval')); D.ci = L.paths.length - 1; return; }
-  if (tool === 'rotate' || tool === 'scale') { const c = selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p }); return; }
+  /* Handbuch: Klick setzt den Ursprung, Klicken und Ziehen dreht/skaliert die Auswahl um ihn (ohne gesetzten Ursprung: Auswahlmitte) */
+  if (tool === 'rotate' || tool === 'scale') { const c = originNow() || selCenter(L); if (!c) return; D = begin(tool === 'rotate' ? 'Rotate' : 'Scale', { c, start: p, s0: scale, moved: false }); return; }
   if (tool === 'knife' || tool === 'measure') { D = { kind: tool, a: p, b: p }; return; }
 }
 export function toolMove(e, p) {
@@ -162,9 +167,10 @@ export function toolMove(e, p) {
   if (!D) return false; const L = activeLayer(); if (!L) return false;
   if (app.tool === 'pencil') { D.pts.push(p); return true; }
   if (app.tool === 'shape') { D.b = snapP(p); L.paths[D.ci] = shapePath(D.a, D.b, app.settings.shapeKind === 'oval', e.altKey, e.shiftKey); changed('layer'); return true; }
+  if ((app.tool === 'rotate' || app.tool === 'scale') && !D.moved) { if (len(sub(p, D.start)) * (D.s0 || 1) < 4) return false; D.moved = true; }
   if (app.tool === 'rotate') {
     let ang = Math.atan2(p[1] - D.c[1], p[0] - D.c[0]) - Math.atan2(D.start[1] - D.c[1], D.start[0] - D.c[0]);
-    if (e.shiftKey) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12); D.angle = ang;
+    if (e.shiftKey) ang = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2); /* Handbuch: Umschalt = 90°-Schritte */ D.angle = ang;
     const co = Math.cos(ang), si = Math.sin(ang); transformFrom(L, D.orig, (q) => [D.c[0] + (q[0] - D.c[0]) * co - (q[1] - D.c[1]) * si, D.c[1] + (q[0] - D.c[0]) * si + (q[1] - D.c[1]) * co]); changed('layer'); return true;
   }
   if (app.tool === 'scale') {
@@ -182,7 +188,7 @@ export function toolUp(e, p, scale) {
   if (!D) return false; const L = activeLayer();
   if (app.tool === 'pencil') { const raw = D.pts; if (raw.length > 2 && L) { const closed = len(sub(raw[0], raw[raw.length - 1])) < 12 / scale; L.paths.push(pencilPath(raw, closed, scale)); } commit(); return true; }
   if (app.tool === 'shape') { if (len(sub(D.a, D.b)) < 1 && L) { L.paths.splice(D.ci, 1); const at = D.a; D = null; changed('layer'); shapeDialog(at); return true; } commit(); return true; }
-  if (app.tool === 'rotate' || app.tool === 'scale') { commit(); return true; }
+  if (app.tool === 'rotate' || app.tool === 'scale') { if (!D.moved) { origin = { p: snapP(p), sig: selSig() }; D = null; changed('view'); return true; } commit(); return true; }
   if (D.kind === 'knife') { const a = D.a, b = D.b; D = null; if (len(sub(a, b)) < 1) return true; const name = activeGlyphName(); const before = snapshotLayer(name, app.master); const n = knife(L, a, b); if (n) { app.sel.clear(); recordLayer('Knife', name, app.master, before); } else toast('The cut line has to cross a path twice.', 'info', 2000); changed('layer'); return true; }
   if (D.kind === 'measure') { D.keep = true; return true; }
   return false;
@@ -191,6 +197,7 @@ export function toolUp(e, p, scale) {
 export function drawToolOverlay(ctx, T, scale) {
   if (toolHooks[app.tool] && toolHooks[app.tool].draw) return toolHooks[app.tool].draw(ctx, T, scale);
   if (app.tool === 'measure') drawAllCoords(ctx, T, scale);
+  if ((app.tool === 'rotate' || app.tool === 'scale') && !D) { const o = originNow(); if (o) { const c = T(o); ctx.save(); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(c[0], c[1], 5, 0, Math.PI * 2); ctx.moveTo(c[0] - 9, c[1]); ctx.lineTo(c[0] + 9, c[1]); ctx.moveTo(c[0], c[1] - 9); ctx.lineTo(c[0], c[1] + 9); ctx.stroke(); ctx.restore(); } }
   if (!D) return; const font = '11px system-ui, "Segoe UI", sans-serif';
   if (app.tool === 'pencil' && D.pts) { ctx.beginPath(); D.pts.forEach((q, i) => { const s = T(q); if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); }); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.5; ctx.stroke(); }
   if ((app.tool === 'rotate' || app.tool === 'scale') && D.c) { const c = T(D.c); ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - 6, c[1]); ctx.lineTo(c[0] + 6, c[1]); ctx.moveTo(c[0], c[1] - 6); ctx.lineTo(c[0], c[1] + 6); ctx.stroke();

@@ -1,0 +1,53 @@
+// Bedien-Abgleich Werkzeuge (Hauptstrang-Zeilen an den Filter-Strang): Rotate/Scale-Ursprung per Klick, Rechteck-Richtung, Gruppen Select/Lasso und Erase/Knife
+const puppeteer = require('/tmp/w/node_modules/puppeteer-core');
+const fs = require('fs'); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m); if (!c) fails++; };
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], defaultViewport: { width: 1400, height: 860 } });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.stack));
+  await p.goto('file:///tmp/ff/index.html'); await sleep(300); await p.click('[data-w="close"]');
+  await p.evaluate((t) => window.__ff.openText(t, 'U.glyphs'), fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTestSans3.glyphs', 'utf8')); await sleep(200);
+  await p.evaluate(() => { window.__ff.app.settings.allMasters = false; window.__ff.openEdit(['A'], false); }); await sleep(200);
+  const S = (x, y) => p.evaluate((x, y) => window.__ff.screenOf([x, y]), x, y);
+  const P0 = () => p.evaluate(() => { const a = window.__ff.app; return a.font.layer('A', a.master).paths.map((P) => P.pts.map((q) => q.a.map(Math.round))); });
+  const square = () => p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('A', a.master); const q = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] }); L.components = []; L.anchors = []; L.paths = [{ closed: true, pts: [q(100, 100), q(300, 100), q(300, 300), q(100, 300)] }]; a.sel = new Set(['n:0:0', 'n:0:1', 'n:0:2', 'n:0:3']); window.__ff.changed('layer'); });
+  const drag = async (a, c, mods = []) => { const s = await S(...a), e = await S(...c); for (const m of mods) await p.keyboard.down(m); await p.mouse.move(s[0], s[1]); await p.mouse.down(); for (let i = 1; i <= 10; i++) await p.mouse.move(s[0] + (e[0] - s[0]) * i / 10, s[1] + (e[1] - s[1]) * i / 10); await p.mouse.up(); for (const m of mods) await p.keyboard.up(m); await sleep(150); };
+  const click = async (x, y) => { const s = await S(x, y); await p.mouse.click(s[0], s[1]); await sleep(150); };
+  // E084: Rotate – Klick setzt Ursprung, Ziehen dreht darum
+  await square(); await p.evaluate(() => window.__ff.setTool('rotate'));
+  await click(100, 100); let pts = await P0(); ok(JSON.stringify(pts[0][0]) === '[100,100]', 'Klick mit Rotate verändert nichts');
+  await drag([500, 100], [100, 500], ['Shift']); pts = await P0();
+  ok(pts[0].some((q) => q[0] === 100 && q[1] === 100) && pts[0].some((q) => q[0] === 100 && q[1] === 300) && pts[0].some((q) => q[0] === -100 && q[1] === 100), 'Drehung 90° um den gesetzten Ursprung (100,100): ' + JSON.stringify(pts[0]));
+  // E087: Scale – Klick setzt Ursprung
+  await square(); await p.evaluate(() => window.__ff.setTool('scale'));
+  await click(100, 100); await drag([300, 300], [500, 500], ['Shift']); pts = await P0();
+  ok(pts[0].some((q) => q[0] === 100 && q[1] === 100) && pts[0].some((q) => q[0] === 500 && q[1] === 500), 'Skalieren 200 % vom Ursprung (100,100): ' + JSON.stringify(pts[0]));
+  // E116: Rechteck gegen den Uhrzeigersinn
+  await p.evaluate(() => { const a = window.__ff.app; a.font.layer('A', a.master).paths = []; a.sel = new Set(); window.__ff.changed('layer'); window.__ff.setTool('shape'); });
+  await drag([0, 0], [200, 150]); const area = await p.evaluate(() => { const a = window.__ff.app; const P = a.font.layer('A', a.master).paths[0]; let s = 0; for (let i = 0; i < P.pts.length; i++) { const u = P.pts[i].a, v = P.pts[(i + 1) % P.pts.length].a; s += u[0] * v[1] - v[0] * u[1]; } return s; });
+  ok(area > 0, 'Rechteck gegen den Uhrzeigersinn (Fläche ' + area + ')');
+  // L018/L021: Select-Gruppe mit Dreieck, Symbol wechselt auf Lasso
+  ok(await p.evaluate(() => document.querySelector('[data-tool="select"]').classList.contains('hasMenu')), 'Dreieck am Auswahlwerkzeug');
+  const ic0 = await p.$eval('[data-tool="select"]', (e) => e.innerHTML);
+  await p.click('[data-tool="select"]', { button: 'right' }); await sleep(150);
+  await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].find((e) => e.textContent.trim() === 'Lasso Select').click()); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.settings.lasso === true && window.__ff.app.tool === 'select'), 'Lasso aus dem Menü gewählt');
+  ok((await p.$eval('[data-tool="select"]', (e) => e.innerHTML)) !== ic0, 'Symbol zeigt Lasso');
+  await p.evaluate(() => { window.__ff.app.settings.lasso = false; window.__ff.setTool('select'); });
+  // L027/L029/L030: E = Erase, Umschalt+E = Knife, Menü am Knopf
+  await p.mouse.click(700, 400); await p.keyboard.press('Escape'); await p.evaluate(() => window.__ff.setTool('select'));
+  await p.keyboard.press('e'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'erase', 'Taste E → Erase');
+  await p.keyboard.down('Shift'); await p.keyboard.press('E'); await p.keyboard.up('Shift'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'knife', 'Umschalt+E → Knife');
+  ok(await p.evaluate(() => !!document.querySelector('[data-tool="erase"].on.hasMenu')), 'ein Knopf für beide, aktiv');
+  await p.keyboard.down('Shift'); await p.keyboard.press('E'); await p.keyboard.up('Shift'); await sleep(100); ok(await p.evaluate(() => window.__ff.app.tool) === 'erase', 'nochmal Umschalt+E → Erase');
+  await p.click('[data-tool="erase"]', { button: 'right' }); await sleep(150);
+  ok(await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.replace('✓', '').trim()).join('|')) === 'Erase|Knife', 'Menü Erase/Knife ' + await p.evaluate(() => [...document.querySelectorAll('#ctxMenu .mi')].map((e) => e.textContent.trim()).join('|')));
+  await p.keyboard.press('Escape');
+  // Erase: Strich quer durch ein Quadrat teilt es
+  await square(); await p.evaluate(() => { window.__ff.app.sel = new Set(); window.__ff.app.settings.eraseWidth = 40; window.__ff.setTool('erase'); });
+  await drag([50, 200], [350, 200]); pts = await P0();
+  ok(pts.length === 2 && pts.every((P) => P.every((q) => q[1] <= 180 || q[1] >= 220)), 'Erase teilt das Quadrat in zwei Teile ' + JSON.stringify(pts));
+  await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(150); ok((await P0()).length === 1, 'Rückgängig');
+  ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
+  await b.close(); console.log(fails ? 'FEHLER' : 'alles ok'); process.exit(fails ? 1 : 0);
+})();
