@@ -7,7 +7,9 @@ import { selNodes } from './main.js';
 import { reverseContour } from '../engine/pathops.js';
 import { findStems } from '../engine/pshint.js';
 import { fitMenu } from './nodeview.js';
-import { ctxPoint } from './editview.js';
+import { ctxPoint, evApi } from './editview.js';
+import { sel as exSel } from './editextras.js';
+import { guideShown } from './guidescope.js';
 import { hasStroke, setPen } from './monoline.js';
 import { insertNode } from './geom.js';
 
@@ -84,5 +86,24 @@ export function registerCtxMenu() {
   cmd('psAutohintGlyphs', 'Path', 'Autohint Selected Glyphs', '', psAutohintMany, { enabled: () => targets().length > 0, syn: 'postscript hints stems automatic several glyphs alle' });
   cmd('psAutohint', 'Path', 'Autohint', '', psAutohint, { enabled: E, syn: 'postscript hints stems automatic' });
   setTimeout(() => { const k = hooks.ctx.indexOf(fitMenu); if (k >= 0) hooks.ctx.splice(k, 0, glyphsOrder); else hooks.ctx.push(glyphsOrder); }, 1);
+  setTimeout(guideCtx, 0);
+  /* E258: „Show Glyph in Font View“ nur einmal (Schluss-Teil und Liste können ihn beide bringen) */
+  setTimeout(() => hooks.ctx.push((d, ids) => { if (!d.tail || !d.tail.includes('showInFontView')) return ids; return ids.filter((x) => x !== 'showInFontView' && !(x && x.label === 'Show Glyph in Font View')); }), 30);
   window.__ffCtx = { glyphsOrder };
+}
+
+/* Rechtsklick auf Hilfslinien wie Glyphs: eine gesperrte lokale Linie bekommt „Unlock Guide“ (E206),
+   eine globale Linie wird gewählt, damit „Make Guide Global / Local“ usw. gleich im Menü stehen (E209) */
+let lockedCtx = -1;
+const gDist = (g, p) => { const a = (+g.angle || 0) * Math.PI / 180; return Math.abs(-(p[0] - g.x) * Math.sin(a) + (p[1] - g.y) * Math.cos(a)); };
+function guideCtx() {
+  const cv = evApi.canvas && evApi.canvas(); if (!cv) return;
+  cv.addEventListener('contextmenu', (e) => { lockedCtx = -1; if (exSel.kind === 'mg') { exSel.kind = null; exSel.k = null; } /* Rechtsklick anderswo hebt die Wahl der globalen Linie auf */ const L = activeLayer(); if (!L || app.settings.showGuides === false) return;
+    const p = evApi.local(e); const it = evApi.activeItem(); if (!p || !it) return; const tol = 6 / ((curTab().view && curTab().view.s) || 1);
+    if (evApi.hitAt(e)) return; /* Punkt, Anker, Komponente, entsperrte Linie gehen vor */
+    const lk = (L.guides || []).findIndex((g) => g.locked && gDist(g, p) < tol); if (lk >= 0) { lockedCtx = lk; return; }
+    const mg = (app.font.project.masterGuides || {})[app.master] || []; const gk = mg.findIndex((g) => guideShown(g) && gDist(g, p) < tol);
+    if (gk >= 0) { app.sel.clear(); exSel.kind = 'mg'; exSel.k = gk; } }, true);
+  hooks.ctx.push((d, ids) => { if (d.where !== 'edit' || d.items || lockedCtx < 0) return ids; const k = lockedCtx;
+    return [{ label: 'Unlock Guide', run: () => editLayer('Unlock Guide', (L2) => { if (L2.guides && L2.guides[k]) delete L2.guides[k].locked; }) }, '-', ...ids]; });
 }
