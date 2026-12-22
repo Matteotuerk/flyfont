@@ -267,7 +267,7 @@ export async function openFolderFiles(files, label, handle) {
   try { if (await openPackageFiles(files, handle)) return; const f = noAlign(await fontFromFolder(files)); setFont(f, (label || f.project.familyName || 'Imported').replace(/\.(ufo|designspace)$/i, '') + '.glyphs'); toast('Imported “' + (label || 'UFO') + '”: ' + f.glyphs.length + ' glyphs, ' + f.masters.length + ' master(s).', 'ok', 5000); }
   catch (e) { console.error(e); toast('Could not import the folder: ' + e.message, 'err', 8000); }
 }
-async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
+export async function walkDir(dir, base = '', out = new Map()) { for await (const [name, h] of dir.entries()) { const p = base ? base + '/' + name : name; if (h.kind === 'directory') await walkDir(h, p, out); else out.set(p, await h.getFile()); } return out; }
 export async function openUFOFolder() {
   if ('showDirectoryPicker' in window) { try { const d = await window.showDirectoryPicker({ id: 'flyfont-ufo' }); const files = await walkDir(d, d.name); await openFolderFiles(files, d.name, /\.glyphspackage$/i.test(d.name) ? d : null); return; } catch (e) { if (e.name === 'AbortError') return; } }
   const inp = document.createElement('input'); inp.type = 'file'; inp.webkitdirectory = true; inp.onchange = () => { const m = new Map([...inp.files].map((f) => [f.webkitRelativePath || f.name, f])); openFolderFiles(m, (inp.files[0] && (inp.files[0].webkitRelativePath || '').split('/')[0]) || 'UFO'); }; inp.click();
