@@ -175,10 +175,10 @@ function onKey(e) {
 export function initTTTool() {
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
-  /* Glyphs 4: TrueType Instructor und HOI teilen sich Taste I und einen Knopf; I wählt das sichtbare, Umschalt+I wechselt (wie Knife/Erase) */
+  /* Glyphs 4: TrueType Instructor und HOI teilen sich Taste I und einen Knopf; I wählt HOI (sofern nutzbar) bzw. das zuletzt mit Umschalt+I gewählte, Umschalt+I wechselt (wie Knife/Erase) */
   window.addEventListener('keydown', (e) => { if (e.key !== 'i' && e.key !== 'I') return; if (e.ctrlKey || e.metaKey || e.altKey) return; const ae = document.activeElement; if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return;
     if (app.tool === 'text' || document.querySelector('.dlg, .modal') || !(curTab() && curTab().type === 'edit')) return; const hasHoi = !!cmdById.get('tool_hoi');
-    let k = app.settings.iKind === 'hoi' && hasHoi ? 'hoi' : 'ttinstr'; if (e.shiftKey && hasHoi) { k = app.tool === 'hoi' || (app.tool !== 'ttinstr' && k === 'hoi') ? 'ttinstr' : 'hoi'; app.settings.iKind = k; }
+    const hoiOk = hasHoi && app.font.masters.length >= 2; /* Handbuch: I = Higher-Order Interpolation (ab einer Achse und zwei Mastern) */ let k = hoiOk && app.settings.iKind !== 'ttinstr' ? 'hoi' : 'ttinstr'; if (e.shiftKey && hasHoi) { k = app.tool === 'hoi' || (app.tool !== 'ttinstr' && k === 'hoi') ? 'ttinstr' : 'hoi'; app.settings.iKind = k; }
     e.preventDefault(); e.stopImmediatePropagation(); runCmd('tool_' + k); }, true);
   const T = () => ttToolOn() && !!activeGlyphName();
   cmd('ttAutohintGlyphs', 'Path', 'TrueType Autohint Selected Glyphs', '', autohintMany, { enabled: () => targets().length > 0, syn: 'truetype autohint several glyphs instructor alle' });

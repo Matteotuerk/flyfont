@@ -294,3 +294,5 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .ibPrev .ibpLock.on { color: #d9822b; }
 .ibPrev .ibpGrp { display: flex; align-items: center; gap: 4px; color: #7a8394; }
 .ibPrev .ibpGrp input { width: 56px; font: inherit; padding: 1px 4px; border: 1px solid #d5dff0; border-radius: 4px; background: #fff; }
+/* Handbuch „Special Layers“: Zwischen-, Wechsel- und Farbebenen fett, eingerückt unter dem Master (Sicherungen normal) */
+.layerRow.lySub.brace .lyN, .layerRow.lySub.bracket .lyN, .layerRow.lySub.smart .lyN, .layerRow.lySub.lyColor .lyN, .layerRow.lySub.lyColor .clN { font-weight: 600; }

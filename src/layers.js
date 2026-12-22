@@ -209,16 +209,16 @@ let edBusyHooked = false;
 function inlineRename(row, key) {
   if (!edBusyHooked) { edBusyHooked = true; const prev = hooks.sidebarBusy; hooks.sidebarBusy = () => { const a = document.activeElement; return !!(a && a.classList && a.classList.contains('lyNameEd')) || (prev ? prev() : false); }; }
   const nEl = row.querySelector('.lyN'); if (!nEl || row.querySelector('.lyNameEd')) return; const g = app.font.glyph(activeGlyphName()); const L = g && g.layers[key]; if (!L) return;
-  const inp = document.createElement('input'); inp.className = 'lyNameEd'; inp.value = L.meta.name || ''; inp.spellcheck = false; nEl.replaceWith(inp); inp.focus(); inp.select(); let done = false;
-  const fin = (ok) => { if (done) return; done = true; const v = inp.value; if (ok && v.trim() && v.trim() !== (L.meta.name || '')) renameLayer(key, v); else changed('layers'); };
+  const inp = document.createElement('input'); inp.className = 'lyNameEd'; inp.value = L.meta.kind === 'brace' || L.meta.kind === 'bracket' ? layerLabel(g, key) : L.meta.name || ''; const v0 = inp.value; inp.spellcheck = false; nEl.replaceWith(inp); inp.focus(); inp.select(); let done = false;
+  const fin = (ok) => { if (done) return; done = true; const v = inp.value; /* Bedien-Abgleich P-D14: Feld schließt sofort (Fokus zurück an die Fläche) */ if (document.activeElement === inp) inp.blur(); if (ok && v.trim() && v.trim() !== v0.trim()) renameLayer(key, v); else changed('layers'); };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') { e.preventDefault(); fin(false); } });
   inp.addEventListener('blur', () => fin(true)); inp.addEventListener('click', (e) => e.stopPropagation()); inp.addEventListener('mousedown', (e) => e.stopPropagation());
 }
 export async function renameLayer(key, preset) {
   const name = activeGlyphName(); if (!name) return; key = key || activeKey(); const g = app.font.glyph(name); const L = g.layers[key]; if (!L || isMasterKey(key)) return;
   const kind = L.meta.kind;
-  if (kind === 'brace') { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
-  if (kind === 'bracket') { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
+  if (kind === 'brace' && preset == null) { const locs = await locDialog('Intermediate Layer Position', layerLoc(g, key), 'Move this intermediate layer to another place in the design space.'); if (!locs) return; return rekey(name, key, braceKey(locs)); }
+  if (kind === 'bracket' && preset == null) { const i = GW.bracketInfo(key); const body = '<label class="dlgRow"><span>from</span><input id="brMin" value="' + (i.min !== -Infinity ? fmtN(i.min) : '') + '"></label><label class="dlgRow"><span>up to (not including)</span><input id="brMax" value="' + (i.max !== Infinity ? fmtN(i.max) : '') + '"></label>';
     const r = await dialog('Alternate Layer Range', body, [{ label: 'Cancel', value: null }, { label: 'OK', primary: true, value: 'ok' }]); if (r !== 'ok') return; return rekey(name, key, bracketKey(L.meta.master, document.getElementById('brMin').value.trim(), document.getElementById('brMax').value.trim())); }
   let nn = preset;
   if (nn == null) { const r = await dialog('Rename Layer', '<label class="dlgRow"><span>Name</span><input id="lyName" value="' + esc(L.meta.name || '') + '"></label>', [{ label: 'Cancel', value: null }, { label: 'Rename', primary: true, value: 'ok' }]); if (r !== 'ok') return;
@@ -389,7 +389,7 @@ export function initLayers() {
       if (last.k === k && now - last.t < 450) { last = { k: null, t: 0 }; setTimeout(() => { const row = sb.querySelector('[data-lkey="' + CSS.escape(k) + '"]'); if (row) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }, 0); } else last = { k, t: now }; }, true); }
   let dblGuard = 0;
   sb.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-lkey]'); if (r && !isMasterKey(r.dataset.lkey)) { if (performance.now() - dblGuard < 300) return; dblGuard = performance.now(); e.stopPropagation(); const k = r.dataset.lkey; const g = app.font.glyph(activeGlyphName()); const kind = g && g.layers[k] && g.layers[k].meta.kind;
-    if (kind === 'backup') { inlineRename(r, k); return; } renameLayer(k); } }, true);
+    if (kind) { inlineRename(r, k); return; } renameLayer(k); } }, true);
   sb.addEventListener('contextmenu', (e) => { const r = e.target.closest('[data-lkey]'); if (!r) return; e.preventDefault(); e.stopPropagation(); if (r.dataset.lkey !== activeKey()) selectLayer(r.dataset.lkey); layerMenu(r.dataset.lkey, e.clientX, e.clientY); }, true);
   // Stelle der Textzeile zeigt eine andere Ebene: Master-Anzeige folgt (Metriken, Zonen, Kerning gehören zum Master)
   onChange((what) => {

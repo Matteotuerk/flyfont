@@ -109,7 +109,7 @@ TOOLS.push(HINT_TOOL); ICON.hint = HINT_ICON; TOOLS.push(TT_TOOL); ICON.ttinstr 
 function renderTools() {
   /* Werkzeuggruppen (Handbuch): ein Knopf, Symbol und Tipp zeigen die aktive Variante; Eck-Dreieck = Menü (halten oder Rechtsklick) */
   if (app.tool === 'hoi' || app.tool === 'ttinstr') app.settings.iKind = app.tool; if (app.tool === 'knife' || app.tool === 'erase') app.settings.cutKind = app.tool; /* Gruppen merken die zuletzt benutzte Variante */
-  const vIcon = (t) => (t.id === 'ttinstr' && app.settings.iKind === 'hoi' && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
+  const vIcon = (t) => (t.id === 'ttinstr' && (app.tool === 'hoi' || (app.tool !== 'ttinstr' && app.settings.iKind !== 'ttinstr' && app.font && app.font.masters.length >= 2)) && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
   const isOn = (t) => app.tool === t.id || (t.id === 'erase' && app.tool === 'knife') || (t.id === 'ttinstr' && app.tool === 'hoi');
   const hasHoi = TOOLS.some((x) => x.id === 'hoi');
   $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || t.id === 'erase' || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
@@ -182,7 +182,7 @@ function miHTML(c) {
   return '<button class="mi' + (c.todo ? ' todo' : '') + '" data-run="' + c.id + '"' + (dis ? ' disabled' : '') + (c.todo ? ' title="' + SOON + '"' : c.tip ? ' title="' + esc(c.tip) + '"' : '') + '><span class="ck">' + (c.checked && c.checked() ? '✓' : '') + '</span><span class="lb">' + esc(lbl) + '</span><span class="k">' + esc(prettyKeys(c.keys.split(',')[0])) + '</span></button>';
 }
 /* Handbuch: bei gedrückter Alt-Taste (⌥) zeigen offene Menüs Alternativ-Einträge an derselben Stelle */
-export const ALT_SWAP = { paste: 'pasteSpecial', closeTab: 'reopenTab', addExtremes: 'forceExtremes', assignBg: 'bgClear', correctDirection: 'correctDirectionAll', export: 'exportAll', runLastScript: 'reloadScripts', addGuide: 'addGlobalGuide', bgCopy: 'bgAdd' };
+export const ALT_SWAP = { paste: 'pasteSpecial', closeTab: 'reopenTab', addExtremes: 'forceExtremes', assignBg: 'bgClear', correctDirection: 'correctDirectionAll', export: 'exportAll', runLastScript: 'reloadScripts', addGuide: 'addGlobalGuide', bgCopy: 'bgAdd', /* Handbuch: Glyph-/Path-Einträge mit * – mit ⌥ für alle Master (Bedien-Abgleich K251/K041) */ updateMetrics: 'updateMetricsMasters', addComponent: 'addComponentAll', createComposite: 'createCompositeAll', decompose: 'decomposeAll', tidy: 'tidyAll', removeOverlap: 'removeOverlapAll' };
 const ALT_OF = new Set(Object.values(ALT_SWAP));
 function menuHTML(items) {
   let html = ''; let pendingSep = false; const here = new Set(items.filter((x) => typeof x === 'string'));
@@ -1095,7 +1095,7 @@ function registerCommands() {
   todo('transformMetrics', 'Glyph', 'Transform Metrics');
   cmd('addComponent', 'Glyph', 'Add Component', 'Ctrl+Shift+C', addComponentDlg, { enabled: E, syn: 'accent' });
   cmd('createComposite', 'Glyph', 'Create Composite', 'Ctrl+Alt+C', createComposite, { enabled: G, syn: 'accent build recipe' });
-  cmd('createCompositeAll', '', 'Create Composite in all Masters', 'Ctrl+Alt+Shift+C', () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
+  cmd('createCompositeAll', '', 'Create Composite in all Masters', '', /* ⌘⌥⌃C fällt unter Windows mit ⌘⌃C (Strg+Alt+C) zusammen: Alt-Klick im Menü */ () => createComposite(true), { enabled: G, syn: 'accent build recipe all masters' }); /* Glyphs ⌘⌥⌃C */
   cmd('decompose', 'Glyph', 'Decompose Components', 'Ctrl+Shift+D', decompose, { enabled: E });
   cmd('compFromSel', 'Glyph', 'Component from Selection', '', compFromSelDlg, { enabled: () => isEdit() && selNodes().length > 0, syn: 'extract part reuse' });
   todo('addImage', 'Glyph', 'Add Image…');

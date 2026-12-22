@@ -123,7 +123,7 @@ export function exportFonts(opts) {
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
     const pjI = { ...pj }; const rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
-    const r = GW.buildFont(pjI, rawsI, { instance: inst, ttf: opts.ttf || web.length || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
+    const r = GW.buildFont(pjI, rawsI, { instance: inst, ttf: opts.ttf || (web.length && !(opts.webCff && !asTT)) || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
     const pst = (b, o) => { try { return postParams(applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)), pj); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };
     const base = (out.folder ? out.folder + '/' : '') + (out.fileName || fam + '-' + (r.styleName || 'Regular').replace(/[^\w\-]+/g, ''));
@@ -131,7 +131,7 @@ export function exportFonts(opts) {
     { const ce = cpValue(pj, 'TrueType Curve Error'); if (r.ttf && ce != null && +ce > 0) { try { r.ttf = GW.applyComposites(GW.retessellateTTF(r.ttf, r.otGlyphs, +ce), r.ttComposites); } catch (e) { warnings.push('TrueType Curve Error: ' + e.message); } } }
     const ttf = r.ttf ? pst(r.ttf) : null;
     if (opts.ttf || asTT) files.push({ name: base + '.ttf', data: ttf });
-    const wttf = web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
+    const cffWeb = opts.webCff && !asTT && r.otf; /* Handbuch: WOFF/WOFF2 im gewählten Umriss-Format (CFF bei PostScript/CFF) */ const wttf = cffWeb ? (cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.otf, { web: true }) : pst(r.otf)) : web.length && cpValue(pj, 'Remove post names for webfonts') != null ? pst(r.ttf, { web: true }) : ttf; /* Webfonts ohne Glyphennamen */
     for (const f of web) { if (f === 'WOFF') files.push({ name: base + '.woff', data: GW.makeWOFF(wttf) }); else if (f === 'WOFF2') files.push({ name: base + '.woff2', data: makeWOFF2(wttf), sfnt: wttf, woff2: true }); else warnings.push('Webfont Formats: ' + f + ' is not supported, skipped.'); }
   }
   if (opts.variable && project.masters.length > 1) { // one file per active Variable Font Setting (Exports +), else one
