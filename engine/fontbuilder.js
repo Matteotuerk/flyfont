@@ -856,6 +856,7 @@ const SUFFIX_FEATURES = {
 };
 const KANA = (n) => /^[a-z]+-(hira|kata)$/.test(n) || /(hiragana|katakana)/i.test(n);
 const DIGW = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const LIGA_STD = new Set(['f_f_i', 'f_f_l', 'f_f', 'f_i', 'f_l', 'fi', 'fl', 'lu_lakkhangyao-thai', 'ru_lakkhangyao-thai']);
 export function autoFeatures(names) {
   const has = new Set(names);
   const singles = {}; const ligs = { liga: [], dlig: [], rlig: [], hlig: [], afrc: [] }; const alts = {};
@@ -867,8 +868,10 @@ export function autoFeatures(names) {
       // Schrift-Endung (lam_alef-ar): gilt für alle Teile; Devanagari-Konjunkte macht autodeva.js
       const sm = base.match(/^(.+?)(-[a-z]{2,4})$/); if (sm && sm[2] === '-deva') continue;
       const parts = sm ? sm[1].split('_').map((p) => p + sm[2]) : base.split('_');
-      /* wie Glyphs: Zierligaturen aus zwei lateinischen Buchstaben (c_t, s_t, T_h) ohne .liga-Endung kommen in dlig; f-Ligaturen und längere Wörter (Icon-Ligaturen wie h_e_a_r_t) bleiben in liga */
-      const latinDlig = !sm && !suf && parts.length === 2 && parts.every((p) => /^[a-zA-Z]$/.test(p)) && parts[0] !== 'f';
+      /* Handbuch (liga): nur die Standardliste f_f_i, f_f_l, f_f, fi, fl, lu/ru_lakkhangyao-thai kommt ohne Endung in liga, alle anderen in dlig.
+         Ductus-Zusatz: Icon-Ligaturen mit Unicode im Privatbereich (h_e_a_r_t = U+E000) bleiben in liga, sonst gingen Icon-Schriften nicht. */
+      const uu = uniOf(n); const pua = uu != null && uu >= 0xe000 && uu <= 0xf8ff;
+      const latinDlig = !suf && !(sm && sm[2] === '-ar') && !LIGA_STD.has(base) && !pua;
       if (parts.every((p) => has.has(p))) ligs[suf === 'hlig' || suf === 'hist' || parts.includes('longs') ? 'hlig' : suf === 'dlig' || latinDlig ? 'dlig' : suf === 'rlig' || (sm && sm[2] === '-ar') ? 'rlig' : 'liga'].push([parts, n]);
       continue;
     }
