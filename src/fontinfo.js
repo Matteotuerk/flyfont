@@ -24,6 +24,8 @@ export function openFontInfo(p) {
   root = document.getElementById('fiSheet'); if (!root) { root = document.createElement('div'); root.id = 'fiSheet'; root.hidden = true; document.body.appendChild(root); bindFiWindow(root); }
   if (!root.hidden) { if (p && p !== page) { page = p; render(); } root.querySelector('.shBox')?.focus(); return; }
   before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear(); fiActive = true;
+  fiHist.undo = []; fiHist.redo = []; fiHist.last = JSON.stringify(app.font.project);
+  if (!root._hist) { root._hist = true; root.addEventListener('change', () => setTimeout(fiCheckpoint, 0)); root.addEventListener('click', () => setTimeout(fiCheckpoint, 0)); }
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
   root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } 
@@ -36,6 +38,7 @@ export function openFontInfo(p) {
       if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
       if (e.key === 'Escape') { const mn = [...root.querySelectorAll('.fiMenu')].find((x) => x.offsetParent !== null); if (mn) { e.preventDefault(); e.stopImmediatePropagation(); const t = mn.classList.contains('ppMenu') && root.querySelector('[data-fpp="menu"]'); if (t) t.click(); else { cpPick = null; render(); } return; } } /* Plattform: Esc schließt erst das offene „+“-Menü */
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
+      if (!ctl && (e.key === 'Backspace' || e.key === 'Delete') && !inField && page === 'features' && root.contains(e.target) && e.target.closest && e.target.closest('.fiSide')) { const b = root.querySelector('[data-fea-del]:not([disabled])'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); b.click(); return; } } /* Entf löscht gewählte Feature-Einträge */
       if (!ctl && (e.key === 'Backspace' || e.key === 'Delete') && !inField && cpRowSel.size && root.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); deleteCpRows(); return; }
       if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
       if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); const R = window.__ff && window.__ff.runCmd; if (R) R('save'); return; }
@@ -46,6 +49,7 @@ export function openFontInfo(p) {
       if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
       if (k === 'a' && !inField && root.contains(e.target)) return; /* Strg+A in Master-/Instanzliste: die Liste wählt alle (root fängt es ab) */
       if (inField && k === 'f' && e.target.id === 'feaCode') return; /* Suche im Feature-Code */
+      if (!inField && (k === 'z' || k === 'y')) { e.preventDefault(); e.stopImmediatePropagation(); fiUndo(k === 'y' || e.shiftKey); return; }
       if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
       e.preventDefault(); e.stopImmediatePropagation(); };
     document.addEventListener('keydown', openFontInfo.guard, true); }
@@ -521,7 +525,13 @@ function otherPage(p) { /* Reihenfolge wie Glyphs 4 (Other Settings); Ductus-eig
     sect('More in Ductus') + chk('previewRemoveOverlap', !!p.previewRemoveOverlap, 'Preview Remove Overlap in Edit view') + '<div class="fiGrid">' + field('Default Overshoot', 'overshoot', p.overshoot ?? '', { num: true, hint: 'Used where a master has no own overshoots' }) + field('Italic Angle', 'italicAngle', p.italicAngle ?? 0, { num: true, hint: 'Fallback for masters without their own angle' }) + '</div>' +
     chk('removeOverlap', p.removeOverlap !== false, 'Remove overlaps on export') + chk('psHinting', p.psHinting !== false, 'PostScript hinting on export');
 }
+/* Rückgängig im offenen Font-Info-Fenster (Strg+Z / Strg+Umschalt+Z): jede Aktion ist ein Schritt, auch gelöschte Einträge und Parameter kommen zurück */
+const fiHist = { undo: [], redo: [], last: null };
+function fiCheckpoint() { if (!root || root.hidden || fiHist.last == null) return; const cur = JSON.stringify(app.font.project); if (cur === fiHist.last) return; fiHist.undo.push(fiHist.last); if (fiHist.undo.length > 100) fiHist.undo.shift(); fiHist.redo = []; fiHist.last = cur; }
+function fiRestore(st) { const p = app.font.project; for (const k of Object.keys(p)) delete p[k]; Object.assign(p, JSON.parse(st)); fiHist.last = st; selM = Math.min(selM, p.masters.length - 1); selI = Math.max(0, Math.min(selI, (p.instances || []).length - 1)); cpRowSel.clear(); changed('font'); render(); }
+function fiUndo(redo) { fiCheckpoint(); const from = redo ? fiHist.redo : fiHist.undo, to = redo ? fiHist.undo : fiHist.redo; if (!from.length) { toast(redo ? 'Nothing to redo.' : 'Nothing to undo in Font Info.', 'warn', 1200); return; } to.push(fiHist.last); fiRestore(from.pop()); }
 function render() {
+  if (fiHist.last != null) setTimeout(fiCheckpoint, 0);
   const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? (selVF >= 0 && (p.vfSettings || [])[selVF] ? 'vf' : 'i') : 'font';
   const fa = document.activeElement; const keepFocus = root && fa && root.contains(fa) ? (fa.closest('.fiSideList') ? 'side' : fa.closest('.fiTable.cp') ? 'cp' : null) : null;
   const ck = page + ':' + (page === 'masters' ? selM : page === 'instances' ? selI : ''); if (ck !== cpRowKey) { cpRowKey = ck; cpRowSel.clear(); }

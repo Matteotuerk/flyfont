@@ -217,6 +217,19 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-m="0"][data-f="name"]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
   ok(await p.evaluate(() => document.querySelector('#fiSheet [data-m="0"][data-f="name"]').value !== '' && /needs a name/.test(document.body.textContent)), 'leerer Master-Name: Meldung und alter Name');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-086/088/003/004/101: Bereichswahl, Entf, Strg+Z im Font-Info-Fenster, neue Klasse hinter den Klassen
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = false; P.features = '@one = [a b];\n\nfeature liga {\n  sub f i by fi;\n} liga;\n\nfeature smcp {\n  sub a by a.sc;\n} smcp;\n\nfeature case {\n  sub a by a.sc;\n} case;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  const featBtn = async (tag, mod) => { const h = await p.evaluateHandle((tag) => [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((b) => b.querySelector('b') && b.querySelector('b').textContent.trim() === tag), tag); if (mod) await p.keyboard.down(mod); await h.click(); if (mod) await p.keyboard.up(mod); await sleep(120); };
+  await featBtn('liga'); await featBtn('case', 'Shift');
+  ok(await p.evaluate(() => document.querySelectorAll('#fiSheet [data-fea-line].on').length) === 3, 'Umschalt-Klick wählt liga bis case (3)');
+  await p.keyboard.press('Delete'); await sleep(250);
+  ok(await p.evaluate(() => !/feature (liga|smcp|case)/.test(window.__ff.app.font.project.features)), 'Entf löscht die gewählten Features');
+  await p.evaluate(() => document.querySelector('#fiSheet .fiSide').focus && document.querySelector('#fiSheet .shBox') && document.querySelector('#fiSheet .shBox').focus()); await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(250);
+  ok(await p.evaluate(() => /feature liga/.test(window.__ff.app.font.project.features) && /feature case/.test(window.__ff.app.font.project.features)), 'Strg+Z holt die gelöschten Features zurück');
+  await p.evaluate(() => { const b = document.querySelector('#fiSheet [data-fea-pick="addCls"]'); b.click(); }); await sleep(150); await p.evaluate(() => document.querySelector('[data-cls-new=""]').click()); await sleep(200);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return c.indexOf('@NewClass') > c.indexOf('@one') && c.indexOf('@NewClass') < c.indexOf('feature liga'); }), 'neue Klasse steht hinter der letzten Klasse ' + JSON.stringify(await p.evaluate(() => window.__ff.app.font.project.features.slice(0, 60))));
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
