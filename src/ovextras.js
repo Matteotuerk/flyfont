@@ -72,7 +72,7 @@ export async function pasteGlyphs(mode = 'new', parts = { all: true }) {
     } else if (mode === 'selected') {
       sel.forEach((gs, i) => { const g0 = data.glyphs[i % data.glyphs.length]; const g = f.glyph(gs.name); if (g) { applyInto(f, g, g0, data, parts, scale); added.push(g.name); n++; } });
     } else if (mode === 'components') {
-      for (const gs of sel) { const g = f.glyph(gs.name); if (!g) continue; const ms = parts.layer ? [app.master] : f.masters;
+      for (const gs of sel) { const g = f.glyph(gs.name); if (!g) continue; const ms = parts.allMasters ? f.masters : [app.master]; /* Handbuch: „All Masters“ fügt auf allen Mastern ein */
         for (const m of ms) { const L = g.layers[m]; if (!L) continue; let x = 0; for (const g0 of data.glyphs) { if (!f.glyph(g0.name)) continue; L.components.push({ ref: g0.name, x, y: 0 }); const R = f.glyph(g0.name).layers[m]; x += R ? R.width : 0; } }
         added.push(g.name); n++; }
     }
@@ -86,12 +86,12 @@ export async function pasteSpecialDlg() {
   const { dialog } = await import('./main.js');
   const data = await readClip(); if (!data || !data.glyphs) { toast('No glyphs on the clipboard. Copy glyphs in the font view first.', 'warn'); return; }
   const r = dialog('Paste Special', '<p>' + data.glyphs.length + ' glyph(s) on the clipboard: ' + esc(data.glyphs.slice(0, 8).map((g) => g.name).join(' ')) + (data.glyphs.length > 8 ? ' …' : '') + '</p>' +
-    '<div class="psModes"><label class="chk"><input type="radio" name="psMode" value="same" checked> Glyphs With Same Name</label><label class="chk"><input type="radio" name="psMode" value="selected"> Selected Glyphs (' + app.fontSel.size + ')</label><label class="chk"><input type="radio" name="psMode" value="components"> As Components (into the selected glyphs)</label></div>' +
+    '<div class="psModes"><label class="chk"><input type="radio" name="psMode" value="same" checked> Glyphs With Same Name</label><label class="chk"><input type="radio" name="psMode" value="selected"> Selected Glyphs (' + app.fontSel.size + ')</label><label class="chk"><input type="radio" name="psMode" value="components"> As Components (into the selected glyphs)</label><label class="chk sub"><input type="checkbox" id="psAllM"> All Masters</label></div>' +
     '<div class="feaHead">What to paste</div><div class="psParts"><label class="chk"><input type="radio" name="psWhat" value="all" checked> All Data</label><label class="chk"><input type="radio" name="psWhat" value="layer"> Active Layer only</label><label class="chk"><input type="radio" name="psWhat" value="some"> Only:</label>' +
     '<label class="chk sub"><input type="checkbox" id="psGroups"> Kerning Groups</label><label class="chk sub"><input type="checkbox" id="psKeys"> Metric Keys</label><label class="chk sub"><input type="checkbox" id="psLsb"> LSB</label><label class="chk sub"><input type="checkbox" id="psRsb"> RSB</label><label class="chk sub"><input type="checkbox" id="psWidth"> Width</label></div>',
   [{ label: 'Cancel' }, { label: 'Paste', primary: true, value: 'ok' }]);
   const get = () => { const q = (s) => document.querySelector(s); const mode = (q('[name="psMode"]:checked') || {}).value || 'same'; const what = (q('[name="psWhat"]:checked') || {}).value || 'all';
-    const parts = what === 'all' ? { all: true } : what === 'layer' ? { layer: true } : { groups: q('#psGroups').checked, keys: q('#psKeys').checked, lsb: q('#psLsb').checked, rsb: q('#psRsb').checked, width: q('#psWidth').checked }; return { mode, parts }; };
+    const parts = what === 'all' ? { all: true } : what === 'layer' ? { layer: true } : { groups: q('#psGroups').checked, keys: q('#psKeys').checked, lsb: q('#psLsb').checked, rsb: q('#psRsb').checked, width: q('#psWidth').checked }; parts.allMasters = !!(q('#psAllM') || {}).checked; return { mode, parts }; };
   if ((await r) !== 'ok') return; const v = get(); return pasteGlyphs(v.mode, v.parts);
 }
 

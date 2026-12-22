@@ -35,10 +35,10 @@
 .gwHead, .gwRow { display: grid; grid-template-columns: 22px 40px 1.6fr 90px 100px 120px 70px 90px 60px; gap: 6px; align-items: center; padding: 3px 6px; font-size: 12px; }
 .gwHead { color: var(--mut); font-size: 11px; margin-top: 8px; border-bottom: 1px solid var(--line); }
 .gwList { height: 46vh; overflow: auto; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; position: relative; }
-.gwWin { width: 860px; height: 560px; display: flex; flex-direction: column; }
+.gwWin { width: 1080px; max-width: 96vw; height: 560px; display: flex; flex-direction: column; }
 .gwWin .gwBody { flex: 1; display: flex; flex-direction: column; padding: 8px 12px 10px; min-height: 0; }
 .gwWin .gwList { flex: 1; height: auto; }
-.gwWin .gwHead, .gwWin .gwRow { grid-template-columns: 40px 1.6fr 90px 100px 120px 70px 90px 60px; }
+.gwWin .gwHead, .gwWin .gwRow { grid-template-columns: 40px 1.6fr 90px 100px 120px 70px 90px 1fr 1.2fr 60px; } .gwProd, .gwComp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); }
 .gwSpace { position: relative; } .gwSpace .gwRow { position: absolute; left: 0; right: 0; height: 23px; box-sizing: border-box; user-select: none; }
 .gwRow.sel, .gwRow.sel:hover { background: #dbe7fb; color: #1f4fa8; }
 .gwWin:focus { outline: none; }

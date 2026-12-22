@@ -140,6 +140,131 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   ok(await p.evaluate(() => /Color Palettes/.test(document.getElementById('dlgTitle').textContent) && !document.getElementById('dialog').hidden), 'Color Palettes: Klick auf den Wert öffnet den Paletten-Editor');
   await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Cancel').click()); await sleep(150);
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // Runde 3: Tokens beim Compile, Keep Alternates, Zahlenprüfung
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.numbers = ['padding']; P.masters.forEach((m) => { m.numberValues = { padding: 20 }; }); P.features = 'feature kern {\n  pos A a $padding;\n  pos A A ${a:width};\n} kern;\nfeature smcp {\n  sub $[name == "a"] by a.sc;\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'features'); if (b) b.click(); }); await sleep(250);
+  await p.evaluate(() => document.getElementById('feaCheck').click()); await sleep(400);
+  ok(await p.evaluate(() => { const e = document.getElementById('feaErr'); return !e || !/\S/.test(e.textContent) || !/error|Fehler|unknown|not exist/i.test(e.textContent); }), 'Compile: Zahl-, Eigenschafts- und Filter-Tokens ohne falsche Fehler ' + await p.evaluate(() => (document.getElementById('feaErr') || {}).textContent));
+  ok(await p.evaluate(() => !window.__ffx.preflight().some((x) => /feature/i.test(x.msg) && x.level === 'error')), 'Export-Prüfung: Tokens ohne falsche Fehler');
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  { const upm0 = await p.evaluate(() => window.__ff.app.font.project.unitsPerEm); await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-k="unitsPerEm"]'); i.value = 'abc'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+    ok(await p.evaluate((u) => window.__ff.app.font.project.unitsPerEm === u && document.querySelector('#fiSheet [data-k="unitsPerEm"]').value === String(u), upm0), 'UPM „abc“ wird abgelehnt und zurückgesetzt'); }
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  { await p.evaluate(async () => { await window.__ffAddGlyphsText('a.ss01'); const a = window.__ff.app; a.tab = 0; const P = a.font.project; P.keepAlternatesNext = false; window.__ff.changed('font'); }); await sleep(250);
+    const off = await p.evaluate(() => window.__ffFV.visibleNames());
+    await p.evaluate(() => { window.__ff.app.font.project.keepAlternatesNext = true; window.__ff.changed('font'); }); await sleep(250);
+    const on = await p.evaluate(() => window.__ffFV.visibleNames()); const ia = on.indexOf('a');
+    ok(ia >= 0 && on.slice(ia + 1, ia + 3).includes('a.ss01') && off.indexOf('a.ss01') > off.indexOf('a') + 2, 'Keep Alternates Next to Base: a.sc folgt direkt auf a ' + JSON.stringify(on.slice(0, 8)) + ' / ' + JSON.stringify(off.slice(0, 8)));
+    await p.evaluate(() => { window.__ff.app.font.project.keepAlternatesNext = false; window.__ff.changed('font'); }); }
+  // FE3-005 Esc schließt erst das „+“-Menü; FE3-011 Minus an General-Feldern
+  await p.evaluate(() => { window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  await p.click('#fiSheet [data-fpp="menu"]'); await sleep(150);
+  await p.keyboard.press('Escape'); await sleep(150);
+  ok(await p.evaluate(() => !document.getElementById('fiSheet').hidden && ![...document.querySelectorAll('#fiSheet .fiMenu')].some((x) => x.offsetParent !== null)), 'Esc schließt erst das offene „+“-Menü, Font Info bleibt offen');
+  await p.click('#fiSheet [data-fpp="menu"]'); await sleep(150); await p.click('#fiSheet [data-fpp="gen:designerURL"]'); await sleep(200);
+  ok(await p.evaluate(() => !!document.querySelector('#fiSheet [data-gen-del="designerURL"]')), 'hinzugefügtes General-Feld hat ein Minus');
+  await p.evaluate(() => document.querySelector('#fiSheet [data-gen-del="designerURL"]').click()); await sleep(200);
+  ok(await p.evaluate(() => !document.querySelector('#fiSheet [data-k="designerURL"]')), 'Minus entfernt das Feld');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-125: Vorschläge für Lookup-Namen
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = 'lookup MyKern {\n  pos A a -10;\n} MyKern;\n\nfeature kern {\n  \n} kern;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'features'); if (b) b.click(); }); await sleep(250);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('[data-fea-line]')].find((x) => /kern/.test(x.textContent) && !/MyKern/.test(x.textContent)); if (b) b.click(); }); await sleep(200);
+  await p.evaluate(() => { const ta = document.getElementById('feaCode'); ta.focus(); const i = ta.value.indexOf('{') + 4; ta.setSelectionRange(i, i); }); await p.keyboard.type('lookup MyK'); await sleep(250);
+  ok(await p.evaluate(() => { const a = document.querySelector('.feaAc'); return !!a && !a.hidden && /MyKern/.test(a.textContent); }), 'Autovervollständigung schlägt Lookup-Namen vor ' + await p.evaluate(() => (document.querySelector('.feaAc') || {}).textContent));
+  await p.keyboard.press('Escape'); await sleep(100); await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-183/184: Liste zeigt eigene Script/Kategorie/Case und lässt sie ändern
+  await p.evaluate(() => { const a = window.__ff.app; a.tab = 0; a.fontSel = new Set(['h']); a.settings.fontListView = true; a.settings.listCols = ['order', 'name', 'cat', 'script', 'subcat', 'case']; window.__ff.changed('font'); }); await sleep(300);
+  ok(await p.evaluate(() => { const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); return !!row && !!row.querySelector('[data-fe="script"]') && !!row.querySelector('[data-fe="cat"]'); }), 'Script/Kategorie-Spalten sind bearbeitbar');
+  await p.evaluate(() => { const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row.querySelector('[data-fe="script"]'); i.value = 'cyrillic'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
+  ok(await p.evaluate(() => { const g = window.__ff.app.font.glyph('h'); const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row && row.querySelector('[data-fe="script"]'); return g.extra && g.extra.script === 'cyrillic' && !!i && i.value === 'cyrillic'; }), 'eigenes Script wird gespeichert und angezeigt');
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.fontListView = false; window.__ff.changed('font'); }); await sleep(150);
+  // FE3-051/060: Vertikalmetriken und Instanz-Namen/Glyphen als Custom Parameters wie Glyphs
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.masters[0].hheaAscender = 950; P.instances[0].familyName = 'Fam X'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  ok(await p.evaluate(() => !/Vertical Metrics/.test(document.getElementById('fiSheet').textContent) && [...document.querySelectorAll('#fiSheet .cpName')].some((x) => /hheaAscender/.test(x.textContent))), 'Master: kein eigener Vertikalmetrik-Abschnitt, hheaAscender steht als Parameter');
+  await p.click('#fiSheet [data-page="instances"]'); await sleep(150);
+  ok(await p.evaluate(() => !/Names and glyphs/.test(document.getElementById('fiSheet').textContent) && [...document.querySelectorAll('#fiSheet .cpName')].some((x) => /familyName/.test(x.textContent))), 'Instanz: familyName steht als Parameter');
+  await p.click('#fiSheet [data-cp-add]'); await sleep(60); await p.type('#cpSearch', 'Remove Glyphs'); await sleep(60); await p.click('#cpList [data-cp-sel="Remove Glyphs"]'); await sleep(40); await p.click('#cpList [data-cp-pick="Remove Glyphs"]'); await sleep(80);
+  await p.evaluate(() => { const i = document.querySelector('[data-cp="Remove Glyphs"]'); i.value = 'a.ss01, b*'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(100);
+  ok(await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs === 'a.ss01 b*'), 'Remove Glyphs als Parameter landet an der Instanz ' + await p.evaluate(() => window.__ff.app.font.project.instances[0].removeGlyphs));
+  await p.evaluate(() => { const x = window.__ff.app.font.project.instances[0]; delete x.removeGlyphs; delete x.familyName; delete window.__ff.app.font.project.masters[0].hheaAscender; document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
+  // FE3-097: Update setzt aalt vor alle anderen Features
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = true; P.features = 'feature liga {\n  sub f i by fi;\n} liga;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200); await p.click('#feaUpdate'); await sleep(300);
+  { const c = await p.evaluate(() => window.__ff.app.font.project.features); const ia = c.indexOf('feature aalt'), il = c.indexOf('feature liga'); ok(ia >= 0 && ia < il, 'aalt steht nach Update vor liga (' + ia + ' < ' + il + ')'); }
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-038/022/053/032/034: Master löschen fragt nach, Achsen-Tag 4 Zeichen, Abschnittsreihenfolge, CP-Werteditoren
+  await p.evaluate(() => { const P = window.__ff.app.font.project; const m = JSON.parse(JSON.stringify(P.masters[0])); m.name = 'Zweit'; delete m.id; P.masters.push(m); P.customParams = (P.customParams || []).concat([{ name: 'Variable Font Origin', value: P.masters[0].name }]); P.variableOrigin = P.masters[0].name; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  { const n0 = await p.evaluate(() => window.__ff.app.font.project.masters.length); await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-sel-m]')].pop(); b.click(); }); await sleep(100);
+    await p.evaluate(() => document.querySelector('#fiSheet [data-del-m]').click()); await sleep(200);
+    ok(await p.evaluate(() => !document.getElementById('dialog').hidden && /Delete/.test(document.getElementById('dlgTitle').textContent)), 'Master − fragt nach');
+    await p.evaluate(() => document.querySelector('#dlgBtns [data-i="0"]').click()); await sleep(150);
+    ok(await p.evaluate(() => window.__ff.app.font.project.masters.length) === n0, 'Abbrechen lässt den Master stehen');
+    await p.evaluate(() => document.querySelector('#fiSheet [data-del-m]').click()); await sleep(200); await p.evaluate(() => document.querySelector('#dlgBtns [data-i="1"]').click()); await sleep(200);
+    ok(await p.evaluate(() => window.__ff.app.font.project.masters.length) === n0 - 1, 'Delete löscht den Master'); }
+  ok(await p.evaluate(() => { const t = document.getElementById('fiSheet').innerHTML; const a = t.indexOf('Custom Parameters'), b = t.indexOf('Number Values'), c = t.indexOf('>Stems<'); return a > 0 && (b < 0 || a < b) && (c < 0 || c < a); }), 'Master: Stems, dann Custom Parameters, dann Number Values');
+  await p.click('#fiSheet [data-page="font"]'); await sleep(150);
+  ok(await p.evaluate(() => { const s = document.querySelector('#fiSheet select[data-cp="Variable Font Origin"]'); return !!s && s.options.length >= 1; }), 'Variable Font Origin wählt einen Master aus einer Liste');
+  ok(await p.evaluate(() => { const r = [...document.querySelectorAll('#fiSheet .fiTable.cp .fiTr')].find((x) => x.querySelector('[data-cpbool]')); return !r || !r.querySelector('[data-cp-edit]'); }), 'Ja/Nein-Parameter ohne „…“-Knopf');
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]'); i.value = 'wg'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => window.__ff.app.font.project.axes[0].tag.length === 4 && document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]').value.length === 4), 'Achsen-Tag mit 2 Zeichen wird abgelehnt ' + await p.evaluate(() => JSON.stringify(window.__ff.app.font.project.axes) + document.querySelector('#fiSheet [data-ax="0"][data-f="tag"]').value));
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = P.customParams.filter((x) => x.name !== 'Variable Font Origin'); document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
+  // FE3-041: leerer Master-Name wird mit Meldung zurückgesetzt
+  await p.evaluate(() => window.__ff.runCmd('fontInfo')); await sleep(300); await p.click('#fiSheet [data-page="masters"]'); await sleep(150);
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-m="0"][data-f="name"]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => document.querySelector('#fiSheet [data-m="0"][data-f="name"]').value !== '' && /needs a name/.test(document.body.textContent)), 'leerer Master-Name: Meldung und alter Name');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-086/088/003/004/101: Bereichswahl, Entf, Strg+Z im Font-Info-Fenster, neue Klasse hinter den Klassen
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = false; P.features = '@one = [a b];\n\nfeature liga {\n  sub f i by fi;\n} liga;\n\nfeature smcp {\n  sub a by a.sc;\n} smcp;\n\nfeature case {\n  sub a by a.sc;\n} case;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  const featBtn = async (tag, mod) => { const h = await p.evaluateHandle((tag) => [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((b) => b.querySelector('b') && b.querySelector('b').textContent.trim() === tag), tag); if (mod) await p.keyboard.down(mod); await h.click(); if (mod) await p.keyboard.up(mod); await sleep(120); };
+  await featBtn('liga'); await featBtn('case', 'Shift');
+  ok(await p.evaluate(() => document.querySelectorAll('#fiSheet [data-fea-line].on').length) === 3, 'Umschalt-Klick wählt liga bis case (3)');
+  await p.keyboard.press('Delete'); await sleep(250);
+  ok(await p.evaluate(() => !/feature (liga|smcp|case)/.test(window.__ff.app.font.project.features)), 'Entf löscht die gewählten Features');
+  await p.evaluate(() => document.querySelector('#fiSheet .fiSide').focus && document.querySelector('#fiSheet .shBox') && document.querySelector('#fiSheet .shBox').focus()); await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control'); await sleep(250);
+  ok(await p.evaluate(() => /feature liga/.test(window.__ff.app.font.project.features) && /feature case/.test(window.__ff.app.font.project.features)), 'Strg+Z holt die gelöschten Features zurück');
+  await p.evaluate(() => { const b = document.querySelector('#fiSheet [data-fea-pick="addCls"]'); b.click(); }); await sleep(150); await p.evaluate(() => document.querySelector('[data-cls-new=""]').click()); await sleep(200);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return c.indexOf('@NewClass') > c.indexOf('@one') && c.indexOf('@NewClass') < c.indexOf('feature liga'); }), 'neue Klasse steht hinter der letzten Klasse ' + JSON.stringify(await p.evaluate(() => window.__ff.app.font.project.features.slice(0, 60))));
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-089/090: Einträge ziehen und Rechtsklick-Menü
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = false; P.features = 'feature liga {\n  sub f i by fi;\n} liga;\n\nfeature smcp {\n  sub a by a.sc;\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  await p.evaluate(() => { const bs = [...document.querySelectorAll('#fiSheet [data-fea-line]')]; const f = bs.find((b) => /smcp/.test(b.textContent)), t = bs.find((b) => /liga/.test(b.textContent)); const dt = new DataTransfer(); f.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); t.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); f.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }); await sleep(300);
+  ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return c.indexOf('feature smcp') >= 0 && c.indexOf('feature smcp') < c.indexOf('feature liga'); }), 'smcp vor liga gezogen ' + JSON.stringify(await p.evaluate(() => window.__ff.app.font.project.features)));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((x) => /liga/.test(x.textContent)); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5 })); }); await sleep(150);
+  ok(await p.evaluate(() => !!document.querySelector('#feaCtx [data-fea-ctx="dup"]')), 'Rechtsklick zeigt Duplicate/Delete');
+  await p.evaluate(() => document.querySelector('#feaCtx [data-fea-ctx="dup"]').click()); await sleep(250);
+  ok(await p.evaluate(() => (window.__ff.app.font.project.features.match(/feature liga/g) || []).length === 2), 'Duplicate verdoppelt den Eintrag');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-095: Feature mit „# Automatic Code“ zeigt beim Anklicken den erzeugten Code
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.autoFeatures = true; P.features = 'feature smcp {\n    # Automatic Code\n} smcp;\n'; window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="features"]'); await sleep(200);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-fea-line]')].find((x) => /smcp/.test(x.textContent)); b.click(); }); await sleep(250);
+  ok(await p.evaluate(() => { const g = document.querySelector('#fiSheet #feaAutoView'); return !!g && /sub /.test(g.textContent) && document.querySelector('#fiSheet .feaWrap').hidden; }), 'Automatisches smcp zeigt erzeugte Regeln ' + await p.evaluate(() => ((document.querySelector('#fiSheet #feaAutoView') || {}).textContent || '-').slice(0, 60)));
+  await p.evaluate(() => document.querySelector('#fiSheet [data-fea-auto="smcp"]').click()); await sleep(250);
+  ok(await p.evaluate(() => !document.getElementById('feaAutoView') && !document.querySelector('#fiSheet .feaWrap').hidden && /sub a by a\.sc/.test(document.getElementById('feaCode').value)), 'Häkchen aus: Code steht bearbeitbar im Editor');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-033: Listen-Parameter mit Listeneditor; FE3-018: Nebenversion höchstens 999
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = (P.customParams || []).concat([{ name: 'Remove Glyphs', value: ['a', 'b'] }]); window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.click('#fiSheet [data-page="font"]'); await sleep(150);
+  await p.evaluate(() => { const r = [...document.querySelectorAll('#fiSheet .fiTable.cp .fiTr')].find((x) => x.querySelector('[data-cp="Remove Glyphs"]')); r.querySelector('[data-cp-edit]').click(); }); await sleep(250);
+  ok(await p.evaluate(() => document.querySelectorAll('#cpListEd input').length === 2), 'Listeneditor zeigt eine Zeile je Eintrag');
+  await p.evaluate(() => document.querySelector('[data-lr-add]').click()); await sleep(80); await p.keyboard.type('c'); await p.evaluate(() => document.querySelector('#dlgBtns [data-i="1"]').click()); await sleep(200);
+  ok(await p.evaluate(() => { const x = window.__ff.app.font.project.customParams.find((c) => c.name === 'Remove Glyphs'); return x && JSON.stringify(x.value) === '["a","b","c"]'; }), 'Listeneditor: + fügt einen Eintrag hinzu ' + await p.evaluate(() => JSON.stringify((window.__ff.app.font.project.customParams.find((c) => c.name === 'Remove Glyphs') || {}).value)));
+  await p.evaluate(() => { const i = document.querySelector('#fiSheet [data-ver="min"]'); i.value = '12345'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await p.evaluate(() => /\.999$/.test(window.__ff.app.font.project.version)), 'Nebenversion über 999 wird begrenzt ' + await p.evaluate(() => window.__ff.app.font.project.version));
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams = P.customParams.filter((c) => c.name !== 'Remove Glyphs'); document.querySelector('#fiSheet .shClose').click(); }); await sleep(150);
+  // FE3-024: Achsen ziehen ordnet Achsen und Koordinaten um
+  { const keep = await p.evaluate(() => JSON.stringify({ a: window.__ff.app.font.project.axes, m: window.__ff.app.font.project.masters.map((m) => [m.loc, m.locs]), i: (window.__ff.app.font.project.instances || []).map((m) => [m.loc, m.locs]) }));
+    await p.evaluate(() => { const P = window.__ff.app.font.project; P.axes = [{ name: 'Weight', tag: 'wght' }, { name: 'Width', tag: 'wdth' }]; P.masters.forEach((m, k) => { m.locs = [100 + k, 50 + k]; m.loc = m.locs[0]; }); window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+    await p.click('#fiSheet [data-page="font"]'); await sleep(150);
+    await p.evaluate(() => { const g = document.querySelector('#fiSheet [data-ax-drag="1"]'), r = document.querySelector('#fiSheet [data-ax-row="0"]'); const dt = new DataTransfer(); g.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); r.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); r.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); g.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); }); await sleep(250);
+    ok(await p.evaluate(() => { const P = window.__ff.app.font.project; return P.axes[0].tag === 'wdth' && P.masters[0].locs[0] === 50 && P.masters[0].locs[1] === 100 && P.masters[0].loc === 50; }), 'Achse Width nach oben gezogen, Master-Koordinaten folgen ' + await p.evaluate(() => JSON.stringify([window.__ff.app.font.project.axes.map((a) => a.tag), window.__ff.app.font.project.masters[0].locs])));
+    await p.evaluate((k) => { const o = JSON.parse(k); const P = window.__ff.app.font.project; P.axes = o.a; P.masters.forEach((m, j) => { m.loc = o.m[j][0]; if (o.m[j][1]) m.locs = o.m[j][1]; else delete m.locs; }); (P.instances || []).forEach((m, j) => { m.loc = o.i[j][0]; if (o.i[j][1]) m.locs = o.i[j][1]; else delete m.locs; }); document.querySelector('#fiSheet .shClose').click(); }, keep); await sleep(150); }
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

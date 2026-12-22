@@ -2,6 +2,8 @@
 import { cpOf } from './scripts.js';
 import { masterIconHTML } from './mastericon.js';
 import { drawColorGlyph } from './colorfont.js';
+import { undoDepth, undoFor, redoFor, canUndoFor, canRedoFor } from './app.js';
+const perGlyph = () => (isEdit() && activeGlyphName()) || null; /* A199: Undo je Glyphe in der Edit-Ansicht */
 import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer, layerStruct, hooks, editFont, undo, undoGroup, redo, canUndo, canRedo, commands, cmd, cmdById, runCmd, toast, saveSettings, isDirty } from './app.js';
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
@@ -26,7 +28,7 @@ import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
 import { initPrevInfo } from './ibprev.js';
 import { initGroupsPlist } from './groupsplist.js';
-import { initAutoAlign } from './autoalign.js';
+import { initAutoAlign, alignLayer, isOffsetKey } from './autoalign.js';
 import { initGlobalGuide, ggSelected } from './globalguide.js';
 import { initDecompose } from './decomp.js';
 import { initDocs, closeCurrentDoc, nextUntitled, markBlank } from './docs.js';
@@ -108,7 +110,7 @@ export const ERASE_ON = false;
 const TOOLS = [
   { id: 'select', label: () => (app.settings.lasso ? 'Lasso Select' : 'Select'), key: 'V' }, { id: 'draw', label: 'Draw (Pen)', key: 'P' }, { id: 'pencil', label: () => (app.settings.pencilKind === 'pixel' ? 'Pixel (click sets or removes a pixel · drag paints)' : 'Pencil (freehand, smoothed)'), key: 'B', run: () => { app.settings.pencilKind = 'pencil'; saveSettings(); setTool('pencil'); } /* K116: B = Bleistift, auch nach X (Pixel) */ },
   { id: 'shape', label: () => (app.settings.shapeKind === 'oval' ? 'Oval' : 'Rectangle') + ' (right-click: other shape · Shift = square · Alt = from center)', key: 'F' },
-  { id: 'rotate', label: 'Rotate (click sets the origin · drag rotates · Shift = 90° steps)', key: 'R' }, { id: 'pivot', label: 'Rotate around Point (click sets the pivot · Alt snaps it to corners and edge midpoints · double-click: back to center · drag rotates, Shift = 15° steps)', key: 'Shift+R' }, { id: 'scale', label: 'Scale (click sets the origin · drag scales · Shift = proportional)', key: 'S' }, { id: 'erase', label: () => (app.settings.cutKind === 'knife' ? 'Knife (drag a line across a path)' : 'Erase (click a node to delete it · drag across nodes to delete them)') + ' · Shift+E: ' + (app.settings.cutKind === 'knife' ? 'Erase' : 'Knife'), key: 'E', run: () => setTool(app.settings.cutKind === 'knife' ? 'knife' : 'erase') },
+  { id: 'rotate', label: 'Rotate (click sets the origin · drag rotates · Shift = 90° steps)', key: 'R' }, { id: 'pivot', label: 'Rotate around Point (click sets the pivot · Alt snaps it to corners and edge midpoints · double-click: back to center · drag rotates, Shift = 15° steps)', key: 'Shift+R' }, { id: 'scale', label: 'Scale (click sets the origin · drag scales · Shift = proportional)', key: 'S' }, { id: 'erase', label: () => (app.settings.cutKind === 'knife' || !ERASE_ON ? 'Knife (drag a line across a path)' : 'Erase (click a node to delete it · drag across nodes to delete them)') + (ERASE_ON ? ' · Shift+E: ' + (app.settings.cutKind === 'knife' ? 'Erase' : 'Knife') : ''), key: 'E', /* HS3-040: ohne Erase (Glyphs 4) kein Hinweis darauf */ run: () => setTool(app.settings.cutKind === 'knife' ? 'knife' : 'erase') },
   { id: 'annotate', label: 'Annotation (Text, Arrow, Circle, Plus, Minus)', key: 'A' }, { id: 'hand', label: 'Hand (or hold Space)', key: 'H' }, { id: 'zoom', label: 'Zoom (Alt = zoom out)', key: 'Z' },
   { id: 'measure', label: 'Measurement (Shift = horizontal or vertical)', key: 'L' }, { id: 'text', label: 'Text', key: 'T' },
 ];
@@ -119,7 +121,7 @@ function renderTools() {
   const vIcon = (t) => (t.id === 'ttinstr' && (app.tool === 'hoi' || (app.tool !== 'ttinstr' && app.settings.iKind !== 'ttinstr' && app.font && app.font.masters.length >= 2)) && ICON.hoi ? ICON.hoi : t.id === 'select' && app.settings.lasso ? ICON.lasso : t.id === 'shape' && app.settings.shapeKind === 'oval' ? ICON.oval : t.id === 'pencil' && app.settings.pencilKind === 'pixel' ? ICON.pixel : t.id === 'erase' && app.settings.cutKind === 'knife' ? ICON.knife : ICON[t.id]);
   const isOn = (t) => app.tool === t.id || (t.id === 'erase' && app.tool === 'knife') || (t.id === 'ttinstr' && app.tool === 'hoi');
   const hasHoi = TOOLS.some((x) => x.id === 'hoi');
-  $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || (t.id === 'erase' && ERASE_ON) || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
+  $('#tools').innerHTML = TOOLS.filter((t) => t.id !== 'hoi').map((t) => '<button class="tool' + (isOn(t) ? ' on' : '') + (t.id === 'shape' || t.id === 'pencil' || t.id === 'select' || (t.id === 'erase' && ERASE_ON) || (t.id === 'ttinstr' && hasHoi) ? ' hasMenu' : '') + '" data-tool="' + t.id + '" data-tip="' + (typeof t.label === 'function' ? t.label() : t.label) + (t.id === 'shape' ? ' · right-click or hold: Rectangle / Oval' : t.id === 'pencil' ? ' · right-click or hold: Pencil / Pixel' : t.id === 'select' ? ' · right-click or hold: Select / Lasso Select' : t.id === 'erase' && ERASE_ON ? ' · right-click or hold: Erase / Knife' : t.id === 'ttinstr' && hasHoi ? ' · right-click or hold: TrueType Instructor / Higher-Order Interpolation · Shift+I switches' : '') + '" data-key="' + t.key + '"' + (isFont() && t.id !== 'text' ? ' disabled' : '') + (isFont() && t.id === 'text' ? ' title="Type text: opens a new tab"' : '') + '>' + vIcon(t) + '</button>').join('');
   $('#tools').hidden = isFont(); // Übersicht: keine Werkzeugleiste (juju), erst in der Edit-Ansicht
 }
 export function setTool(id) {
@@ -308,7 +310,7 @@ function renderInfo() {
   const auto = !L.paths.length && L.components.length && isAutoAligned(L, L.components[0]); /* wie Glyphs: automatisch ausgerichtete Glyphen zeigen „auto“ */
   const mv = (k, val) => { const sk = shownKey(app.font, name, app.master, k); return sk ? (val !== '' && val != null ? sk + ' (' + val + ')' : sk) : (auto && val !== '' ? 'auto' : val); }; /* Handbuch (Glyphs 4): Schlüssel und Ergebnis in einer Zeile, „=H/3*2 (20)“ */
   const rawK = (k) => { const sk = shownKey(app.font, name, app.master, k); return sk ? ' data-raw="' + esc(sk) + '"' : ''; };
-  const stl = staleSides(app.font, name, app.master); const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
+  const stl = staleSides(app.font, name, app.master).filter((k) => !(auto && isOffsetKey(shownKey(app.font, name, app.master, k)))); /* HS3-137: =+n bei Auto-Ausrichtung ist ein Versatz, kein veralteter Schlüssel */ const orph = (k) => { const kf = keyFor(app.font, name, app.master, k); if (!kf) return false; const key = String(kf.key); const r = evalMetric(app.font, name, app.master, k, key.startsWith('=') ? key : '=' + key); return !r || isNaN(r.value); }; /* Handbuch: Schlüssel ohne Ziel = türkis */
   const kc = (k) => (shownKey(app.font, name, app.master, k) ? 'key' : '') + (orph(k) ? ' orphan' : stl.includes(k) ? ' stale' : '');
   const sub2 = (k, val) => (!shownKey(app.font, name, app.master, k) && auto && val !== '' ? '<em class="ib-res">' + val + '</em>' : '') + (stl.includes(k) ? '<button class="ib-upd" data-cmd="updateMetrics" title="The metrics key gives a different value – click to update (like Glyphs)">⟳</button>' : '');
   const lsb = b ? fmt(b.xMin) : '', rsb = b ? fmt(L.width - b.xMax) : '';
@@ -327,7 +329,7 @@ function renderInfo() {
   if (t.vertical) { /* senkrechte Schreibrichtung (Glyphs 3): oben/unten statt links/rechts, Höhe statt Breite */ const V = vertOf(name, app.master);
     html = html.replace(/<span class="ib-mx"><input id="ib_lsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_tsb" value="' + (V.tsb == null ? '' : fmt(V.tsb)) + '" title="Top sidebearing (moves the vertical origin)"></span>').replace(/<span class="ib-mx"><input id="ib_rsb"[\s\S]*?<\/span>/, '<span class="ib-mx"><input id="ib_bsb" value="' + (V.bsb == null ? '' : fmt(V.bsb)) + '" title="Bottom sidebearing (changes the vertical width)"></span>').replace('title="Left and right sidebearing">⌖', 'title="Top and bottom sidebearing">⌖'); }
   html += '<div class="ib-g5 grp"><span class="ib-lbl">Group</span><input id="ib_lg" class="ib-k" value="' + esc(g.leftGroup || '') + '" placeholder="–" title="Left kerning group (used when this glyph is on the right of a pair)">' +
-    (t.vertical ? '<span class="ib-mx"><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><span class="ib-mx wide"><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
+    (t.vertical ? '<span class="ib-mx wide ib-vpair"><span class="ib-vo"><i>O</i><input id="ib_vo" value="' + fmt(vertOf(name, app.master).vo) + '" title="O – vertical origin"></span><input id="ib_vw" value="' + fmt(vertOf(name, app.master).adv) + '" title="Vertical width (advance height)"></span>' /* HS3-151: Ursprung + Höhe in einer Zelle, damit die Zeile nicht umbricht */ : '<span class="ib-mx wide"><input id="ib_width" class="' + kc('width') + '"' + rawK('width') + ' value="' + esc(mv('width', fmt(L.width))) + '" title="Advance width">' + sub2('width', fmt(L.width)) + '</span>') +
     '<input id="ib_rg" class="ib-k" value="' + esc(g.rightGroup || '') + '" placeholder="–" title="Right kerning group (used when this glyph is on the left of a pair)"><span class="ib-lbl r">Group</span></div>';
   // Selection part sits to the right of the glyph part (like the classic info panel); only shown when something is selected
   let sp = partInfoHTML(f); // ein gewähltes Bauteil (parts.js)
@@ -412,7 +414,7 @@ function infoChange(e) {
   }
   if (id === 'ib_uni') { editFont('Change Unicode', (f) => { const g = f.glyph(name); g.unicode = v ? parseInt(v.replace(/^U\+/i, ''), 16) : null; if (isNaN(g.unicode)) g.unicode = null; }); return; }
   if (id === 'ib_tsb' || id === 'ib_bsb' || id === 'ib_vw' || id === 'ib_vo') { const n = parseFloat(v); if (!isNaN(n)) setVert(name, app.master, id === 'ib_vw' ? 'vwidth' : id === 'ib_vo' ? 'vorigin' : id.slice(3), n); return renderInfo(); }
-  if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { const v2 = v.replace(/\s*\(-?[\d.]+\)\s*$/, ''); if (/^auto$/i.test(v2)) return renderInfo(); { const k = id.slice(3), nm = activeGlyphName(), g0 = nm && app.font.glyph(nm), L0 = activeLayer(); if (v2.trim() === '' && g0 && ((g0.keys && g0.keys[k]) || (L0 && L0.keys && L0.keys[k]))) { /* HS3-130/138: Feld leeren entfernt den Metrikschlüssel (bei Auto-Ausrichtung: zurück auf auto) */ editLayer('Remove Metrics Key', (L) => { const g = app.font.glyph(nm); if (g.keys) delete g.keys[k]; if (L.keys) delete L.keys[k]; }); renderInfo(); return; } } { const m = /^==?\|?([A-Za-z_][A-Za-z0-9._-]*)/.exec(v2.trim()); if (m && !/^auto$/i.test(m[1]) && !app.font.glyph(m[1])) { toast('Metrics key “' + v2.trim() + '”: there is no glyph named “' + m[1] + '”.', 'warn', 4000); renderInfo(); return; } } /* HS3-131: unbekannter Glyphenname im Schlüssel sichtbar melden */ setMetric(id.slice(3), v2); return; }
+  if (id === 'ib_lsb' || id === 'ib_rsb' || id === 'ib_width') { const v2 = v.replace(/\s*\(-?[\d.]+\)\s*$/, ''); if (/^auto$/i.test(v2)) return renderInfo(); { const k = id.slice(3), nm = activeGlyphName(), g0 = nm && app.font.glyph(nm), L0 = activeLayer(); if (v2.trim() === '' && g0 && ((g0.keys && g0.keys[k]) || (L0 && L0.keys && L0.keys[k]))) { /* HS3-130/138: Feld leeren entfernt den Metrikschlüssel (bei Auto-Ausrichtung: zurück auf auto) */ editLayer('Remove Metrics Key', (L) => { const g = app.font.glyph(nm); if (g.keys) delete g.keys[k]; if (L.keys) delete L.keys[k]; alignLayer(app.font, g, app.master); /* HS3-138: Auto-Ausrichtung ohne Versatz neu anwenden */ }); renderInfo(); return; } } { const m = /^==?\|?([A-Za-z_][A-Za-z0-9._-]*)/.exec(v2.trim()); if (m && !/^auto$/i.test(m[1]) && !app.font.glyph(m[1])) { toast('Metrics key “' + v2.trim() + '”: there is no glyph named “' + m[1] + '”.', 'warn', 4000); renderInfo(); return; } } /* HS3-131: unbekannter Glyphenname im Schlüssel sichtbar melden */ setMetric(id.slice(3), v2); return; }
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
@@ -798,6 +800,7 @@ function arrowKey(e) {
   if (e.ctrlKey && e.altKey && app.tool === 'text' && e.getModifierState && e.getModifierState('AltGraph')) { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c), b = nameAt(t, c + 1); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, dir * step); return true; } /* Handbuch ⌥⌘ = rechtes Paar (aktuelle + rechte Glyphe), → erhöht. Windows: AltGr (rechts auf der Tastatur) = rechtes Paar, Strg+Alt (links) = linkes Paar – wie Glyphs' Merkhilfe „links/rechts auf der Tastatur“ */
   if (e.ctrlKey && e.altKey && app.tool === 'text') { const t = curTab(); const c = t.cursor ?? 0; const a = nameAt(t, c - 1), b = nameAt(t, c); if (a && b && a !== '\n' && b !== '\n') adjustKern(a, b, -dir * step); return true; } /* Handbuch: ← erhöht, → verringert (linke Seite) */
   const L = activeLayer(); if (!L) return false; const bb = app.font.bounds(name, app.master);
+  if (!L.paths.length && L.components.length && isAutoAligned(L, L.components[0])) { /* HS3-139: auch Strg+Alt (Umriss verschieben) nicht */ toast('Automatically aligned: the spacing comes from the base glyph. Type =+10 or =-10 into LSB/RSB, or turn off automatic alignment.', 'info', 3500); return true; } /* HS3-139 Handbuch: automatisch Ausgerichtetes nicht frei verschieben */
   if (e.ctrlKey && e.altKey) { editLayer('Shift Outline', (L2) => { shiftAll(L2, dir * step, 0); }); return true; }
   if (!bb) { if (e.ctrlKey) { editLayer('Width', (L2) => { L2.width = Math.max(0, L2.width + dir * step); }); return true; } return false; }
   if (e.altKey) { editLayer('Left Sidebearing', () => applyMetricValue(app.font, name, app.master, 'lsb', bb.xMin - dir * step)); return true; }
@@ -1069,8 +1072,8 @@ function registerCommands() {
   todo('pageSetup', 'File', 'Page Setup…', 'Ctrl+Shift+P');
   cmd('print', 'File', 'Print…', 'Ctrl+P', () => window.print());
   // Edit
-  cmd('undo', 'Edit', () => 'Undo' + (canUndo() ? ' ' + canUndo() : ''), 'Ctrl+Z', () => { const l = undo(); if (!l) toast('Nothing to undo.', 'info', 1500); });
-  cmd('redo', 'Edit', () => 'Redo' + (canRedo() ? ' ' + canRedo() : ''), 'Ctrl+Shift+Z,Ctrl+Y', () => redo());
+  cmd('undo', 'Edit', () => { const g = perGlyph(); const l = g ? canUndoFor(g) : canUndo(); return 'Undo' + (txUndoable() ? ' Typing' : l ? ' ' + l : ''); }, 'Ctrl+Z', () => { if (txStep(-1)) return; const g = perGlyph(); const l = g ? undoFor(g) : undo(); if (!l) toast(g ? 'Nothing to undo in “' + g + '”.' : 'Nothing to undo.', 'info', 1500); });
+  cmd('redo', 'Edit', () => { const g = perGlyph(); const l = g ? canRedoFor(g) : canRedo(); return 'Redo' + (txRedoable() ? ' Typing' : l ? ' ' + l : ''); }, 'Ctrl+Shift+Z,Ctrl+Y', () => { if (txStep(1)) return; const g = perGlyph(); if (g) redoFor(g); else redo(); });
   cmd('cut', 'Edit', 'Cut', 'Ctrl+X', () => copySel(true), { enabled: () => E() || (isEdit() && app.tool === 'text') });
   cmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => copySel(false), { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Text-Werkzeug: auch ohne aktive Glyphe Text kopieren */
   cmd('paste', 'Edit', 'Paste', 'Ctrl+V', paste, { enabled: () => E() || (isEdit() && app.tool === 'text') }); /* Bedien-Abgleich K196: auch in einen geleerten Text einfügen */
@@ -1264,7 +1267,7 @@ function registerCommands() {
   todo('showMeasure', 'View', 'Show Measurement Line', 'Ctrl+Alt+L');
   todo('showAnnotations', 'View', 'Show Annotations');
   cmd('showBBox', 'View', 'Show Bounding Box', 'Ctrl+Alt+Shift+B', () => { app.settings.selBox = app.settings.selBox === false; saveSettings(); changed('view'); }, { checked: () => app.settings.selBox !== false, syn: 'transform knobs scale rotate frame rahmen' }); /* Handbuch: schaltet den Auswahlrahmen mit den Griffen */
-  cmd('shapeOrder', 'View', 'Show Shape Order', '', () => { app.settings.shapeOrder = app.settings.shapeOrder === false; saveSettings(); changed('view'); }, { checked: () => app.settings.shapeOrder !== false, syn: 'path order compatibility colors numbers' });
+  cmd('shapeOrder', 'View', 'Show Shape Order', '', () => { app.settings.shapeOrder = app.settings.shapeOrder !== true; saveSettings(); changed('view'); }, { checked: () => app.settings.shapeOrder === true, /* HS3-096: Standard aus wie Glyphs 4 */ syn: 'path order compatibility colors numbers' });
   toggle('fillPreview', 'View', 'Fill Preview', '', 'fillPreview');
   toggle('showGrid', 'View', 'Show Grid (when zoomed in)', '', 'showGrid', null, { syn: 'raster grid spacing' });
   cmd('gridSettings', 'View', 'Grid Spacing…', '', () => openFontInfo('other'), { syn: 'raster grid units upm' });
@@ -1595,6 +1598,7 @@ function onKey(e) {
     if (textKey(e)) { e.preventDefault(); return; }
   }
   if (isEdit() && e.key === 'Escape' && app.tool !== 'text' && !app.sel.size && !(app.tool === 'draw' && penBusy()) && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); const t = curTab(); if (t.active != null) { t.cursor = t.active; t.selA = null; } setTool('text'); return; } /* Handbuch: Escape wechselt zwischen Bearbeiten und Text (Schreibmarke vor der aktuellen Glyphe) */
+  if (isEdit() && (e.key === 'Control' || e.key === 'Alt') && spaceState()) { e.preventDefault(); setSpace(true, e.ctrlKey ? (e.altKey ? 'out' : 'in') : null); return; } /* HS3-058: erst Leertaste, dann Strg = Zoom (beide Reihenfolgen) */
   if (isEdit() && e.key === ' ' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (!e.repeat) setSpace(true, e.altKey ? 'out' : 'in'); return; } /* Strg+Leertaste = Zoom, mit Alt verkleinern (wie Glyphs) */
   if (isEdit() && e.key === ' ' && app.tool !== 'text') { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
   if (isFont() && !e.ctrlKey && !e.altKey && fontKey(e)) { e.preventDefault(); return; }
@@ -1611,7 +1615,24 @@ function onKey(e) {
 /* eigenes Symbol: zwei Stämme mit Doppelpfeil (an), durchgestrichen (aus), mit Schloss (gesperrt) */
 function kernModeIcon(km) { const st = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
   return '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M3 4 V16 M17 4 V16" ' + st + '/><path d="M6 10 H14 M8 8 L6 10 L8 12 M12 8 L14 10 L12 12" ' + st + '/>' + (km === false ? '<path d="M4 17 L16 3" ' + st + '/>' : km === 'locked' ? '<rect x="11.5" y="12.5" width="6.5" height="5" rx="1" fill="currentColor"/><path d="M12.8 12.5 V11 a2 2 0 0 1 4 0 V12.5" ' + st + '/>' : '') + '</svg>'; }
-function onKeyUp(e) { if (e.key === ' ') setSpace(false); }
+/* HS3-162 Handbuch (übliche Textsteuerung): im Text-Werkzeug macht Strg+Z das Tippen rückgängig. Jeder Text-Schritt merkt sich die Tiefe des
+   Modell-Rückgängig-Stapels; nur wenn seitdem nichts am Modell geändert wurde, gehört Strg+Z dem Text. */
+const txState = (t) => t.__tx || (t.__tx = { snap: { text: [...t.text], cursor: t.cursor }, undo: [], redo: [] });
+const txEq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+function txWatch() { const t = curTab(); if (!t || t.type !== 'edit' || !Array.isArray(t.text)) return; const s = txState(t); if (s.busy) return;
+  if (txEq(s.snap.text, t.text)) { s.snap.cursor = t.cursor; return; }
+  if (app.tool === 'text') { const last = s.undo[s.undo.length - 1]; const now = Date.now();
+    if (!(last && last.n === undoDepth() && now - last.at < 700 && last.merge)) s.undo.push({ ...s.snap, n: undoDepth(), at: now, merge: t.text.length === s.snap.text.length + 1 }); else last.at = now;
+    if (s.undo.length > 200) s.undo.shift(); s.redo = []; }
+  s.snap = { text: [...t.text], cursor: t.cursor }; }
+const txOk = () => isEdit() && app.tool === 'text' && !document.activeElement?.matches?.('input,textarea,[contenteditable="true"]');
+function txUndoable() { const t = curTab(); if (!txOk() || !t || !t.__tx) return false; const e = t.__tx.undo[t.__tx.undo.length - 1]; return !!(e && e.n === undoDepth()); }
+function txRedoable() { const t = curTab(); if (!txOk() || !t || !t.__tx) return false; const e = t.__tx.redo[t.__tx.redo.length - 1]; return !!(e && e.n === undoDepth()); }
+function txStep(dir) { if (!(dir < 0 ? txUndoable() : txRedoable())) return false; const t = curTab(); const s = t.__tx; const e = (dir < 0 ? s.undo : s.redo).pop();
+  (dir < 0 ? s.redo : s.undo).push({ text: [...t.text], cursor: t.cursor, n: undoDepth(), at: 0 });
+  t.text = [...e.text]; t.cursor = Math.min(e.cursor ?? e.text.length, e.text.length); t.selA = null; s.snap = { text: [...t.text], cursor: t.cursor }; changed('text'); return true; }
+onChange(() => txWatch());
+function onKeyUp(e) { if (e.key === ' ') setSpace(false); else if ((e.key === 'Control' || e.key === 'Alt') && spaceState()) setSpace(true, e.ctrlKey ? (e.altKey ? 'out' : 'in') : null); }
 function tabNode(d) {
   { const cur = [...app.sel]; const L0 = activeLayer(); if (L0 && cur.length === 1 && (cur[0][0] === 'a' || cur[0][0] === 'g')) { /* wie Glyphs: Tab/Umschalt+Tab läuft durch Anker bzw. Hilfslinien */
     if (cur[0][0] === 'a') { const ks = (L0.anchors || []).map((a, i) => 'a:' + i); const i = ks.indexOf(cur[0]); if (ks.length) { app.sel = new Set([ks[(i + d + ks.length) % ks.length]]); changed('sel'); } return; }

@@ -65,8 +65,12 @@ export const hooks = { afterLayer: null, ctx: [], palettes: [], derived: [] };
 /* abgeleitete Ebenen (z. B. automatisch ausgerichtete Komposits) nach einer Änderung an „name“ nachziehen */
 function runDerived(name, masters) { for (const fn of hooks.derived || []) try { fn(name, masters); } catch (e) { console.error(e); } } // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
 // Mehrere Ebenen einer Glyphe auf einmal (Ebenen anlegen/löschen/umbenennen): map { Schlüssel: { before, after } }, null = nicht vorhanden
+/* Handbuch: kompilierte Schriften öffnen nur zum Ansehen – bis File › Save As in ein Quellformat */
+let voWarn = 0;
+export function viewOnlyBlocked() { if (!app.font || !app.font.viewOnly) return false; if (Date.now() - voWarn > 2500) { voWarn = Date.now(); toast('This compiled font is open view-only. File › Save As… saves it as a .glyphs source, then it can be edited.', 'warn', 4500); } return true; }
 export function recordLayers(label, name, map, tabKeys) {
-  if (!Object.keys(map).length) return; const master = app.master;
+  if (!Object.keys(map).length) return;
+  if (viewOnlyBlocked()) { const g = app.font.glyph(name); if (g) for (const k in map) { if (map[k].before) g.layers[k] = map[k].before; else delete g.layers[k]; } changed('layer'); return; } const master = app.master;
   stampChanged(name);
   undoStack.push({ label, kind: 'layers', name, master, layers: clone(map), tabKeys: tabKeys ? clone(tabKeys) : null, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.touch(); changed('layer');
@@ -101,6 +105,7 @@ let warnedAt = 0;
 function warnStruct(n) { if (Date.now() - warnedAt < 4000) return; warnedAt = Date.now(); toast('Changed only in “' + app.master + '”: ' + n + ' other master(s) no longer match (point structure).', 'warn', 5000); }
 export function recordLayer(label, name, master, before, others) {
   master = realKey(name, master);
+  if (app.font.viewOnly && before) { const g = app.font.glyph(name); if (g && JSON.stringify(g.layers[master]) !== JSON.stringify(before)) { viewOnlyBlocked(); g.layers[master] = before; if (others) for (const M in others) g.layers[M] = others[M]; changed('layer'); } return; }
   const after = snapshotLayer(name, master);
   const multi = {}; let bad = 0;
   if (!propagating && master === app.master) for (const M of otherMasters()) {
@@ -122,7 +127,7 @@ export function recordLayer(label, name, master, before, others) {
 const PER_MASTER_RERUN = new Set(['Expand Outline', 'Break Path', 'Open Corners', 'Reconnect Nodes', 'Sharpen Corner', 'Connect Nodes', 'Close Open Paths', 'Toggle Corner / Smooth', 'Set Start Point', 'Reverse Contours', 'Delete', 'Remove Overlap', 'Decompose Components', 'Direction', 'Align', 'Flip', 'Rotate', 'Scale', 'Set Anchors', 'Correct Path Direction', 'Tidy up Paths', 'Add Extremes', 'Round Coordinates', 'Reset Anchors']);
 // Änderung an der aktiven Ebene mit Rückgängig
 export function editLayer(label, fn) {
-  const name = activeGlyphName(); if (!name) return false;
+  const name = activeGlyphName(); if (!name) return false; if (viewOnlyBlocked()) return false;
   { const g0 = app.font.glyph(name); if (g0 && g0.extra && +g0.extra.locked) { toast('This glyph is locked. Glyph › Unlock Glyph makes it editable.', 'warn', 2200); return false; } }
   const before = snapshotLayer(name, app.master); const L = activeLayer();
   const sel0 = [...app.sel]; const r = fn(L); const sel1 = [...app.sel];
@@ -141,6 +146,7 @@ export function editLayer(label, fn) {
 const pad2 = (n) => String(n).padStart(2, '0');
 export function stampChanged(name) { const f = app.font; if (!f || !name) return; const g = f.glyph(name); if (!g) return;
   if ((f.project.customParams || []).some((c) => c && c.name === 'Disable Last Change' && !c.disabled && c.value !== false && +c.value !== 0)) return;
+  if ((f.project.customParams || []).some((c) => c && c.name === 'Write lastChange' && !c.disabled && (c.value === false || +c.value === 0 || /^(false|no)$/i.test(String(c.value))))) return; /* Handbuch: Write lastChange aus = nicht stempeln */
   const d = new Date(); g.extra = Object.assign({}, g.extra, { lastChange: d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds()) + ' +0000' }); }
 export function snapshotFont() { return { glyphs: clone(app.font.glyphs), project: clone(app.font.project) }; }
 export function recordFont(label, before) {
@@ -149,7 +155,7 @@ export function recordFont(label, before) {
   { const bm = new Map(before.glyphs.map((g) => [g.name, g])); if (after.glyphs.length <= 5000) for (const g of after.glyphs) { const b0 = bm.get(g.name); if (b0 && b0.layers !== g.layers && JSON.stringify(b0.layers) !== JSON.stringify(g.layers)) stampChanged(g.name); } } redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.reindex(); app.font.touch(); changed('font');
 }
-export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font);
+export function editFont(label, fn) { if (viewOnlyBlocked()) return; const before = snapshotFont(); const r = fn(app.font);
   if ((hooks.derived || []).length && app.font.glyphs.length <= 5000) { const bm = new Map(before.glyphs.map((g) => [g.name, g])); const ch = app.font.glyphs.filter((g) => { const b0 = bm.get(g.name); return b0 && JSON.stringify(b0.layers) !== JSON.stringify(g.layers); }); for (const g of ch) runDerived(g.name, app.font.masters); }
   recordFont(label, before); return r; }
 function apply(e, state, which) {
@@ -159,6 +165,15 @@ function apply(e, state, which) {
 }
 export function undo() { const e = undoStack.pop(); if (!e) return null; apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
 export function redo() { const e = redoStack.pop(); if (!e) return null; apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+/* Handbuch A199: in der Edit-Ansicht hat jede Glyphe ihren eigenen Rückgängig-Verlauf. Gesucht wird der jüngste Schritt dieser Glyphe;
+   Schritte anderer Glyphen darüber bleiben unberührt. Ein schriftweiter Schritt (ganze Schrift) beendet die Suche – liegt er oben, gilt er. */
+const isGlyphStep = (e) => e && (e.kind === 'layer' || e.kind === 'layers');
+function pickFor(stack, name) { for (let i = stack.length - 1; i >= 0; i--) { const e = stack[i]; if (!isGlyphStep(e)) return i === stack.length - 1 ? i : -1; if (e.name === name) return i; } return -1; }
+export function undoFor(name) { const i = pickFor(undoStack, name); if (i < 0) return null; if (i === undoStack.length - 1) return undo(); const [e] = undoStack.splice(i, 1); apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
+export function redoFor(name) { const i = pickFor(redoStack, name); if (i < 0) return null; if (i === redoStack.length - 1) return redo(); const [e] = redoStack.splice(i, 1); apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+export function canUndoFor(name) { const i = pickFor(undoStack, name); return i < 0 ? null : undoStack[i].label; }
+export function canRedoFor(name) { const i = pickFor(redoStack, name); return i < 0 ? null : redoStack[i].label; }
+export function undoDepth() { return undoStack.length; }
 export function canUndo() { return undoStack.length ? undoStack[undoStack.length - 1].label : null; }
 export function canRedo() { return redoStack.length ? redoStack[redoStack.length - 1].label : null; }
 /* mehrere Ebenen-Schritte eines Befehls zu einem Rückgängig-Schritt zusammenfassen (z. B. Spiegeln = Umriss + Pfadrichtung) */

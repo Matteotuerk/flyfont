@@ -12,7 +12,7 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 | GlyphData (Georg Seifert) | Glyphennamen, Kategorien, Unicode | MIT |
 | Tauri (nur Windows-App) | Programmfenster für Windows | MIT oder Apache-2.0 (frei wählbar) |
 | Pyodide (Python im Makro-Panel, wird erst beim ersten Skript aus dem Internet geladen, nicht mitgeliefert) | Python-Skripte und Erweiterungen | MPL-2.0 (unverändert benutzt); enthält CPython (PSF-Lizenz) |
-| brotli-wasm 3.0.1 (wird erst beim ersten WOFF2-Export aus dem Internet geladen, nicht mitgeliefert; ohne Netz entsteht unkomprimiertes, gültiges WOFF2) | WOFF2-Kompression | Apache-2.0 (unverändert benutzt); enthält Brotli (MIT) |
+| brotli-wasm 3.0.1 (mitgeliefert in vendor/brotli-wasm mit Lizenztext, wird erst beim ersten WOFF2-Export geladen; die Ein-Datei-Testversion lädt es aus dem Internet) | WOFF2-Kompression | Apache-2.0 (unverändert benutzt); enthält Brotli (MIT) |
 | pdf.js 3.11.174 (pdfjs-dist; wird erst beim ersten PDF-Hintergrundbild aus dem Internet geladen, nicht mitgeliefert) | erste Seite einer PDF als Bild in der Glyphe | Apache-2.0 (unverändert benutzt) |
 | UTIF2 4.1.0 (wird erst beim ersten TIFF-Bild aus dem Internet geladen, nicht mitgeliefert) | TIFF-Bilder lesen | MIT |
 | ag-psd 34.2.8 (wird erst beim ersten PSD-Bild aus dem Internet geladen, nicht mitgeliefert) | zusammengesetztes Bild einer Photoshop-Datei lesen | MIT |

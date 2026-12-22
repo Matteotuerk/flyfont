@@ -22,6 +22,7 @@ export function setKern(left, right, value, opts = {}) {
   let e = opts.exception ? p.kerning.find((x) => x.left === left && x.right === right && !!x.rtl === rtl) : findEntry(left, right, rtl);
   if (!e) { const [a, b] = pairKeys(left, right, opts.exception, rtl); e = { left: a, right: b, mv: {}, value: 0 }; if (rtl) e.rtl = true;
     if (opts.exception) { /* HS3-198: eine neue Ausnahme gilt nur im aktuellen Master – die anderen behalten ihren bisherigen (Gruppen-)Wert */ for (const m of app.font.masters) e.mv[m] = Math.round(kernValue(app.font, left, right, m, rtl) || 0); e.value = e.mv[app.font.masters[0]] || 0; opts = { ...opts, keepZero: true }; }
+    else for (const m of app.font.masters) e.mv[m] = 0; /* HS3-191: ein neues Paar gilt nur im aktuellen Master, die anderen bekommen 0 statt den Wert zu erben */
     p.kerning.push(e); }
   e.mv = e.mv || {}; e.mv[master] = Math.round(value); if (master === app.font.masters[0]) e.value = Math.round(value);
   // Paar ohne Werte entfernen

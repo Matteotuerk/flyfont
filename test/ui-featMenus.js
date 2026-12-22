@@ -49,7 +49,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
 
   // Export All ohne Dialog
   await F(() => { window.__dl = []; window.__ff.app.settings.exportOpts = { tab: 'otf', flavor: 'cff', check: false }; }); await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('e'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(1500);
-  ok(await F(() => window.__dl.length > 0 && document.getElementById('dialog').hidden), 'Strg+Alt+E exportiert ohne Dialog (' + (await F(() => window.__dl.join(','))) + ')');
+  ok(await F(() => window.__dl.length > 0 && (document.getElementById('dialog').hidden || /Export Results/.test(document.getElementById('dialog').textContent))), 'Strg+Alt+E exportiert ohne Export-Dialog (danach höchstens Export Results)');
 
   // Page Setup
   F(() => window.__ff.runCmd('pageSetup')); await sleep(200);

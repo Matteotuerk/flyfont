@@ -728,6 +728,7 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 .psHint .phDir button:first-child { border-radius: 4px 0 0 4px; } .psHint .phDir button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .psHint .phDir button.on { background: #2f6fdf; color: #fff; border-color: #2f6fdf; }
 .psHint .phFree { font-size: 11px; color: var(--mut); }
 .fiTable.cp input.cpVm { cursor: pointer; }
+.fi .fiDel { margin-left: 4px; }
 /* TT-Info-Feld: Rundung als Symbolknöpfe (FT3-163) */
 .ttHint .thR { display: inline-flex; } .ttHint .thR button { width: 24px; height: 22px; padding: 0; border: 1px solid var(--line2); background: #fff; color: #3a4356; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .ttHint .thR button + button { border-left: 0; } .ttHint .thR button:first-child { border-radius: 4px 0 0 4px; } .ttHint .thR button:last-child { border-radius: 0 4px 4px 0; }
@@ -748,3 +749,11 @@ input:disabled, input[readonly] { background-color: #eef3fc; }
 /* FT3-129: gewählter Hint zeigt seine Werte an der Stelle des Info-Felds */
 #infoBox.hintDocked { visibility: hidden !important; }
 .ttHint.docked { box-shadow: 0 4px 16px rgba(40,80,150,.12); padding: 8px 12px; min-height: 40px; flex-wrap: wrap; z-index: 6; }
+
+/* HS3-151 senkrechtes Info-Feld: Ursprung O und Höhe teilen sich die mittlere Zelle */
+#infoBox .ib-vpair { display: flex; gap: 6px; align-items: center; }
+#infoBox .ib-vpair > input, #infoBox .ib-vpair .ib-vo { flex: 1 1 0; min-width: 0; }
+#infoBox .ib-vpair .ib-vo { display: flex; align-items: center; gap: 3px; }
+#infoBox .ib-vpair .ib-vo i { font-style: normal; font-size: 10px; color: #6b7a90; }
+#infoBox .ib-vpair .ib-vo input { flex: 1 1 0; min-width: 0; padding-left: 4px; }
+#infoBox .ib-f.wide .ib-vpair input, #infoBox .ib-vpair input { padding-left: 4px; }

@@ -10,9 +10,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const typeIn = async (sel, v) => { await p.evaluate((sel, v) => { const el = document.querySelector(sel); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, sel, v); await sleep(40); };
   // Vertikale Metriken in Font Info › Masters
   await p.evaluate(() => window.__ff.runCmd('fontInfo')); await sleep(150); await p.click('[data-page="masters"]'); await sleep(100);
-  const ph = await p.evaluate(() => [...document.querySelectorAll('.vmet input[data-f]')].map((i) => i.dataset.f + '=' + i.placeholder));
-  ok(ph.length === 10 && ph.every((x) => /=-?\d+$/.test(x)), 'Vertical Metrics: 10 Felder mit berechneten Werten (' + ph.join(' ') + ')');
-  await typeIn('[data-m="0"][data-f="typoAscender"]', '900'); await typeIn('[data-m="0"][data-f="winDescent"]', '333');
+  /* wie Glyphs: Vertikalmetriken sind Master-Parameter; neu hinzugefügt mit dem berechneten Wert */
+  const addCp = async (n) => { await p.click('[data-cp-add]'); await sleep(60); await p.type('#cpSearch', n); await sleep(60); await p.click('#cpList [data-cp-sel="' + n + '"]'); await sleep(40); await p.click('#cpList [data-cp-pick="' + n + '"]'); await sleep(80); };
+  await addCp('typoAscender');
+  const tv = await p.evaluate(() => { const i = document.querySelector('[data-cp="typoAscender"]'); return i ? +i.value : null; });
+  ok(tv > 0 && await p.evaluate(() => window.__ff.app.font.project.masters[0].typoAscender > 0), 'Vertical Metrics als Master-Parameter, Startwert berechnet (' + tv + ')');
+  await typeIn('[data-cp="typoAscender"]', '900'); await addCp('winDescent'); await typeIn('[data-cp="winDescent"]', '333');
   await p.screenshot({ path: '/tmp/ffshots/ex-vmetrics.png' });
   ok(await p.evaluate(() => window.__ff.app.font.project.masters[0].typoAscender === 900), 'typoAscender pro Master gespeichert');
   // Custom Parameters, die beim Export wirken

@@ -229,7 +229,7 @@ function measureLine(ctx, S) {
   const live = app.tool === 'measure' && mouse && !(evApi.uiState().toolActive);
   if (live) app.settings.measureY = Math.round(mouse[1]);
   /* Handbuch: Messlinie im Textmodus (View › Show Measurement Line); Höhe per Strg+Alt-Klick/-Ziehen oder mit dem Messwerkzeug */
-  if (!live && !(app.settings.showMeasure !== false && app.tool === 'text')) return; /* Handbuch-Bild: standardmäßig an */
+  if (!live && !(app.settings.showMeasure === true && app.tool === 'text')) return; /* HS3-054 Handbuch: Messmodus wird über View › Show Measurement Line eingeschaltet (Standard aus) */
   if (app.settings.measureY == null) { const pj = app.font.project; const m = (pj.masters || []).find((x) => x.name === app.master) || {}; app.settings.measureY = Math.round(+(m.xHeight ?? pj.xHeight ?? 500) / 2); }
   const y = app.settings.measureY; const sy = v.oy - (y + act.y) * v.s;
   ctx.strokeStyle = 'rgba(26,158,117,0.75)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, Math.round(sy) + 0.5); ctx.lineTo(S.W, Math.round(sy) + 0.5); ctx.stroke();
@@ -328,7 +328,7 @@ async function editGlobalGuide(k) {
   if (r === 'del') { editFont('Delete Global Guide', () => app.font.project.masterGuides[app.master].splice(k, 1)); clearSel(); return; }
   if (r === 'local') { toLocal(k); return; }
   if (r !== 'ok') return; const v = (id) => document.getElementById(id).value;
-  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; g2.x = +v('ggX') || 0; g2.y = +v('ggY') || 0; g2.angle = ((+v('ggA') || 0) % 180 + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
+  editFont('Edit Global Guide', () => { const g2 = app.font.project.masterGuides[app.master][k]; const num = (id, old) => { const t = v(id).trim(); const x = parseFloat(t); return t === '' || isNaN(x) ? +old || 0 : x; }; /* Text statt Zahl: alter Wert bleibt */ g2.x = num('ggX', g2.x); g2.y = num('ggY', g2.y); g2.angle = ((num('ggA', g2.angle) % 180) + 180) % 180; const nm = v('ggN').trim(); if (nm) g2.name = nm; else delete g2.name; if (document.getElementById('ggL').checked) g2.locked = true; else delete g2.locked; const fl = v('ggF').trim(); if (fl && !predicateError(fl)) g2.filter = fl; else delete g2.filter; });
   { const fl = v('ggF').trim(); if (fl && predicateError(fl)) toast('Glyph rule not understood: ' + predicateError(fl), 'warn'); }
 }
 function toLocal(k) {

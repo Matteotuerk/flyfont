@@ -17,8 +17,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.click('.cpNames [data-cp-sel].on', { count: 2 }); await sleep(120);
   ok(await F((n) => !!document.querySelector('[data-cp="' + n + '"]'), nm), 'Doppelklick fügt „' + nm + '“ hinzu');
   await F((n) => document.querySelector('[data-cp="' + n + '"]').closest('.fiTr').querySelector('[data-cp-edit]').click(), nm); await sleep(150);
-  ok(await F(() => !!document.querySelector('#cpLong')), 'Großer Editor öffnet');
-  await F(() => { document.querySelector('#cpLong').value = '0\n1\n2'; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(150);
+  ok(await F(() => !!document.querySelector('#cpLong, #cpListEd')), 'Großer Editor öffnet');
+  await F(() => { const ta = document.querySelector('#cpLong'); if (ta) ta.value = '0\n1\n2'; else { const L = document.getElementById('cpListEd'); L.innerHTML = ''; for (const v of ['0', '1', '2']) { document.querySelector('[data-lr-add]').click(); L.lastElementChild.querySelector('input').value = v; } } [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(150);
   ok(JSON.stringify(((await P()).customParams || []).find((c) => c.name === nm) || (await P())[nm]).includes('0,1,2') || JSON.stringify(await P()).includes('[0,1,2]'), 'Wert aus dem Editor als Liste gespeichert');
   await p.click('[data-page="instances"]'); await sleep(80); await p.click('[data-add-i-menu]'); await sleep(50); await p.click('[data-add-i]'); await sleep(80);
   await F(() => document.querySelector('[data-wc-pop]').click()); await sleep(60);

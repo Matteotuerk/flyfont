@@ -37,12 +37,12 @@ export function withSlant(ctx, x, y, f) {
 }
 
 // ---------- open path end: crossbar across the path direction ----------
-export function openEndMark(ctx, Pp, i, T, col, r) {
+export function openEndMark(ctx, Pp, i, T, col, r, lw = 1.6) {
   const n = Pp.pts.length; if (n < 2) return; const q = Pp.pts[i]; const nb = i === 0 ? Pp.pts[1] : Pp.pts[n - 2];
   const h = i === 0 ? q.r : q.l; const o = Math.hypot(h[0] - q.a[0], h[1] - q.a[1]) > 0.01 ? h : (i === 0 ? nb.l : nb.r);
   const to = Math.hypot(o[0] - q.a[0], o[1] - q.a[1]) > 0.01 ? o : nb.a;
   const A = T(q.a), B = T(to); let dx = B[0] - A[0], dy = B[1] - A[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-  const L = r + 4; ctx.beginPath(); ctx.moveTo(A[0] - dy * L, A[1] + dx * L); ctx.lineTo(A[0] + dy * L, A[1] - dx * L); ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();
+  const L = r + 4; ctx.beginPath(); ctx.moveTo(A[0] - dy * L, A[1] + dx * L); ctx.lineTo(A[0] + dy * L, A[1] - dx * L); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
 }
 
 // ---------- Extra Nodes: where outlines cross (the nodes Remove Overlap would add) ----------

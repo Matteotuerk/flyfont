@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   ok(cm[0] === 'a' && cm[1] === 'a', 'cmap: U+0061 und U+E001 → a ' + JSON.stringify(cm));
   const rt = await F(async () => { const t = window.__ff.glyphsText(); const s = typeof t === 'string' ? t : t.text; await window.__ff.openText(s, 'mu.glyphs'); await new Promise((r) => setTimeout(r, 300)); const g = window.__ff.app.font.glyph('a'); return [g.unicode, g.moreUnicodes]; });
   ok(rt[0] === 0x61 && rt[1] && rt[1][0] === 0xe001, '.glyphs hin und zurück ' + JSON.stringify(rt));
-  const im = await F(async (d) => { await window.__ffOpenFile(new File([new Uint8Array(d)], 'mu.otf')); await new Promise((r) => setTimeout(r, 300)); const g = window.__ff.app.font.glyph('a'); return [g.unicode, g.moreUnicodes]; }, d);
+  const im = await F(async (d) => { await window.__ffOpenFile(new File([new Uint8Array(d)], 'mu.otf')); await new Promise((r) => setTimeout(r, 300)); const g = window.__ff.app.font.glyph('a'); delete window.__ff.app.font.viewOnly; /* kompilierte Schrift ist nur zum Ansehen; wie nach Save As bearbeitbar machen */ return [g.unicode, g.moreUnicodes]; }, d);
   ok(im[0] != null && [im[0], ...(im[1] || [])].sort().join() === [0x61, 0xe001].sort().join(), 'OTF-Import behält beide ' + JSON.stringify(im));
   /* Gruppennamen werden geprüft */
   await F(() => { window.__ff.runCmd('fontTab'); window.__ff.app.fontSel = new Set(['b']); window.__ff.changed('sel'); }); await sleep(150);

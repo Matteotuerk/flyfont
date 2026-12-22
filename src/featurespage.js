@@ -47,14 +47,14 @@ export function featuresPage(p, chk) {
   const mk = (line) => { const e = errIn(line); return e ? '<i class="feaErrMk" data-fea-errline="' + e + '" title="' + esc(fea.errs.get(e)) + '">!</i>' : ''; };
   const onL = (line) => (fea.multi.has(line) ? ' class="on"' : '');
   const userItems = uf.map((f) => { const can = (a.tags || []).includes(f.tag); const on = can && isAutoBody(f.body);
-    return '<button data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em>' + (on ? '<i class="feaRef" data-fea-refresh="' + f.tag + '" title="Update this feature from the glyph names">⟳</i>' : '') + '</button>'; }).join('');
+    return '<button draggable="true" data-fea-line="' + f.line + '"' + onL(f.line) + ' title="' + esc(feaName(f.tag)) + '">' + mk(f.line) + '<b>' + esc(f.tag) + (on ? ' <i class="feaA">auto</i>' : '') + '</b><em>' + esc(feaName(f.tag) || 'line ' + f.line) + '</em>' + (on ? '<i class="feaRef" data-fea-refresh="' + f.tag + '" title="Update this feature from the glyph names">⟳</i>' : '') + '</button>'; }).join('');
   const autoItems = autoOnly.map((t) => '<button data-fea-sel="' + t + '" class="feaGen' + (fea.sel === t ? ' on' : '') + '" title="Generated automatically from the glyph names"><b>' + esc(t) + ' <i class="feaA">auto</i></b><em>' + esc(feaName(t)) + '</em><i class="feaRef" data-fea-refresh="' + t + '" title="Update this feature from the glyph names">⟳</i></button>').join('');
   /* automatischer Präfix „Languagesystems“ wie in Glyphs: solange der eigene Code keine languagesystem-Zeilen hat */
   const lsAuto = p.autoFeatures !== false && !/^\s*languagesystem\b/m.test(code) ? autoLangsys(a) : null;
   const lsItem = lsAuto ? '<button data-fea-sel="__ls" class="feaGen' + (fea.sel === '__ls' ? ' on' : '') + '" title="Generated automatically from the scripts of your glyphs"><b>Languagesystems <i class="feaA">auto</i></b><em>' + lsAuto.length + ' line(s)</em></button>' : '';
-  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
-    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em>' + (AUTO_CLASSES.some(([k]) => '@' + k === x.name) ? '<i class="feaRef" data-cls-refresh="' + esc(x.name.slice(1)) + '" title="Update this class from the glyph names">⟳</i>' : '') + '</button>').join('')) +
-    grp('Features', userItems) + (p.autoFeatures !== false ? grp('Automatic', autoItems) : '') + '</div>' +
+  const side = '<aside class="fiSide"><div class="fiSideList">' + grp('Prefix', lsItem + idx.filter((x) => x.kind === 'Prefix').map((x) => '<button draggable="true" data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em></button>').join('')) +
+    grp('Classes', idx.filter((x) => x.kind === 'Classes').map((x) => '<button draggable="true" data-fea-line="' + x.line + '"' + onL(x.line) + '>' + mk(x.line) + '<b>' + esc(x.name) + '</b><em>line ' + x.line + '</em>' + (AUTO_CLASSES.some(([k]) => '@' + k === x.name) ? '<i class="feaRef" data-cls-refresh="' + esc(x.name.slice(1)) + '" title="Update this class from the glyph names">⟳</i>' : '') + '</button>').join('')) +
+    grp('Features', userItems + (p.autoFeatures !== false ? autoItems : '')) /* wie Glyphs: nur Prefix, Classes, Features – automatische stehen bei den Features */ + '</div>' +
     '<div class="fiSideBar"><button class="pbtn feaDel" data-fea-del title="Remove the selected entries (Ctrl-click to select several)"' + (fea.multi.size ? '' : ' disabled') + '>−</button><button class="pbtn" data-fea-pick="addFea" title="Add a feature: searchable list of all feature tags">+ Feature</button><button class="pbtn" data-fea-pick="addCls" title="Add a class: empty or filled automatically">+ Class</button><button class="pbtn" data-fea-pick="tokens" title="Insert a token: classes and numbers that update themselves">Tokens</button><button class="pbtn" data-fea-pick="ckern" title="Kerning that only applies in a certain context">Context Kerning</button></div></aside>';
   let main = '<div class="fiMain">';
   if (fea.sel === '__ls' && lsAuto) {
@@ -141,6 +141,8 @@ export function featuresClick(t, p) {
   if (D.clsRefresh != null) { const k = D.clsRefresh; const re = new RegExp('(@' + k.replace(/[.\-]/g, '\\$&') + '\\s*=\\s*\\[)[^\\]]*(\\])'); p.features = (p.features || '').replace(re, (m0, a, b) => a + ' ' + autoClass(k).join(' ') + ' ' + b); return true; }
   if (D.feaPrefixNew != null) { const code = p.features || ''; let n = 1, nm = 'Prefix'; while (new RegExp('^#\\s*Prefix:\\s*' + nm + '\\s*$', 'm').test(code)) nm = 'Prefix ' + ++n; const ins = '# Prefix: ' + nm + '\n\n'; const fp = /^(?!#\s*Prefix:)[ \t]*(feature\s+\w{4}\s*\{|@[\w.\-]+\s*=)/m.exec(code); const at = /^#\s*Prefix:/m.test(code) && fp ? fp.index : 0; p.features = code.slice(0, at) + ins + code.slice(at); fea.multi = new Set([lineOf(p.features, at)]); return true; }
   if (D.feaDel != null) { let code = p.features || ''; const rs = [...fea.multi].map((l) => entryRange(code, l)).filter(Boolean).sort((x, y) => y[0] - x[0]); for (const [a, z] of rs) { let z2 = z; while (code[z2] === '\n') z2++; code = code.slice(0, a) + code.slice(z2); } p.features = code.replace(/^\n+/, ''); fea.multi.clear(); return true; }
+  if (D.feaLine != null && lastMods.shift && fea.anchor != null) { /* Umschalt-Klick wählt einen Bereich wie in Glyphs */ const bs = [...document.querySelectorAll('[data-fea-line]')]; const i0 = bs.findIndex((b) => +b.dataset.feaLine === fea.anchor), i1 = bs.indexOf(t); if (i0 >= 0 && i1 >= 0) { fea.multi = new Set(bs.slice(Math.min(i0, i1), Math.max(i0, i1) + 1).map((b) => +b.dataset.feaLine)); bs.forEach((b) => b.classList.toggle('on', fea.multi.has(+b.dataset.feaLine))); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = !fea.multi.size; return 'keep'; } }
+  if (D.feaLine != null) fea.anchor = +D.feaLine;
   if (D.feaLine != null) { const l = +D.feaLine; if (lastMods.ctrl) { if (fea.multi.has(l)) fea.multi.delete(l); else fea.multi.add(l); t.classList.toggle('on', fea.multi.has(l)); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = !fea.multi.size; return 'keep'; }
     fea.multi = new Set([l]); document.querySelectorAll('[data-fea-line].on').forEach((x) => x.classList.remove('on')); t.classList.add('on'); const db = document.querySelector('[data-fea-del]'); if (db) db.disabled = false; return false; }
   if (D.feaSel != null) { fea.sel = D.feaSel; return true; }
@@ -151,7 +153,10 @@ export function featuresClick(t, p) {
   if (D.feaPickClose != null) { fea.pick = null; return true; }
   if (D.feaNew != null) { const tag = D.feaNew; const a = autoInfo(p); const can = (a.tags || []).includes(tag); p.features = ((p.features || '').replace(/\s*$/, '') + '\n\nfeature ' + tag + ' {\n' + (can ? '    # Automatic Code\n' : tag === 'cpsp' ? cpspCode(p) : '    \n') + '} ' + tag + ';\n').replace(/^\n+/, ''); viewFeature(p, tag); fea.pick = null; return true; }
   if (D.clsNew != null) { const k = D.clsNew; const nm = k === '' ? 'NewClass' : k; const body = k === '' ? ' ' : ' ' + autoClass(k).join(' ') + ' '; let name = nm, i = 2; while (new RegExp('@' + name + '\\s*=').test(p.features || '')) name = nm + i++;
-    p.features = ('@' + name + ' = [' + body + '];\n' + (p.features || '')); fea.pick = null; return true; }
+    { const code = p.features || ''; const def = '@' + name + ' = [' + body + '];\n'; let at = -1, m; const re = /^@[\w.\-]+\s*=[^;]*;[ \t]*\n?/gm; while ((m = re.exec(code))) at = m.index + m[0].length; /* neue Klasse hinter die letzte Klasse, sonst vor das erste Feature */
+      if (at < 0) { const f = /^[ \t]*(feature\s+\w{4}|lookup\s+\w+)[^;\n]*\{/m.exec(code); at = f ? f.index : code.length; }
+      const pre = code.slice(0, at), post = code.slice(at); const ins = (pre && !pre.endsWith('\n') ? '\n' : '') + def + (post && !/^\s*@/.test(post) && !post.startsWith('\n') ? '\n' : '');
+      p.features = pre + ins + post; fea.multi = new Set([lineOf(p.features, pre.length + (ins.startsWith('\n') ? 1 : 0))]); } fea.pick = null; return true; }
   if (D.feaToken != null) { const tok = TOKENS[+D.feaToken][0]; const ta = document.querySelector('#feaCode'); if (ta) { ta.focus(); ta.setRangeText(tok, ta.selectionStart, ta.selectionEnd, 'end'); viewSet(p, ta.value); } return 'keep'; }
   if (D.ckInsert != null) { const r = ckernLine(...['ckBefore', 'ckLeft', 'ckRight', 'ckAfter', 'ckVal'].map((id) => document.getElementById(id).value)); if (r.err) { document.getElementById('ckMsg').textContent = r.err; document.getElementById('ckMsg').style.color = 'var(--err)'; return 'keep'; } p.features = insertCkern(p.features || '', r.line); fea.pick = null; return true; }
   if (t.id === 'feaGenOn' && !t.checked && userFeatures(p.features || '').some((x) => x.tag === fea.sel)) { const tag = fea.sel; const f = userFeatures(p.features).find((x) => x.tag === tag); p.features = p.features.slice(0, f.start) + p.features.slice(f.start, f.end).replace(/\{[\s\S]*\}/, '{\n' + indent(autoBody(autoInfo(p), tag)) + '\n}') + p.features.slice(f.end); viewFeature(p, tag); fea.sel = null; return true; }
@@ -214,6 +219,10 @@ export function showNoteBar(p, tag) {
   /* über dem Code: Name, „Generate Feature Automatically“, rechts Spec (Handbuch) */
   if (head) { const code = p.features || ''; const f = userFeatures(code).find((x) => x.tag === tag); const can = !!f && (autoInfo(p).tags || []).includes(tag); const on = can && isAutoBody(f.body);
     head.hidden = false; head.dataset.tag = tag; head.innerHTML = '<b>' + esc(tag) + '</b><span class="muted">' + esc(feaName(tag)) + '</span>' + (can ? '<label class="chk feaTog" title="Ductus writes the rules from the glyph names. Off = your own code."><input type="checkbox" data-fea-auto="' + esc(tag) + '"' + (on ? ' checked' : '') + '> Generate Feature Automatically</label>' : '') + '<span class="spacer"></span>' + (u ? '<a class="pbtn" href="' + u + '" target="_blank" rel="noopener" title="Open the OpenType specification for this feature">Spec</a>' : ''); }
+  /* Handbuch: solange „Generate Feature Automatically“ an ist, steht der erzeugte Code (nur lesbar) im Editor statt des Platzhalters */
+  { const wrap = document.querySelector('#fiSheet .feaWrap'); let pv = document.getElementById('feaAutoView'); const f = userFeatures(p.features || '').find((x) => x.tag === tag); const on = !!f && p.autoFeatures !== false && isAutoBody(f.body) && (autoInfo(p).tags || []).includes(tag);
+    if (on && wrap) { if (!pv) { pv = document.createElement('pre'); pv.id = 'feaAutoView'; pv.className = 'feaGenCode'; pv.title = 'Written from the glyph names on export. Switch off “Generate Feature Automatically” to edit it.'; wrap.parentNode.insertBefore(pv, wrap); } pv.textContent = autoBody(autoInfo(p), tag); wrap.hidden = true; }
+    else { if (pv) pv.remove(); if (wrap && !(fea.sel && wrap.hidden && document.querySelector('#fiSheet .feaGenBox'))) wrap.hidden = false; } }
   /* unter dem Code: Notiz, Höhe über die Trennlinie ziehbar */
   const h = (app.settings && app.settings.feaNoteH) || 54;
   bar.innerHTML = '<div class="feaNoteGrip" title="Drag to resize the note"></div><textarea data-fea-note="' + esc(tag) + '" placeholder="Note for ' + esc(tag) + ' (saved in the file, not exported)" spellcheck="false" style="height:' + h + 'px">' + esc((p.featureNotes || {})[tag] || '') + '</textarea>';
@@ -244,3 +253,21 @@ export function applyFix(code, line, fx) {
   else L[i] = L[i].replace(new RegExp('(^|[^\\w.\\-])' + fx.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.\\-])'), (m0, a) => a + fx.to);
   return L.join('\n');
 }
+
+/* Einträge der Seitenleiste ziehen (FE3-089) und Kontextmenü (FE3-090): verschiebt bzw. dupliziert den Code-Block */
+export function moveEntry(p, from, to) {
+  let code = p.features || ''; const A = entryRange(code, from), B = entryRange(code, to); if (!A || !B || from === to) return false;
+  let z = A[1]; while (code[z] === '\n') z++; const blk = code.slice(A[0], A[1]).replace(/\n*$/, '') + '\n\n';
+  const down = B[0] > A[0]; code = code.slice(0, A[0]) + code.slice(z);
+  let at = down ? B[1] - (z - A[0]) : B[0]; if (down) { while (code[at] === '\n') at++; }
+  const pre = code.slice(0, at); p.features = (pre && !pre.endsWith('\n') ? pre + '\n\n' : pre) + blk + code.slice(at).replace(/^\n+/, ''); p.features = p.features.replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+  fea.multi = new Set([lineOf(p.features, (pre && !pre.endsWith('\n') ? pre.length + 2 : pre.length))]); return true;
+}
+export function duplicateEntry(p, line) {
+  const code = p.features || ''; const r = entryRange(code, line); if (!r) return false; let blk = code.slice(r[0], r[1]).replace(/\n*$/, '');
+  const mF = /^\s*feature\s+(\w{4})/.exec(blk), mC = /^\s*@([\w.\-]+)\s*=/.exec(blk), mL = /^\s*lookup\s+(\w+)/.exec(blk);
+  if (mC) { let n = mC[1] + '_copy', i = 2; while (new RegExp('@' + n + '\\s*=').test(code)) n = mC[1] + '_copy' + i++; blk = blk.replace('@' + mC[1], '@' + n); }
+  else if (mL) { let n = mL[1] + '_copy', i = 2; while (new RegExp('lookup\\s+' + n + '\\b').test(code)) n = mL[1] + '_copy' + i++; blk = blk.split(mL[1]).join(n); }
+  const at = r[1]; p.features = code.slice(0, at).replace(/\n*$/, '') + '\n\n' + blk + '\n' + code.slice(at).replace(/^\n*/, '\n'); fea.multi = new Set([lineOf(p.features, code.slice(0, at).replace(/\n*$/, '').length + 2)]); return !!(mF || mC || mL || true);
+}
+

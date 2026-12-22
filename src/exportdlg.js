@@ -6,6 +6,7 @@ import { app, toast, saveSettings, layerStruct } from './app.js';
 import { exportFonts, download } from './io.js';
 import { dialog } from './main.js';
 import { compileFeatures } from '../engine/otlayout.js';
+import { tokenContext } from './featokens.js';
 import * as GW from '../engine/fontbuilder.js';
 import { makeWOFF2 } from '../engine/woff2.js';
 
@@ -26,7 +27,9 @@ export async function chooseDir() {
 }
 async function writeTo(dir, files) {
   if (dir.queryPermission && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { if (!dir.requestPermission || (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('No permission to write into “' + dir.name + '”'); }
-  for (const f of files) { const parts = f.name.split('/'); let d = dir; for (const sub of parts.slice(0, -1)) d = await d.getDirectoryHandle(sub, { create: true }); const fh = await d.getFileHandle(parts[parts.length - 1], { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
+  let up = false; /* Export Folder: Unterordner („Web/Trial“); „..“ führt im Browser nicht aus dem gewählten Ordner heraus */
+  for (const f of files) { const parts = f.name.split(/[\\/]/).filter((x) => x && x !== '.'); if (parts.includes('..')) up = true; const segs = parts.filter((x) => x !== '..'); let d = dir; for (const sub of segs.slice(0, -1)) d = await d.getDirectoryHandle(sub, { create: true }); parts.length = 0; parts.push(...segs); const fh = await d.getFileHandle(parts[parts.length - 1], { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
+  if (up) toast('Export Folder with “..”: the browser can only write inside “' + dir.name + '”, so those files went into subfolders there.', 'warn', 6000);
 }
 
 // ---- Prüfung vor dem Export (wie Glyphs’ Fehlermeldungen beim Exportieren, aber vorher und mit Sprung zur Glyphe) ----
@@ -52,7 +55,7 @@ export function preflight(font = app.font) {
   // Feature-Code
   if ((font.project.features || '').trim()) {
     const errors = [], warnings = [];
-    try { compileFeatures(feaVariants(font.project.features)[0], { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    try { let fc = feaVariants(font.project.features)[0]; if (fc && fc.indexOf('$') >= 0) fc = GW.expandTokens(fc, tokenContext()); /* Tokens wie beim Export einsetzen */ compileFeatures(fc, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
     for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
   }
   // Instanzen
@@ -162,7 +165,9 @@ export async function runExport(o, chosen, dir) {
   if (!dir && o.testInstall) where = null; /* Handbuch: Test Install ohne Ziel schreibt keine Dateien */
   else if (dir) { try { await writeTo(dir, res.files); where = '“' + dir.name + '”'; } catch (e) { toast(e.message + ' – using Downloads instead.', 'warn', 6000); for (const f of res.files) download(f.name.split('/').pop(), f.data); } }
   else for (const f of res.files) download(f.name.split('/').pop(), f.data);
-  const w = res.warnings || []; if (where) toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s), e.g.: ' + w[0] : '.'), w.length ? 'warn' : 'ok', 8000);
+  const w = res.warnings || []; if (where) toast(res.files.length + ' file(s) exported to ' + where + (w.length ? ' – ' + w.length + ' note(s).' : '.'), w.length ? 'warn' : 'ok', 8000);
+  /* Handbuch: Export-Ergebnis-Dialog mit allen Hinweisen und Fehlern */
+  if (w.length) dialog('Export Results', '<p>' + res.files.length + ' file(s) exported' + (where ? ' to ' + esc(where.replace(/[“”]/g, '')) : '') + '. ' + w.length + ' note(s):</p><div class="pfList">' + w.slice(0, 300).map((x) => '<div class="pf warn"><b>Note</b><span>' + esc(x) + '</span></div>').join('') + '</div>', [{ label: 'OK', primary: true }]);
   app.lastExport = res.files.map((f) => f.name);
   if (o.testInstall || o.adobe) { const W = await import('./winapp.js'); /* Test Install / Adobe-Ordner (Windows-App) */
     if (o.testInstall) { const r = await W.testInstall(res.files); toast(r.ok ? r.ok + ' font(s) test-installed for this session.' + (r.err ? ' ' + r.err : '') : 'Test Install: ' + (r.err || 'no OTF/TTF file'), r.ok && !r.err ? 'ok' : 'warn', 7000); }

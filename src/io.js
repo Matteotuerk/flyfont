@@ -83,6 +83,7 @@ function displayStringsNow() {
 }
 export function glyphsText() { const keep = app.font.displayStrings; app.font.displayStrings = displayStringsNow(); try { return buildGlyphsText(app.font); } finally { app.font.displayStrings = keep; } }
 export async function save(as, direct) {
+  const vo = !!(app.font && app.font.viewOnly); if (vo) as = true; /* kompilierte Schrift: Speichern = Save As in .glyphs */
   if (!direct && app.saveHook) { const r = await app.saveHook(as); if (r !== undefined) return r; }
   let text; try { text = glyphsText(); } catch (e) { console.error(e); toast('Could not save: ' + e.message, 'err'); return false; }
   let name = app.fileName.replace(/\.[^.]+$/, '') + '.glyphs';
@@ -92,7 +93,7 @@ export async function save(as, direct) {
   }
   if (app.fileHandle) { const w = await app.fileHandle.createWritable(); await w.write(text); await w.close(); }
   else download(name, text, 'text/plain');
-  app.fileName = name; app.savedRev = app.font.rev; remember(name, app.fileHandle); changed('saved'); toast('Saved: ' + name, 'ok');
+  app.fileName = name; app.savedRev = app.font.rev; remember(name, app.fileHandle); if (vo) { delete app.font.viewOnly; changed('font'); } changed('saved'); toast('Saved: ' + name + (vo ? ' – the font can be edited now.' : ''), 'ok');
   return true;
 }
 export function download(name, data, type = 'application/octet-stream') {
