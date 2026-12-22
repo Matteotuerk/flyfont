@@ -101,6 +101,14 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => document.querySelector('[data-cp-add]').click()); await sleep(200);
   ok(await p.evaluate(() => { const x = document.querySelector('.cpPop'); return !!x && getComputedStyle(x).position === 'absolute'; }), 'Plus öffnet die Liste als aufklappendes Fenster');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FI22: Globus am Feld – Werte je Sprache direkt unter dem Feld
+  await p.evaluate(() => { window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => document.querySelector('#fiSheet [data-page="font"]').click()); await sleep(150);
+  await p.evaluate(() => document.querySelector('[data-fpp="globe:familyNames"]').click()); await sleep(120);
+  await p.evaluate(() => document.querySelector('[data-fpp="add:familyNames"]').click()); await sleep(120);
+  await p.evaluate(() => { const i = document.querySelector('.fiGlobeRow input'); i.value = 'Testschrift'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(80);
+  ok(await p.evaluate(() => { const x = (window.__ff.app.font.project.props || []).find((q) => q.key === 'familyNames'); return !!x && x.values.some((v) => v.language !== 'dflt' && v.value === 'Testschrift') && !!document.querySelector('.fiGlobe.on'); }), 'Globus: Familienname in weiterer Sprache direkt am Feld');
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

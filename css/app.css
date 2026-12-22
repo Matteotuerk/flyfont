@@ -209,6 +209,11 @@ body.dropping::after { content: 'Datei hier ablegen zum Öffnen'; position: fixe
 #fiSheet .fiHead { cursor: default; }
 .fiTitle { display: flex; flex-direction: column; line-height: 1.2; } .fiTitle b { font-size: 13px; } .fiTitle span { font-size: 11px; color: var(--mut); font-weight: normal; }
 .shBox:focus { outline: none; }
+.fiGlobeIn { display: flex; align-items: center; gap: 4px; } .fiGlobeIn > input, .fiGlobeIn > textarea { flex: 1; min-width: 0; }
+.fiGlobe { border: 1px solid transparent; background: transparent; color: #8fa3c2; border-radius: 5px; width: 24px; height: 24px; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.fiGlobe:hover, .fiGlobe.on { background: #eaf1fd; color: #2f6fdf; } .fiGlobe.has { color: #2f6fdf; }
+.fiGlobeRows { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-left: 10px; border-left: 2px solid #dbe7fb; } .fiGlobeRow { display: flex; gap: 6px; align-items: center; } .fiGlobeRow select { width: 130px; flex: none; } .fiGlobeRow input { flex: 1; min-width: 0; }
+.fiGlobeRows > .pbtn { align-self: flex-start; }
 .fiNotesWrap { position: relative; height: calc(100% - 50px); min-height: 360px; }
 .fiNotesWrap .fiNotes { position: relative; height: 100%; background: transparent; color: transparent; caret-color: #1f2d44; z-index: 1; }
 .fiNotesHL { position: absolute; inset: 0; margin: 0; overflow: hidden; white-space: pre-wrap; word-wrap: break-word; border: 1px solid transparent; border-radius: 8px; padding: 10px; font: 14px/1.5 var(--font); color: #1f2d44; background: #fff; box-sizing: border-box; pointer-events: none; }

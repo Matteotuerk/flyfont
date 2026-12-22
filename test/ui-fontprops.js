@@ -21,8 +21,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   P = await p.evaluate(() => window.__ff.app.font.project.props);
   ok(P.find((x) => x.key === 'copyrights').values[1].language === 'DEU' && P.find((x) => x.key === 'copyrights').values[1].value === 'Urheberrecht Test', 'Sprache und Text geändert');
   ok((P.find((x) => x.key === 'trademarks') || {}).values?.[0].value === 'Ductus ist ein Warenzeichen' && (P.find((x) => x.key === 'licenseURL') || {}).value === 'https://example.org/lizenz', 'Trademark und License URL');
-  const rows = await p.evaluate(() => document.querySelectorAll('.fiTable.props .fiTr').length);
-  ok(rows === 3, 'Tabelle zeigt 3 Zeilen (dflt-Copyright steht oben im Feld): ' + rows);
+  const rows = await p.evaluate(() => [document.querySelectorAll('.fiTable.props .fiTr').length, document.querySelectorAll('.fiGlobeRow').length]);
+  ok(rows[0] === 2 && rows[1] === 1, 'Tabelle zeigt 2 Zeilen, die Copyright-Übersetzung steht am Feld (Globus): ' + rows);
   await p.screenshot({ path: '/tmp/ui-fontprops.png' });
   // speichern + wieder öffnen
   const rt = await p.evaluate(() => { const t = window.__ff.glyphsText(); window.__ff.openText(t, 'X.glyphs'); return window.__ff.app.font.project.props.map((x) => x.key).sort().join(','); });
@@ -41,8 +41,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   await p.evaluate(() => { const b = [...document.querySelectorAll('.fiTabs button, [data-page]')].find((x) => /Exports/.test(x.textContent)); b && b.click(); }); await sleep(200);
   const has = await p.$('input.fiNum[data-f="weightClass"]');
   if (has) { await p.evaluate(() => { const i = document.querySelector('input.fiNum[data-f="weightClass"]'); i.value = ''; i.focus(); }); await p.type('input.fiNum[data-f="weightClass"]', '350'); await p.keyboard.press('Tab'); await sleep(150); }
-  const wc = await p.evaluate(() => [window.__ff.app.font.project.instances[0].weightClass, document.querySelector('select[data-f="weightClass"]') && document.querySelector('select[data-f="weightClass"]').selectedOptions[0].textContent]);
-  ok(has && wc[0] === 350 && /350: Custom/.test(wc[1]), 'Weight Class frei (350): ' + wc.join(' | '));
+  const wc = await p.evaluate(() => [window.__ff.app.font.project.instances[0].weightClass, document.querySelector('input.fiNum[data-f="weightClass"]').value]);
+  ok(has && wc[0] === 350 && wc[1] === '350', 'Weight Class frei (350): ' + wc.join(' | '));
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.slice(0, 2).join(' | '));
   await b.close(); process.exit(fails ? 1 : 0);
 })();

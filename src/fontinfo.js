@@ -125,7 +125,8 @@ function notesHL() { const ta = root.querySelector('.fiNotes'), pre = root.query
 function placeFi() { const box = root && root.querySelector('.shBox'); const P0 = app.settings.fiPos; if (!box || !P0) return; box.style.left = Math.min(P0.x, innerWidth - 80) + 'px'; box.style.top = Math.min(P0.y, innerHeight - 40) + 'px'; box.style.transform = 'none'; }
 const P = () => app.font.project;
 function field(label, key, val, opts = {}) {
-  return '<label class="fi' + (opts.wide ? ' wide' : '') + '"><span>' + label + '</span>' + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + '</label>';
+  const globe = fiHooks.globe && page === 'font' ? fiHooks.globe(key) : null; /* Handbuch: Globus am lokalisierbaren Feld */
+  return '<label class="fi' + (opts.wide || (globe && globe.open) ? ' wide' : '') + '"><span>' + label + '</span>' + (globe ? '<span class="fiGlobeIn">' : '') + (opts.area ? '<textarea data-k="' + key + '" rows="' + (opts.rows || 2) + '">' + esc(val) + '</textarea>' : '<input data-k="' + key + '" value="' + esc(val) + '"' + (opts.num ? ' inputmode="decimal"' : '') + ' spellcheck="false">') + (globe ? globe.btn + '</span>' : '') + (opts.hint ? '<em>' + opts.hint + '</em>' : '') + (globe ? globe.rows : '') + '</label>';
 }
 const chk = (key, on, label, hint) => '<label class="chk"' + (hint ? ' title="' + esc(hint) + '"' : '') + '><input type="checkbox" data-k="' + key + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
 export const fiHooks = { masterSects: [], fontSects: [], gShown: new Set(), generalBtn: null }; // weitere Master-Abschnitte aus eigenen Modulen (z. B. ttzones.js)

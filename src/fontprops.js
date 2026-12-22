@@ -25,6 +25,7 @@ function rows(p) {
   (p.props || []).forEach((x, i) => {
     if (!x || !x.key || x.key === 'vendorID') return;
     if (x.value !== undefined && !x.values) { if (FIXED[x.key]) return; out.push([i, -1, x.key, '', x.value]); return; }
+    if (Object.values(GLOBE_KEYS).includes(x.key)) return; /* stehen am Feld (Globus) */
     (x.values || []).forEach((v, j) => { if (FIXED[x.key] && v.language === 'dflt') return; out.push([i, j, x.key, v.language, v.value]); });
   });
   return out;
@@ -44,12 +45,26 @@ function sect(p) {
         '<input data-fpp-val="' + pi + ':' + vi + '" value="' + esc(v) + '" spellcheck="false"><button class="pbtn" data-fpp="del:' + pi + ':' + vi + '" title="Remove">−</button></div>').join('') + '</div>'
       : '<div class="hint">Use + next to General for more fields: designer, copyright, translated names, trademark, description, sample text …</div>');
 }
+/* Globus am Feld: Werte je Sprache direkt unter dem Feld */
+const GLOBE_KEYS = { familyName: 'familyNames', designer: 'designers', manufacturer: 'manufacturers', copyright: 'copyrights', license: 'licenses' };
+const globeOpen = new Set();
+const GLOBE_SVG = '<svg viewBox="0 0 14 14" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.1"><circle cx="7" cy="7" r="5.6"/><ellipse cx="7" cy="7" rx="2.4" ry="5.6"/><path d="M1.6 5h10.8M1.6 9h10.8"/></svg>';
+function globe(fieldKey) {
+  const pk = GLOBE_KEYS[fieldKey]; if (!pk || !app.font) return null; const p = app.font.project; const pi = (p.props || []).findIndex((x) => x.key === pk); const x = pi >= 0 ? p.props[pi] : null;
+  const tr = x && x.values ? x.values.map((v, j) => [v, j]).filter(([v]) => v.language !== 'dflt') : []; const open = globeOpen.has(pk);
+  const btn = '<button type="button" class="fiGlobe' + (tr.length ? ' has' : '') + (open ? ' on' : '') + '" data-fpp="globe:' + pk + '" title="Values in other languages' + (tr.length ? ' (' + tr.length + ')' : '') + '">' + GLOBE_SVG + '</button>';
+  const langSel = (j, cur) => '<select data-fpp-lang="' + pi + ':' + j + '">' + LANGS.map(([t, n]) => '<option value="' + t + '"' + (t === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  const rows = open ? '<span class="fiGlobeRows">' + tr.map(([v, j]) => '<span class="fiGlobeRow">' + langSel(j, v.language) + '<input data-fpp-val="' + pi + ':' + j + '" value="' + esc(v.value) + '" spellcheck="false"><button type="button" class="pbtn" data-fpp="del:' + pi + ':' + j + '" title="Remove">−</button></span>').join('') + '<button type="button" class="pbtn" data-fpp="add:' + pk + '" title="Add a language">+ Language</button></span>' : '';
+  return { btn, rows, open };
+}
 let rerender = () => {};
 function onClick(e) {
   const b = e.target.closest('[data-fpp]'); if (!b || !app.font) return; e.stopPropagation(); const p = app.font.project; const [a, k, j] = b.dataset.fpp.split(':');
   if (a === 'menu') { menu = !menu; rerender(); return; }
+  if (a === 'globe') { e.preventDefault(); if (globeOpen.has(k)) globeOpen.delete(k); else globeOpen.add(k); rerender(); return; }
   menu = false; if (a === 'gen') { if (FI) FI.fiHooks.gShown.add(k); rerender(); setTimeout(() => { const i = document.querySelector('[data-k="' + k + '"]'); if (i) i.focus(); }, 0); return; } p.props = p.props || [];
   if (a === 'add') {
+    if (Object.values(GLOBE_KEYS).includes(k)) globeOpen.add(k); /* Übersetzung erscheint am Feld */
     let x = p.props.find((q) => q.key === k);
     if (single(k)) { if (!x) p.props.push({ key: k, value: '' }); }
     else {
@@ -71,6 +86,6 @@ function onInput(e) {
   changed('font');
 }
 export function initFontProps() {
-  import('./fontinfo.js').then((F) => { FI = F; (F.fiHooks.fontSects = F.fiHooks.fontSects || []).push(sect); F.fiHooks.generalBtn = generalBtn; rerender = F.fiRender; });
+  import('./fontinfo.js').then((F) => { FI = F; (F.fiHooks.fontSects = F.fiHooks.fontSects || []).push(sect); F.fiHooks.generalBtn = generalBtn; F.fiHooks.globe = globe; rerender = F.fiRender; });
   document.addEventListener('click', onClick, true); document.addEventListener('input', onInput, true); document.addEventListener('change', onInput, true);
 }
