@@ -15,6 +15,7 @@ import { initUserScripts } from './userscripts.js';
 import { initOverviewExtras } from './ovextras.js';
 import { initFeaImport } from './feaimport.js';
 import { initGlyphsPackage } from './glyphspackage.js';
+import { initUFOSave } from './ufosave.js';
 import { initFontProps } from './fontprops.js';
 import { initExtraMetrics } from './extrametrics.js';
 import { initMetricsIO } from './metricsio.js';
@@ -74,7 +75,7 @@ export function registerExtras() {
   initUserScripts();
   initOverviewExtras();
   initFeaImport();
-  initGlyphsPackage();
+  initGlyphsPackage(); initUFOSave();
   initFontProps();
   initExtraMetrics();
   initMetricsIO();

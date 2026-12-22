@@ -6,7 +6,7 @@ import { MENU_SPEC } from './main.js';
 
 export const docs = []; /* die NICHT aktiven offenen Dokumente */
 let seq = 0;
-const KEYS = ['font', 'fileName', 'fileHandle', 'packageDir', 'docPath', 'docPathName', 'savedRev', 'master', 'tabs', 'tab', 'bgEdit'];
+const KEYS = ['font', 'fileName', 'fileHandle', 'packageDir', 'ufoSource', 'docPath', 'docPathName', 'savedRev', 'master', 'tabs', 'tab', 'bgEdit'];
 function snapshot() {
   const d = { id: app.docId || (app.docId = ++seq) }; for (const k of KEYS) d[k] = app[k];
   d.sel = new Set(app.sel); d.fontSel = new Set(app.fontSel); d.undo = swapUndo(null); return d;

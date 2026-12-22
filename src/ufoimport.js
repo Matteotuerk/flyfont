@@ -46,6 +46,7 @@ export function glifToLayer(xml) {
   });
   xml.replace(/<contour\b[^>]*>([\s\S]*?)<\/contour>/g, (m, inner) => {
     const pts = []; inner.replace(/<point\b([^>]*)\/?>/g, (mm, a) => { const o = attrs(a); pts.push({ x: +o.x || 0, y: +o.y || 0, type: o.type || 'offcurve', smooth: o.smooth === 'yes' }); return mm; });
+    if (pts.length === 1 && pts[0].type === 'move' && /\bname="/.test(inner)) { const nm = attrs(inner.match(/<point\b([^>]*)/)[1]).name; (L.anchors = L.anchors || []).push({ name: nm, x: pts[0].x, y: pts[0].y }); return m; } /* UFO 2: Anker als Ein-Punkt-Kontur */
     const P = contourToPath(pts); if (P && P.pts.length) L.paths.push(P); return m;
   });
   const lib = xml.match(/<lib>([\s\S]*?)<\/lib>/); if (lib) { try { L.lib = parseXMLPlist(lib[1]) || {}; } catch (e) { L.lib = {}; } }

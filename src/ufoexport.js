@@ -51,14 +51,15 @@ function specialMaster(k, L, first) {
   const b = GW.bracketInfo(k); if (b && b.master) return b.master; const sp = GW.smartPoleInfo(k); if (sp && sp.master) return sp.master;
   return first;
 }
-export function glifXML(g, L, sub) {
-  let s = '<?xml version="1.0" encoding="UTF-8"?>\n<glyph name="' + x(g.name) + '" format="2">\n';
+export function glifXML(g, L, sub, v2) {
+  let s = '<?xml version="1.0" encoding="UTF-8"?>\n<glyph name="' + x(g.name) + '" format="' + (v2 ? 1 : 2) + '">\n';
   s += '\t<advance width="' + num(L ? L.width : 0) + '"/>\n';
   if (g.unicode != null && !sub) s += '\t<unicode hex="' + g.unicode.toString(16).toUpperCase().padStart(4, '0') + '"/>\n';
-  for (const a of (L && L.anchors) || []) s += '\t<anchor x="' + num(a.x) + '" y="' + num(a.y) + '" name="' + x(a.name) + '"/>\n';
-  const paths = (L && L.paths) || [], comps = (L && L.components) || [];
-  if (paths.length || comps.length) {
+  if (!v2) for (const a of (L && L.anchors) || []) s += '\t<anchor x="' + num(a.x) + '" y="' + num(a.y) + '" name="' + x(a.name) + '"/>\n';
+  const paths = (L && L.paths) || [], comps = (L && L.components) || []; const anc = v2 ? (L && L.anchors) || [] : [];
+  if (paths.length || comps.length || anc.length) {
     s += '\t<outline>\n';
+    for (const a of anc) s += '\t\t<contour>\n\t\t\t<point x="' + num(a.x) + '" y="' + num(a.y) + '" type="move" name="' + x(a.name) + '"/>\n\t\t</contour>\n'; /* UFO 2 (GLIF 1): Anker = Kontur mit einem benannten move-Punkt */
     for (const c of comps) { const [a, b, cc, d, e, f] = compMatrix(c); s += '\t\t<component base="' + x(c.ref) + '"' + (a !== 1 ? ' xScale="' + num(a) + '"' : '') + (b ? ' xyScale="' + num(b) + '"' : '') + (cc ? ' yxScale="' + num(cc) + '"' : '') + (d !== 1 ? ' yScale="' + num(d) + '"' : '') + (e ? ' xOffset="' + num(e) + '"' : '') + (f ? ' yOffset="' + num(f) + '"' : '') + '/>\n'; }
     for (const P of paths) s += contourXML(P);
     s += '\t</outline>\n';
@@ -87,7 +88,9 @@ export function buildUFOFiles(font, opts = {}) {
   const masters = opts.masters && opts.masters.length ? p.masters.filter((m) => opts.masters.includes(m.name)) : p.masters; const files = []; const add = (name, text) => files.push({ name, data: typeof text === 'string' ? enc.encode(text) : text });
   const names = font.glyphs.map((g) => g.name);
   const groups = {}; for (const g of font.glyphs) { if (g.rightGroup) (groups['public.kern1.' + g.rightGroup] = groups['public.kern1.' + g.rightGroup] || []).push(g.name); if (g.leftGroup) (groups['public.kern2.' + g.leftGroup] = groups['public.kern2.' + g.leftGroup] || []).push(g.name); }
-  const side = (s, k) => (s[0] === '@' ? (k === 1 ? 'public.kern1.' : 'public.kern2.') + s.slice(1) : s);
+  const v2 = +opts.formatVersion === 2; /* Speichern zurück in eine UFO-2-Quelle bleibt UFO 2 */
+  if (v2) for (const k of Object.keys(groups)) { const nk = k.replace(/^public\.kern1\./, '@MMK_L_').replace(/^public\.kern2\./, '@MMK_R_'); if (nk !== k) { groups[nk] = groups[k]; delete groups[k]; } }
+  const side = (s, k) => (s[0] === '@' ? (v2 ? (k === 1 ? '@MMK_L_' : '@MMK_R_') : (k === 1 ? 'public.kern1.' : 'public.kern2.')) + s.slice(1) : s);
   let fea = feaVariants(p.features || '')[0];
   if (p.autoFeatures !== false) { try { const auto = GW.autoFeaCode(names, fea); if (auto && auto.code) fea = auto.code + '\n' + fea; } catch (e) { /* */ } }
   const [vMaj, vMin] = String(p.version || '1.000').split('.');
@@ -98,7 +101,7 @@ export function buildUFOFiles(font, opts = {}) {
     const info = { familyName: fam, styleName: m.name, unitsPerEm: +p.unitsPerEm || 1000, ascender: +z('ascender', 800), descender: +z('descender', -200), xHeight: +z('xHeight', 500), capHeight: +z('capHeight', 700), italicAngle: +(m.italicAngle ?? p.italicAngle ?? 0),
       versionMajor: parseInt(vMaj, 10) || 1, versionMinor: parseInt(vMin || '0', 10) || 0 };
     for (const [k, u] of [['copyright', 'copyright'], ['designer', 'openTypeNameDesigner'], ['designerURL', 'openTypeNameDesignerURL'], ['manufacturer', 'openTypeNameManufacturer'], ['manufacturerURL', 'openTypeNameManufacturerURL'], ['license', 'openTypeNameLicense'], ['vendorID', 'openTypeOS2VendorID']]) if (p[k]) info[u] = String(p[k]);
-    add(dir + 'metainfo.plist', plist({ creator: 'app.ductus', formatVersion: 3 }));
+    add(dir + 'metainfo.plist', plist({ creator: 'app.ductus', formatVersion: v2 ? 2 : 3 }));
     add(dir + 'fontinfo.plist', plist(info));
     if (Object.keys(groups).length) add(dir + 'groups.plist', plist(groups));
     const kern = {}; for (const k of p.kerning || []) { const v = k.mv && k.mv[m.name] != null ? +k.mv[m.name] : +k.value || 0; if (!v) continue; const l = side(k.left, 1), r = side(k.right, 2); (kern[l] = kern[l] || {})[r] = v; }
@@ -118,11 +121,11 @@ export function buildUFOFiles(font, opts = {}) {
         pushL(String((L.meta && L.meta.kind !== 'backup' ? k : (L.meta && L.meta.name) || k)).trim() || k, g, L);
       }
     }
-    for (const [nm, items] of extra) layers.push({ name: nm, dir: nm === 'public.background' ? layerDir('public.background') : layerDir(nm), items });
-    add(dir + 'layercontents.plist', plist(layers.map((l) => [l.name, l.dir])));
+    if (!v2) for (const [nm, items] of extra) layers.push({ name: nm, dir: nm === 'public.background' ? layerDir('public.background') : layerDir(nm), items });
+    if (!v2) add(dir + 'layercontents.plist', plist(layers.map((l) => [l.name, l.dir])));
     for (const l of layers) {
       const used = new Set(); const contents = {};
-      for (const [g, L] of l.items) { const fn = glifFileName(g.name, used); contents[g.name] = fn; add(dir + l.dir + '/' + fn, glifXML(g, L, l.dir !== 'glyphs')); }
+      for (const [g, L] of l.items) { const fn = glifFileName(g.name, used); contents[g.name] = fn; add(dir + l.dir + '/' + fn, glifXML(g, L, l.dir !== 'glyphs', v2)); }
       add(dir + l.dir + '/contents.plist', plist(contents));
     }
   }

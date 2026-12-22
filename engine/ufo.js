@@ -31,6 +31,7 @@ export function parseGlif(xml) {
   xml.replace(/<component\b([^>]*)\/?>/g, (m, a) => { const o = attrs(a); g.components.push({ base: o.base, x: +(o.xOffset || 0), y: +(o.yOffset || 0), sx: +(o.xScale || 1), sy: +(o.yScale || 1), xy: +(o.xyScale || 0), yx: +(o.yxScale || 0) }); return m; });
   xml.replace(/<contour\b[^>]*>([\s\S]*?)<\/contour>/g, (m, inner) => {
     const nodes = []; let open = false;
+    const one = inner.match(/<point\b([^>]*)\/?>/g); if (one && one.length === 1) { const o = attrs(one[0].replace(/^<point\b|\/?>$/g, '')); if (o.name && (o.type || 'move') === 'move') { g.anchors.push({ name: o.name, x: +o.x, y: +o.y }); return m; } } /* UFO 2: Anker als Ein-Punkt-Kontur */
     inner.replace(/<point\b([^>]*)\/?>/g, (mm, a) => { const o = attrs(a); const t = o.type || 'offcurve'; if (t === 'move') open = true; nodes.push([+o.x, +o.y, { line: 'l', curve: 'c', qcurve: 'q', move: 'l', offcurve: 'o' }[t] || 'l']); return mm; });
     if (open) { g.open++; return m; }
     const c = nodesToContour({ nodes, closed: true }); if (c) g.contours.push(c);
