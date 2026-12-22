@@ -1460,7 +1460,10 @@ function roundCoords() { editLayer('Round Coordinates', (L) => { for (const P of
 function alignSelection() {
   /* wie Glyphs: ein einzelner Punkt springt auf den nächsten Hintergrundpunkt; ein Punkt + eine Komponente: Komponente mit ihrem Ursprung auf den Punkt */
   { const L = activeLayer(); const ns = selNodes(); const ks = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]); const hs = [...app.sel].some((k) => k[0] === 'h' || k[0] === 'a');
-    if (L && ns.length === 1 && !hs && ks.length === 1) { const q = L.paths[ns[0][0]].pts[ns[0][1]].a; editLayer('Align Component', (L2) => { const c = L2.components[ks[0]]; c.x = q[0]; c.y = q[1]; }); return; }
+    if (L && ns.length === 1 && !hs && ks.length === 1) { const q = L.paths[ns[0][0]].pts[ns[0][1]].a; /* Handbuch: hat die Komponenten-Glyphe einen Anker „origin“, landet dieser auf dem Punkt */
+      const c0 = L.components[ks[0]]; const CL = app.font.layer(c0.ref, app.master); const oa = CL && (CL.anchors || []).find((x) => x.name === 'origin'); let ox = 0, oy = 0;
+      if (oa) { const an = (c0.angle || 0) * Math.PI / 180, sx = c0.sx ?? 1, sy = c0.sy ?? 1; const X = oa.x * sx, Y = oa.y * sy; ox = X * Math.cos(an) - Y * Math.sin(an); oy = X * Math.sin(an) + Y * Math.cos(an); }
+      editLayer('Align Component', (L2) => { const c = L2.components[ks[0]]; c.x = q[0] - ox; c.y = q[1] - oy; }); return; }
     if (L && ns.length === 1 && !hs && !ks.length) { const bg = (L.background && L.background.paths) || []; const q = L.paths[ns[0][0]].pts[ns[0][1]].a; let best = null, bd = Infinity; for (const P of bg) for (const r of P.pts) { const d = Math.hypot(r.a[0] - q[0], r.a[1] - q[1]); if (d < bd) { bd = d; best = r.a; } }
       if (!best) return toast('Align Selection with one point: the point jumps to the nearest point in the background – this glyph has no background yet.', 'info', 3000);
       const dx = best[0] - q[0], dy = best[1] - q[1]; editLayer('Align to Background', (L2) => { const r = L2.paths[ns[0][0]].pts[ns[0][1]]; for (const k of ['a', 'l', 'r']) r[k] = [r[k][0] + dx, r[k][1] + dy]; }); return; } }

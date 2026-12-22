@@ -50,9 +50,9 @@ evHooks.activeUnder.push((ctx, it, T, L) => {
     ctx.fillStyle = '#b06d00'; ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', cx, cy + 3); ctx.restore(); }
   if (sel.kind === 'img') { ctx.strokeStyle = '#2f6fdf'; ctx.lineWidth = 1.2; ctx.beginPath(); cs.forEach((q, i) => { const S = T(q); i ? ctx.lineTo(S[0], S[1]) : ctx.moveTo(S[0], S[1]); }); ctx.closePath(); ctx.stroke(); }
 });
-async function pickImage() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
-  return new Promise((res) => { inp.onchange = () => res(inp.files[0] || null); inp.click(); });
+async function pickImage(multi) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'; if (multi) inp.multiple = true;
+  return new Promise((res) => { inp.onchange = () => res(multi ? [...inp.files] : inp.files[0] || null); inp.click(); });
 }
 const readURL = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
 const imgSize = (url) => new Promise((res) => { const e = new Image(); e.onload = () => res([e.naturalWidth, e.naturalHeight]); e.onerror = () => res([100, 100]); e.src = url; });
@@ -380,6 +380,7 @@ export function initEditExtras() {
   cv.addEventListener('drop', (e) => { const f = [...(e.dataTransfer.files || [])].find((x) => x.type.startsWith('image/')); if (!f || !isEdit()) return; e.preventDefault(); e.stopImmediatePropagation(); addImageFile(f); }, true);
   initInfoLocks(); annoBar();
 }
+export { readURL, imgSize };
 export { toggleGlobal, pickImage, editGlobalGuide, crossings, toggleLock, lockInfo, imageEl, imageCorners };
 
 // ---------- Messhilfslinien (wie Glyphs „Measurement Guide“): Abstände zwischen allen Schnittpunkten entlang der Hilfslinie ----------

@@ -58,6 +58,15 @@ function charItems(chars) { const f = app.font; const seen = new Set(); return c
 function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((ch) => { const n = f.glyphForChar(ch); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }); }
 export const isIncompat = (g) => { const ms = app.font.masters; if (ms.length < 2) return false; const s0 = layerStruct(g.layers[ms[0]]); return ms.some((m) => layerStruct(g.layers[m]) !== s0); };
 const isEmpty = (g) => Object.values(g.layers).every((L) => !L.paths.length && !L.components.length);
+/* Mehrfachauswahl in der Seitenleiste (Handbuch: Strg-Klick): Kategorien untereinander = Vereinigung, Sprachen/Zeichensätze = Vereinigung,
+   Filter = Schnittmenge; zwischen den Bereichen Schnittmenge */
+const catKind = (id) => (id.startsWith('lang:') || CATS.some((c) => c.id === id && c.charset) ? 'lang' : (CATS.find((c) => c.id === id || (c.sub || []).some((s) => s.id === id)) || {}).group === 'Filters' || (customMatchers.has(id) && !CATS.some((c) => c.id === id && c.group !== 'Filters')) ? 'filter' : 'cat');
+export function catMulti() { const m = app.settings.catMulti; return Array.isArray(m) && m.length > 1 ? m : null; }
+function multiList(ids) {
+  const langs = ids.filter((i) => catKind(i) === 'lang'), cats = ids.filter((i) => catKind(i) === 'cat' && i !== 'all'), fil = ids.filter((i) => catKind(i) === 'filter');
+  let base; if (langs.length) { const seen = new Set(); base = []; for (const id of langs) for (const g of setItems(id) || []) if (!seen.has(g.name)) { seen.add(g.name); base.push(g); } } else base = app.font.glyphs;
+  return base.filter((g) => (!cats.length || (!g.missing && cats.some((c) => matches(g, c))) || (g.missing && cats.some((c) => { const gi = GW.glyphInfo(g.name) || {}; const cc = (gi.category || '') + (gi.subCategory ? '/' + gi.subCategory : ''); return cc === c || cc.startsWith(c + '/'); }))) && fil.every((f) => !g.missing && matches(g, f)));
+}
 function matches(g, cat) {
   if (customMatchers.has(cat)) return customMatchers.get(cat)(g);
   if (cat === 'all') return true; if (cat === 'empty') return isEmpty(g); if (cat === 'noexport') return !isExported(g);
@@ -84,37 +93,51 @@ function computeList() {
   const q = (document.getElementById('fontSearch').value || '').trim();
   const cat = app.settings.category;
   const csItems = setItems(cat); const csCat = !!csItems;
-  list = (csCat ? csItems : app.font.glyphs).filter((g) => (csCat || matches(g, cat)) && (!q || searchMatch(g, q)));
+  const multi = catMulti();
+  if (multi) list = multiList(multi).filter((g) => !q || searchMatch(g, q));
+  else list = (csCat ? csItems : app.font.glyphs).filter((g) => (csCat || matches(g, cat)) && (!q || searchMatch(g, q)));
   // Abschnitte mit Überschrift (Großbuchstaben, Kleinbuchstaben, Ziffern …), Reihenfolge innerhalb bleibt
   // wie Glyphs: Buchstaben in einem Abschnitt je Schrift („Letter, Latin“), Groß- vor Kleinbuchstaben bleibt durch die Glyphenreihenfolge
   const SCR = ['latin', 'greek', 'cyrillic', 'armenian', 'georgian', 'hebrew', 'arabic', 'devanagari']; const secOf = (g) => { const c = catOf(g); if (!c.startsWith('Letter')) return c; const sc = ((g.extra && g.extra.script) || (GW.glyphInfo(g.name) || {}).script || '').toLowerCase(); return 'Letter|' + (sc || 'other'); };
   const secIdx = (k) => { if (!k.startsWith('Letter|')) return SEC_ORDER.indexOf(k); const sc = k.slice(7); const i = SCR.indexOf(sc); return (i < 0 ? SCR.length + (sc === 'other' ? 50 : 1) : i) * 0.01; };
+  /* Listen-Filter (Handbuch): Reihenfolge wie in der Liste, ohne Abschnitte nach Kategorie */
+  if (!multi && customItems.has(cat)) { const ord = new Map(customItems.get(cat)().map((g, i) => [g.name, i])); list = list.slice().sort((a, b) => (ord.get(a.name) ?? 1e9) - (ord.get(b.name) ?? 1e9)); const C = CATS.flatMap((c) => [c, ...(c.sub || [])]).find((c) => c.id === cat); secs = list.length ? [{ cat: 'list', label: C ? String(C.label).replace(/^▸\s*/, '') : 'List', start: 0, end: list.length }] : []; layoutSecs(); document.getElementById('fontCount').textContent = list.length + ' of ' + app.font.glyphs.length + ' glyphs' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
   const ci = new Map(); list.forEach((g) => ci.set(g, secIdx(secOf(g))));
   list = list.map((g, i) => [g, i]).sort((a, b) => ci.get(a[0]) - ci.get(b[0]) || a[1] - b[1]).map((x) => x[0]);
   const secLabel = (k) => (k.startsWith('Letter|') ? 'Letter, ' + (k.slice(7) === 'other' ? 'Other' : k.slice(7).replace(/^./, (x) => x.toUpperCase())) : SEC_LABEL[k] || k);
   secs = []; for (let i = 0; i < list.length; i++) { const c = secOf(list[i]); if (!secs.length || secs[secs.length - 1].cat !== c) secs.push({ cat: c, label: secLabel(c), start: i, end: i + 1 }); else secs[secs.length - 1].end = i + 1; }
   layoutSecs();
-  if (csCat) { const have = list.filter((g) => !g.missing).length; document.getElementById('fontCount').textContent = list.length + ' glyphs · ' + have + ' in font' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
+  if (csCat || (multi && list.some((g) => g.missing))) { const have = list.filter((g) => !g.missing).length; document.getElementById('fontCount').textContent = list.length + ' glyphs · ' + have + ' in font' + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : ''); return; }
   document.getElementById('fontCount').textContent = list.length + (list.length === app.font.glyphs.length ? ' glyphs' : ' of ' + app.font.glyphs.length + ' glyphs') + (app.fontSel.size > 1 ? ' · ' + app.fontSel.size + ' selected' : '');
 }
 function renderCats() {
+  const isOn = (id) => (catMulti() ? app.settings.catMulti.includes(id) : app.settings.category === id);
   const box = document.getElementById('fontCats'); const counts = {}; const all = app.font.glyphs;
   const count = (id) => (counts[id] ??= all.filter((g) => matches(g, id)).length);
   let html = '', grp = '';
   const row = (c, lvl) => {
-    if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (app.settings.category === c.id ? ' on' : '') + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add."><span>' + c.label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + c.id + '">' + have + '/' + it.length + '</b></button>'; }
-    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return ''; return '<button class="cat' + (lvl ? ' sub' : '') + (app.settings.category === c.id ? ' on' : '') + '" data-cat="' + c.id + '"><span>' + c.label + '</span><b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b></button>'; };
-  const langRow = (id, label, sub) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (sub ? ' sub' : '') + (app.settings.category === id ? ' on' : '') + '" data-cat="' + id + '"><span>' + label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + id + '" title="' + (have < it.length ? 'Click to see and generate the ' + (it.length - have) + ' missing glyphs' : 'Complete') + '">' + have + '/' + it.length + '</b></button>'; };
+    if (c.charset) { const it = charsetItems(c.charset); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (isOn(c.id) ? ' on' : '') + '" data-cat="' + c.id + '" title="Glyphs of this character set that are in the font / all of the set. Missing ones are shown as empty cells; double-click to add."><span>' + c.label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + c.id + '">' + have + '/' + it.length + '</b></button>'; }
+    const n = count(c.id); if (!n && c.id !== 'all' && lvl === 0 && !c.sub && (c.group !== 'Filters' || c.hideEmpty)) return ''; return '<button class="cat' + (lvl ? ' sub' : '') + (isOn(c.id) ? ' on' : '') + '" data-cat="' + c.id + '"><span>' + c.label + '</span><b>' + (c.id === 'exporting' ? n + '/' + all.length : n) + '</b></button>'; };
+  const langRow = (id, label, sub) => { const it = setItems(id); const have = it.filter((g) => !g.missing).length; return '<button class="cat' + (sub ? ' sub' : '') + (isOn(id) ? ' on' : '') + '" data-cat="' + id + '"><span>' + label + '</span><b class="cnt' + (have < it.length ? ' miss' : '') + '" data-missing="' + id + '" title="' + (have < it.length ? 'Click to see and generate the ' + (it.length - have) + ' missing glyphs' : 'Complete') + '">' + have + '/' + it.length + '</b></button>'; };
   for (const c of CATS) {
-    if (c.group === 'Filters' && grp !== 'Filters' && grp !== 'Languages') { html += '<div class="catHead">Languages</div>'; for (const L of LANGS) { if (L.other && !setItems('lang:' + L.id).some((g) => !g.missing)) continue; html += langRow('lang:' + L.id, L.label, false); for (const sb of L.sub) html += langRow('lang:' + L.id + '/' + sb.id, sb.label, true); } grp = 'Languages'; }
+    if (c.group === 'Filters' && grp !== 'Filters' && grp !== 'Languages') { html += '<div class="catHead">Languages<button class="langPlus" data-langplus title="Show or hide scripts in this list">+</button></div>'; const LS = app.settings.langShow || {}; for (const L of LANGS) { if (!(LS[L.id] ?? !L.other) && !setItems('lang:' + L.id).some((g) => !g.missing)) continue; html += langRow('lang:' + L.id, L.label, false); for (const sb of L.sub) html += langRow('lang:' + L.id + '/' + sb.id, sb.label, true); } grp = 'Languages'; }
     if (c.group && c.group !== grp) { grp = c.group; html += '<div class="catHead">' + grp + '</div>'; }
     if (!c.group && !grp && c.id === 'all') html += '<div class="catHead">Categories</div>';
-    html += row(c, 0); if (c.sub) for (const s of c.sub) if (count(s.id)) html += row(s, 1);
+    html += row(c, 0); const subs = (cc, lvl) => { if (cc.sub) for (const s2 of cc.sub) if (count(s2.id) || s2.custom) { html += row(s2, lvl).replace('<button class="cat sub', '<button style="padding-left:' + (8 + lvl * 12) + 'px" class="cat sub'); subs(s2, lvl + 1); } }; subs(c, 1);
   }
   box.innerHTML = html;
-  box.onclick = (e) => { const mb = e.target.closest('[data-missing]'); if (mb && mb.classList.contains('miss')) { e.stopPropagation(); const id = mb.dataset.missing; app.settings.category = id; saveSettings(); refresh(); showMissing(id, box.querySelector('[data-missing="' + id + '"]') || mb); return; } const b = e.target.closest('[data-cat]'); if (!b) return; app.settings.category = b.dataset.cat; saveSettings(); scroller.scrollTop = 0; refresh(); };
+  box.onclick = (e) => { if (e.target.closest('[data-langplus]')) { e.stopPropagation(); langPopup(e.target.closest('[data-langplus]')); return; } const mb = e.target.closest('[data-missing]'); if (mb && mb.classList.contains('miss')) { e.stopPropagation(); const id = mb.dataset.missing; app.settings.category = id; saveSettings(); refresh(); showMissing(id, box.querySelector('[data-missing="' + id + '"]') || mb); return; } const b = e.target.closest('[data-cat]'); if (!b) return; if (e.shiftKey && /^cfd?:/.test(b.dataset.cat) && /^cfd?:/.test(app.settings.category || '')) { const ids = [...box.querySelectorAll('[data-cat^="cf"]')].map((x) => x.dataset.cat); const i0 = ids.indexOf(app.settings.category), i1 = ids.indexOf(b.dataset.cat); if (i0 >= 0 && i1 >= 0) { app.settings.catMulti = ids.slice(Math.min(i0, i1), Math.max(i0, i1) + 1); saveSettings(); scroller.scrollTop = 0; refresh(); return; } } if (e.ctrlKey || e.metaKey) { const cur = catMulti() ? [...app.settings.catMulti] : [app.settings.category].filter(Boolean); const id = b.dataset.cat; const i = cur.indexOf(id); if (i >= 0) { if (cur.length > 1) cur.splice(i, 1); } else cur.push(id); app.settings.catMulti = cur; app.settings.category = cur[cur.length - 1]; saveSettings(); scroller.scrollTop = 0; refresh(); return; } if (!catMulti() && app.settings.category === b.dataset.cat) return; /* gleicher Eintrag: nichts neu zeichnen (Doppelklick zum Umbenennen) */ app.settings.catMulti = null; app.settings.category = b.dataset.cat; saveSettings(); scroller.scrollTop = 0; refresh(); };
 }
 
+/* „+“ neben „Languages“ (Handbuch): Scripts der Liste ein-/ausblenden; Scripts mit Glyphen erscheinen immer */
+function langPopup(btn) {
+  document.getElementById('langPop')?.remove(); const d = document.createElement('div'); d.id = 'langPop'; d.className = 'feaPop langPop'; const r = btn.getBoundingClientRect(); d.style.left = r.left + 'px'; d.style.top = (r.bottom + 4) + 'px';
+  const LS = app.settings.langShow || {};
+  d.innerHTML = LANGS.map((L) => { const has = setItems('lang:' + L.id).some((g) => !g.missing); const on = LS[L.id] ?? !L.other; return '<label class="lpRow' + (has ? ' has' : '') + '"><input type="checkbox" data-lang="' + L.id + '"' + (on || has ? ' checked' : '') + (has ? ' disabled title="The font has glyphs of this script"' : '') + '> ' + L.label + '</label>'; }).join('');
+  document.body.appendChild(d);
+  d.addEventListener('change', (e) => { const id = e.target.dataset.lang; if (!id) return; app.settings.langShow = { ...(app.settings.langShow || {}), [id]: e.target.checked }; saveSettings(); renderCats(); });
+  setTimeout(() => document.addEventListener('pointerdown', function off(ev) { if (!d.contains(ev.target) && ev.target !== btn) { d.remove(); document.removeEventListener('pointerdown', off); } }), 0);
+}
 function layoutSecs() {
   let y = pad; secOf = new Array(list.length);
   secs.forEach((S, k) => { S.y = y; S.yi = y + headH; const rows = Math.ceil((S.end - S.start) / cols); S.y1 = S.yi + rows * (cell + labelH) + 10; y = S.y1; for (let i = S.start; i < S.end; i++) secOf[i] = k; });
@@ -175,6 +198,8 @@ export function draw() {
       ctx.strokeStyle = '#d6dce6'; ctx.beginPath(); ctx.moveTo(pad, Math.round(hy + headH - 6) + 0.5); ctx.lineTo(W - pad, Math.round(hy + headH - 6) + 0.5); ctx.stroke(); } }
   if (!list.length) { ctx.fillStyle = '#7c828d'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('No glyphs found.', W / 2, 60); }
 }
+export function glyphAt(e) { return at(e); }
+if (typeof window !== 'undefined') window.__ffFV = { visibleNames: () => list.map((g) => g.name) };
 function at(e) { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top + scroller.scrollTop; const S = secs.find((S) => y >= S.yi && y < S.y1); if (!S) return null; const cw = (W - pad * 2) / cols; const c = Math.floor((x - pad) / cw), row = Math.floor((y - S.yi) / (cell + labelH)); if (c < 0 || c >= cols || row < 0) return null; const i = S.start + row * cols + c; return i < S.end ? list[i] : null; }
 /* Klick auf den Namen unter der bereits gewählten Zelle: Name direkt bearbeiten (wie Glyphs) */
 function nameEdit(g) {
