@@ -181,7 +181,7 @@ export function partInfoHTML(f) {
   const sc = scaleOf(P); const al = +(P.raw || {}).options || 0;
   let extra = '';
   if (P.type === 'corner') extra = '<span class="ib-palign">' + ALIGN.map(([v, l, t]) => '<button data-ibpal="' + v + '" class="' + (al === v ? 'on' : '') + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</span>';
-  if (P.type === 'cap') extra = '<label class="ib-chk" title="Match the cap to the width of the stroke"><input type="checkbox" id="ib_pfit"' + ((al & 3) ? ' checked' : '') + '> Fit</label>';
+  if (P.type === 'cap') { const ca = (P.raw || {}).alignment != null ? +P.raw.alignment : 4; extra = '<span class="ib-palign">' + ALIGN.map(([v, l, t]) => '<button data-ibpcal="' + v + '" class="' + (ca === v ? 'on' : '') + '" title="' + esc(t.replace(/\(.*\)/, '').replace('Align the start node', 'Cap sides follow the stem at the start node').replace('Align the end node', 'Cap sides follow the stem at the end node')) + '">' + l + '</button>').join('') + '</span><label class="ib-chk" title="Match the cap to the width of the stroke"><input type="checkbox" id="ib_pfit"' + ((al & 3) ? ' checked' : '') + '> Fit</label>'; }
   return '<div class="ib-head"><span>' + LABEL[P.type] + '</span><button class="ib-go" id="ib_pgo" title="Open “' + esc(P.name) + '” for editing">→</button></div><div class="ib-row c2">' +
     '<label class="ib-f wide" title="Click to swap for another ' + LABEL[P.type].toLowerCase() + '"><span>⊡</span><input id="ib_pname" value="' + esc(P.name) + '" readonly></label>' +
     f('ib_psx', '↔', Math.round(sc[0] * 1000) / 10 + '%', { title: 'Horizontal scale in percent (negative flips, e.g. a left serif becomes a right one)' }) +
@@ -197,6 +197,7 @@ function initPartInfo() {
   box.addEventListener('click', (e) => { const i = partIndex(); if (i < 0) return; const L = activeLayer();
     if (e.target.id === 'ib_pgo') { window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [L.parts[i].name], newTab: true } })); return; }
     if (e.target.id === 'ib_pname') { swapPart(i); return; }
+    { const cb = e.target.closest('[data-ibpcal]'); if (cb) { cb.blur(); const v = +cb.dataset.ibpcal; setPartOpt(i, (P) => { if (v === 4) delete P.raw.alignment; else P.raw.alignment = v; }); return; } }
     const b = e.target.closest('[data-ibpal]'); if (b) { b.blur(); const v = +b.dataset.ibpal; setPartOpt(i, (P) => { if (v) P.raw.options = v; else delete P.raw.options; }); return; }
     if (e.target.id === 'ib_pfit') setPartOpt(i, (P) => { if (e.target.checked) P.raw.options = 3; else delete P.raw.options; });
   });

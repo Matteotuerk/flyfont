@@ -1,5 +1,5 @@
 // Ductus – Smart Components: Eigenschaften (Achsen) einer Teil-Glyphe festlegen, Pol-Ebenen anlegen, Regler für eingesetzte Teile
-import { app, changed, activeGlyphName, activeLayer, activeKey, snapshotLayer, recordLayer, editFont, toast, cmd, hooks } from './app.js';
+import { app, changed, activeGlyphName, activeLayer, activeKey, snapshotLayer, recordLayer, editFont, toast, cmd, hooks, onChange } from './app.js';
 import { clone } from './model.js';
 import * as GW from '../engine/fontbuilder.js';
 import { dialog } from './main.js';
@@ -82,17 +82,30 @@ function setPiece(axis, v, final) {
 }
 function showSmartPalette() { app.settings.palOpen = { ...(app.settings.palOpen || {}), smart: true }; if (!app.settings.sidebar) app.settings.sidebar = true; changed('view'); const el = document.querySelector('[data-pal="smart"]'); if (el) { el.scrollIntoView({ block: 'nearest' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); } }
 export function initSmart() {
-  { const ib = document.getElementById('infoBox'); if (ib) ib.addEventListener('click', (e) => { if (e.target.closest('[data-ibsmart]')) { e.target.blur(); showSmartPalette(); } }); }
+  { const ib = document.getElementById('infoBox'); if (ib) ib.addEventListener('click', (e) => { if (e.target.closest('[data-ibsmart]')) { e.target.blur(); openSmartDialog(); } }); }
   hooks.sidebarBusy = () => !!live;
   const sb = document.getElementById('sidebar'); if (!sb) return;
+  bindSmartInputs(sb);
+  onChange(() => { if (pop && !pop.hidden) { if (!selSmart()) pop.hidden = true; else if (!live && !pop.contains(document.activeElement)) pop.querySelector('.spBody').innerHTML = smartPaletteHTML(); } });
+  hooks.ctx.push((d, ids) => { if (d.where === 'font') return ids; const g = activeGlyphName() && app.font.glyph(activeGlyphName()); const out = ids.slice();
+    if (selSmart()) out.push('-', 'smartSettings'); if (g && (g.name.startsWith('_') || isSmartGlyph(g))) out.push('-', 'smartGlyphSettings'); return out; });
+}
+/* Handbuch „Using Smart Components“: Dialog „Smart Component“ (Info for Selection, Smart-Abzeichen, Kontextmenü) mit den Reglern */
+let pop = null;
+function openSmartDialog() {
+  if (!selSmart()) return; if (!pop) { pop = document.createElement('div'); pop.id = 'smartPop'; pop.className = 'kfWin smartPop'; pop.innerHTML = '<div class="kfHead"><b>Smart Component</b><span class="spacer"></span><button class="kfX" title="Close">×</button></div><div class="spBody smartPal"></div>'; document.body.appendChild(pop);
+    pop.querySelector('.kfX').onclick = () => { pop.hidden = true; }; pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { pop.hidden = true; e.stopPropagation(); } }); bindSmartInputs(pop); }
+  pop.querySelector('.spBody').innerHTML = smartPaletteHTML(); pop.hidden = false;
+  const ib = document.getElementById('infoBox'); const r = ib && !ib.hidden && ib.getBoundingClientRect(); if (r && r.width) { pop.style.left = Math.max(8, Math.min(innerWidth - 300, r.left)) + 'px'; pop.style.top = Math.max(8, r.top - 12 - Math.min(320, 60 + 34 * selSmart().axes.length)) + 'px'; } else { pop.style.left = (innerWidth / 2 - 140) + 'px'; pop.style.top = '120px'; }
+  const f = pop.querySelector('input'); if (f) f.focus();
+}
+function bindSmartInputs(sb) {
   sb.addEventListener('input', (e) => { const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a || e.target.dataset.smartn) return; const n = sb.querySelector('[data-smartn="' + CSS.escape(a) + '"]'); if (n) n.value = e.target.value; setPiece(a, +e.target.value, false); });
   sb.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.smartc) { setPiece(e.target.dataset.smartc, e.target.checked ? 1 : 0, true); return; } const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a) return; const v = parseFloat(e.target.value); if (isNaN(v)) return; setPiece(a, v, true); });
   sb.addEventListener('click', (e) => { if (!e.target.closest('[data-smartreset]')) return; const s = selSmart(); if (!s) return; const name = activeGlyphName(); const b = snapshotLayer(name, app.master); delete s.c.piece; recordLayer('Smart Component', name, app.master, b); });
-  hooks.ctx.push((d, ids) => { if (d.where === 'font') return ids; const g = activeGlyphName() && app.font.glyph(activeGlyphName()); const out = ids.slice();
-    if (selSmart()) out.push('-', 'smartSettings'); if (g && (g.name.startsWith('_') || isSmartGlyph(g))) out.push('-', 'smartGlyphSettings'); return out; });
 }
 export function registerSmartCommands() {
   cmd('smartGlyphSettings', '', 'Show Smart Glyph Settings…', '', smartGlyphSettings, { enabled: () => !!activeGlyphName(), syn: 'smart component properties axes part' });
   cmd('smartGlyphSettings2', '', 'Edit Smart Part', '', () => { const s = selSmart(); if (s) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names: [s.c.ref], newTab: true } })); }, { enabled: () => !!selSmart() });
-  cmd('smartSettings', '', 'Show Smart Component Settings', '', showSmartPalette, { enabled: () => !!selSmart(), syn: 'smart component sliders properties' });
+  cmd('smartSettings', '', 'Show Smart Component Settings', '', openSmartDialog, { enabled: () => !!selSmart(), syn: 'smart component sliders properties' });
 }

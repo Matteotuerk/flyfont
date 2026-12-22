@@ -306,3 +306,6 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .vfPop select { height: 24px; max-width: 150px; font-size: 12px; border: 1px solid #d6e0f2; border-radius: 5px; background: #fff; color: inherit; padding: 0 4px; }
 /* Master-Ebene als Alternate: Bereich neben dem Namen */
 .lyAltM { font-weight: 600; color: var(--accInk, #2457b8); margin-left: 4px; }
+/* Dialog „Smart Component“ (Info for Selection auf einer Smart-Komponente) */
+.smartPop { width: 280px; right: auto; z-index: 60; }
+.smartPop .spBody { padding: 8px 10px 10px; overflow: auto; }

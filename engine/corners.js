@@ -331,7 +331,12 @@ export function applyCapComponents(paths, caps, getCap, warn) {
     if (!capL || !segL) { warn && warn('Kappe ' + c.name + ': Knoten fallen zusammen.'); continue; }
     const sc = c.scale || [1, 1];
     const sx = c.fit ? segL / capL : +sc[0] || 1, sy = +sc[1] || 1;
-    const tf = new T().translate(n1.x, n1.y).rotate(angleOf(segV)).scale(sx, sy).rotate(-angleOf(capV)).translate(-a1[0], -a1[1]); // (fontTools-Reihenfolge: zuletzt genannte zuerst)
+    /* Ausrichtung wie bei Ecken (Handbuch: „Cap components can be … aligned like corner components“): die Seiten der Kappe folgen
+       am Anfang (0), am Ende (1) oder gemittelt (2) der schrägen Stammseite; 4 = senkrecht zum Segment (bisher). c.align fehlt = 4. */
+    let k = 0; { const al = c.align == null ? 4 : +c.align; if (al === 0 || al === 1 || al === 2) { const a = angleOf(segV), co = Math.cos(a), si = Math.sin(a);
+      const slope = (from, to) => { if (!from || !to) return 0; const d = [to.x - from.x, to.y - from.y]; const dx = d[0] * co + d[1] * si, dy = -d[0] * si + d[1] * co; return Math.abs(dy) < 1e-6 ? 0 : dx / dy; };
+      const k1 = slope(n1, path[(i1 - 1 + path.length) % path.length]), k2 = slope(n2, path[(i2 + 1) % path.length]); k = al === 0 ? k1 : al === 1 ? k2 : (k1 + k2) / 2; if (!isFinite(k) || Math.abs(k) > 5) k = 0; } }
+    const tf = new T().translate(n1.x, n1.y).rotate(angleOf(segV)).transform([1, 0, k, 1, 0, 0]).scale(sx, sy).rotate(-angleOf(capV)).translate(-a1[0], -a1[1]); // (fontTools-Reihenfolge: zuletzt genannte zuerst)
     for (const q of cap) { const p = tf.pt([q.x, q.y]); q.x = otRound(p[0]); q.y = otRound(p[1]); }
     const others = cc.paths.slice(1).map((p) => p.map((q) => { const r = tf.pt([q.x, q.y]); return { ...q, x: otRound(r[0]), y: otRound(r[1]) }; }));
     const capStart = [cap[0].x, cap[0].y], capEnd = [last.x, last.y];

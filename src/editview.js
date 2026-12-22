@@ -321,7 +321,8 @@ function drawActive(it, T) {
     L.paths.forEach((Pp, ci) => { if (!Pp.pts.length) return; if (Pp.closed) { ctx.save(); ctx.clip(clip, 'nonzero'); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); ctx.restore(); }
       if (L.paths.length > 1 || !Pp.closed) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
     L.components.forEach((c, k) => { const ci = L.paths.length + k; const one = compPaths(c); if (!one.length) return; ctx.beginPath(); for (const Pp of one) tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); // Komponenten bekommen wie Formen eine eigene Tönung
-      if (L.paths.length + L.components.length > 1) { const q = T([+c.x || 0, +c.y || 0]); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+      if (app.settings.showMasters) { ctx.fillStyle = checkerPattern(ctx); ctx.fill('nonzero'); } /* Handbuch: in der Kompatibilitätsansicht zusätzlich kariert, Nummer in der Mitte */
+      if (L.paths.length + L.components.length > 1) { const bb = app.settings.showMasters && pathsBounds(one); const q = bb ? T([(bb.xMin + bb.xMax) / 2, (bb.yMin + bb.yMax) / 2]) : T([+c.x || 0, +c.y || 0]); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
     ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); // Umriss aller Pfade wieder aufbauen
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
@@ -474,6 +475,7 @@ function placeMetricBox(act, preview) {
   const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
+let checkerPat = null; function checkerPattern(ctx) { if (checkerPat) return checkerPat; const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.fillStyle = 'rgba(60,80,140,0.16)'; x.fillRect(0, 0, 4, 4); x.fillRect(4, 4, 4, 4); checkerPat = ctx.createPattern(c, 'repeat'); return checkerPat; }
 export const fmt = (v) => String(Math.round(v * 10) / 10);
 // Eingabe wie im Info-Feld (Zahl, +10, =n, =|o, =n+5, ==n) für eine beliebige Glyphe anwenden (Listenansicht, Glyph-Info der Übersicht)
 export function applyMetricInput(f, name, master, k, raw) {

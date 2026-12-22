@@ -42,5 +42,39 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const q = await ev(() => window.__ff.screenOf([200, 300])); await p.mouse.click(q[0], q[1]); await sleep(150);
   ok(await ev(() => window.__ff.app.sel.has('k:0')), 'Klick auf den Platzhalter wählt die Komponente');
   ok(await ev(() => { const i = document.getElementById('ib_cref'); return !!i && i.value === 'doesnotexist'; }), 'Info-Feld zeigt den Namen');
+
+  // BT3-063/103: Strg+Alt+I auf Smart-Komponente öffnet den Dialog „Smart Component“
+  await ev(() => { const a = window.__ff.app, f = a.font; f.addGlyph('_part.x'); f.addGlyph('sm'); const g = f.glyph('_part.x'); g.extra = { ...(g.extra || {}), smartAxes: [{ name: 'Width', bottom: 0, top: 100 }] }; for (const m of f.masters) { f.layer('_part.x', m).paths = [{ closed: true, pts: [[0,0],[100,0],[100,100]].map((q) => ({ a: q, l: q, r: q })) }]; f.layer('sm', m).components = [{ ref: '_part.x', x: 0, y: 0 }]; } f.reindex(); window.__ff.openEdit(['sm']); a.sel.clear(); a.sel.add('k:0'); window.__ff.changed('sel'); }); await sleep(200);
+  await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('i'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(250);
+  ok(await ev(() => { const s = document.getElementById('smartPop'); return !!s && !s.hidden && s.querySelectorAll('input[type=range]').length === 1; }), 'Strg+Alt+I: Dialog „Smart Component“ mit Regler');
+  await ev(() => { const r = document.querySelector('#smartPop input[type=range]'); r.value = 60; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(150);
+  ok(await ev(() => { const a = window.__ff.app; return (a.font.layer('sm', a.master).components[0].piece || {}).Width === 60; }), 'Regler im Dialog setzt den Wert');
+  await p.keyboard.press('Escape'); await sleep(100);
+  // BT3-012: Component from Selection – neue Glyphe kommt in den Tab und wird aktiv
+  await ev(() => { const a = window.__ff.app, f = a.font; window.__ff.openEdit(['A']); const L = f.layer('A', a.master); a.sel.clear(); L.paths[0].pts.forEach((_, i) => a.sel.add('n:0:' + i)); window.__ff.changed('sel'); window.__ff.runCmd('compFromSel'); }); await sleep(300);
+  await ev(() => { document.getElementById('dlgCfs').value = '_part.Atest'; [...document.querySelectorAll('#dlgBtns button')].find((b) => /^(OK|Create)$/.test(b.textContent.trim())).click(); }); await sleep(300);
+  const t12 = await ev(() => { const a = window.__ff.app; const t = a.tabs[a.tab]; return [t.text.join(' '), t.text[t.active]]; });
+  ok(/A _part\.Atest/.test(t12[0]) && t12[1] === '_part.Atest', 'Component from Selection: neue Glyphe im Tab und aktiv (' + t12.join(' | ') + ')');
+  // BT3-086: Kappen-Ausrichtung
+  const r86 = await ev(() => { const a = window.__ff.app, f = a.font; f.addGlyph('_cap.round'); f.addGlyph('st'); const pt = (x, y) => ({ a: [x, y], l: [x, y], r: [x, y] });
+    for (const m of f.masters) { const C = f.layer('_cap.round', m); C.width = 100; C.paths = [{ closed: false, pts: [pt(0, 0), { a: [50, 40], l: [20, 40], r: [80, 40], smooth: true }, pt(100, 0)] }]; const L = f.layer('st', m); L.paths = [{ closed: true, pts: [pt(100, 0), pt(200, 0), pt(400, 600), pt(300, 600)] }]; L.parts = [{ type: 'cap', name: '_cap.round', at: [0, 2], to: [0, 3] }]; }
+    f.reindex(); f.rev++; window.__ff.openEdit(['st']); const mid = () => { f.rev++; return Math.round(f.flatPaths('st', a.master)[0].pts[3].a[0]); }; const x4 = mid(); a.sel.clear(); a.sel.add('p:0'); window.__ff.changed('sel'); return x4; }); await sleep(250);
+  ok(await ev(() => document.querySelectorAll('[data-ibpcal]').length === 4), 'Info-Feld der Kappe hat die Ausrichtungsknöpfe');
+  await ev(() => document.querySelector('[data-ibpcal="0"]').click()); await sleep(200);
+  const x86 = await ev(() => { const a = window.__ff.app, f = a.font; f.rev++; return Math.round(f.flatPaths('st', a.master)[0].pts[3].a[0]); });
+  ok(x86 !== r86, 'Kappe folgt der schrägen Stammseite (' + r86 + ' → ' + x86 + ')');
+  // BT3-138: Ebene → Alternate fragt min/max
+  await ev(() => { window.__ff.openEdit(['A']); }); await sleep(150);
+  const k138 = await ev(() => { const a = window.__ff.app, f = a.font; const g = f.glyph('A'); g.layers['~FFt'] = JSON.parse(JSON.stringify(g.layers[a.master])); g.layers['~FFt'].meta = { kind: 'backup', master: a.master, name: 'x' }; window.__ff.changed('font'); return '~FFt'; });
+  await ev(() => { window.__ff.app.settings.sidebar = true; window.__ff.changed('view'); }); await sleep(200);
+  const row = await ev(() => { const r = document.querySelector('#sidebar [data-lkey="~FFt"]').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; });
+  await p.mouse.click(row[0], row[1], { button: 'right' }); await sleep(150);
+  await ev(() => [...document.querySelectorAll('#ctxMenu [data-i], #ctxMenu .mi, #ctxMenu button')].find((x) => x.textContent.trim() === 'Alternate').click()); await sleep(300);
+  const hasDlg = await ev(() => !!document.querySelector('[data-brmin="0"]'));
+  ok(hasDlg, 'Alternate: Felder für min/max erscheinen');
+  if (hasDlg) { await ev(() => { document.querySelector('[data-brmin="0"]').value = '90'; [...document.querySelectorAll('#dlgBtns button')].find((b) => b.textContent.trim() === 'OK').click(); }); await sleep(300);
+    ok(await ev(() => Object.keys(window.__ff.app.font.glyph('A').layers).some((k) => /\[90/.test(k))), 'Ebene ist jetzt Alternate ab 90'); }
+  // BT3-149: Kompatibilitätsansicht mit Komponenten zeichnet ohne Fehler
+  await ev(() => { const a = window.__ff.app; a.settings.showMasters = true; window.__ff.openEdit(['Adieresis']); }); await sleep(250); await ev(() => { window.__ff.app.settings.showMasters = false; window.__ff.changed('view'); });
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.join('\n'));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0); })();
