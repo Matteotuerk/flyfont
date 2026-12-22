@@ -24,6 +24,8 @@ import { gridStep, nameAt, PH } from './textline.js';
 import { fitCurve, balanceHandles } from '../engine/curvetools.js';
 import { measureDimensions } from '../engine/stems.js';
 import { initOverviewImages } from './ovimages.js';
+import { initPrevInfo } from './ibprev.js';
+import { initGroupsPlist } from './groupsplist.js';
 import { isCJKGlyph, refPoint as tRefPoint, layerCenter, initTransformOrigin, imageSelected, extrasBounds, transformExtras } from './torigin.js';
 import { strokeContour, offsetContour } from '../engine/stroke.js';
 import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
@@ -1686,7 +1688,7 @@ function bind() {
 }
 function init() {
   registerCommands(); registerExtras(); registerLayerCommands(); registerCompatCommands(); registerPartCommands(); registerSmartCommands(); renderMenus(); renderTools(); renderTabs(); renderViewBtns(); tips();
-  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
+  initEditView(); initFontView(); initFontPal(); initDropAndInput(); bind(); initLayers(); initParts(); initSmart(); initAnchors(); initCompAttr(); initBgOps(); initPathErrors(); initTransformMetrics(); initPathPlus(); initG2(); initHintTool(); initHOI(); initAnchorEdit(); initAnchorContext(); initMasterBar(); initPreviewPanel(); initSelectionInfo(); initTransformOrigin(); initOverviewImages(); initPrevInfo(); initGroupsPlist(); initTTTool(); initScaler(); initAngled(); initAutoSpacer(); initWordOMat(); initSmartHandles(); initCompareFonts(); initAxisMap(); initGenerateInstances(); initShapesPalette(); onChange(() => updateCompatPanel());
   app.master = app.font.masters[0]; showTab(0); startAutosave(); if (app.settings.welcomeOnStart !== false) showWelcome();
   window.__ff = { changed, glyphsText, exportFonts, screenOf, app, runCmd, openEdit, setTool, renameGlyph, addGlyphsFrom, openText, commands, layout };
 }

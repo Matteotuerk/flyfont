@@ -283,3 +283,10 @@ body.cfDragging, body.cfDragging * { cursor: grabbing !important; }
 .giRow.three { position: relative; }
 .giMetSw { position: absolute; left: 50%; top: -2px; transform: translateX(-50%); width: 18px; height: 14px; padding: 0; line-height: 12px; font-size: 10px; border: 1px solid #c9d6ee; border-radius: 3px; background: #fff; color: #2f6fdf; cursor: pointer; }
 .giRow.giVert > span:empty { flex: 1; }
+/* kleines Info-Feld der vorigen Glyphe (Text-Werkzeug) */
+.ibPrev { position: absolute; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #fff; border: 1px solid #d5dff0; border-radius: 8px; box-shadow: 0 2px 8px rgba(40,70,130,0.08); font-size: 11px; color: #3b4352; }
+.ibPrev .ibpName { font-weight: 600; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ibPrev .ibpLock { position: static; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: #8a93a3; cursor: pointer; }
+.ibPrev .ibpLock.on { color: #d9822b; }
+.ibPrev .ibpGrp { display: flex; align-items: center; gap: 4px; color: #7a8394; }
+.ibPrev .ibpGrp input { width: 56px; font: inherit; padding: 1px 4px; border: 1px solid #d5dff0; border-radius: 4px; background: #fff; }

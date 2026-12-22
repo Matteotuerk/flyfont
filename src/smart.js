@@ -10,6 +10,12 @@ const fmtN = (v) => String(Math.round(v * 100) / 100);
 
 // ---- Smart Glyph Settings (an der Teil-Glyphe) ----
 // Eigenschaften mit Minimum/Maximum; zu jeder Eigenschaft gehört je Master eine Pol-Ebene. Fehlende Pol-Ebenen legt Ductus gleich an.
+/* Handbuch „Smart Glyphs“: alle CJK-Radikale und koreanischen Grundformen sind Smart-Glyphen, dazu alle Namen mit „_smart.“ oder „_part.“ */
+export function isSmartGlyph(g) {
+  if (!g) return false; if (/^_(smart|part)\./.test(g.name) || smartAxesOf(g).length) return true;
+  const u = g.unicode; if (u != null && ((u >= 0x2e80 && u <= 0x2fdf) || (u >= 0x1100 && u <= 0x11ff) || (u >= 0x3130 && u <= 0x318f) || (u >= 0xa960 && u <= 0xa97f) || (u >= 0xd7b0 && u <= 0xd7ff))) return true;
+  return /-radical(\.|$)/.test(g.name);
+}
 export async function smartGlyphSettings() {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g) return;
   let axes = clone(smartAxesOf(g)); if (!axes.length) axes = [{ name: 'Width', bottom: 0, top: 100, masterPole: 'bottom' }];
@@ -83,7 +89,7 @@ export function initSmart() {
   sb.addEventListener('change', (e) => { if (e.target.dataset && e.target.dataset.smartc) { setPiece(e.target.dataset.smartc, e.target.checked ? 1 : 0, true); return; } const a = e.target.dataset && (e.target.dataset.smart || e.target.dataset.smartn); if (!a) return; const v = parseFloat(e.target.value); if (isNaN(v)) return; setPiece(a, v, true); });
   sb.addEventListener('click', (e) => { if (!e.target.closest('[data-smartreset]')) return; const s = selSmart(); if (!s) return; const name = activeGlyphName(); const b = snapshotLayer(name, app.master); delete s.c.piece; recordLayer('Smart Component', name, app.master, b); });
   hooks.ctx.push((d, ids) => { if (d.where === 'font') return ids; const g = activeGlyphName() && app.font.glyph(activeGlyphName()); const out = ids.slice();
-    if (selSmart()) out.push('-', 'smartSettings'); if (g && (g.name.startsWith('_') || smartAxesOf(g).length)) out.push('-', 'smartGlyphSettings'); return out; });
+    if (selSmart()) out.push('-', 'smartSettings'); if (g && (g.name.startsWith('_') || isSmartGlyph(g))) out.push('-', 'smartGlyphSettings'); return out; });
 }
 export function registerSmartCommands() {
   cmd('smartGlyphSettings', '', 'Show Smart Glyph Settings…', '', smartGlyphSettings, { enabled: () => !!activeGlyphName(), syn: 'smart component properties axes part' });

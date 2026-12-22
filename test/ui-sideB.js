@@ -71,6 +71,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
     a.settings.sidebar = true; a.fontSel = new Set([nm]); window.__ff.changed('sel'); await sl(250); const btn = document.querySelector('#sidebar [data-cmd="fitCurve8"]'); if (!btn) return 'kein Fit-Knopf in der Übersicht';
     const sig = () => JSON.stringify(a.font.layer(nm, a.master).paths.map((P) => P.pts.map((q) => [q.l, q.r]))); const s0 = sig(); btn.click(); await sl(150); const s1 = sig(); const pm = [...document.querySelectorAll('#sidebar .fitPm')].pop(); pm.click(); await sl(150); const s2 = sig(); window.__ff.runCmd('undo'); window.__ff.runCmd('undo'); await sl(100); return [nm, s0 !== s1, s1 !== s2, sig() === s0].join(','); });
   ok(/,true,true,true$/.test(fc), 'Übersicht: Fit Curve 8 und „+“ ändern die Kurven der gewählten Glyphe, Strg+Z zurück (' + fc + ')');
+  // B157: Unterkategorien mit Fehlend-Zähler
+  const b157 = await p.evaluate(async () => { const a = window.__ff.app; a.settings.catOpen = { Letter: true }; window.__ffInstallFilters(); await new Promise((r) => setTimeout(r, 150)); const b = document.querySelector('#fontCats [data-cat="Letter/upper"] .cnt'); return b ? b.className + '|' + b.textContent : 'kein Zähler'; });
+  ok(/miss/.test(b157), 'Letter › Uppercase zeigt einen grauen Zähler für fehlende Großbuchstaben (' + b157 + ')');
+  // B185: eigene Einträge aus Groups.plist (Format der Glyphs-Anleitung)
+  const gp = await p.evaluate(async () => { const a = window.__ff.app; const sl = (ms) => new Promise((r) => setTimeout(r, ms));
+    const txt = '{ categories = ( { name = "Compatibility"; subGroup = ( { name = "Web"; list = ( .notdef, hyphen, space ); }, { name = Windows; list = ( A, a ); } ); } ); languages = ( { name = "Esperanto"; predicate = "script == \\"latin\\""; subGroup = ( { name = "Letters"; list = ( Ccircumflex, n, a ); } ); } ); }';
+    const g = window.__ffGroups.parseGroups(txt); a.settings.sidebarGroups = [{ file: 'Groups.plist', ...g }]; window.__ffGroups.installGroups(); a.settings.catOpen = { 'cg:Compatibility': true }; window.__ffInstallFilters(); await sl(150);
+    const rows = [...document.querySelectorAll('#fontCats [data-cat]')].map((x) => x.dataset.cat).filter((x) => /cg/.test(x));
+    document.querySelector('#fontCats [data-cat="cg:Compatibility/Windows"]').click(); await sl(150); const v1 = window.__ffFV.visibleNames().join(' ');
+    document.querySelector('#fontCats [data-cat="lang:cg_Esperanto"]').click(); await sl(150); const v2 = window.__ffFV.visibleNames().join(' ');
+    a.settings.sidebarGroups = []; window.__ffGroups.installGroups(); window.__ffInstallFilters(); return rows.join(',') + '|' + v1 + '|' + v2; });
+  ok(/cg:Compatibility,cg:Compatibility\/Web,cg:Compatibility\/Windows,lang:cg_Esperanto/.test(gp) && /\|A a\|/.test(gp) && /Ccircumflex/.test(gp.split('|')[2]), 'Groups.plist: eigene Kategorie mit Unterpunkten und eigene Sprache in der Seitenleiste (' + gp + ')');
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
 })();
