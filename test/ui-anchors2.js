@@ -23,10 +23,10 @@ const lastToast = (p) => p.evaluate(() => { const t = [...document.querySelector
   await p.keyboard.down('Control'); await p.keyboard.down('Alt'); await p.keyboard.press('u'); await p.keyboard.up('Alt'); await p.keyboard.up('Control'); await sleep(80);
   const r2 = await p.evaluate(() => { const a = window.__ff.app; return a.font.masters.map((m) => a.font.layer('n', m).anchors.length); });
   ok(r2.every((x) => x >= 2), 'Strg+Alt+U setzt Anker in allen Mastern: ' + r2.join(','));
-  // Reset: verschobenen Anker zurücksetzen, eigener Anker bleibt
+  // Reset: verschobenen Anker zurücksetzen, eigener Anker wird gelöscht (Handbuch)
   const r3 = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('n', a.master); const t = L.anchors.find((x) => x.name === 'top'); const y0 = t.y; t.y += 77; L.anchors.push({ name: 'mine', x: 5, y: 5 }); a.fontSel = new Set(['n']); window.__ff.runCmd('resetAnchors');
     const L2 = a.font.layer('n', a.master); return { y: L2.anchors.find((x) => x.name === 'top').y, y0, mine: !!L2.anchors.find((x) => x.name === 'mine') }; });
-  ok(r3.y === r3.y0 && r3.mine, 'Reset Anchors setzt top zurück, eigener Anker bleibt');
+  ok(r3.y === r3.y0 && !r3.mine, 'Reset Anchors setzt top zurück und löscht eigene Anker (Handbuch)');
   // Markenkombination ist keine Ligatur
   const r4 = await p.evaluate(() => { const a = window.__ff.app; const L = a.font.layer('dieresiscomb_acutecomb', a.master); L.anchors = []; a.fontSel = new Set(['dieresiscomb_acutecomb']); window.__ff.runCmd('autoAnchors'); return a.font.layer('dieresiscomb_acutecomb', a.master).anchors.map((x) => x.name).sort().join(' '); });
   ok(/_top/.test(r4) && !/_1/.test(r4), 'dieresiscomb_acutecomb bekommt Marken-Anker statt Ligatur-Anker: ' + r4);

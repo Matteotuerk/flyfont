@@ -3,7 +3,7 @@
 // Umrisse, Breiten, Anker und Komponenten interpoliert, Metriken und Kerning gewichtet gemischt.
 import { app, cmdById, toast } from './app.js';
 import { dialog } from './main.js';
-import { loadFontFromText, download } from './io.js';
+import { loadFontFromText, download, openText } from './io.js';
 import { buildGlyphsText } from './glyphsio.js';
 import { interpolateGlyph, masterLocs } from './layers.js';
 import { sourceWeights } from '../engine/varmodel.js';
@@ -47,14 +47,17 @@ export function instanceFont(k) {
 export async function generateInstances() {
   if (!app.font) return; const I = app.font.project.instances || [];
   if (!I.length || app.font.project.masters.length < 2) { toast('Generate Instances needs at least two masters and one export in File › Font Info › Exports.', 'warn', 4500); return; }
-  const body = '<p class="dlgHint">Each checked export becomes its own .glyphs file with a single master at its position (outlines, metrics and kerning interpolated). Use it to fine-tune a static style by hand.</p>' +
+  const body = '<p class="dlgHint">Each checked export becomes a new Glyphs document with a single master at its position (outlines, metrics and kerning interpolated). The documents open in Ductus; switch between them in the Window menu. Use it to fine-tune a static style by hand.</p>' +
     I.map((x, k) => '<label class="chk"><input type="checkbox" data-gi="' + k + '"' + (x.exports !== false ? ' checked' : '') + '> ' + esc(x.name || 'Instance ' + (k + 1)) + '</label>').join('');
   const r = await dialog('Generate Instances', body, [{ label: 'Cancel', value: null }, { label: 'Generate', primary: true, value: 'ok' }]);
   if (r !== 'ok') return;
   const ks = I.map((_, k) => k).filter((k) => { const el = document.querySelector('#dlgBody [data-gi="' + k + '"]'); return el && el.checked; });
   let n = 0, bad = 0;
-  for (const k of ks) { try { const res = instanceFont(k); if (!res) continue; download(res.file, buildGlyphsText(res.font), 'text/plain'); n++; bad += res.incompatible; } catch (e) { console.error(e); toast('Could not generate “' + (I[k].name || '') + '”: ' + e.message, 'err'); } }
-  if (n) toast(n + ' file(s) generated' + (bad ? '; ' + bad + ' glyph(s) were not compatible and copy the nearest master' : '') + '.', 'ok', 4500);
+  /* Handbuch: Generate Instances legt je Instanz eine neue Glyphs-Datei an – sie öffnen sich wie in Glyphs als neue Dokumente (Window-Menü), ungespeichert */
+  const made = [];
+  for (const k of ks) { try { const res = instanceFont(k); if (!res) continue; made.push([res.file, buildGlyphsText(res.font)]); n++; bad += res.incompatible; } catch (e) { console.error(e); toast('Could not generate “' + (I[k].name || '') + '”: ' + e.message, 'err'); } }
+  for (const [file, text] of made) { openText(text, file); app.savedRev = -1; }
+  if (n) toast(n + ' new document(s) opened (Window menu)' + (bad ? '; ' + bad + ' glyph(s) were not compatible and copy the nearest master' : '') + '. Save them with File › Save.', 'ok', 5000);
 }
 
 export function initGenerateInstances() {

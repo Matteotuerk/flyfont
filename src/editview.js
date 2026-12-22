@@ -17,7 +17,8 @@ import { evalMetric, shownKey, staleSides } from './metrics.js';
 import { peMove } from '../engine/pointedit.js';
 import { drawCompatLines , drawCompatBar } from './compat.js';
 import { drawPartsOverlay, partAt } from './parts.js';
-import { compColor, drawCompPlaceholder, isCircular , compSnap, compSnapOff, isAutoAligned } from './compview.js';
+import { compColor, drawCompPlaceholder, placeholderRect, isCircular , compSnap, compSnapOff, isAutoAligned } from './compview.js';
+import { alignLayer, isOffsetKey } from './autoalign.js';
 import { gridStep, nameAt, PH } from './textline.js';
 // Hooks for drawing and pointer handling from other modules (editextras.js: images, annotations, guides, kerning marks, rulers)
 export const evHooks = { activeUnder: [], activeOver: [], over: [], top: [] };
@@ -296,10 +297,10 @@ function drawActive(it, T) {
   }
   // Komponenten (grau gefüllt)
   L.components.forEach((c, k) => {
-    const g = app.font.glyph(c.ref); if (!g) { drawCompPlaceholder(ctx, c, T, 'missing'); return; } // Platzhalter wie Glyphs (compview.js)
-    if (isCircular(it.name, c.ref)) { drawCompPlaceholder(ctx, c, T, 'circular'); return; }
+    const phN = () => L.components.slice(0, k).filter((o) => (+o.x || 0) === (+c.x || 0) && (+o.y || 0) === (+c.y || 0) && (!app.font.glyph(o.ref) || isCircular(it.name, o.ref) || !compPaths(o).length)).length; const g = app.font.glyph(c.ref); if (!g) { drawCompPlaceholder(ctx, c, T, 'missing', phN()); return; } // Platzhalter wie Glyphs (compview.js)
+    if (isCircular(it.name, c.ref)) { drawCompPlaceholder(ctx, c, T, 'circular', phN()); return; }
     ctx.beginPath(); // nur diese Komponente:
-    const one = compPaths(c); if (!one.length) { drawCompPlaceholder(ctx, c, T, 'empty'); return; } for (const Pp of one) tracePath(ctx, Pp, T);
+    const one = compPaths(c); if (!one.length) { drawCompPlaceholder(ctx, c, T, 'empty', phN()); return; } for (const Pp of one) tracePath(ctx, Pp, T);
     if (c.attr && +c.attr.mask) { ctx.fillStyle = app.sel.has('k:' + k) ? 'rgba(214,80,80,0.18)' : 'rgba(214,80,80,0.08)'; ctx.fill('nonzero'); ctx.setLineDash([4, 3]); ctx.strokeStyle = 'rgba(200,70,70,0.8)'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); return; } // Maske: schneidet aus
     ctx.fillStyle = compColor(L, c, app.sel.has('k:' + k)); ctx.fill('nonzero'); // automatisch ausgerichtet grün, Ziffer blau, sonst grau
   });
@@ -320,7 +321,8 @@ function drawActive(it, T) {
     L.paths.forEach((Pp, ci) => { if (!Pp.pts.length) return; if (Pp.closed) { ctx.save(); ctx.clip(clip, 'nonzero'); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); ctx.restore(); }
       if (L.paths.length > 1 || !Pp.closed) { const q = T(Pp.pts[0].a); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
     L.components.forEach((c, k) => { const ci = L.paths.length + k; const one = compPaths(c); if (!one.length) return; ctx.beginPath(); for (const Pp of one) tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); // Komponenten bekommen wie Formen eine eigene Tönung
-      if (L.paths.length + L.components.length > 1) { const q = T([+c.x || 0, +c.y || 0]); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
+      if (app.settings.showMasters) { ctx.fillStyle = checkerPattern(ctx); ctx.fill('nonzero'); } /* Handbuch: in der Kompatibilitätsansicht zusätzlich kariert, Nummer in der Mitte */
+      if (L.paths.length + L.components.length > 1) { const bb = app.settings.showMasters && pathsBounds(one); const q = bb ? T([(bb.xMin + bb.xMax) / 2, (bb.yMin + bb.yMax) / 2]) : T([+c.x || 0, +c.y || 0]); ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(80,90,170,0.85)'; ctx.fillText(String(ci + 1), q[0] + 5, q[1] - 3); } });
     ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); // Umriss aller Pfade wieder aufbauen
   }
   ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke();
@@ -471,6 +473,7 @@ function placeMetricBox(act, preview) {
   const sk = (k) => shownKey(app.font, act.name, app.master, k); set('mb_lsb', b ? b.xMin : null, sk('lsb')); set('mb_width', L.width, sk('width')); set('mb_rsb', b ? L.width - b.xMax : null, sk('rsb'));
   const kern = document.getElementById('mb_kern'); kern.textContent = act.kern ? 'Kerning ' + fmt(act.kern) : ''; kern.hidden = !act.kern;
 }
+let checkerPat = null; function checkerPattern(ctx) { if (checkerPat) return checkerPat; const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.fillStyle = 'rgba(60,80,140,0.16)'; x.fillRect(0, 0, 4, 4); x.fillRect(4, 4, 4, 4); checkerPat = ctx.createPattern(c, 'repeat'); return checkerPat; }
 export const fmt = (v) => String(Math.round(v * 10) / 10);
 // Eingabe wie im Info-Feld (Zahl, +10, =n, =|o, =n+5, ==n) für eine beliebige Glyphe anwenden (Listenansicht, Glyph-Info der Übersicht)
 export function applyMetricInput(f, name, master, k, raw) {
@@ -485,6 +488,9 @@ export { shownKey };
 export function setMetric(k, raw) {
   const name = activeGlyphName(); if (!name) return;
   const val = String(raw).replace(/\s*\([^)]*\)\s*$/, '').trim(); if (val === '') { changed('layer'); return; } /* „=n (100)“: Ergebnis in Klammern ignorieren */
+  { const L0 = app.font.layer(name, app.master); if (L0 && L0.components.length && isAutoAligned(L0, L0.components[0])) { /* Handbuch: bei automatisch ausgerichteten Komposits nur „=+n“/„=-n“ */
+    const v2 = val.replace(/^==/, '='); if (k === 'width' || !isOffsetKey(v2)) { if (!/^auto$/i.test(val)) toast('Auto-aligned composite: metrics come from the base glyph. Use =+25 or =-10 to add to the automatic sidebearing, or disable automatic alignment (component context menu).', 'warn', 5000); changed('layer'); return; }
+    editLayer('Change Metrics', (L) => { const g = app.font.glyph(name); if (/^==/.test(val)) L.keys = { ...(L.keys || {}), [k]: v2 }; else { g.keys = g.keys || {}; g.keys[k] = v2; } alignLayer(app.font, g, app.master); }); return; } }
   editLayer('Change Metrics', (L) => {
     const g = app.font.glyph(name);
     const r = evalMetric(app.font, name, app.master, k, val);
@@ -530,7 +536,7 @@ function hit(p, opts = {}) {
   { const pk = partAt(L, p); if (pk >= 0) return { type: 'part', k: pk }; } // Bauteil (Corner/Cap/Segment/Brush) anklicken wie Glyphs (parts.js)
   // Komponente / Fläche
   const v = V(); const T = (q) => [q[0] * v.s, -q[1] * v.s]; const pt = T(p);
-  for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); for (const Pp of compPaths(L.components[k])) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
+  for (let k = L.components.length - 1; k >= 0; k--) { if (L.components[k].locked) continue; const pp = new Path2D(); const cps = compPaths(L.components[k]); if (!cps.length) { const R = placeholderRect(L.components[k]); if (p[0] >= R[0] && p[0] <= R[2] && p[1] >= R[1] && p[1] <= R[3]) return { type: 'comp', k }; continue; } /* Platzhalter anklickbar (Handbuch) */ for (const Pp of cps) tracePath(pp, Pp, T); if (ctx.isPointInPath(pp, pt[0] * dpr, pt[1] * dpr) || isIn(pp, pt)) return { type: 'comp', k }; }
   for (let ci = L.paths.length - 1; ci >= 0; ci--) { if (pathOff(L.paths[ci], ci)) continue; /* gesperrte/ausgeblendete Pfade nicht über die Fläche wählen */ const pp = new Path2D(); tracePath(pp, L.paths[ci], T); if (isIn(pp, pt)) return { type: 'path', ci }; }
   return null;
 }
@@ -1104,7 +1110,7 @@ export function selectionInfo() {
     if (s[0] === 'n') { const q = L.paths[+s[1]] && L.paths[+s[1]].pts[+s[2]]; if (q) pts.push(q.a); }
     if (s[0] === 'h') { const q = L.paths[+s[1]] && L.paths[+s[1]].pts[+s[2]]; if (q) pts.push(q[s[3]]); }
     if (s[0] === 'a') { const a = L.anchors[+s[1]]; if (a) pts.push([a.x, a.y]); }
-    if (s[0] === 'k') { const c = L.components[+s[1]]; if (c) { const b = pathsBounds(compPaths(c)); if (b) pts.push([b.xMin, b.yMin], [b.xMax, b.yMax]); } }
+    if (s[0] === 'k') { const c = L.components[+s[1]]; if (c) { const b = pathsBounds(compPaths(c)); if (b) pts.push([b.xMin, b.yMin], [b.xMax, b.yMax]); else { const R = placeholderRect(c); pts.push([R[0], R[1]], [R[2], R[3]]); } } } /* Platzhalter: Rahmen zählt */
   }
   if (!pts.length) return null;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);

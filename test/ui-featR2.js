@@ -132,6 +132,14 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { document.getElementById('vmAx0').value = '250'; [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'OK').click(); }); await sleep(200);
   ok(await p.evaluate(() => { const c = window.__ff.app.font.project.customParams.find((x) => x.name === 'Virtual Master'); const v = typeof c.value === 'string' ? JSON.parse(c.value) : c.value; return v[0].Location === 250; }), 'Virtual Master: Koordinate gespeichert');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FT3-102: Color Palettes – Wert anklicken öffnet den Paletten-Editor
+  await p.evaluate(() => { const P = window.__ff.app.font.project; P.customParams.push({ name: 'Color Palettes', value: [[[255, 0, 0, 255], [0, 0, 255, 255]]] }); window.__ff.changed('font'); window.__ff.runCmd('fontInfo'); }); await sleep(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#fiSheet [data-page]')].find((x) => x.dataset.page === 'font'); if (b) b.click(); }); await sleep(200);
+  ok(await p.evaluate(() => { const r = document.querySelector('#fiSheet input[data-cp="Color Palettes"]'); return !!r && r.readOnly && !/saved only/.test(r.closest('.fiTr').textContent); }), 'Color Palettes: Wert ohne „saved only“, nur per Klick bearbeitbar');
+  await p.evaluate(() => document.querySelector('#fiSheet input[data-cp="Color Palettes"]').click()); await sleep(300);
+  ok(await p.evaluate(() => /Color Palettes/.test(document.getElementById('dlgTitle').textContent) && !document.getElementById('dialog').hidden), 'Color Palettes: Klick auf den Wert öffnet den Paletten-Editor');
+  await p.evaluate(() => [...document.querySelectorAll('#dlgBtns button')].find((x) => x.textContent === 'Cancel').click()); await sleep(150);
+  await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

@@ -61,7 +61,9 @@ export function snapshotLayer(name, master) { const L = app.font.layer(name, rea
 // Aufbau einer Ebene: Pfade (offen/zu + Punktzahl), Komponenten, Anker – gleich = kompatibel
 export function layerStruct(L) { return !L ? '' : (L.paths || []).map((q) => (q.closed ? 'c' : 'o') + q.pts.length).join(',') + '|' + (L.components || []).map((c) => c.ref).join(',') + '|' + (L.anchors || []).map((a) => a.name).join(','); }
 export let propagating = false;
-export const hooks = { afterLayer: null, ctx: [], palettes: [] }; // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
+export const hooks = { afterLayer: null, ctx: [], palettes: [], derived: [] };
+/* abgeleitete Ebenen (z. B. automatisch ausgerichtete Komposits) nach einer Änderung an „name“ nachziehen */
+function runDerived(name, masters) { for (const fn of hooks.derived || []) try { fn(name, masters); } catch (e) { console.error(e); } } // ctx: Zusätze fürs Kontextmenü (d, ids) → ids
 // Mehrere Ebenen einer Glyphe auf einmal (Ebenen anlegen/löschen/umbenennen): map { Schlüssel: { before, after } }, null = nicht vorhanden
 export function recordLayers(label, name, map, tabKeys) {
   if (!Object.keys(map).length) return; const master = app.master;
@@ -110,6 +112,7 @@ export function recordLayer(label, name, master, before, others) {
   if (bad) warnStruct(bad);
   if (JSON.stringify(after) === JSON.stringify(before) && !Object.keys(multi).length) return;
   multi[master] = { before, after };
+  runDerived(name, Object.keys(multi));
   if (hooks.afterLayer) try { hooks.afterLayer(name, before, after); } catch (e) { console.error(e); }
   stampChanged(name);
   undoStack.push({ label, kind: 'layers', name, master, layers: multi, sel: [...app.sel] }); redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
@@ -146,9 +149,11 @@ export function recordFont(label, before) {
   { const bm = new Map(before.glyphs.map((g) => [g.name, g])); if (after.glyphs.length <= 5000) for (const g of after.glyphs) { const b0 = bm.get(g.name); if (b0 && b0.layers !== g.layers && JSON.stringify(b0.layers) !== JSON.stringify(g.layers)) stampChanged(g.name); } } redoStack.length = 0; if (undoStack.length > 500) undoStack.shift();
   app.font.reindex(); app.font.touch(); changed('font');
 }
-export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font); recordFont(label, before); return r; }
+export function editFont(label, fn) { const before = snapshotFont(); const r = fn(app.font);
+  if ((hooks.derived || []).length && app.font.glyphs.length <= 5000) { const bm = new Map(before.glyphs.map((g) => [g.name, g])); const ch = app.font.glyphs.filter((g) => { const b0 = bm.get(g.name); return b0 && JSON.stringify(b0.layers) !== JSON.stringify(g.layers); }); for (const g of ch) runDerived(g.name, app.font.masters); }
+  recordFont(label, before); return r; }
 function apply(e, state, which) {
-  if (e.kind === 'layers') { const g = app.font.glyph(e.name); if (g) for (const M in e.layers) { const v = e.layers[M][which]; if (v == null) delete g.layers[M]; else g.layers[M] = clone(v); } if (e.tabKeys) { const t = app.tabs[e.tabKeys.tab]; if (t) t.keys = clone(e.tabKeys[which]); } app.master = app.font.masterOfKey(e.name, e.master); return; }
+  if (e.kind === 'layers') { const g = app.font.glyph(e.name); if (g) { for (const M in e.layers) { const v = e.layers[M][which]; if (v == null) delete g.layers[M]; else g.layers[M] = clone(v); } runDerived(e.name, Object.keys(e.layers)); } if (e.tabKeys) { const t = app.tabs[e.tabKeys.tab]; if (t) t.keys = clone(e.tabKeys[which]); } app.master = app.font.masterOfKey(e.name, e.master); return; }
   if (e.kind === 'layer') { const g = app.font.glyph(e.name); if (g) g.layers[e.master] = clone(state); app.master = e.master; }
   else { app.font.glyphs = clone(state.glyphs); app.font.project = clone(state.project); app.font.reindex(); }
 }
