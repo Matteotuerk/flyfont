@@ -510,6 +510,8 @@ export function parseGlyphsFile(text, opts = {}) {
   STROKE_FMT = +d['.formatVersion'] || 2; const srcFormat = Math.min(4, +d['.formatVersion'] || 2); /* Handbuch: ältere Dateien bleiben in ihrem Format (kompatibler Modus) */
   if (+d['.formatVersion'] >= 4) { upgradeV4(d, warnings); warnings.push('Datei im Glyphs-4-Format gelesen.'); }
   const v3 = +d['.formatVersion'] === 3;
+  if (!v3) for (const g of d.glyphs || []) for (const L of g.layers || []) { if (L.attr || L.name == null) continue; const nm = String(L.name).trim(); let m; /* Glyphs 2: Sonderebenen nur am Namen erkennbar */
+    if (nm === 'svg') L.attr = { svg: 1 }; else if ((m = /^iColor\s+(\d+)$/.exec(nm))) L.attr = { sbixSize: +m[1] }; else if (nm === 'Color') L.attr = { color: 1 }; }
   if (!v3) warnings.push('Datei im Glyphs-2-Format: wird so gut wie möglich gelesen. Am besten in Glyphs 3 einmal neu speichern.');
   const v2name = (m) => [m.weight, m.width, m.custom].filter((x) => x && x !== 'Regular' && x !== 'Medium (normal)').join(' ') || (m.weight || 'Regular');
   const masters = (d.fontMaster || []).map((m, i) => ({ id: m.id, name: m.name || v2name(m), raw: m }));
@@ -577,6 +579,10 @@ export function parseGlyphsFile(text, opts = {}) {
       if (!project.masters.length && masters[0]) project.masterExtraMetricValues = { [masters[0].name]: valsOf(masters[0]) };
     }
   }
+  if (!v3 && !(d.stems || []).length && masters.some((m) => (m.raw.horizontalStems || []).length || (m.raw.verticalStems || []).length)) { /* Glyphs 2: horizontalStems/verticalStems je Master → Stammliste */
+    const nh = Math.max(0, ...masters.map((m) => (m.raw.horizontalStems || []).length)), nv = Math.max(0, ...masters.map((m) => (m.raw.verticalStems || []).length));
+    d.stems = [...Array.from({ length: nh }, (_, i) => ({ name: 'Horizontal' + (nh > 1 ? ' ' + (i + 1) : ''), horizontal: 1 })), ...Array.from({ length: nv }, (_, i) => ({ name: 'Vertical' + (nv > 1 ? ' ' + (i + 1) : '') }))];
+    for (const m of masters) m.raw.stemValues = [...Array.from({ length: nh }, (_, i) => +((m.raw.horizontalStems || [])[i] || 0)), ...Array.from({ length: nv }, (_, i) => +((m.raw.verticalStems || [])[i] || 0))]; }
   if ((d.stems || []).length) { // alle Stämme (Schriftinfo › Masters › Stems) mit Werten je Master; stemH/stemV = jeweils der erste
     project.stemDefs = d.stems.map((st) => Object.assign({ name: st.name || 'Stem', horizontal: !!+st.horizontal }, st.filter != null ? { filter: st.filter } : {}));
     if (masters.length > 1) project.masters.forEach((pm, mi) => { pm.stemValues = ((masters[mi].raw.stemValues) || []).map((v) => +v); });
