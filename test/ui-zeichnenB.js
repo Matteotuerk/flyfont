@@ -36,5 +36,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   const on = await px(); await ev(() => window.__ff.runCmd('toggleMetrics')); await sleep(200); const off = await px();
   ok(on !== off && +off.split(',')[0] > +on.split(',')[0], 'Metriklinie an x-Höhe verschwindet (' + on + ' → ' + off + ')');
   await ev(() => window.__ff.runCmd('toggleMetrics')); await sleep(150); ok((await px()) === on, 'wieder eingeschaltet');
+  // HS3-085: Umschalt-Rahmen über schon Gewähltem wählt es ab
+  await fresh([{ closed: true, pts: [pt(100, 0), pt(300, 0), pt(300, 200), pt(100, 200)] }]);
+  await ev(() => { window.__ff.setTool('select'); const a = window.__ff.app; a.sel = new Set(['n:0:0', 'n:0:1']); window.__ff.changed('sel'); }); await sleep(100);
+  let r1 = await sc(450, 100), r2 = await sc(280, -30); await p.keyboard.down('Shift'); await p.mouse.move(r1[0], r1[1]); await p.mouse.down(); await p.mouse.move(r2[0], r2[1], { steps: 5 }); await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100);
+  let sel = await ev(() => [...window.__ff.app.sel].sort().join(' '));
+  ok(sel === 'n:0:0', 'Umschalt-Rahmen nimmt den gewählten Punkt weg (' + sel + ')');
+  r1 = await sc(450, 100); r2 = await sc(280, 230); await p.keyboard.down('Shift'); await p.mouse.move(r1[0], r1[1]); await p.mouse.down(); await p.mouse.move(r2[0], r2[1], { steps: 5 }); await p.mouse.up(); await p.keyboard.up('Shift'); await sleep(100);
+  sel = await ev(() => [...window.__ff.app.sel].sort().join(' ')); ok(sel === 'n:0:0 n:0:2', 'und fügt nicht Gewählte hinzu (' + sel + ')');
+  // HS3-174: senkrechte Schreibrichtung zentriert die Ansicht neu
+  await ev(() => { window.__ff.openEdit(['zz', 'zz', 'zz']); window.__ff.runCmd('textVertical'); }); await sleep(300);
+  const vis = await ev(() => { const a = window.__ff.app; const s = window.__ff.screenOf([150, 100]); return [s[0] > 0 && s[0] < innerWidth && s[1] > 0 && s[1] < innerHeight, s.map(Math.round)]; });
+  ok(vis[0], 'senkrecht: aktive Glyphe im Bild (' + vis[1] + ')');
+  await ev(() => window.__ff.runCmd('textVertical')); await sleep(150);
   ok(errs.length === 0, 'keine Seitenfehler ' + errs.join('\n'));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0); })();

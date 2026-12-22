@@ -52,8 +52,7 @@ export function preflight(font = app.font) {
   // Feature-Code
   if ((font.project.features || '').trim()) {
     const errors = [], warnings = [];
-    const code0 = feaVariants(font.project.features)[0]; /* Tokens ($[…], ${…}) löst erst der Export auf – ungelöst wären sie hier Scheinfehler */
-    if (!/\$[\[{]/.test(code0)) try { compileFeatures(code0, { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
+    try { compileFeatures(feaVariants(font.project.features)[0], { glyphNames: [...names], normalize: GW.normalizeName, warnings, errors }); } catch (e) { errors.push({ line: null, msg: e.message }); }
     for (const e of errors.slice(0, 5)) add('err', '', 'Features' + (e.line ? ', line ' + e.line : '') + ': ' + enFea(e.msg));
   }
   // Instanzen

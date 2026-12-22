@@ -168,7 +168,7 @@ export function draw() {
     if (it.missing) { drawMissing(it, T); continue; }
     const isAct = act && it.i === act.i && !preview;
     if (!preview) drawCompatBar(ctx, it.name, T); /* roter Balken bei nicht kompatiblen Mastern (compat.js) */
-    if (isAct) drawActive(it, T);
+    if (isAct && !/^(text|hand|zoom)$/.test(app.tool)) drawActive(it, T); /* Handbuch: mit Text, Hand und Zoom ist auch die aktuelle Glyphe gefüllt */
     else {
       const fp = app.font.flatPaths(it.name, itemKey(it));
       if (!fp.length) { drawGhost(it, T); continue; }
@@ -312,7 +312,7 @@ function drawActive(it, T) {
   const cstack = colorStack(app.font, LF, L, app.master); // Farbebene aktiv: alle Farbebenen des Masters in ihren Farben
   if (cstack) for (const s of cstack) { if (s.c) { paintContour(ctx, s.c, T, tracePath); continue; } ctx.beginPath(); for (const Pp of s.paths) tracePath(ctx, Pp, T); ctx.fillStyle = s.fill; ctx.fill('nonzero'); }
   ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T);
-  ctx.fillStyle = cstack ? 'rgba(0,0,0,0)' : C.fillActive; ctx.fill('nonzero');
+  /* Handbuch (Fill Preview): die aktuelle Glyphe wird beim Bearbeiten nicht gefüllt (nur Text, Hand und Zoom zeigen sie gefüllt) */
   if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = C.outline; ctx.lineWidth = 1; ctx.stroke(); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
   if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
@@ -883,10 +883,12 @@ function bandSelect(d, shift, nodesOnly) {
   const inPoly = (q) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const A = poly[a], B = poly[b]; if ((A[1] > q[1]) !== (B[1] > q[1]) && q[0] < (B[0] - A[0]) * (q[1] - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
   const inR = d.lasso ? (q) => !!poly && inPoly(q) : inRect;
   app.sel = new Set(shift ? d.base : []);
-  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) app.sel.add('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) app.sel.add('h:' + ci + ':' + i + ':' + s); }));
-  L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) app.sel.add('a:' + k); });
+  /* Handbuch: mit Umschalt erweitert ODER verringert der Rahmen die Auswahl – schon Gewähltes im Rahmen wird abgewählt */
+  const tog = (k) => { if (shift && d.base && d.base.has(k)) app.sel.delete(k); else app.sel.add(k); };
+  L.paths.forEach((Pp, ci) => !pathOff(Pp, ci) && Pp.pts.forEach((q, i) => { if (inR(q.a)) tog('n:' + ci + ':' + i); if (!nodesOnly) for (const s of ['l', 'r']) if (!same(q[s], q.a) && inR(q[s])) tog('h:' + ci + ':' + i + ':' + s); }));
+  L.anchors.forEach((a, k) => { if (inR([a.x, a.y])) tog('a:' + k); });
   if (!nodesOnly && L.paths.length) return; /* Glyphs: Rahmen-Ziehen ignoriert Komponenten außer mit Alt (bzw. wenn es nur Komponenten gibt) */
-  L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) app.sel.add('k:' + k); });
+  L.components.forEach((c, k) => { if (c.locked) return; const b = pathsBounds(compPaths(c)); if (b && inR([b.xMin, b.yMin]) && inR([b.xMax, b.yMax]) && inR([b.xMin, b.yMax]) && inR([b.xMax, b.yMin])) tog('k:' + k); });
 }
 // Auswahl-Indizes nach Einfügen (+1) / Löschen (-1) eines Punktes verschieben
 function fixSel(ci, at, delta) {
