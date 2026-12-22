@@ -50,7 +50,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fExtrude'); }); await sleep(200); await setVal('offset', 60); await setVal('angle', -45); await btn(1); await sleep(300);
   const ie = await info(); chk(ie.n === 2 && ie.pts[0] === 4 && ie.pts[1] === 6 && Math.min(...ie.ys) < -40, 'Extrude wie Glyphs: Vorderseite + Tiefe ohne Vorderseite (4 + 6 Punkte) ' + JSON.stringify(ie.pts));
   // Rounded Font
-  await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fRoundedFont'); }); await sleep(200); await setVal('radius', 30); await btn(1); await sleep(400);
+  await setSquare(); await p.evaluate(() => { window.__ff.runCmd('fRoundedFont'); }); await sleep(200); await setVal('stem', 60); await btn(1); await sleep(400);
   const io = await info(); chk(io.n === 1 && io.pts[0] >= 8 && io.sm.filter(Boolean).length >= 4, 'Rounded Font: runde Ecken ' + JSON.stringify(io.pts));
 
   // Harmonize

@@ -267,18 +267,18 @@ export function shapeOrder(paths) {
 export function pathCommand(paths, cmd, o = {}) {
   const has = anySel(paths); let out = paths.map(copyPath), info = '';
   const forSel = (f) => { out = out.map((P) => (has && !P.pts.some((q) => q.sel) ? P : f(P))); };
-  if (cmd === 'direction') { const r = correctDirection(out); out = r.paths; info = r.changed + ' Pfad(e) umgedreht'; }
-  else if (cmd === 'reverse') { let c = 0; forSel((P) => { c++; return reverseContour(P); }); info = c + ' Pfad(e) umgekehrt'; }
-  else if (cmd === 'first') { let c = 0; out = out.map((P) => { const k = P.pts.findIndex((q) => q.sel === 'a'); if (k < 0) return P; c++; return makeFirstNode(P, k); }); info = c ? 'Startpunkt gesetzt' : 'Bitte einen Punkt auswählen.'; }
-  else if (cmd === 'duplicate') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a') { Q = duplicateNode(Q, k); c++; } return Q; }); info = c + ' Knoten dupliziert'; }
+  if (cmd === 'direction') { const r = correctDirection(out); out = r.paths; info = r.changed + ' path(s) reversed to the correct direction'; }
+  else if (cmd === 'reverse') { let c = 0; forSel((P) => { c++; return reverseContour(P); }); info = c + ' path(s) reversed'; }
+  else if (cmd === 'first') { let c = 0; out = out.map((P) => { const k = P.pts.findIndex((q) => q.sel === 'a'); if (k < 0) return P; c++; return makeFirstNode(P, k); }); info = c ? 'Start point set' : 'Select a point first.'; }
+  else if (cmd === 'duplicate') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a') { Q = duplicateNode(Q, k); c++; } return Q; }); info = c + ' node(s) duplicated'; }
   else if (cmd === 'extremesForce') { let before = 0, after = 0; forSel((P) => { before += P.pts.length; const Q = addExtremesPath(P, true); after += Q.pts.length; return Q; }); info = (after - before) + ' extreme point(s) added (forced)'; }
-  else if (cmd === 'extremes') { let before = 0, after = 0; forSel((P) => { before += P.pts.length; const Q = addExtremesPath(P); after += Q.pts.length; return Q; }); info = (after - before) + ' Extrempunkt(e) eingefügt'; }
-  else if (cmd === 'tidy') { let c = 0; forSel((P) => { const r = tidyUp(P); c += r.removed; return r.path; }); info = c + ' überflüssige(r) Punkt(e) entfernt'; }
-  else if (cmd === 'open') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a' && !Q.pts[k].smooth && (Q.closed || (k > 0 && k < Q.pts.length - 1))) { Q = openCorner(Q, k, +o.extend || 20); c++; } return Q; }); info = c ? c + ' Ecke(n) geöffnet' : 'Bitte Eckpunkte auswählen.'; }
-  else if (cmd === 'reconnect') { let c = 0; out = out.map((P) => { const r = reconnectNodes(P); c += r.done; return r.path; }); info = c ? c + ' Ecke(n) wieder verbunden' : 'Bitte die zwei Punkte einer offenen Ecke auswählen.'; }
-  else if (cmd === 'corner') { let c = 0; out = out.map((P) => { const r = makeCorner(P); c += r.done; return r.path; }); info = c ? c + ' Ecke(n) gemacht' : 'Bitte zwei Punkte einer Rundung oder einen glatten Punkt auswählen.'; }
-  else if (cmd === 'round') { let c = 0; out = out.map((P) => { const r = roundCorners(P, +o.radius || 30); c += r.done; return r.path; }); info = c ? c + ' Ecke(n) abgerundet' : 'Bitte Eckpunkte auswählen.'; }
-  else if (cmd === 'roughen') { forSel((P) => roughen(P, +o.segLen || 20, +o.amount || 6, +o.angle || 0, o.seed || 7)); info = 'aufgeraut'; }
+  else if (cmd === 'extremes') { let before = 0, after = 0; forSel((P) => { before += P.pts.length; const Q = addExtremesPath(P); after += Q.pts.length; return Q; }); info = (after - before) + ' extreme point(s) added'; }
+  else if (cmd === 'tidy') { let c = 0; forSel((P) => { const r = tidyUp(P); c += r.removed; return r.path; }); info = c + ' unnecessary point(s) removed'; }
+  else if (cmd === 'open') { let c = 0; out = out.map((P) => { let Q = P; for (let k = Q.pts.length - 1; k >= 0; k--) if (Q.pts[k].sel === 'a' && !Q.pts[k].smooth && (Q.closed || (k > 0 && k < Q.pts.length - 1))) { Q = openCorner(Q, k, +o.extend || 20); c++; } return Q; }); info = c ? c + ' corner(s) opened' : 'Select corner points first.'; }
+  else if (cmd === 'reconnect') { let c = 0; out = out.map((P) => { const r = reconnectNodes(P); c += r.done; return r.path; }); info = c ? c + ' corner(s) reconnected' : 'Select the two points of an open corner first.'; }
+  else if (cmd === 'corner') { let c = 0; out = out.map((P) => { const r = makeCorner(P); c += r.done; return r.path; }); info = c ? c + ' corner(s) made' : 'Select two points of a rounding or a smooth point first.'; }
+  else if (cmd === 'round') { let c = 0; out = out.map((P) => { const r = roundCorners(P, +o.radius || 30); c += r.done; return r.path; }); info = c ? c + ' corner(s) rounded' : 'Select corner points first.'; }
+  else if (cmd === 'roughen') { forSel((P) => roughen(P, +o.segLen || 20, +o.amount || 6, +o.angle || 0, o.seed || 7)); info = 'roughened'; }
   else if (cmd === 'hatch' || cmd === 'extrude' || cmd === 'rounded') {
     const sel = has ? out.filter((P) => P.pts.some((q) => q.sel)) : out, rest = has ? out.filter((P) => !P.pts.some((q) => q.sel)) : [];
     const res = cmd === 'hatch' ? hatchOutline(sel, +o.step || 40, +o.width || 16, o.angle === undefined || o.angle === '' ? 45 : +o.angle, +o.keep || 0) : cmd === 'extrude' ? extrude(sel, +o.dist || 60, o.angle === undefined || o.angle === '' ? -45 : +o.angle) : roundedFont(sel, +o.radius || 20);

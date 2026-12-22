@@ -25,6 +25,7 @@ import { clone, pathsBounds } from './model.js';
 import { transformComponent } from './pathplus.js';
 import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
+import { removeOverlap as engRemoveOverlap } from '../engine/overlap.js';
 import { dialog, selNodes, setLastFilter, offsetLayerPaths, hasLastFilter } from './main.js';
 import { commands } from './app.js';
 import * as F from '../engine/glyphfilters.js';
@@ -79,15 +80,15 @@ function readForm(fields) { const o = {}; for (const f of fields) { if (f.type =
 async function filterDialog(id, title, fields, apply, hint) {
   if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
   const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
-  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const beforeAC = L0 ? clone({ a: L0.anchors || [], c: L0.components || [] }) : null; /* Vorschau darf Anker/Komponenten nicht dauerhaft ändern */ const only = { paths: selPaths(), points: selPoints() };
-  /* FT3-006: Vorschau auch für die im Text markierten Glyphen */ const TL = tn && tn.length ? tn.map((n) => app.font.layer(n, app.master)).filter((L) => L && L.paths.length) : []; const TB = TL.map((L) => clone({ p: L.paths, a: L.anchors || [], c: L.components || [] }));
-  const restoreT = () => TL.forEach((L, i) => { L.paths = clone(TB[i].p); L.anchors = clone(TB[i].a); L.components = clone(TB[i].c); });
+  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const beforeAC = L0 ? clone({ a: L0.anchors || [], c: L0.components || [], b: L0.background || null }) : null; const setBg = (L, b) => { if (b) L.background = clone(b); else delete L.background; }; /* Vorschau darf Anker/Komponenten nicht dauerhaft ändern */ const only = { paths: selPaths(), points: selPoints() };
+  /* FT3-006: Vorschau auch für die im Text markierten Glyphen */ const TL = tn && tn.length ? tn.map((n) => app.font.layer(n, app.master)).filter((L) => L && L.paths.length) : []; const TB = TL.map((L) => clone({ p: L.paths, a: L.anchors || [], c: L.components || [], b: L.background || null }));
+  const restoreT = () => TL.forEach((L, i) => { L.paths = clone(TB[i].p); L.anchors = clone(TB[i].a); L.components = clone(TB[i].c); setBg(L, TB[i].b); });
   const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text, master “' + app.master + '”.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
-  const preview = () => { if (TL.length) { const o = readForm(fields); restoreT(); TL.forEach((L) => { try { apply(L, o, { paths: null, points: null }); } catch (e) { console.error(e); } }); drawEdit(); return; } if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
+  const preview = () => { if (TL.length) { const o = readForm(fields); restoreT(); TL.forEach((L) => { try { apply(L, o, { paths: null, points: null }); } catch (e) { console.error(e); } }); drawEdit(); return; } if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); setBg(L0, beforeAC.b); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
   const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview, side: !!(L0 || TL.length) });
-  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); } if (TL.length) { TL.forEach((L, i) => { L.paths = TB[i].p; L.anchors = TB[i].a; L.components = TB[i].c; }); drawEdit(); }
+  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; setBg(L0, beforeAC.b); drawEdit(); } if (TL.length) { TL.forEach((L, i) => { L.paths = TB[i].p; L.anchors = TB[i].a; L.components = TB[i].c; setBg(L, TB[i].b); }); drawEdit(); }
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
   const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
@@ -124,30 +125,45 @@ async function offsetCurveDlg() {
   run(); setLastFilter(run, 'Offset Curve');
 }
 
+// ---- Path › Remove Overlap (hb „Remove Overlap“): gewählte Pfade, sonst alle bzw. alle markierten Glyphen; entfernt dabei alle
+// offenen Pfade und Streupunkte (FT3-059/060)
+const r2 = (v) => Math.round(v * 100) / 100;
+const smoothQ = (q) => { const d1 = [q.a[0] - q.l[0], q.a[1] - q.l[1]], d2 = [q.r[0] - q.a[0], q.r[1] - q.a[1]]; const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2); if (l1 < 0.01 || l2 < 0.01) return false; return Math.abs(d1[0] * d2[1] - d1[1] * d2[0]) / (l1 * l2) < 0.02 && d1[0] * d2[0] + d1[1] * d2[1] > 0; };
+export function removeOverlapLayer(L, only) {
+  const pick = L.paths.filter((P, ci) => P.closed && (!only || only.has(ci))), keep = L.paths.filter((P, ci) => P.closed && only && !only.has(ci));
+  const res = engRemoveOverlap(pick.map((P) => ({ pts: P.pts.map((q) => ({ a: q.a, l: q.l || q.a, r: q.r || q.a })) })));
+  L.paths = keep.concat(res.map((c) => ({ closed: true, pts: c.pts.map((q) => { const o = { a: q.a.map(r2), l: (q.l || q.a).map(r2), r: (q.r || q.a).map(r2) }; o.smooth = smoothQ(o); return o; }) })));
+}
+function removeOverlapCmd() { if (!canRun()) return; const n = applyTo('Remove Overlap', (L, on) => removeOverlapLayer(L, on.paths)); if (isFont()) toast('Remove Overlap: ' + n + ' glyph(s).', 'ok', 1500); }
+
 // ---------------- die Filter ----------------
 function roundCornersDlg() {
   filterDialog('roundCorners', 'Round Corners', [{ id: 'radius', label: 'Radius', type: 'num', def: 30 }, { id: 'visual', label: 'Visual Corrections', type: 'chk', def: true }],
     (L, o, on) => { L.paths = L.paths.map((P, ci) => { if (on.paths && !on.paths.has(ci)) return P; const pts = on.points && on.points.get(ci); const r = F.roundCornersPath(P, o.radius, { visual: o.visual, only: pts || null }); return r.path; }); },
     'Positive radius rounds outer corners, negative radius rounds inner corners. Selected points: only those corners.');
 }
+let roughSeed = 7;
 function roughenDlg() {
+  roughSeed = 1 + Math.floor(Math.random() * 1e6); /* FT3-037: jedes Mal zufällig, die Vorschau im Dialog bleibt ruhig */
   filterDialog('roughen', 'Roughen', [{ id: 'seg', label: 'Segment Length', type: 'num', def: 20 }, { id: 'h', label: 'Horizontal', type: 'num', def: 5 }, { id: 'v', label: 'Vertical', type: 'num', def: 5 }, { id: 'angle', label: 'Angle', type: 'num', def: 0 }],
-    (L, o, on) => { let seed = 7; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
+    (L, o, on) => { let seed = roughSeed; L.paths = L.paths.map((P, ci) => (on.paths && !on.paths.has(ci) ? P : F.roughenPath(P, o.seed || o.seg, o.h, o.v, o.angle, seed++))); });
 }
 function hatchDlg() {
   /* Handbuch: Origin, Step Width, Angle, Offset Path (Dicke, abschaltbar → offene Linien); Keep Outline ist Ductus-Zusatz */
   filterDialog('hatch', 'Hatch Outline', [{ id: 'ox', type: 'xy', ids: ['ox', 'oy'], label: 'Origin', def: [0, 0] }, { id: 'step', label: 'Step Width', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: 45 }, { id: 'width', chk: 'offsetPath', chkDef: true, label: 'Offset Path', type: 'chknum', def: 20 }, { id: 'outline', label: 'Keep Outline', type: 'num', def: 0 }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)), 'Keep Outline above 0 keeps a border of that width. Without Offset Path the hatch stays as open lines (e.g. for a stroke or a plotter).');
+    (L, o, on) => { /* FT3-042 (hb Background): der Umriss wandert als Sicherung in den Hintergrund; erneutes Schraffieren geht wieder vom Hintergrund aus */
+      if (!on.paths) { const src = L.background && L.background.hatchSrc && L.background.paths.length ? clone(L.background.paths) : clone(L.paths); L.background = { paths: clone(src), components: [], anchors: [], hatchSrc: true }; L.paths = src; }
+      replacePaths(L, on.paths, (ps) => F.hatchOutline(ps, o)); }, 'The original outline is kept in the background. Keep Outline above 0 keeps a border of that width. Without Offset Path the hatch stays as open lines (e.g. for a stroke or a plotter).');
 }
 function extrudeDlg() {
   filterDialog('extrude', 'Extrude', [{ id: 'offset', label: 'Offset', type: 'num', def: 50 }, { id: 'angle', label: 'Angle', type: 'num', def: -45 }, { id: 'dontSubtract', label: "Don't Subtract", type: 'chk', def: false }],
     (L, o, on) => replacePaths(L, on.paths, (ps) => F.extrude(ps, { ...o, subtract: !o.dontSubtract })));
 }
 function roundedFontDlg() {
-  /* Radius 0 = aus den Stämmen des Masters (Font Info › Masters › Stems): halber dünnster Stamm, damit die Enden ganz rund werden */
-  const fromStems = () => { const w = psStems(app.master).map((x) => +x.width).filter((v) => v > 0); return w.length ? Math.round(Math.min(...w) / 2) : 0; };
-  filterDialog('roundedFont', 'Rounded Font', [{ id: 'radius', label: 'Radius', type: 'num', def: 20 }],
-    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, o.radius || fromStems() || 20)), 'Every corner becomes round. Good for rounded terminals of a whole font. Radius 0 takes half of the thinnest stem of this master' + (fromStems() ? ' (' + fromStems() + ').' : ' (no stems set, 20).'));
+  /* FT3-043 (hb Rounded Font): richtet sich nach dem senkrechten Stamm des Masters (Font Info › Masters › Stems); die Ecken werden mit dem halben Stamm rund */
+  const sv = stemV() || 40; const all = app.settings.filters || (app.settings.filters = {}); if (all.roundedFont && all.roundedFont.radius != null && all.roundedFont.stem == null) delete all.roundedFont;
+  filterDialog('roundedFont', 'Rounded Font', [{ id: 'stem', label: 'Stem', type: 'num', def: sv }],
+    (L, o, on) => replacePaths(L, on.paths, (ps) => F.roundedFont(ps, Math.max(1, (o.stem || sv) / 2))), 'Every corner becomes round with half the stem as radius, so stem ends turn fully round. The default is the vertical stem of this master (' + sv + ').');
 }
 
 // ---------------- Shape Order ----------------
@@ -274,6 +290,7 @@ export function registerFilters() {
   cmd('harmonize', 'Path', 'Harmonize', '', harmonize, { enabled: E, syn: 'g2 curvature smooth tangent continuity' });
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
+  replaceCmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlapCmd, { enabled: E, syn: 'union merge' });
   replaceCmd('fOffset', 'Filter', 'Offset Curve…', '', offsetCurveDlg, { enabled: E, syn: 'stroke expand outline thicken skeleton monoline' });
   /* FT3-013/055: Rerun Last Filter und Transformations auch in der Übersicht (gewählte Glyphen) */
   { const c = commands.find((x) => x.id === 'rerunFilter'); if (c) { const en = c.enabled; c.enabled = () => (en ? en() : true) || (isFont() && app.fontSel.size > 0 && hasLastFilter()); } }
