@@ -76,7 +76,11 @@ export function compToShape(c) {
   if (c.attr && Object.keys(c.attr).length) sh.attr = { ...c.attr };
   return sh;
 }
-export function shapesOf(L) { return L.paths.map(pathToShape).concat(L.components.map(compToShape)); }
+export function shapesOf(L) { return mixShapes(L.shOrder, L.paths.map(pathToShape), L.components.map(compToShape)); }
+/* Formen-Reihenfolge Pfade/Komponenten gemischt (Glyphs: eine Liste „shapes“); L.shOrder = 'pkp…', fehlt = erst Pfade, dann Komponenten */
+export function mixShapes(ord, p, c) { if (!ord) return p.concat(c); const o = []; let i = 0, j = 0; for (const ch of ord) { if (ch === 'p' && i < p.length) o.push(p[i++]); else if (ch === 'k' && j < c.length) o.push(c[j++]); } return o.concat(p.slice(i), c.slice(j)); }
+export function orderOf(shapes) { const s = shapes.map((sh) => (sh.nodes ? 'p' : 'k')).join(''); return /k.*p/.test(s) ? s : undefined; }
+function shIdx(FL, kind, i) { if (!FL.shOrder) return kind === 'p' ? i : FL.paths.length + i; return mixShapes(FL.shOrder, FL.paths.map((_, x) => 'p' + x), (FL.components || []).map((_, x) => 'k' + x)).indexOf(kind + i); }
 export function anchorsOf(L) { return L.anchors.map((a) => { const o = { name: a.name }; if (a.orientation) o.orientation = a.orientation; o.pos = T(r3(a.x), r3(a.y)); const ud = { ...(a.ud || {}) }; if (a.context) ud.GPOS_Context = a.context; else delete ud.GPOS_Context; if (Object.keys(ud).length) o.userData = ud; return o; }); } /* Anchor Context (userData GPOS_Context), Ausrichtung */
 
 // Umrisse, Anker und Breite der Master-Ebenen genau so übernehmen, wie sie in der Datei stehen
@@ -96,7 +100,7 @@ export function readLayers(d, font) {
       { const lk = {}; for (const [k, a] of [['lsb', 'metricLeft'], ['rsb', 'metricRight'], ['width', 'metricWidth']]) if (L[a] != null && L[a] !== '') lk[k] = String(L[a]).startsWith('=') ? String(L[a]) : '=' + L[a]; if (Object.keys(lk).length) FL.keys = lk; else delete FL.keys; } // Ebenen-Schlüssel (==n)
       const shapes = L.shapes || (L.paths || []);
       if (shapes.some((sh) => sh.attr && Object.keys(sh.attr).length && !onlyStrokeAttr(sh.attr))) continue;
-      FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath);
+      FL.paths = shapes.filter((sh) => sh.nodes).map(shapeToPath); { const so = L.shapes && orderOf(shapes); if (so) FL.shOrder = so; else delete FL.shOrder; }
       const comps = (L.shapes ? L.shapes.filter((sh) => sh.ref) : (L.components || [])).map(shapeToComp);
       if (comps.length) FL.components = comps.map((c, i) => ({ ...(FL.components[i] && FL.components[i].ref === c.ref ? FL.components[i] : {}), ...c })); else FL.components = [];
       if (L.anchors) FL.anchors = L.anchors.map((a) => { const pos = a.pos || (typeof a.position === 'string' ? a.position.replace(/[{}]/g, '').split(',') : [0, 0]); const o = { name: a.name, x: +pos[0] || 0, y: +pos[1] || 0 }; if (a.orientation) o.orientation = a.orientation; if (a.userData) { const ud = { ...a.userData }; if (ud.GPOS_Context) { o.context = String(ud.GPOS_Context); delete ud.GPOS_Context; } if (Object.keys(ud).length) o.ud = ud; } return o; });
@@ -152,9 +156,9 @@ export function hintRef(shapes, v3, o) {
 }
 // Ductus [Pfad, Punkt] → Glyphs (Form, Knotenindex) passend zu pathToShape
 export function hintOut(FL, r) {
-  if (r[0] >= FL.paths.length && (FL.components || []).length) return [r[0], r[1]]; /* Punkt einer Komponente: Formnummer dahinter (shapesOf: erst Pfade, dann Komponenten) */
+  if (r[0] >= FL.paths.length && (FL.components || []).length) return [shIdx(FL, 'k', r[0] - FL.paths.length), r[1]]; /* Punkt einer Komponente: Formnummer dahinter (shapesOf: erst Pfade, dann Komponenten) */
   const P = FL.paths[r[0]]; if (!P || !P.pts[r[1]]) return null; const n = P.pts.length; const k = P.closed ? (r[1] - 1 + n) % n : r[1];
-  const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [r[0], j]; } return null;
+  const nodes = pathToShape(P).nodes; let c = -1; for (let j = 0; j < nodes.length; j++) { const t = (nodes[j].items || nodes[j])[2]; if (String(t)[0] !== 'o' && ++c === k) return [shIdx(FL, 'p', r[0]), j]; } return null;
 }
 export function shapeToComp(sh) {
   const c = { ref: sh.ref || sh.name, x: 0, y: 0 };
