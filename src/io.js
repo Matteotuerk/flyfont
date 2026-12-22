@@ -129,7 +129,8 @@ export function exportFonts(opts) {
     const pj = prepParams(buildProject(instanceProject(project, inst0)), names); const out = instanceOutput(inst0);
     const inst = effectiveInstance(pj, inst0, names);
     const asTT = opts.otf && out.trueType === true; const web = opts.woff || opts.woff2 ? (out.webFormats || [opts.woff && 'WOFF', opts.woff2 && 'WOFF2'].filter(Boolean)) : [];
-    const pjI = { ...pj }; const rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
+    let pjI = { ...pj }; let rawsI = localInterpolationRaws(pjI, inst0, raws, warnings); /* Local Interpolation */
+    { const su = +(cpValue(pj, 'Scale to UPM') || cpValue({ customParams: (inst0 && inst0.customParams) || [] }, 'unitsPerEm') || 0); if (su >= 16 && su <= 16384 && su !== +(pjI.unitsPerEm || 1000)) { const sc = GW.scaleFont(pjI, rawsI, su); pjI = sc.project; rawsI = sc.raws; } } /* Instanz-Parameter Scale to UPM / unitsPerEm (Handbuch) */
     const r = GW.buildFont(pjI, rawsI, { instance: inst, ttf: opts.ttf || (web.length && !(opts.webCff && !asTT)) || asTT, woff: !!web.length, removeOverlap: opts.removeOverlap !== false });
     warnings.push(...(r.warnings || []));
     const pst = (b, o) => { try { return postParams(applyExportParams(b, pj, Object.assign({ instance: inst, metrics: r.metrics }, o)), pj); } catch (e) { warnings.push('Custom Parameters: ' + e.message); return b; } };

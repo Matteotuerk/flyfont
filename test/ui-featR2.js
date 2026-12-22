@@ -274,6 +274,10 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.keyboard.press('Delete'); await sleep(250);
   ok(await p.evaluate(() => { const c = window.__ff.app.font.project.features; return !/feature liga/.test(c) && /feature smcp \{/.test(c); }), 'Entf löscht den Eintrag statt eines Zeichens');
   await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // R4 C10: Instanz-Parameter Scale to UPM skaliert beim Export
+  { const r = await p.evaluate(() => { const P = window.__ff.app.font.project; P.features = ''; const it = P.instances[0]; const keep = it.customParams; it.customParams = (it.customParams || []).concat([{ name: 'Scale to UPM', value: 2048 }]);
+      const res = window.__ff.exportFonts({ otf: true, instances: [it] }); it.customParams = keep; const t = window.__ffx.readTables(res.files[0].data).tables; const dv = new DataView(t.head.buffer, t.head.byteOffset); return dv.getUint16(18); });
+    ok(r === 2048, 'Scale to UPM 2048 → head.unitsPerEm ' + r); }
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);

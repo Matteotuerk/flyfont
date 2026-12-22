@@ -295,6 +295,8 @@ const CPM = [
 for (const [k, d] of [['typoAscender', 'Ascender for line spacing (OS/2 sTypoAscender).'], ['typoDescender', 'Descender for line spacing (OS/2 sTypoDescender).'], ['typoLineGap', 'Line gap (OS/2 sTypoLineGap).'], ['hheaAscender', 'Ascender in the hhea table (used by Mac apps).'], ['hheaDescender', 'Descender in the hhea table.'], ['hheaLineGap', 'Line gap in the hhea table.'], ['winAscent', 'Clipping height above the baseline on Windows (OS/2 usWinAscent).'], ['winDescent', 'Clipping depth below the baseline on Windows (OS/2 usWinDescent, positive).'], ['underlinePosition', 'Position of the underline (post table).'], ['underlineThickness', 'Thickness of the underline (post table).']])
   CPM.splice(CPM.findIndex((c) => c.n === 'smallCapHeight'), 0, { n: k, d: d + ' Without it the value is calculated on export.', t: 'num', fx: 1, get: (m) => (m[k] === undefined || m[k] === '' ? undefined : +m[k]), set: (m, v) => { m[k] = Math.round(+v || 0); }, del: (m) => { delete m[k]; }, defv: (m, p) => vmetricDefaults(p, m)[k] });
 const CPI = [
+  ['Scale to UPM', 'Scales the whole instance to this units-per-em value on export (e.g. 2048 for TrueType).', 'num'],
+  ['unitsPerEm', 'Units per em of this instance; outlines, metrics and kerning are scaled to it on export.', 'num'],
   ['Export AAT', 'Switch off to leave out the morx table (AAT) for this instance.', 'bool'],
   ['Export Mac Name Table Entries', 'Switch off to leave out the Mac (platform 1) name entries for this instance.', 'bool'],
   ['Compatible name Table', 'Legacy Mac name table for this instance (family plus style as the Mac family name).', 'bool'],
@@ -365,7 +367,7 @@ const CPI = [
   ['styleMapFamilyNames', 'Family name for style linking (name ID 1), one entry per language.', 'str'],
   ['styleMapStyleNames', 'Style name for style linking (name ID 2), one entry per language.', 'str'],
   ['meta Table', 'Writes a meta table. One entry per line, e.g. dlng: Latn, Cyrl and slng: Latn.', 'str'],
-].map(([n, d, t]) => ({ n, d, t }));
+].map(([n, d, t]) => ({ n, d, t, ...(n === 'Scale to UPM' || n === 'unitsPerEm' ? { fx: 1 } : {}) }));
 /* Handbuch: Familienname, PostScript-Name, Remove/Rename Glyphs und STAT-Angaben einer Instanz sind Parameter. Werte bleiben an der Instanz (x.familyName …). */
 for (const [n, k, d, t] of [['familyName', 'familyName', 'Family name of this instance only (e.g. to split a family).', 'str'], ['postscriptFontName', 'postscriptFontName', 'PostScript name of this instance (name ID 6).', 'str'], ['Remove Glyphs', 'removeGlyphs', 'Glyphs left out of this instance (wildcards like *.sc work).', 'list'], ['Rename Glyphs', 'renameGlyphs', 'Swap glyphs in this instance, e.g. "a=a.ss01".', 'list'], ['Style Name as STAT entry', 'statEntry', 'Writes the style name as a STAT value for this axis (axis tag).', 'str'], ['Elidable STAT Axis Value Name', 'statElidable', 'Marks this style name as elidable in STAT for this axis (axis tag).', 'str']])
   CPI.unshift({ n, d, t, fx: 1, get: (x) => (x[k] === undefined ? undefined : t === 'list' ? String(x[k]).split(/[\s,]+/).filter(Boolean) : x[k]), set: (x, v) => { x[k] = Array.isArray(v) ? v.join(' ') : String(v ?? ''); }, del: (x) => { delete x[k]; } }); /* leerer Wert = Zeile bleibt stehen (wie frisch hinzugefügt in Glyphs) */
