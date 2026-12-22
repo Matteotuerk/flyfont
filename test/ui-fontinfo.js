@@ -29,7 +29,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FEHLER ') + m)
   // Exports
   await p.click('[data-page="instances"]'); await sleep(60); const n0 = (await P()).instances.length;
   await p.click('[data-add-i-menu]'); await sleep(40); await p.click('[data-add-i-each]'); await sleep(60); ok((await P()).instances.length === n0 + 3, 'Add Instance for each Master (+3)');
-  await p.select('select[data-f="weightClass"]', '700'); await sleep(40); await p.click('[data-f="isBold"]'); await sleep(40); await typeIn('[data-inst][data-f="linkStyle"]', 'Regular');
+  await p.click('[data-wc-pop]'); await sleep(60); await p.click('[data-wc-set="700"]'); await sleep(60); await p.click('[data-f="isBold"]'); await sleep(40); await typeIn('[data-inst][data-f="linkStyle"]', 'Regular');
   const li = (await P()).instances.slice(-1)[0]; ok(li.weightClass === 700 && li.isBold === true && li.linkStyle === 'Regular', 'Weight Class, Style Linking');
   await p.click('[data-inst][data-f="exports"]'); await sleep(40); ok((await P()).instances.slice(-1)[0].exports === false, 'Instanz abschalten (active)');
   await p.screenshot({ path: '/tmp/ffshots/fi-exports.png' });

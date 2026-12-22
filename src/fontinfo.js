@@ -332,8 +332,9 @@ for (const n of ['Import Font', 'Import Master', 'ROS']) for (const c of CP.conc
 for (const n of ['Default Layer Width', 'CJK Grid', 'CJK Grid Horizontal', 'CJK Grid Vertical', 'shoulderHeight']) { const c = CPM.find((x) => x.n === n); if (c) c.fx = 1; }
 let cpScope = 'font'; // font | m | i (folgt der Seite)
 const cpRowSel = new Set(); let cpRowKey = '', cpRowAnchor = 0; /* gewählte Parameterzeilen (Strg-/Umschalt-Klick) */
-const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' ? CPI : CP);
-function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
+const cpListOf = () => (cpScope === 'm' ? CPM : cpScope === 'i' || cpScope === 'vf' ? CPI : CP);
+function cpOwner(p) { return cpScope === 'm' ? p.masters[selM] : cpScope === 'vf' ? (p.vfSettings || [])[selVF] : cpScope === 'i' ? (p.instances || [])[selI] : p; }
+let selVF = -1; /* gewählte Variable-Font-Einstellung in der Exportliste (-1 = Instanz) */
 { const ds = CP.find((c) => c.n === 'Disable Subroutines'); if (ds) ds.d += ' (Ductus never uses subroutines, so this is always the case.)'; const dg = CP.find((c) => c.n === 'Decompose Glyphs'); if (dg) dg.d += ' (TrueType files otherwise keep glyphs made only of components as composites.)'; }
 const cpOf = (n) => cpListOf().find((c) => c.n === n) || CP.concat(CPM, CPI).find((c) => c.n === n); /* Parameter aus einer anderen Ebene (z. B. Instanz-Parameter in der Schrift) bleiben erklärt */
 function cpRows(p0) {
@@ -375,9 +376,9 @@ const WEIGHTS = [[100, 'Thin'], [200, 'ExtraLight'], [300, 'Light'], [400, 'Regu
 const WIDTHS = [[1, 'Ultra Condensed'], [2, 'Extra Condensed'], [3, 'Condensed'], [4, 'Semi Condensed'], [5, 'Medium (normal)'], [6, 'Semi Expanded'], [7, 'Expanded'], [8, 'Extra Expanded'], [9, 'Ultra Expanded']];
 const mf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-m="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
 const inf = (i, label, f, v, wide) => '<label class="fi' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input data-inst="' + i + '" data-f="' + f + '" value="' + esc(v) + '" spellcheck="false"></label>';
-function sideList(items, sel, attr, buttons) {
+function sideList(items, sel, attr, buttons, extra = '') {
   const ms = attr === 'sel-m' ? multi2.m : attr === 'sel-i' ? multi2.i : null; const drag = !!ms;
-  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
+  return '<aside class="fiSide"><div class="fiSideList">' + items.map((t, i) => '<button data-' + attr + '="' + i + '"' + (drag ? ' draggable="true" title="Drag to reorder · Ctrl/Shift-click selects several"' : '') + ' class="' + (i === sel || (ms && ms.size > 1 && ms.has(i)) ? 'on' : '') + (t.off ? ' off' : '') + '">' + (t.icon ? '<span class="fiLIcon">' + t.icon + '</span>' : '') + '<b>' + esc(t.name) + '</b>' + (t.sub ? '<em>' + esc(t.sub) + '</em>' : '') + '</button>').join('') + extra + '</div><div class="fiSideBar">' + buttons + '</div></aside>';
 }
 // Vertikale Metriken (OS/2 typo/win, hhea, Unterstreichung): leer = Ductus rechnet den Wert beim Export aus (grau angezeigt)
 const VMET = [['typo', 'typo', [['typoAscender', 'Ascender'], ['typoDescender', 'Descender'], ['typoLineGap', 'Line Gap']]], ['hhea', 'hhea', [['hheaAscender', 'Ascender'], ['hheaDescender', 'Descender'], ['hheaLineGap', 'Line Gap']]], ['win', 'win', [['winAscent', 'Ascent'], ['winDescent', 'Descent']]], ['underline', 'Underline', [['underlinePosition', 'Position'], ['underlineThickness', 'Thickness']]]];
@@ -428,18 +429,24 @@ function mastersPage(p) {
 }
 function instancesPage(p) {
   const ax = p.axes || []; const L = p.instances || []; selI = Math.min(selI, Math.max(0, L.length - 1));
-  const side = sideList(L.map((x) => ({ name: x.name, sub: (x.weightClass ?? 400) + (x.exports === false ? ' · off' : ''), off: x.exports === false })), selI, 'sel-i',
-    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button>' + (L.length ? '<hr><button data-inst-master="' + selI + '">Instance as Master</button>' : '') + '</div>' : '') + '</div><button class="pbtn" data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled') + ' title="Remove selected">−</button><button class="pbtn" data-dup-i="' + selI + '" ' + (L.length ? '' : 'disabled') + '>Duplicate</button>');
-  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div>' + vfSection(p) + '</div></div>';
+  const VS = p.vfSettings || []; if (selVF >= VS.length) selVF = -1; const isVF = selVF >= 0;
+  /* Handbuch: Kachel „n“ je Export (Strichstärke nach Weight Class), inaktive grau; Variable-Font-Einstellungen als eigene Einträge */
+  const nTile = (x) => '<i class="fiN" style="font-weight:' + Math.max(100, Math.min(900, Math.round((x.weightClass ?? 400) / 100) * 100)) + (x.isItalic ? ';font-style:italic' : '') + '">n</i>';
+  const vfItems = VS.map((v, k) => '<button data-sel-vf="' + k + '" class="' + (isVF && k === selVF ? 'on' : '') + (v.active === false ? ' off' : '') + '"><span class="fiLIcon"><i class="fiN fiVF">VF</i></span><b>' + esc(v.name || 'Variable') + '</b><em>Variable Font Setting</em></button>').join('');
+  const total = L.length + VS.length, cur = isVF ? L.length + selVF : selI;
+  const side = sideList(L.map((x) => ({ name: x.name, sub: String(x.weightClass ?? 400), icon: nTile(x), off: x.exports === false })), isVF ? -1 : selI, 'sel-i',
+    '<div class="fiMenuWrap up"><button class="pbtn" data-add-i-menu title="Add">+</button>' + (cpPick === 'inst' ? '<div class="fiMenu"><button data-add-i>Add Instance</button><button data-add-i-each>Add Instance for each Master</button><button data-add-vf>Add Variable Font Setting</button>' + (L.length ? '<hr><button data-dup-i="' + selI + '">Duplicate Selected</button><button data-inst-master="' + selI + '">Instance as Master</button>' : '') + '</div>' : '') + '</div><button class="pbtn" ' + (isVF ? 'data-del-vf="' + selVF + '"' : 'data-del-i="' + selI + '" ' + (L.length ? '' : 'disabled')) + ' title="Remove selected">−</button><span class="fiCount">' + (total ? (cur + 1) + ' of ' + total : '') + '</span>', vfItems);
+  if (isVF) return '<div class="fiSplit">' + side + vfPage(p, selVF) + '</div>';
+  if (!L.length) return '<div class="fiSplit">' + side + '<div class="fiMain"><div class="hint">No exports yet. Click + to add an instance, or one for each master.</div></div></div>';
   const i = selI, x = L[i];
   const sel = (f, list, v) => '<select data-inst="' + i + '" data-f="' + f + '">' + list.map(([n, l]) => '<option value="' + n + '"' + (+v === n ? ' selected' : '') + '>' + n + ': ' + l + '</option>').join('') + '</select>';
   const main = '<div class="fiMain">' + sect('Instance') + '<label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="exports"' + (x.exports !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid">' + inf(i, 'Style Name', 'name', x.name, true) +
-    '<label class="fi"><span>Weight Class</span><span class="fiPair">' + sel('weightClass', WEIGHTS.some((w) => w[0] === +(x.weightClass ?? 400)) ? WEIGHTS : WEIGHTS.concat([[+x.weightClass, 'Custom']]).sort((a, b) => a[0] - b[0]), x.weightClass ?? 400) + '<input type="number" min="1" max="1000" class="fiNum" title="Any value from 1 to 1000" data-inst="' + i + '" data-f="weightClass" value="' + esc(x.weightClass ?? 400) + '"></span></label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
+    '<label class="fi"><span>Weight Class</span><span class="fiCombo"><input class="fiNum" title="Pick a value or type any number from 1 to 1000" data-inst="' + i + '" data-f="weightClass" value="' + esc(x.weightClass ?? 400) + '" inputmode="numeric"><button class="fiAxPop" data-wc-pop title="Weight classes">▾</button>' + (cpPick === 'wc' ? '<div class="fiMenu">' + WEIGHTS.map(([n, l]) => '<button data-wc-set="' + n + '"' + (+(x.weightClass ?? 400) === n ? ' class="on"' : '') + '>' + n + ' <span class="muted">' + esc(l) + '</span></button>').join('') + '</div>' : '') + '</span></label><label class="fi"><span>Width Class</span>' + sel('widthClass', WIDTHS, x.widthClass ?? 5) + '</label></div>' +
     sect('Axes Coordinates') + '<div class="fiGrid">' + ax.map((a, k) => inf(i, a.name + ' <i>' + esc(a.tag) + '</i>', 'loc' + k, (x.locs || [x.loc])[k] ?? x.loc)).join('') + '</div>' + (multi(p) ? '<div class="fiGrid ext">' + ax.map((a, k) => '<label class="fi"><span>External ' + esc(a.tag) + '</span><input data-inst="' + i + '" data-f="ext' + k + '" value="' + esc((x.ext || {})[a.name] ?? '') + '" placeholder="' + esc((x.locs || [x.loc])[k] ?? x.loc) + '" title="Value the user sees (Axis Location). Empty = same as the design value." spellcheck="false"></label>').join('') + '</div>' : '') +
     sect('Style Linking') + '<div class="fiLink"><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isBold"' + (x.isBold ? ' checked' : '') + '> Bold</label><label class="chk"><input type="checkbox" data-inst="' + i + '" data-f="isItalic"' + (x.isItalic ? ' checked' : '') + '> Italic</label><span>of</span><input data-inst="' + i + '" data-f="linkStyle" value="' + esc(x.linkStyle || '') + '" placeholder="e.g. Regular" list="fiStyles"><datalist id="fiStyles">' + L.filter((y) => y !== x).map((y) => '<option value="' + esc(y.name) + '">').join('') + '</datalist></div>' +
     '<div class="hint">Style linking tells Windows apps which style the Bold and Italic buttons switch to.</div>' +
     sect('Names and glyphs') + '<div class="fiGrid">' + inf(i, 'Family Name (only for this instance)', 'familyName', x.familyName || '') + inf(i, 'PostScript Name', 'postscriptFontName', x.postscriptFontName || '') + inf(i, 'Remove Glyphs', 'removeGlyphs', x.removeGlyphs || '', true) + inf(i, 'Rename Glyphs (a=a.ss01 …)', 'renameGlyphs', x.renameGlyphs || '', true) + inf(i, 'Style Name as STAT entry (axis tag)', 'statEntry', x.statEntry || '') + inf(i, 'Elidable STAT Axis Value Name (axis tag)', 'statElidable', x.statElidable || '') + '</div></div>';
-  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + vfSection(p) + instPreview(L.length) + '</div></div>';
+  return '<div class="fiSplit">' + side + main.replace(/<\/div>$/, '') + cpSect(p) + instPreview(L.length) + '</div></div>';
 }
 // Exports + › Instance as Master: new master at the instance's position, outlines interpolated (as in Glyphs)
 async function instanceAsMaster(p, k) { const x = (p.instances || [])[k]; if (!x) return; const { interpolateGlyph, masterLocs } = await import('./layers.js');
@@ -466,6 +473,9 @@ async function drawInstPreview() {
   ctx.fill(path, 'nonzero'); cv.title = bad ? 'Some glyphs are not compatible between masters; the nearest master is shown' : '';
 }
 // Variable Font Settings (Exports +): one variable font file per setting, with its own name and custom parameters
+function vfPage(p, k) { const v = p.vfSettings[k];
+  return '<div class="fiMain">' + sect('Variable Font Setting') + '<label class="chk"><input type="checkbox" data-vf="' + k + '" data-f="active"' + (v.active !== false ? ' checked' : '') + '> Active (exported)</label><div class="fiGrid"><label class="fi wide"><span>Name</span><input data-vf="' + k + '" data-f="name" value="' + esc(v.name || '') + '" placeholder="e.g. Regular" spellcheck="false"></label></div>' +
+    '<div class="fiActsL"><button class="pbtn" data-vfmap="' + k + '" title="Axis Mappings for this variable font">Axis Mappings…</button></div>' + cpSect(p) + '<div class="hint">Each active setting exports its own variable font (File › Export › Variable).</div></div>'; }
 function vfSection(p) {
   const vs = p.vfSettings || []; if (!vs.length) return '';
   return sect('Variable Font Settings') + vs.map((v, k) => '<div class="vfCard"><span class="vfTag">VF</span><label class="chk"><input type="checkbox" data-vf="' + k + '" data-f="active"' + (v.active !== false ? ' checked' : '') + '> Active</label><input data-vf="' + k + '" data-f="name" value="' + esc(v.name || '') + '" placeholder="Name" spellcheck="false"><button class="pbtn" data-del-vf="' + k + '" title="Remove">−</button><button class="pbtn" data-vfmap="' + k + '" title="Axis Mappings only for this variable font">Mappings…' + ((v.customParams || []).some((c) => c.name === 'Axis Mappings') ? ' ✓' : '') + '</button>' +
@@ -504,7 +514,7 @@ function otherPage(p) {
       '<div class="hint">' + ((+p.fileFormat || 3) === 4 ? 'All features are stored. Glyphs 3 cannot open version 4 files.' : 'Files from older versions stay in their compatible format; choose “Version 4” to store all features. New files are created in version 3.') + '</div>';
 }
 function render() {
-  const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? 'i' : 'font';
+  const p = P(); let body = ''; cpScope = page === 'masters' ? 'm' : page === 'instances' ? (selVF >= 0 && (p.vfSettings || [])[selVF] ? 'vf' : 'i') : 'font';
   const fa = document.activeElement; const keepFocus = root && fa && root.contains(fa) ? (fa.closest('.fiSideList') ? 'side' : fa.closest('.fiTable.cp') ? 'cp' : null) : null;
   const ck = page + ':' + (page === 'masters' ? selM : page === 'instances' ? selI : ''); if (ck !== cpRowKey) { cpRowKey = ck; cpRowSel.clear(); }
   if (page === 'font') body = fontPage(p);
@@ -622,7 +632,7 @@ function bind() {
     if (D.axPop != null) { cpPick = cpPick === 'axpop' + D.axPop ? null : 'axpop' + D.axPop; render(); return; }
     if (D.axSet != null) { const a = p.axes[+D.axSet]; a.name = D.name; a.tag = D.tag; if (+D.axSet === 0) p.axisName = D.name; cpPick = null; render(); return; }
     if (D.selM != null) { selM = pickMulti(multi2.m, +D.selM, selM, e); render(); return; }
-    if (D.selI != null) { selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
+    if (D.selI != null) { selVF = -1; selI = pickMulti(multi2.i, +D.selI, selI, e); cpPick = null; render(); return; }
     if (D.addAxMenu != null) { cpPick = cpPick === 'axes' ? null : 'axes'; render(); return; }
     if (D.addAx != null) { const tag = D.addAx === 'XXXX' ? 'XXXX' : D.addAx; const def = { wght: 400, wdth: 100, opsz: 12, ital: 0, slnt: 0 }[tag] ?? 0; p.axes.push({ name: D.name === 'Custom' ? 'Custom' : D.name, tag }); for (const m of p.masters) m.locs = (m.locs || [m.loc]).concat([def]); for (const x of p.instances || []) x.locs = (x.locs || [x.loc]).concat([def]); cpPick = null; render(); return; }
     if (D.delAx != null) { const k = +D.delAx; p.axes.splice(k, 1); for (const m of p.masters.concat(p.instances || [])) { const l = m.locs || [m.loc]; l.splice(k, 1); m.locs = l.length > 1 ? l : undefined; m.loc = l[0]; } render(); return; }
@@ -646,8 +656,11 @@ function bind() {
     if (D.addIMenu != null) { cpPick = cpPick === 'inst' ? null : 'inst'; render(); return; }
     if (D.addI != null) { (p.instances = p.instances || []).push({ name: 'Regular', loc: p.masters[0].loc, locs: p.masters[0].locs ? p.masters[0].locs.slice() : undefined, weightClass: 400 }); selI = p.instances.length - 1; cpPick = null; render(); return; }
     if (D.instMaster != null) { cpPick = null; instanceAsMaster(p, +D.instMaster); render(); return; }
-    if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); cpPick = null; render(); return; }
-    if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; render(); return; }
+    if (D.addVf != null) { (p.vfSettings = p.vfSettings || []).push({ name: 'Regular', active: true, customParams: [] }); selVF = p.vfSettings.length - 1; cpPick = null; render(); return; }
+    if (D.wcPop != null) { cpPick = cpPick === 'wc' ? null : 'wc'; render(); return; }
+    if (D.wcSet != null) { p.instances[selI].weightClass = +D.wcSet; cpPick = null; render(); return; }
+    if (D.selVf != null) { selVF = +D.selVf; cpPick = null; render(); return; }
+    if (D.delVf != null) { p.vfSettings.splice(+D.delVf, 1); if (!p.vfSettings.length) delete p.vfSettings; selVF = p.vfSettings && p.vfSettings.length ? Math.min(+D.delVf, p.vfSettings.length - 1) : -1; render(); return; }
     if (D.addIEach != null) { p.instances = p.instances || []; for (const m of p.masters) { const wc = (WEIGHTS.find((w) => m.name.replace(/\s/g, '').toLowerCase().includes(w[1].toLowerCase())) || [400])[0]; p.instances.push({ name: m.label || m.name, loc: m.loc, locs: m.locs ? m.locs.slice() : undefined, weightClass: wc }); } selI = p.instances.length - 1; cpPick = null; toast(p.masters.length + ' instances added.', 'ok'); render(); return; }
     if (D.dupI != null) { const x = clone(p.instances[+D.dupI]); x.name += ' Copy'; p.instances.splice(+D.dupI + 1, 0, x); selI = +D.dupI + 1; render(); return; }
     if (D.delI != null) { const idx = multi2.i.size > 1 ? [...multi2.i].sort((a, b) => b - a) : [+D.delI]; for (const i of idx) p.instances.splice(i, 1); multi2.i.clear(); selI = Math.max(0, Math.min(...idx) - 1); render(); return; }
