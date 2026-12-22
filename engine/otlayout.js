@@ -264,7 +264,7 @@ export function compileFeatures(code, opts) {
   const toks = tokenize(code || '');
   let p = 0;
   const peek = (o = 0) => toks[p + o] && toks[p + o].s;
-  const next = () => toks[p++] && toks[p - 1].s;
+  const next = () => { if (p >= toks.length + 1) { const ln = lineAt(toks.length - 1); const e = new Error((ln ? 'Line ' + ln + ': ' : '') + 'Unexpected end of code'); e.line = ln; throw e; } return toks[p++] && toks[p - 1].s; }; /* hinter dem Ende abbrechen, sonst hängen Schleifen wie „lookup X“ ohne { */
   const lineAt = (k) => { const tk = toks[Math.min(k, toks.length - 1)]; return tk && tk.o != null ? (code || '').slice(0, tk.o).split('\n').length : null; };
   const expect = (s) => { const t = next(); if (t !== s) { const ln = lineAt(p - 1); const e = new Error((ln ? 'Line ' + ln + ': ' : '') + 'Expected “' + s + '”, found “' + (t || 'end') + '”'); e.line = ln; throw e; } };
   const missing = new Set();

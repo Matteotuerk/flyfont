@@ -32,10 +32,10 @@ const ALL_COLS = [
   { k: 'char', l: 'Char', w: 44, get: (g) => (g.unicode != null ? String.fromCodePoint(g.unicode) : '') },
   { k: 'name', l: 'Name', w: 170, get: (g) => g.name, edit: 1 },
   { k: 'unicode', l: 'Unicode', w: 72, get: (g) => uniText(g), edit: 1 },
-  { k: 'cat', l: 'Category', w: 96, get: (g) => catOf(g).split('/')[0] },
-  { k: 'script', l: 'Script', w: 76, get: (g) => (GWI(g.name).script || '') },
-  { k: 'subcat', l: 'Subcategory', w: 100, get: (g) => (GWI(g.name).subCategory || '') },
-  { k: 'case', l: 'Case', w: 64, get: (g) => (GWI(g.name).case || '').replace(/^noCase$/, '') },
+  { k: 'cat', l: 'Category', w: 96, get: (g) => (g.extra && g.extra.category) || catOf(g).split('/')[0], edit: 1 },
+  { k: 'script', l: 'Script', w: 76, get: (g) => (g.extra && g.extra.script) || GWI(g.name).script || '', edit: 1 },
+  { k: 'subcat', l: 'Subcategory', w: 100, get: (g) => (g.extra && g.extra.subCategory) || GWI(g.name).subCategory || '', edit: 1 },
+  { k: 'case', l: 'Case', w: 64, get: (g) => ((g.extra && g.extra.case) || GWI(g.name).case || '').replace(/^noCase$/, ''), edit: 1 }, /* Handbuch: eigene Glyph-Eigenschaften zeigen und hier ändern */
   { k: 'lsb', l: 'LSB', w: 78, get: (g) => { const v = r1(app.font.lsb(g.name, app.master)); const key = shownKey(app.font, g.name, app.master, 'lsb'); return key ? key + ' (' + v + ')' : v; }, sortv: (g) => app.font.lsb(g.name, app.master), num: 1, edit: 1 },
   { k: 'rsb', l: 'RSB', w: 78, get: (g) => { const v = r1(app.font.rsb(g.name, app.master)); const key = shownKey(app.font, g.name, app.master, 'rsb'); return key ? key + ' (' + v + ')' : v; }, sortv: (g) => app.font.rsb(g.name, app.master), num: 1, edit: 1 },
   { k: 'width', l: 'Width', w: 64, get: (g) => r1((g.layers[app.master] || {}).width), num: 1, edit: 1 },
@@ -143,11 +143,12 @@ function onEdit(e) {
   if ((k === 'leftGroup' || k === 'rightGroup') && groupNameError(v)) { toast(groupNameError(v), 'err'); build(); return; }
   if (k === 'leftGroup' || k === 'rightGroup') { const ns = app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]; editFont('Kerning Group', (f) => { for (const n of ns) { const x = f.glyph(n); if (x) x[k] = v; } }); build(); return; }
   /* weitere Spalten: Produktionsname, Sortiername, Richtung, Tags (Komma), Komponenten (Namen mit Komma) */
-  if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags' }[k]; let val = v;
+  if (k === 'prod' || k === 'sortName' || k === 'dir' || k === 'tags' || k === 'cat' || k === 'script' || k === 'subcat' || k === 'case') { const key = { prod: 'productionName', sortName: 'sortName', dir: 'direction', tags: 'tags', cat: 'category', script: 'script', subcat: 'subCategory', case: 'case' }[k]; let val = v;
+    if (k === 'cat' || k === 'script' || k === 'subcat' || k === 'case') { const db = { cat: (GWI(g.name).category || ''), script: GWI(g.name).script || '', subcat: GWI(g.name).subCategory || '', case: (GWI(g.name).case || '').replace(/^noCase$/, '') }[k]; if (val === db) val = ''; }
     if (k === 'dir') { val = v.toUpperCase(); if (val && !['LTR', 'RTL', 'BIDI'].includes(val)) { toast('Direction is LTR, RTL or BIDI.', 'err'); build(); return; } }
     if (k === 'prod' && val === (GWI(g.name).production || g.name)) val = '';
-    const ns = k === 'tags' || k === 'dir' ? (app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]) : [g.name];
-    editFont(t.closest('.flRows') ? ({ prod: 'Production Name', sortName: 'Sort Name', dir: 'Direction', tags: 'Tags' })[k] : k, (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; const tv = k === 'tags' ? val.split(/[\s,]+/).filter(Boolean) : val;
+    const ns = k === 'tags' || k === 'dir' || k === 'cat' || k === 'script' || k === 'subcat' || k === 'case' ? (app.fontSel.has(g.name) ? [...app.fontSel] : [g.name]) : [g.name];
+    editFont(t.closest('.flRows') ? ({ prod: 'Production Name', sortName: 'Sort Name', dir: 'Direction', tags: 'Tags', cat: 'Category', script: 'Script', subcat: 'Subcategory', case: 'Case' })[k] : k, (f) => { for (const n of ns) { const x = f.glyph(n); if (!x) continue; const tv = k === 'tags' ? val.split(/[\s,]+/).filter(Boolean) : val;
       if (k === 'tags' ? tv.length : tv) x.extra = { ...(x.extra || {}), [key]: tv }; else if (x.extra) { delete x.extra[key]; if (!Object.keys(x.extra).length) delete x.extra; } } }); build(); return; }
   if (k === 'comps') { const want = v.split(/[\s,]+/).filter(Boolean); const miss = want.filter((n) => !app.font.glyph(n)); if (miss.length) { toast('No glyph named ' + miss.join(', ') + '.', 'err'); build(); return; }
     editFont('Components', (f) => { const L = f.glyph(g.name).layers[app.master]; if (!L) return; const old = L.components || []; const out = []; const pool = old.slice();

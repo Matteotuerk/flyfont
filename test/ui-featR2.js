@@ -174,6 +174,12 @@ const TXT = fs.readFileSync('/tmp/gl/x/glyphslib-6.17.2/tests/data/GlyphsUnitTes
   await p.evaluate(() => { const ta = document.getElementById('feaCode'); ta.focus(); const i = ta.value.indexOf('{') + 4; ta.setSelectionRange(i, i); }); await p.keyboard.type('lookup MyK'); await sleep(250);
   ok(await p.evaluate(() => { const a = document.querySelector('.feaAc'); return !!a && !a.hidden && /MyKern/.test(a.textContent); }), 'Autovervollständigung schlägt Lookup-Namen vor ' + await p.evaluate(() => (document.querySelector('.feaAc') || {}).textContent));
   await p.keyboard.press('Escape'); await sleep(100); await p.evaluate(() => document.querySelector('#fiSheet .shClose').click()); await sleep(150);
+  // FE3-183/184: Liste zeigt eigene Script/Kategorie/Case und lässt sie ändern
+  await p.evaluate(() => { const a = window.__ff.app; a.tab = 0; a.fontSel = new Set(['h']); a.settings.fontListView = true; a.settings.listCols = ['order', 'name', 'cat', 'script', 'subcat', 'case']; window.__ff.changed('font'); }); await sleep(300);
+  ok(await p.evaluate(() => { const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); return !!row && !!row.querySelector('[data-fe="script"]') && !!row.querySelector('[data-fe="cat"]'); }), 'Script/Kategorie-Spalten sind bearbeitbar');
+  await p.evaluate(() => { const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row.querySelector('[data-fe="script"]'); i.value = 'cyrillic'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await sleep(250);
+  ok(await p.evaluate(() => { const g = window.__ff.app.font.glyph('h'); const row = [...document.querySelectorAll('#fontList .flRow')].find((x) => x.dataset.row === 'h'); const i = row && row.querySelector('[data-fe="script"]'); return g.extra && g.extra.script === 'cyrillic' && !!i && i.value === 'cyrillic'; }), 'eigenes Script wird gespeichert und angezeigt');
+  await p.evaluate(() => { const a = window.__ff.app; a.settings.fontListView = false; window.__ff.changed('font'); }); await sleep(150);
   //__MORE__
   ok(!errs.length, 'keine Seitenfehler ' + errs.join(' | ').slice(0, 300));
   console.log(fails ? fails + ' FEHLER' : 'alles ok'); await b.close(); process.exit(fails ? 1 : 0);
