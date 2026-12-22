@@ -478,7 +478,7 @@ export async function placeImageInGlyph(name, file) {
   const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
   const [w, h] = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([100, 100]); im.src = data; });
   const p = app.font.project; const H = (p.ascender - p.descender) || 1000; const s = Math.round(H / (h || 1) * 1000) / 1000;
-  editFont('Add Image', (F) => { const L = F.layer(name, app.master); if (L) L.image = { path: file.name, data, x: 0, y: +p.descender || 0, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
+  editFont('Add Image', (F) => { const L = F.layer(name, app.master); if (L) L.image = { ...(file.__path ? { path: window.__ffImageLinks.storedPath(file.__path), linked: true } : { path: file.name }), data, x: 0, y: +p.descender || 0, sx: s, sy: s, angle: 0, locked: false, alpha: 0.5 }; });
   app.settings.showImage = true; toast('Image placed into “' + name + '”.', 'ok', 2500); return true;
 }
 export async function importOutlinesMany(files, opts = {}) {

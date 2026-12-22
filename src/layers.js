@@ -5,6 +5,7 @@ import { COLORS } from './fontview.js';
 import { app, changed, onChange, curTab, activeGlyphName, activeKey, tabKey, recordLayers, recordLayer, snapshotLayer, layerStruct, toast, cmd, hooks, saveSettings } from './app.js';
 import { clone, newLayer, partsHook, rawHook } from './model.js';
 import { tracePath } from './geom.js';
+import { colorAxisFont } from './coloraxis.js';
 import * as GW from '../engine/fontbuilder.js';
 import { sourceWeights, locsOf, virtualMasters } from '../engine/varmodel.js';
 import { dialog } from './main.js';
@@ -336,7 +337,7 @@ function initLayerDrag(sb) {
 // sichtbare Ebenen: feine blaue Linie, wenn eine andere Ebene der Glyphe aktiv ist
 export function drawVisibleLayers(ctx, L, T) {
   const name = activeGlyphName(); const g = name && app.font.glyph(name); if (!g || !Object.values(g.layers).includes(L)) return;
-  const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L);
+  const ks = Object.keys(g.layers).filter((k) => g.layers[k].visible && g.layers[k] !== L && !(colorAxisFont() && app.font.masters.includes(k))); /* Farb-Achse: Master-Ebenen als gefüllter Stapel (coloraxis.js) */
   const cl = []; for (const m of app.font.masters) for (const e of (g.layers[m] && g.layers[m].assoc) || []) if (e !== L && e.raw && +e.raw.visible && e.paths) cl.push(e); /* sichtbare Farbebenen */
   if (!ks.length && !cl.length) return;
   ctx.save(); { const vc = (app.settings.drawColors || {}).visLayer; ctx.strokeStyle = vc || 'rgba(47,111,223,0.45)'; if (vc) ctx.globalAlpha = 0.6; } /* Farbe in Settings › Appearance (Handbuch) */ ctx.lineWidth = 1; ctx.beginPath();

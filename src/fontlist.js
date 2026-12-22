@@ -1,4 +1,5 @@
 // Ductus – Schriftübersicht: Listenansicht (Tabelle, sortierbar, bearbeitbar, Reihenfolge ziehen), eigene Seitenleisten-Filter, Glyphen sortieren
+import { isHangulKey } from './hangulgroups.js';
 import { uniText, parseUniText, setUnicodes, groupNameError } from './unicodes.js';
 import { app, editFont, toast, saveSettings, changed, curTab } from './app.js';
 import { dialog } from './main.js';
@@ -219,7 +220,7 @@ function test(g, r) {
     case 'ttHints': return Object.values(g.layers).some((Q) => (Q.hints || []).some((h) => h.tt)) === yes;
     case 'keysSync': return (!!(g.keys || Object.values(g.layers).some((Q) => Q && Q.keys)) && staleSides(app.font, g.name, app.master).length > 0) === yes; /* B173 */
     case 'customInfo': { const x = g.extra || {}; return ['category', 'subCategory', 'case', 'script', 'productionName', 'direction', 'sortName'].some((k) => x[k] != null && x[k] !== '') === yes; } /* B171 */
-    case 'hangulKey': { const u = g.unicode; const jamo = u != null && ((u >= 0x1100 && u <= 0x11ff) || (u >= 0x3130 && u <= 0x318f) || (u >= 0xa960 && u <= 0xa97f) || (u >= 0xd7b0 && u <= 0xd7ff)); return (jamo || /^uni(11|31[3-8]|A96|D7[B-F])[0-9A-F]{2}(\.|$)/i.test(g.name)) === yes; } /* B175: Jamo-Bausteine, aus denen Silben zusammengesetzt werden */
+    case 'hangulKey': { { const k = isHangulKey(app.font.project, g.name); if (k !== null) return k === yes; } /* Hangul Composition Groups: erste Glyphe einer Gruppe */ const u = g.unicode; const jamo = u != null && ((u >= 0x1100 && u <= 0x11ff) || (u >= 0x3130 && u <= 0x318f) || (u >= 0xa960 && u <= 0xa97f) || (u >= 0xd7b0 && u <= 0xd7ff)); return (jamo || /^uni(11|31[3-8]|A96|D7[B-F])[0-9A-F]{2}(\.|$)/i.test(g.name)) === yes; } /* B175: Jamo-Bausteine, aus denen Silben zusammengesetzt werden */
     case 'tags': { const t = tagsOf(g); return r.op === 'is empty' ? !t.length : t.some((x) => lc(x).includes(lc(v))); }
     case 'note': { const n = (g.extra && g.extra.note) || ''; return r.op === 'is empty' ? !n : n.includes(v); }
     case 'components': return Object.values(g.layers).some((Q) => Q.components && Q.components.length) === yes;

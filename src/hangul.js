@@ -4,6 +4,7 @@
 // die Grundform. Jamo-Namen nach Unicode (uni1100 …), Varianten mit Endungen, z. B. uni1100.horz.f.
 import { app, editFont, cmd, toast, saveSettings } from './app.js';
 import { dialog } from './main.js';
+import { hangulKeyOf } from './hangulgroups.js';
 
 const $ = (s) => document.querySelector(s);
 const hex = (u) => u.toString(16).toUpperCase().padStart(4, '0');
@@ -31,12 +32,16 @@ export function buildSyllables(codes, { replace = false } = {}) {
     const has = (n) => !!F.glyph(n);
     const upm = +F.project.unitsPerEm || 1000;
     for (const u of codes) {
-      const name = 'uni' + hex(u); const recipe = syllableRecipe(u, has);
+      const name = 'uni' + hex(u); let recipe = syllableRecipe(u, has); let keyComps = null;
+      { /* Hangul Composition Groups: Glyphen einer Gruppe übernehmen Varianten-Endungen und Lage der Komponenten der Schlüsselglyphe */
+        const kn = hangulKeyOf(F.project, name); const kg = kn && kn !== name && F.glyph(kn);
+        if (kg) { const kc = (kg.layers[F.masters[0]] || {}).components || []; if (kc.length === recipe.length) { const alt = recipe.map((r, i) => r.split('.')[0] + (kc[i].ref.includes('.') ? kc[i].ref.slice(kc[i].ref.indexOf('.')) : ''));
+          if (alt.every(has)) { recipe = alt; keyComps = (m) => (kg.layers[m] || kg.layers[F.masters[0]]).components; } } } }
       for (const r of recipe) if (!has(r)) missing.add(r.split('.')[0]);
       if (recipe.some((r) => !has(r))) { skipped++; continue; }
       let g = F.glyph(name); if (g && !replace) { skipped++; continue; }
       if (!g) g = F.addGlyph(name); g.unicode = u;
-      for (const m of F.masters) { const L = g.layers[m]; const w0 = (F.layer(recipe[0], m) || {}).width; L.paths = []; L.components = recipe.map((ref) => ({ ref, x: 0, y: 0 })); L.width = upm; void w0; }
+      for (const m of F.masters) { const L = g.layers[m]; const w0 = (F.layer(recipe[0], m) || {}).width; L.paths = []; L.components = recipe.map((ref, i) => { const kc = keyComps && (keyComps(m) || [])[i]; return kc ? { ...JSON.parse(JSON.stringify(kc)), ref } : { ref, x: 0, y: 0 }; }); L.width = upm; void w0; }
       made++;
     }
     F.reindex();
@@ -65,3 +70,4 @@ export function registerHangul() {
   cmd('hangulJamo', 'Glyph', 'Hangul Jamo', '', addJamo, { enabled: () => !!app.font, syn: 'korean hangeul jamo choseong jungseong jongseong add glyphs' });
   cmd('hangulSyllables', 'Glyph', 'Hangul Syllables…', '', syllablesDlg, { enabled: () => !!app.font, syn: 'korean hangeul syllables compose composite build variants rules' });
 }
+if (typeof window !== 'undefined') window.__ffHangul = { buildSyllables };

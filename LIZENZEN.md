@@ -9,6 +9,7 @@ auch verkauft werden; Pflicht ist nur, die Lizenztexte mitzuliefern (Ordner `Liz
 | fonteditor-core | TTF/WOFF schreiben | MIT |
 | paper.js | Überlappung entfernen, Pfad-Operationen | MIT |
 | pako | Komprimierung (WOFF) | MIT + Zlib |
+| rfd (Windows-App) | Windows-Dateidialog für verlinkte Bilder | MIT |
 | GlyphData (Georg Seifert) | Glyphennamen, Kategorien, Unicode | MIT |
 | Tauri (nur Windows-App) | Programmfenster für Windows | MIT oder Apache-2.0 (frei wählbar) |
 | Pyodide (Python im Makro-Panel, wird erst beim ersten Skript aus dem Internet geladen, nicht mitgeliefert) | Python-Skripte und Erweiterungen | MPL-2.0 (unverändert benutzt); enthält CPython (PSF-Lizenz) |
