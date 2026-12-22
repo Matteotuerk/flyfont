@@ -13,7 +13,8 @@ import { registerTTView } from './ttview.js';
 import { registerHangul } from './hangul.js';
 import { registerTTInstruct } from './ttinstruct.js';
 import { registerHinting } from './hinting.js';
-import { clone } from './model.js';
+import { clone, pathsBounds } from './model.js';
+import { transformComponent } from './pathplus.js';
 import { draw as drawEdit, textSelNames } from './editview.js';
 import { download } from './io.js';
 import { dialog, selNodes, setLastFilter } from './main.js';
@@ -54,24 +55,25 @@ function replacePaths(L, only, fn) {
 function formHTML(fields, st) {
   return '<div class="ocGrid">' + fields.map((f) => {
     const v = st[f.id] ?? f.def;
+    if (f.type === 'sel') return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><select id="ff_' + f.id + '">' + f.opts.map(([k, t]) => '<option value="' + k + '"' + (String(k) === String(v) ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
     if (f.type === 'chk') return '<span></span><label class="ocChk"><input type="checkbox" id="ff_' + f.id + '"' + (v ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
     if (f.type === 'pct') return '<label>' + esc(f.label) + '</label><div class="ocPos"><input type="range" id="ff_' + f.id + '" min="0" max="100" value="' + v + '"><output>' + v + ' %</output></div>';
     return '<label for="ff_' + f.id + '">' + esc(f.label) + '</label><input type="number" id="ff_' + f.id + '" value="' + esc(v) + '"' + (f.step ? ' step="' + f.step + '"' : '') + '>';
   }).join('') + '</div>';
 }
-function readForm(fields) { const o = {}; for (const f of fields) { const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
+function readForm(fields) { const o = {}; for (const f of fields) { const el = $('#ff_' + f.id); if (!el) continue; o[f.id] = f.type === 'chk' ? el.checked : f.type === 'sel' ? el.value : +el.value || 0; if (f.type === 'pct' && el.nextElementSibling) el.nextElementSibling.textContent = el.value + ' %'; } return o; }
 
 // Allgemeiner Filter-Ablauf: Dialog, Vorschau, Anwenden, Rerun merken
 async function filterDialog(id, title, fields, apply, hint) {
   if (!canRun()) return toast(isFont() ? 'Select glyphs in the font overview first.' : 'Open a glyph first.', 'warn');
   const all = app.settings.filters || (app.settings.filters = {}); const st = Object.assign({}, all[id] || {});
-  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const only = { paths: selPaths(), points: selPoints() };
+  const tn = isEdit() ? textSelNames() : null; const L0 = isEdit() && !(tn && tn.length) ? activeLayer() : null; const before = L0 ? clone(L0.paths) : null; const beforeAC = L0 ? clone({ a: L0.anchors || [], c: L0.components || [] }) : null; /* Vorschau darf Anker/Komponenten nicht dauerhaft ändern */ const only = { paths: selPaths(), points: selPoints() };
   const scope = tn && tn.length ? 'Applies to the ' + tn.length + ' glyph(s) selected in the text, master “' + app.master + '”.' : isFont() ? 'Applies to ' + app.fontSel.size + ' selected glyph(s), master “' + app.master + '”.' : only.paths ? 'Applies to the selected paths.' : 'Applies to all paths of this layer.';
-  const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
+  const preview = () => { if (!L0) return; const o = readForm(fields); L0.paths = clone(before); L0.anchors = clone(beforeAC.a); L0.components = clone(beforeAC.c); try { apply(L0, o, only); } catch (e) { console.error(e); } drawEdit(); };
   const body = formHTML(fields, st) + '<p class="ocHint">' + esc(scope) + (hint ? ' ' + esc(hint) : '') + '</p>';
   setTimeout(preview, 30);
   const r = await dialog(title, body, [{ label: 'Cancel' }, { label: 'Apply', primary: true, value: 'ok' }], { onInput: preview });
-  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; drawEdit(); }
+  const o = $('#ff_' + fields[0].id) ? readForm(fields) : st; if (L0) { L0.paths = before; L0.anchors = beforeAC.a; L0.components = beforeAC.c; drawEdit(); }
   if (r !== 'ok') return;
   all[id] = o; saveSettings();
   const run = () => { const n = applyTo(title, (L, on) => apply(L, o, on)); if (isFont()) toast(title + ': ' + n + ' glyph(s) changed.', 'ok', 1800); };
@@ -182,6 +184,30 @@ function cursivyDlg() {
     cursivyLayer, 'Slants like Slant Right, but round parts turn a little extra so they look written, not just leaned. Origin: half x-height. With Use Stems, shapes about as wide as the vertical stem only slant; wide bowls get the full correction. As an export filter: Cursivy;12;50.');
 }
 
+// Path › Transformations (Handbuch: eigener Dialog mit Translate, Origin, Scale mit Schloss, Slant; Cursivy = optisch korrigiert)
+const ORIGINS = [['c', 'Selection Center'], ['bl', 'Bottom Left'], ['b', 'Bottom Center'], ['br', 'Bottom Right'], ['l', 'Left Center'], ['r', 'Right Center'], ['tl', 'Top Left'], ['t', 'Top Center'], ['tr', 'Top Right'], ['o', 'Origin (0, 0)']];
+export function transformLayer(L, o, on) {
+  const pick = (ci, i) => (on.points ? on.points.has(ci) && on.points.get(ci).has(i) : !on.paths || on.paths.has(ci));
+  const pts = []; L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (pick(ci, i)) pts.push(q.a); }));
+  let b = pathsBounds(on.paths || on.points ? L.paths.filter((_, ci) => (on.paths || on.points).has(ci)) : L.paths);
+  if (on.points && pts.length) { const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); b = { xMin: Math.min(...xs), xMax: Math.max(...xs), yMin: Math.min(...ys), yMax: Math.max(...ys) }; }
+  b = b || { xMin: 0, xMax: 0, yMin: 0, yMax: 0 }; const k = o.origin || 'c';
+  const cx = k === 'o' ? 0 : /l/.test(k) ? b.xMin : /r/.test(k) ? b.xMax : (b.xMin + b.xMax) / 2;
+  const cy = k === 'o' ? 0 : /^b/.test(k) ? b.yMin : /^t/.test(k) ? b.yMax : (b.yMin + b.yMax) / 2;
+  const sx = (+o.scaleX || 100) / 100, sy = (o.lock !== false ? +o.scaleX || 100 : +o.scaleY || 100) / 100;
+  const t = o.cursivy ? 0 : Math.tan(((+o.slant || 0) * Math.PI) / 180), dx = +o.dx || 0, dy = +o.dy || 0;
+  const tp = (p) => { const x = cx + (p[0] - cx) * sx, y = cy + (p[1] - cy) * sy; return [Math.round((x + (y - cy) * t + dx) * 100) / 100, Math.round((y + dy) * 100) / 100]; };
+  L.paths.forEach((P, ci) => P.pts.forEach((q, i) => { if (pick(ci, i)) { q.a = tp(q.a); q.l = tp(q.l); q.r = tp(q.r); } }));
+  if (!on.paths && !on.points) { for (const a of L.anchors || []) { const p = tp([a.x, a.y]); a.x = Math.round(p[0]); a.y = Math.round(p[1]); } for (const c of L.components || []) transformComponent(c, tp); }
+  if (o.cursivy && +o.slant) cursivyLayer(L, { angle: +o.slant, oy: cy, strength: 50, useStems: true }, on);
+}
+function transformationsDlg() {
+  filterDialog('transformations', 'Transformations', [{ id: 'dx', label: 'Translate X', type: 'num', def: 0 }, { id: 'dy', label: 'Translate Y', type: 'num', def: 0 }, { id: 'origin', label: 'Origin', type: 'sel', opts: ORIGINS, def: 'c' },
+    { id: 'scaleX', label: 'Scale X %', type: 'num', def: 100 }, { id: 'scaleY', label: 'Scale Y %', type: 'num', def: 100 }, { id: 'lock', label: 'Lock (horizontal value for both axes)', type: 'chk', def: true },
+    { id: 'slant', label: 'Slant °', type: 'num', def: 0 }, { id: 'cursivy', label: 'Cursivy (optically corrected slant, uses the master stems)', type: 'chk', def: false }], transformLayer,
+    'Translate moves by X/Y. Scale and Slant work around the origin.');
+}
+
 // ---------------- Befehle anmelden ----------------
 export function registerFilters() {
   const E = () => canRun();
@@ -196,7 +222,7 @@ export function registerFilters() {
   cmd('cursivy', 'Path', 'Cursivy…', '', cursivyDlg, { enabled: E, syn: 'italic oblique slant cursive' });
   registerStrokes();
   registerColor();
-  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll();
+  registerHinting(); registerPixel(); registerIcons(); registerTTFA(); registerScripts(); registerTTView(); registerHangul(); registerTTInstruct(); registerNodeView(); registerTTZones(); registerCtxMenu(); registerEditScroll(); hooks.transformDlg = transformationsDlg;
 }
 
 // ---------------- Palette „Stroke“ (Kontur an Pfaden, wie Glyphs 3) ----------------

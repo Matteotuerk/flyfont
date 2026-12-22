@@ -59,7 +59,10 @@ export function initEditView() {
   window.addEventListener('keydown', modKey, true); window.addEventListener('keyup', modKey, true);
   cv.addEventListener('dblclick', onDbl);
   cv.addEventListener('wheel', onWheel, { passive: false });
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); if (h && !app.sel.has(selKey(h))) { app.sel.clear(); app.sel.add(selKey(h)); } changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const p = local(e); ui.ctxPoint = snap(p); const h = hit(p); const L = activeLayer();
+    /* wie Glyphs: Rechtsklick auf ein Segment wählt das Segment (beide Endpunkte), auf die Fläche eines Pfads den ganzen Pfad – dann erscheinen die Pfadbefehle */
+    const keys = !h ? [] : h.type === 'seg' && L && L.paths[h.ci] ? [h.i, (h.i + 1) % L.paths[h.ci].pts.length].map((i) => 'n:' + h.ci + ':' + i) : h.type === 'path' && L && L.paths[h.ci] ? L.paths[h.ci].pts.map((_, i) => 'n:' + h.ci + ':' + i) : [selKey(h)].filter(Boolean);
+    if (keys.length && !keys.every((k) => app.sel.has(k))) { app.sel.clear(); for (const k of keys) app.sel.add(k); } else if (h && !keys.length) app.sel.clear(); changed('sel'); window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'edit', hit: h, alt: e.altKey } })); });
   cv.addEventListener('pointerleave', () => { ui.mouse = null; if (app.tool === 'draw') draw(); });
   onChange(() => { if (isVisible()) draw(); });
   setInterval(() => { if (app.tool === 'text' && isVisible()) { ui.caretOn = !ui.caretOn; draw(); } }, 530);
@@ -336,6 +339,9 @@ function drawActive(it, T) {
     if (!gd.locked) { ctx.beginPath(); ctx.arc(Pc[0], Pc[1], 3.2, 0, Math.PI * 2); ctx.fillStyle = on ? C.sel : '#fff'; ctx.fill(); ctx.stroke(); } /* gesperrt: ohne Knauf, nicht wählbar (wie Glyphs) */
     if (gd.name) { ctx.fillStyle = ctx.strokeStyle; ctx.font = '10px ' + UI_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(gd.name, Pc[0] + 6, Pc[1] - 3); }
   });
+  if (ui.drag && ui.drag.alignLines && ui.drag.alignSel) { ctx.save(); ctx.strokeStyle = 'rgba(224,53,43,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    for (const al of ui.drag.alignLines) for (const a of ui.drag.alignSel) { if (al.x != null && Math.abs(a[0] - al.x) < 0.01) { const A = T([al.x, al.from[1]]), B = T([al.x, a[1]]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } if (al.y != null && Math.abs(a[1] - al.y) < 0.01) { const A = T([al.from[0], al.y]), B = T([a[0], al.y]); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke(); } }
+    ctx.restore(); }
   const SH = app.settings.showHandles !== false && nodesFg();
   ctx.strokeStyle = C.handleLine; ctx.lineWidth = 1; ctx.beginPath();
   if (SH) L.paths.forEach((Pp, ci0) => !pathOff(Pp, ci0) && Pp.pts.forEach((q, i) => {
@@ -365,6 +371,7 @@ function drawActive(it, T) {
         const mx = (A[0] + B[0]) / 2 + 8, my = (A[1] + B[1]) / 2 - 15; ctx.fillStyle = '#dde8fa'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(mx, my, tw, 30, 4) : ctx.rect(mx, my, tw, 30); ctx.fill();
         ctx.fillStyle = '#1f4fae'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(t1, mx + 5, my + 8); ctx.fillText(t2, mx + 5, my + 22); } } }
   /* gesperrte Pfade: Schloss am Startpunkt; außerhalb des Fokus: blass überdeckt */
+  { const g0 = app.font.glyph(it.name); if (g0 && g0.extra && +g0.extra.locked) { /* Handbuch: gesperrte Glyphe zeigt ein Schloss oben rechts */ const pr = P(); const S = T([L.width, pr.ascender]); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.3; const x = S[0] - 14, y = S[1] + 6; ctx.beginPath(); ctx.arc(x + 5, y + 4, 3.2, Math.PI, 0); ctx.stroke(); ctx.fillRect(x, y + 4, 10, 8); ctx.strokeRect(x + 0.5, y + 4.5, 10, 8); ctx.restore(); } }
   L.paths.forEach((Pp, ci) => { if (!Pp.pts.length || !pathOff(Pp, ci)) return; if (Pp.locked) { const q = T(Pp.pts[0].a); ctx.save(); ctx.strokeStyle = '#6b7a99'; ctx.fillStyle = '#eef3fc'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(q[0] - 4.5, q[1] - 1, 9, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(q[0], q[1] - 1, 3, Math.PI, 0); ctx.stroke(); ctx.restore(); }
     else { ctx.save(); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); } });
   // Knoten
@@ -592,6 +599,7 @@ function onDbl(e) {
   if (app.tool !== 'select' && app.tool !== 'draw') return;
   const p = local(e); const h = hit(p);
   if (app.tool === 'draw' && !(h && h.type === 'node')) return;
+  if (h && h.type === 'node' && e.altKey && !e.shiftKey) { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); editLayer('Toggle Smooth', (L2) => { const q = L2.paths[h.ci] && L2.paths[h.ci].pts[h.i]; if (q) q.smooth = !q.smooth; }); return; } /* Handbuch: Alt+Doppelklick schaltet Ecke/Rund, ohne den Umriss zu ändern */
   if (h && h.type === 'node') { app.sel.clear(); app.sel.add('n:' + h.ci + ':' + h.i); runCmd(e.shiftKey ? 'superSmooth' : 'toggleSmooth'); return; } // Doppelklick auf Punkt: Ecke ↔ Rundung (Umschalt: Super Smooth)
   if (h && (h.type === 'seg' || h.type === 'path')) { // ganzen Pfad wählen
     const L = activeLayer(); if (!e.shiftKey) app.sel.clear(); L.paths[h.ci].pts.forEach((q, i) => app.sel.add('n:' + h.ci + ':' + i)); changed('sel'); return;
@@ -727,6 +735,20 @@ function guideSnapDv(d, dv, axis) {
       const m = Math.hypot(c[0], c[1]); if (best == null || m < best.m) best = { m, c, id }; } }
   if (!best) return dv; d.gSnap = best.id; return [dv[0] + best.c[0], dv[1] + best.c[1]];
 }
+/* Ausrichten an Punkten anderer (nicht gewählter) Stellen: x bzw. y rastet ein, rote Hilfslinien zeigen es */
+function nodeAlignDv(d, dv, axis) {
+  const L0 = d.orig; if (!L0 || !L0.paths) return dv; const tol = 4 / curTab().view.s; const selN = []; const others = [];
+  L0.paths.forEach((P, ci) => P.pts.forEach((q, i) => { (app.sel.has('n:' + ci + ':' + i) ? selN : others).push(q.a); }));
+  if (!selN.length || selN.length > 8 || !others.length) return dv;
+  let bx = null, by = null;
+  for (const a of selN) { const x = a[0] + dv[0], y = a[1] + dv[1];
+    for (const o of others) { const ddx = o[0] - x, ddy = o[1] - y;
+      if (axis !== 'y' && Math.abs(ddx) <= tol && (bx == null || Math.abs(ddx) < Math.abs(bx.d))) bx = { d: ddx, x: o[0], from: o };
+      if (axis !== 'x' && d.magY == null && !d.gSnap && Math.abs(ddy) <= tol && (by == null || Math.abs(ddy) < Math.abs(by.d))) by = { d: ddy, y: o[1], from: o }; } }
+  if (!bx && !by) return dv; const nd = [dv[0] + (bx ? bx.d : 0), dv[1] + (by ? by.d : 0)];
+  d.alignLines = []; if (bx) d.alignLines.push({ x: bx.x, from: bx.from }); if (by) d.alignLines.push({ y: by.y, from: by.from }); d.alignSel = selN.map((a) => [a[0] + nd[0], a[1] + nd[1]]);
+  return nd;
+}
 // gleicher Magnet für neue Punkte des Zeichenstifts
 function magnetPt(p) { if (app.settings.metricMagnet === false) return p; const tol = MAGNET_PX / curTab().view.s; let b = null; for (const y of snapYs()) if (Math.abs(y - p[1]) <= tol && (b == null || Math.abs(y - p[1]) < Math.abs(b - p[1]))) b = y; return b == null ? p : [p[0], b]; }
 function moveDrag(d, p, shift) {
@@ -743,6 +765,7 @@ function moveDrag(d, p, shift) {
   if (!d.handleKey && !shiftH && !d.noSnap && L.components.length && L.paths.length) dv = compSnap(L, d.orig, app.sel, dv, 6 / V().s); /* Einrasten an Komponenten-Punkten (compview.js) */
   if (!d.handleKey && !shiftH && !d.noSnap && app.settings.metricMagnet !== false) dv = magnetY(d, dv); // juju-Wunsch (stärker als Glyphs): Punkte rasten an den 5 Metriklinien ein
   d.gSnap = null; if (!d.handleKey && !d.noSnap && app.settings.guideSnap === true) dv = guideSnapDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Einrasten an Hilfslinien (eigener Schalter) */
+  d.alignLines = null; if (!d.handleKey && !d.noSnap && app.settings.metricMagnet !== false) dv = nodeAlignDv(d, dv, shift ? (dv[1] === 0 ? 'x' : dv[0] === 0 ? 'y' : null) : null); /* Handbuch: magnetische Ausrichtung an anderen Punkten (rote Linien) */
   moveSelection(L, d.orig, dv, true);
   if (shift && d.handleKey) { const k = d.handleKey.split(':'); const q = L.paths[+k[1]] && L.paths[+k[1]].pts[+k[2]]; const sd = k[3];
     if (q) { const v = sub(q[sd], q.a); q[sd] = Math.abs(v[0]) >= Math.abs(v[1]) ? [q[sd][0], q.a[1]] : [q.a[0], q[sd][1]];

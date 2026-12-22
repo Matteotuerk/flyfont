@@ -3,7 +3,7 @@
 import { app, editFont, toast, curTab, hooks } from './app.js';
 import { commands, cmdById } from './app.js';
 import { replaceCmd } from './extras.js';
-import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers } from './fontview.js';
+import { tileHooks, refresh as refreshFont, renderInfo, isIncompat, CATS, customMatchers, COLORS } from './fontview.js';
 import { isExported } from './model.js';
 import { keyFor, evalMetric, sideValue } from './metrics.js';
 import { filterMatch } from './fontlist.js';
@@ -95,11 +95,13 @@ export async function pasteSpecialDlg() {
 }
 
 // ---------- Copy Glyph Names ----------
-const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ')], ['slash', 'Slash Separated', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => '[' + ns.map((n) => '"' + n + '"').join(', ') + ']'], ['unicodes', 'Unicodes', (ns) => ns.map((n) => app.font.glyph(n)).filter((g) => g && g.unicode != null).map((g) => g.unicode.toString(16).toUpperCase().padStart(4, '0')).join(' ')]];
+const FORMATS = [['space', 'Space Separated', (ns) => ns.join(' ')], ['lines', 'One per Line', (ns) => ns.join('\n')], ['comma', 'Comma Separated', (ns) => ns.join(', ') + ','], ['slash', 'Slashed', (ns) => ns.map((n) => '/' + n).join('')], ['python', 'Python List', (ns) => ns.map((n) => '"' + n + '",').join('\n')], ['unicodes', 'Unicodes', (ns) => ns.map((n) => { /* Handbuch: eine Zeile je Glyphe, ohne Unicode „- # name“, mehrere mit Komma */ const g = app.font.glyph(n); const hx = (u) => u.toString(16).toUpperCase().padStart(4, '0');
+    const us = g && g.unicode != null ? [].concat(g.unicode) : []; for (const v of (g && g.moreUnicodes) || []) if (!us.includes(v)) us.push(v); /* mehrere Unicodes je Glyphe */
+    return us.length ? us.map(hx).join(', ') : '- # ' + n; }).join('\n')]];
 export function copyNamesAs(fmt) { const names = selectedGlyphs().map((g) => g.name); if (!names.length) { toast('Select glyphs first.', 'warn'); return ''; } const F = FORMATS.find((x) => x[0] === fmt) || FORMATS[3]; const s = F[2](names); try { navigator.clipboard && navigator.clipboard.writeText(s).catch(() => {}); } catch (e) { /* */ } app.lastCopiedNames = s; toast('Copied: ' + s.slice(0, 60).replace(/\n/g, ' '), 'ok'); return s; }
 
 // ---------- Tags ----------
-export const tagsOf = (g) => { const t = g && g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/[\s,]+/).filter(Boolean) : []; };
+export const tagsOf = (g) => { const t = g && g.extra && g.extra.tags; return Array.isArray(t) ? t.map(String) : t ? String(t).split(/\s*,\s*/).filter(Boolean) : []; };
 export function setTags(names, tags, mode = 'set') {
   editFont('Tags', (f) => { for (const n of names) { const g = f.glyph(n); if (!g) continue; let cur = tagsOf(g);
     cur = mode === 'add' ? [...new Set(cur.concat(tags))] : mode === 'remove' ? cur.filter((t) => !tags.includes(t)) : [...new Set(tags)];
@@ -112,12 +114,16 @@ export const allTags = () => [...new Set(app.font.glyphs.flatMap(tagsOf))].sort(
 const CUSTOM_KEYS = ['category', 'subCategory', 'script', 'productionName', 'case', 'direction', 'sortName', 'sortNameKeep'];
 function customProps(g) { const X = g.extra || {}; return CUSTOM_KEYS.some((k) => X[k] != null && X[k] !== ''); }
 function tileMarks(ctx, g, r, cell, sel) {
-  if (g.missing) return; const x1 = r.x + r.w - 4; let y = r.y + 4;
+  if (g.missing) return;
+  /* Unicode-Anzeiger unten rechts neben dem Namen */
+  if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9; ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); }
+  /* schwarzes i: eigene Glyph-Eigenschaften (Kategorie, Produktionsname …) weichen von der Datenbank ab */
+  { if (customProps(g)) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
+  const x1 = r.x + r.w - 4; let y = r.y + 4;
   const dot = (color, title) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x1 - 3, y + 3, 3, 0, Math.PI * 2); ctx.fill(); y += 9; };
   // Notiz: kleines Blatt-Symbol
   /* Handbuch: gelbe Notiz = Anmerkung auf der aktiven Master-Ebene (dazu weiterhin die Glyph-Notiz); schwarzes „i“ = eigene Glyph-Eigenschaften */
   const LA = g.layers && g.layers[app.master]; if ((LA && LA.annotations && LA.annotations.length) || (g.extra && g.extra.note)) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
-  if (customProps(g)) { ctx.fillStyle = '#17171a'; ctx.beginPath(); ctx.arc(x1 - 3.5, y + 3.5, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x1 - 4, y + 3, 1.1, 2.8); ctx.fillRect(x1 - 4, y + 1.3, 1.1, 1.1); y += 10; }
   // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
   // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
   const st = metricState(g); if (st === 'orphan') dot('#1fb5b0'); /* veraltet: Warndreieck oben rechts zeichnet fontview.js */
@@ -145,12 +151,19 @@ export function initOverviewExtras() {
   const oc = cmdById.get('copy'), op = cmdById.get('paste');
   if (oc) replaceCmd('copy', 'Edit', 'Copy', 'Ctrl+C', () => (isFont() ? copyGlyphs() : oc.run()), { enabled: () => (isFont() ? app.fontSel.size > 0 : !oc.enabled || oc.enabled()) });
   if (op) replaceCmd('paste', 'Edit', 'Paste', 'Ctrl+V', () => (isFont() ? pasteGlyphs('new') : op.run()), { enabled: () => (isFont() ? true : !op.enabled || op.enabled()) });
-  replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+Shift+V', pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });
+  replaceCmd('pasteSpecial', 'Edit', 'Paste Special…', 'Ctrl+Alt+V', /* Glyphs ⌘⌥V; in der Edit-Ansicht bleibt Strg+Alt+V = Flip Vertically */ pasteSpecialDlg, { enabled: () => isFont(), syn: 'paste glyphs same name components other file' });
+  { const i = commands.findIndex((c) => c.id === 'pasteSpecial'); if (i > 0) commands.unshift(commands.splice(i, 1)[0]); } /* in der Übersicht gewinnt Paste Special vor Flip Vertically (Palette) */
   for (const [id, label, fn] of FORMATS) replaceCmd('copyNames:' + id, '', label, '', () => copyNamesAs(id), { enabled: () => app.fontSel.size > 0 });
   replaceCmd('copyNames', 'Glyph', 'Copy Glyph Names', '', () => copyNamesAs('slash'), { enabled: () => app.fontSel.size > 0, syn: 'names list python comma unicodes' });
   replaceCmd('editTags', 'Glyph', 'Tags…', '', tagsDlg, { enabled: () => isFont() && app.fontSel.size > 0, syn: 'tag label keyword' });
   hooks.ctx.push((d, ids) => (d.where === 'font' && d.glyph ? ids.flatMap((x) => (x === 'copyNames' ? [{ sub: 'Copy Glyph Names', items: FORMATS.map((F) => 'copyNames:' + F[0]) }, { sub: 'Tags', items: () => tagItems() }] : [x])).concat(['-', 'copy', 'paste', 'pasteSpecial']) : ids));
-  tileHooks.push(tileMarks); if (typeof window !== "undefined") window.__ffOv = { tileMarks, customProps };
+  /* „+“ unten links wie Glyphs: legt sofort eine leere Glyphe „newGlyph“ an (Alt-Klick: Add Glyphs-Dialog) */
+  { const pb = document.querySelector('.bottombar [data-cmd="addGlyphs"]'); if (pb) { pb.title = 'Add a new glyph (Alt-click: Add Glyphs…)'; pb.addEventListener('click', (e) => { if (e.altKey) return; e.stopImmediatePropagation(); e.stopPropagation(); newGlyphNow(); }, true); } }
+  /* Aufklapp-Knopf ganz unten links: Inspector (Glyph-Info) ein/aus, wie Glyphs */
+  { const side = document.getElementById('fontSide'); if (side && !document.getElementById('giToggle')) { const b = document.createElement('button'); b.id = 'giToggle'; b.className = 'giToggle'; b.title = 'Show or hide the glyph info (Ctrl+Shift+I)';
+      const upd = () => { const on = app.settings.fontInfoPanel !== false; b.innerHTML = '<svg viewBox="0 0 12 12" width="10" height="10"><path d="' + (on ? 'M2 4 L6 8 L10 4' : 'M2 8 L6 4 L10 8') + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'; b.classList.toggle('on', on); };
+      b.onclick = () => { const R = window.__ff && window.__ff.runCmd; if (R) R('toggleInfo'); upd(); }; side.appendChild(b); upd(); window.addEventListener('ff-fontsel', upd); } }
+  tileHooks.push(tileMarks); if (typeof window !== 'undefined') window.__ffOv = { tileMarks, customProps };
   // Seitenleiste wie Glyphs: „Incompatible Masters“ immer, dazu „Metrics out of sync“ mit Zähler
   { const ic = CATS.find((c) => c.id === 'incompat'); if (ic) ic.hideEmpty = false;
     if (!CATS.some((c) => c.id === 'metricsync')) { const at = CATS.findIndex((c) => c.id === 'incompat'); CATS.splice(at + 1, 0, { id: 'metricsync', label: 'Metrics out of sync', group: 'Filters', hideEmpty: false }); }
@@ -168,6 +181,10 @@ async function tagsDlg() {
   const { dialog } = await import('./main.js'); const sel = [...app.fontSel]; const gs = sel.map((n) => app.font.glyph(n)).filter(Boolean);
   const common = allTags().filter((t) => gs.every((g) => tagsOf(g).includes(t)));
   const r = await dialog('Tags', '<p>Tags of ' + (gs.length === 1 ? '“' + esc(gs[0].name) + '”' : gs.length + ' glyphs') + ', separated by commas or spaces. Existing: ' + (allTags().map(esc).join(', ') || '–') + '</p><input id="tagIn" value="' + esc(common.join(', ')) + '" spellcheck="false">', [{ label: 'Cancel' }, { label: 'OK', primary: true, value: 'ok' }]);
-  if (r !== 'ok') return; const v = (document.getElementById('tagIn') || {}).value || ''; const tags = v.split(/[\s,]+/).filter(Boolean);
+  if (r !== 'ok') return; const v = (document.getElementById('tagIn') || {}).value || ''; const tags = v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
   if (gs.length === 1) setTags(sel, tags, 'set'); else { setTags(sel, common.filter((t) => !tags.includes(t)), 'remove'); setTags(sel, tags, 'add'); }
+}
+export function newGlyphNow() {
+  let n = 'newGlyph', k = 0; while (app.font.glyph(n)) n = 'newGlyph.' + String(++k).padStart(3, '0');
+  editFont('New Glyph', (f) => { f.addGlyph(n); }); app.fontSel = new Set([n]); refreshFont(); toast('Glyph “' + n + '” added.', 'ok', 1500); return n;
 }

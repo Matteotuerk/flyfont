@@ -6,6 +6,7 @@ import { app, changed, onChange, curTab, activeGlyphName, activeLayer, editLayer
 import { Font, clone, pathsBounds, kernValue, isExported, setExported } from './model.js';
 import { buildComposite } from './composite.js';
 import { peMove } from '../engine/pointedit.js';
+import { drawLayeredMasters, colorAxisFont } from './coloraxis.js';
 import { focus as pathFocus, masterColor, screenOf, initEditView, draw as drawEdit, fitView, zoomBy, textKey, insertText, openFindInsert, textSelectAll, textRange, setSpace, spaceState, penFinish, moveSelection, selectionInfo, applyMetricValue, setMetric, shiftAll, fmt, layout, syncActiveFromCaret, ensureVisible, compPaths, isVisible as editVisible, ctxPoint } from './editview.js';
 import { COLORS } from './fontview.js';
 import { initFontView, refresh as refreshFont, draw as drawFont, fontKey, openSelected, selectAll as fontSelectAll, visibleNames, reveal as revealGlyph } from './fontview.js';
@@ -206,19 +207,23 @@ window.addEventListener('ff-context', (e) => {
   if (gn.length) { const g0 = app.font.glyph(gn[0]); ids = ids.filter((x) => x !== 'toggleExport'); ids.push('-', { label: 'Export', checked: isExported(g0), run: () => runCmd('toggleExport') }); if (cmdById.get('lockGlyph')) ids.push({ label: 'Locked', checked: !!(g0 && g0.extra && +g0.extra.locked), run: () => runCmd('lockGlyph') }); }
   const pop = $('#ctxMenu'); fnItems = []; pop.innerHTML = menuHTML(ids);
   /* wie Glyphs: Alt+Rechtsklick in der Edit-Ansicht (und das Menü der Ebenen-Palette) setzt die Farbe der Ebene statt der Glyphe */
-  const fontLC = d.where === 'font' && d.alt && gn.length; /* Handbuch B103: Alt+Rechtsklick in der Übersicht = Ebenenfarbe (aktueller Master) der gewählten Glyphen */
-  const layerColor = (d.where === 'edit' && d.alt) || d.where === 'layers'; const LC = layerColor ? activeLayer() : fontLC ? app.font.layer(gn[0], app.master) : null;
-  if (LC) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
-    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(fontLC ? () => editFont('Layer Color', (f) => { for (const n of gn) { const L = f.glyph(n) && f.glyph(n).layers[app.master]; if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : () => editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+  /* Handbuch (Glyph & Layer Colors): Alt gedrückt halten, solange das Menü offen ist, macht aus „Set Glyph Color“ „Set Layer Color“ – in Edit-Ansicht und Übersicht (dort: Ebene des aktuellen Masters jeder gewählten Glyphe) */
+  const layerOnly = d.where === 'layers'; const LC = d.where === 'font' ? (gn.length ? app.font.layer(gn[0], app.master) : null) : activeLayer();
+  if (LC && (layerOnly || gn.length)) { const cur = LC.color != null && !Array.isArray(LC.color) ? +LC.color : null; let h = '<div class="ctxLayerCol"' + (layerOnly || d.alt ? '' : ' hidden') + '><div class="msep"></div><div class="ctxHead">Set Layer Color</div><div class="ctxColors" title="Layer color">';
+    const setL = (idx) => (d.where === 'font' ? editFont('Layer Color', (f) => { for (const n of gn) { const L = f.layer(n, app.master); if (!L) continue; if (idx == null) delete L.color; else L.color = idx; } }) : editLayer('Layer Color', (L) => { if (idx == null) delete L.color; else L.color = idx; }));
+    [[null, 'No color', '']].concat(COLORS).forEach(([k, en, hex], ci) => { const idx = k ? ci - 1 : null; const i = fnItems.length; fnItems.push(() => setL(idx));
       h += '<button data-fn="' + i + '" data-ctx-lcolor="' + (idx ?? '') + '" class="' + (cur === idx ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; });
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
-  if (gn.length && !LC) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
+    pop.insertAdjacentHTML('beforeend', h + '</div></div>'); }
+  if (gn.length && !layerOnly) { const cur = (app.font.glyph(gn[0]).extra || {}).color; let h = '<div class="msep"></div><div class="ctxHead">Set Glyph Color</div><div class="ctxColors" title="Color label">';
     for (const [k, en, hex] of [[null, 'No color', '']].concat(COLORS)) { const i = fnItems.length; fnItems.push(() => editFont('Color Label', (f) => { for (const n of gn) { const g = f.glyph(n); if (!g) continue; if (k) g.extra = { ...(g.extra || {}), color: k }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }));
       h += '<button data-fn="' + i + '" data-ctx-color="' + (k || '') + '" class="' + ((cur || null) === k ? 'on' : '') + (k ? '' : ' none') + '" title="' + en + '"' + (hex ? ' style="background:' + hex + '"' : '') + '></button>'; }
-    pop.insertAdjacentHTML('beforeend', h + '</div>'); }
+    pop.insertAdjacentHTML('beforeend', '<div class="ctxGlyphCol"' + (d.alt && LC ? ' hidden' : '') + '>' + h + '</div></div>'); }
   if (!d.items && d.tail && d.tail.length) { const t = menuHTML(d.tail); if (t) pop.insertAdjacentHTML('beforeend', '<div class="msep"></div>' + t); } // z. B. Show Glyph in Font View, Copy Glyph Names (wie Glyphs am Ende)
   pop.hidden = false; const w = 260, h = pop.offsetHeight; pop.style.left = Math.min(d.x, innerWidth - w - 8) + 'px'; pop.style.top = Math.min(d.y, innerHeight - h - 8) + 'px';
 });
+
+/* Alt während das Kontextmenü offen ist: Glyphen- ↔ Ebenenfarbe umschalten (wie Glyphs) */
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { if (e.key !== 'Alt') return; const pop = $('#ctxMenu'); if (!pop || pop.hidden) return; const lc = pop.querySelector('.ctxLayerCol'), gc = pop.querySelector('.ctxGlyphCol'); if (!lc || !gc) return; e.preventDefault(); lc.hidden = t === 'keyup'; gc.hidden = t === 'keydown'; }, true);
 
 // =============== Befehlssuche (Strg+K) ===============
 const SYN = { overlap: 'überlappung', richtung: 'direction pfadrichtung', anker: 'anchor', export: 'exportieren otf ttf', speichern: 'save', öffnen: 'open laden', kerning: 'unterschneidung', komponente: 'component baustein', löschen: 'entfernen delete', rund: 'glatt smooth', ecke: 'corner', spiegeln: 'flip', drehen: 'rotate', metrik: 'abstand spacing breite lsb rsb' };
@@ -319,10 +324,10 @@ function renderInfo() {
     const AL = activeLayer(); const q = hk && AL && AL.paths[+hk[1]] && AL.paths[+hk[1]].pts[+hk[2]];
     if (q) { // a single handle: offset from its node, length and angle (snaps to the grid, real values shown afterwards)
       const d = sub(q[hk[3]], q.a); const ang = Math.atan2(d[1], d[0]) * 180 / Math.PI;
-      sp += ro('ΔX', fmt(d[0]), 'Horizontal distance from its node') + ro('ΔY', fmt(d[1]), 'Vertical distance from its node') +
+      sp += f('ib_hdx', 'ΔX', fmt(d[0]), { title: 'Horizontal distance from its node – type a value to move the handle' }) + f('ib_hdy', 'ΔY', fmt(d[1]), { title: 'Vertical distance from its node – type a value to move the handle' }) + /* Handbuch: ΔX/ΔY eines Griffs sind bearbeitbar */
         f('ib_len', 'L', fmt(Math.round(len(d) * 10) / 10), { title: 'Handle length in units. Snaps to the grid.' }) + f('ib_ang', '∠', fmt(Math.round(ang * 10) / 10) + '°', { title: 'Handle angle in degrees (0 = right, 90 = up). Snaps to the grid, so the result may differ slightly.' });
     } else if (!sgl) {
-      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
+      sp += f('ib_w', 'W', fmt(si.x1 - si.x0), { title: 'Width of the selection – type a value to scale it' }) + '<button class="ib-glk' + (app.settings.whLock ? ' on' : '') + '" id="ib_whlk" title="Keep proportions when changing W or H">' + (app.settings.whLock ? '🔒︎' : '🔓︎') + '</button>' + f('ib_h', 'H', fmt(si.y1 - si.y0), { title: 'Height of the selection – type a value to scale it' });
     }
     sp += '</div>';
     }
@@ -368,6 +373,9 @@ function infoChange(e) {
   if (id === 'ib_kl' || id === 'ib_kr') { const t = curTab(); const lft = (id === 'ib_kl') !== (!!t.rtl && !t.vertical); /* RTL: linkes Feld = Paar mit der logisch nächsten Glyphe */ const o = nameAt(t, t.active + (lft ? -1 : 1)); const num = +v || 0; const [L0, R0] = lft ? [o, name] : [name, o]; editFont(String(v).trim() === '' ? 'Remove Kerning' : 'Kerning', () => { if (String(v).trim() === '') delKern(L0, R0); else setKern(L0, R0, num, { keepZero: true }); }); return; }
   if ((id === 'ib_lg' || id === 'ib_rg') && v && !/^[A-Za-z0-9_.\-]+$/.test(v)) { toast('Kerning group names may only use A–Z, a–z, 0–9, “_”, “.” and “-” (no spaces).', 'warn', 3500); return renderInfo(); } /* wie Glyphs */
   if (id === 'ib_lg' || id === 'ib_rg') { editFont('Kerning Group', (f) => { f.glyph(name)[id === 'ib_lg' ? 'leftGroup' : 'rightGroup'] = v; }); return; }
+  if (id === 'ib_hdx' || id === 'ib_hdy') { const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
+    editLayer('Move Handle', (L) => { const q = L.paths[+hk[1]] && L.paths[+hk[1]].pts[+hk[2]]; if (!q) return; const s0 = hk[3], o = s0 === 'l' ? 'r' : 'l'; const nv = id === 'ib_hdx' ? [q.a[0] + num, q[s0][1]] : [q[s0][0], q.a[1] + num]; q[s0] = nv;
+      if (q.smooth && !same(q[o], q.a)) { const d = sub(q.a, nv), ln = len(d), lo = len(sub(q[o], q.a)); if (ln > 1e-6) q[o] = [q.a[0] + d[0] / ln * lo, q.a[1] + d[1] / ln * lo]; } }); renderInfo(); return; }
   if (id === 'ib_ang' || id === 'ib_len') {
     const hk = [...app.sel][0].split(':'); const num = parseFloat(v.replace(',', '.')); if (isNaN(num)) { toast('Please enter a number.', 'warn'); return; }
     const g = gridStep(); const rd = (x) => (g ? Math.round(x / g) * g : Math.round(x * 100) / 100);
@@ -383,7 +391,7 @@ function infoChange(e) {
       const orig = clone(L);
       const rp = refPoint(si);
       if (id === 'ib_x' || id === 'ib_y') { const cur = si.single ? (id === 'ib_x' ? si.single[0] : si.single[1]) : (id === 'ib_x' ? rp[0] : rp[1]); moveSelection(L, orig, id === 'ib_x' ? [num - cur, 0] : [0, num - cur], false); }
-      else { const sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; scaleSelection(L, sx, sy, rp); }
+      else { let sx = id === 'ib_w' && si.x1 > si.x0 ? num / (si.x1 - si.x0) : 1, sy = id === 'ib_h' && si.y1 > si.y0 ? num / (si.y1 - si.y0) : 1; if (app.settings.whLock) { if (id === 'ib_w') sy = sx; else sx = sy; } /* Handbuch: Schloss zwischen W und H koppelt proportional */ scaleSelection(L, sx, sy, rp); }
     });
   }
 }
@@ -521,6 +529,7 @@ function drawPreview() {
   const ox = base + (t.pvPan || 0), oy = h / 2 + (p.ascender + p.descender) / 2 * s;
   pvHits = items.map((it) => { const a = ox + it.x * s, b = ox + (it.x + it.w) * s; return PO.flipH ? { x0: w - b, x1: w - a, name: it.name } : { x0: a, x1: b, name: it.name }; });
   ctx.save(); previewMirror(ctx, w / 2, h / 2);
+  if (!vl && drawLayeredMasters(ctx, items, (q, it) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) { ctx.restore(); return; } /* Farb-Achse: Master als Farbebenen (coloraxis.js) */
   const colored = new Set(); if (!vl && app.settings.previewColor !== false) for (const it of items) if (drawColorGlyph(ctx, app.font, it.name, app.master, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s], tracePath)) colored.add(it); /* Farbschrift farbig (colorfont.js) */
   ctx.beginPath(); for (const it of items) { if (colored.has(it)) continue; for (const P of pathsOf(it.name)) tracePath(ctx, P, (q) => [ox + (q[0] + it.x) * s, oy - q[1] * s]); } ctx.fillStyle = PO.invert ? '#fff' : '#17171a'; ctx.fill('nonzero');
   // aktuelle Glyphe in den Wörtern hervorheben
@@ -534,9 +543,9 @@ function selPathIdx() { const set = new Set(); for (const k of app.sel) { const 
 function nudge(dx, dy) { editLayer('Move', (L) => { moveSelection(L, clone(L), [dx, dy], false); }); }
 function deleteSel() {
   editLayer('Delete', (L) => {
-    const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
+    let drawCont = null; const byPath = new Map(); for (const [ci, i] of selNodes()) { if (!byPath.has(ci)) byPath.set(ci, []); byPath.get(ci).push(i); }
     const removePaths = [];
-    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2) removePaths.push(ci); }
+    for (const [ci, idx] of byPath) { const P = L.paths[ci]; if (idx.length >= P.pts.length) { removePaths.push(ci); continue; } idx.sort((a, b) => b - a).forEach((i) => deleteNode(P, i)); if (P.pts.length < 2 && !(app.tool === 'draw' && !P.closed && P.pts.length === 1)) removePaths.push(ci); else if (app.tool === 'draw' && !P.closed) drawCont = [ci, P.pts.length - 1]; } /* Handbuch: Entf beim Zeichnen nimmt den letzten Punkt weg, man zeichnet weiter */
     // Griffe allein gewählt: Griff zurückziehen (Kurve → Gerade)
     for (const k of app.sel) { const s = k.split(':'); if (s[0] === 'h' && !byPath.has(+s[1])) { /* Handbuch: Griff löschen macht das Segment zur Geraden (beide Griffe weg) */ const P = L.paths[+s[1]], i = +s[2], n = P.pts.length, q = P.pts[i]; const j = s[3] === 'r' ? (i + 1) % n : (i - 1 + n) % n, o = P.pts[j]; q[s[3]] = q.a.slice(); if (o && (P.closed || (s[3] === 'r' ? i < n - 1 : i > 0))) { o[s[3] === 'r' ? 'l' : 'r'] = o.a.slice(); o.smooth = false; } q.smooth = false; } }
     removePaths.sort((a, b) => b - a).forEach((ci) => L.paths.splice(ci, 1));
@@ -544,6 +553,7 @@ function deleteSel() {
     const co = [...app.sel].filter((k) => k[0] === 'k').map((k) => +k.split(':')[1]).sort((a, b) => b - a); co.forEach((k) => L.components.splice(k, 1));
     const gu = [...app.sel].filter((k) => k[0] === 'g').map((k) => +k.split(':')[1]).sort((a, b) => b - a); gu.forEach((k) => L.guides.splice(k, 1)); if (L.guides && !L.guides.length) delete L.guides;
     app.sel.clear();
+    if (drawCont) { const ci = drawCont[0] - removePaths.filter((r) => r < drawCont[0]).length; app.sel.add('n:' + ci + ':' + drawCont[1]); }
   });
 }
 let clip = null;
@@ -879,6 +889,7 @@ async function deleteGlyphs() {
   const refRe = new RegExp('(^|[^\\w.])(' + names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?![\\w.])');
   const keyHit = (K) => K && Object.values(K).some((v) => typeof v === 'string' && refRe.test(v.replace(/^=+\|?/, ' ')));
   const keyUsers = app.font.glyphs.filter((g) => !names.includes(g.name) && (keyHit(g.keys) || Object.values(g.layers).some((L) => keyHit(L.keys)))).map((g) => g.name);
+  if (!used.length && !keyUsers.length) { const r = await dialog(names.length === 1 ? 'Remove “' + esc(names[0]) + '”?' : 'Remove ' + names.length + ' glyphs?', '<p>' + (names.length === 1 ? 'The glyph' : 'The glyphs') + ' will be removed from the font.</p>', [{ label: 'Cancel' }, { label: 'Remove', primary: true, value: 'rm' }]); if (r !== 'rm') return; } /* Rückfrage wie Glyphs */
   let resolve = false; if (keyUsers.length) { const r = await dialog('Linked metrics keys', '<p>' + keyUsers.length + ' glyph(s) use the removed glyph(s) in a metrics key: <b>' + esc(keyUsers.slice(0, 8).join(', ')) + '</b>. “Resolve Keys” keeps their current values and removes those keys.</p>', [{ label: 'Cancel' }, { label: 'Keep Keys', value: 'keep' }, { label: 'Resolve Keys', primary: true, value: 'res' }]); if (r !== 'keep' && r !== 'res') return; resolve = r === 'res'; }
   const dropKeys = (K) => { if (!K) return; for (const k of Object.keys(K)) if (typeof K[k] === 'string' && refRe.test(K[k].replace(/^=+\|?/, ' '))) delete K[k]; };
   editFont('Remove Glyphs', (f) => { if (dec) decomposeRefs(f, names); if (resolve) for (const n of keyUsers) { const g = f.glyph(n); if (!g) continue; dropKeys(g.keys); for (const L of Object.values(g.layers)) dropKeys(L.keys); } for (const n of names) f.removeGlyph(n); });
@@ -1060,7 +1071,7 @@ function registerCommands() {
   cmd('tidy', 'Path', 'Tidy up Paths', 'Ctrl+Shift+T', () => pathCmd('Tidy up Paths', 'tidy'), { enabled: E, syn: 'redundant points' });
   cmd('addExtremes', 'Path', 'Add Extremes', '', () => pathCmd('Add Extremes', 'extremes'), { enabled: E });
   cmd('removeOverlap', 'Path', 'Remove Overlap', 'Ctrl+Shift+O', removeOverlap, { enabled: E, syn: 'union merge' });
-  cmd('transformations', 'Path', 'Transformations', '', () => { app.settings.sidebar = true; saveSettings(); renderViewBtns(); renderSidebar(); const el = document.querySelector('[data-pal="transform"]'); if (el) el.scrollIntoView(); }, { enabled: E, syn: 'scale rotate flip' });
+  cmd('transformations', 'Path', 'Transformations', '', () => hooks.transformDlg ? hooks.transformDlg() : null, { enabled: E, syn: 'scale rotate flip translate slant cursivy' }); /* Handbuch: eigener Dialog (filters.js) */
   cmd('alignSel', 'Path', 'Align Selection', 'Ctrl+Shift+A', alignSelection, { enabled: S });
   cmd('bgEdit', 'Path', () => (app.bgEdit ? 'Edit Foreground' : 'Edit Background'), 'Ctrl+B', () => { app.bgEdit = !app.bgEdit; app.sel.clear(); changed('layer'); }, { enabled: E, syn: 'background layer' });
   cmd('bgCopy', 'Path', 'Selection to Background', 'Ctrl+J', () => { const was = app.bgEdit; app.bgEdit = false; editLayer('Selection to Background', (L) => { const sel = selPathIdx(); const src = app.sel.size && sel.length ? sel.map((i) => L.paths[i]) : L.paths; L.background = { paths: clone(src).concat(app.sel.size ? [] : app.font.flatPaths(activeGlyphName(), app.master).slice(L.paths.length)), components: [], anchors: [] }; }); app.bgEdit = was; toast('Copied to background.', 'ok', 1500); }, { enabled: E });
@@ -1316,7 +1327,9 @@ function stepSample(dir) { const t = isEdit() ? curTab() : null; let i = app.sam
 function findCmd() { if (isEdit()) { openFindInsert(); return; } if (!isFont()) showTab(0); const s = $('#fontSearch'); s.focus(); s.select(); }
 const SAMPLES = ['nnnonnoonoooo', 'HHHOHHOOHOOOO', 'Hamburgefonstiv', 'The quick brown fox jumps over the lazy dog', 'Sphinx of black quartz, judge my vow', 'Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', 'AVATAR WAVE LYT TOYOTA', 'office affine fluffy'];
 async function sampleTextDlg() {
-  const r = await dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  const pr = dialog('Select Sample Text', '<div class="sampleList">' + SAMPLES.map((t, i) => '<label class="chk"><input type="radio" name="smp" value="' + i + '"' + (i === 0 ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div><input type="text" id="dlgSmp" placeholder="…or type your own text" spellcheck="false" style="margin-top:8px">', [{ label: 'Cancel' }, { label: 'Use', primary: true, value: 'ok' }]);
+  { const inp = $('#dlgSmp'); const rs = () => [...document.querySelectorAll('[name="smp"]')]; if (inp) inp.addEventListener('keydown', (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); e.stopPropagation(); const l = rs(); if (!l.length) return; const k = l.findIndex((x) => x.checked); const n = Math.max(0, Math.min(l.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1))); l[n].checked = true; l[n].closest('label').scrollIntoView({ block: 'nearest' }); }); } /* Handbuch: Pfeiltasten wählen in der Liste */
+  const r = await pr;
   if (r !== 'ok') return; const own = $('#dlgSmp').value; const txt = own || SAMPLES[+(document.querySelector('[name="smp"]:checked') || { value: 0 }).value];
   const names = [...txt].map((c) => (c === '\n' ? '\n' : app.font.glyphForChar(c)));
   if (isEdit()) { const t = curTab(); t.text = names; t.active = 0; t.cursor = names.length; t.view = null; showTab(app.tab); } else openEdit(names, true);
@@ -1566,7 +1579,7 @@ function renderStatus() {
   const gA = n && app.font.glyph(n); const sAct = gA && layerStruct(gA.layers[app.master]);
   const MS = $('#masterSwitch'); const many = app.font.masters.length > 3; MS.classList.toggle('drop', many);
   if (many) { MS.innerHTML = '<button class="on msDrop" title="Master (Ctrl+1…9). Click to choose">' + esc(app.master) + '<span class="caret">▾</span></button>'; }
-  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
+  else MS.innerHTML = app.font.masters.map((m, i) => { const bad = !colorAxisFont() && gA && gA.layers[m] && layerStruct(gA.layers[m]) !== sAct; /* Farb-Achse: Master müssen nicht kompatibel sein */ return '<button class="' + (m === app.master ? 'on' : '') + (bad ? ' bad' : '') + '" data-mi="' + i + '" title="Strg+' + (i + 1) + (bad ? ' – not compatible with the active master (points/paths)' : '') + '">' + (app.settings.showMasters && m !== app.master ? '<span class="mdot" style="background:' + masterColor(i) + '"></span>' : '') + masterIconHTML(m) + esc(m) + '</button>'; }).join('');
   $('#btnMagnet').classList.toggle('on', app.settings.metricMagnet !== false); { const gb = $('#btnGuideSnap'); if (gb) gb.classList.toggle('on', app.settings.guideSnap === true); } if (isEdit()) { const km = curTab().kern ?? true; const kb = $('#btnKernMode'); kb.textContent = km === false ? 'Kerning off' : km === 'locked' ? 'Kerning locked' : 'Kerning'; kb.classList.toggle('on', km !== false); kb.classList.toggle('locked', km === 'locked'); } $('#btnAllMasters').classList.toggle('on', !!app.settings.allMasters); $('#btnShowMasters').classList.toggle('on', !!app.settings.showMasters);
   $('#btnAllMasters').hidden = $('#btnShowMasters').hidden = app.font.masters.length < 2;
   const t = curTab(); { const zl = $('#zoomLabel'); if (zl !== document.activeElement) zl.value = zoomTxt(t); }
@@ -1648,7 +1661,7 @@ function bind() {
     const nv = Math.round(((+raw || (t.dataset.dim ? 0 : +t.placeholder || 0)) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)) * 1000) / 1000; t.value = nv;
     if (t.dataset.dim || t.id === 'fitLo' || t.id === 'fitHi') t.dispatchEvent(new Event('change', { bubbles: true })); else if (t.id) { app.settings[t.id] = nv; saveSettings(); } }, true);
   $('#infoBox').addEventListener('change', infoChange);
-  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
+  $('#infoBox').addEventListener('click', (e) => { { const u = e.target.closest('.ib-upd'); if (u) u.blur(); } if (e.target.closest('#ib_whlk')) { app.settings.whLock = !app.settings.whLock; saveSettings(); e.target.closest('#ib_whlk').blur(); renderInfo(); return; } { const gb = e.target.closest('#ib_glk,#ib_gms,[data-gal]'); if (gb) { gb.blur(); const k = +([...app.sel][0] || 'g:-1').split(':')[1]; editLayer('Edit Guide', (L2) => { const gd = L2.guides && L2.guides[k]; if (!gd) return; if (gb.id === 'ib_glk') { if (gd.lockAngle) delete gd.lockAngle; else gd.lockAngle = true; } else if (gb.id === 'ib_gms') { if (gd.measure) delete gd.measure; else gd.measure = true; } else { if (gb.dataset.gal) gd.align = gb.dataset.gal; else delete gd.align; } }); renderInfo(); return; } } if (e.target.id === 'ib_gi') { glyphInfoPop(e.target); return; } const ob = e.target.closest('[data-ibo]'); if (ob) { app.settings.ibOrigin = +ob.dataset.ibo; saveSettings(); ob.blur(); renderInfo(); return; } if (e.target.id === 'ib_cgo') { const L = activeLayer(); const c = L && L.components[+[...app.sel][0].split(':')[1]]; if (c && !openComponentInLine(c.ref)) openEdit([c.ref], true); } });
   $('#infoBox').addEventListener('keydown', (e) => { e.stopPropagation();
     /* wie Glyphs: Pfeil hoch/runter ändert Zahlen im Info-Feld um 1 (Umschalt 10) und wendet sie gleich an */
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.tagName === 'INPUT' && !e.target.disabled && /^\s*-?\d*(\.\d+)?\s*$/.test(e.target.value) && e.target.type !== 'checkbox') { e.preventDefault(); const id = e.target.id; const v = (+e.target.value || 0) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? ((e.ctrlKey || e.metaKey) ? 100 : 10) : 1); /* wie Glyphs: Umschalt 10, Strg+Umschalt 100 */ e.target.value = String(Math.round(v * 100) / 100); e.target.dispatchEvent(new Event('change', { bubbles: true })); requestAnimationFrame(() => { const n = id && document.getElementById(id); if (n) { n.focus(); n.select(); } }); return; }

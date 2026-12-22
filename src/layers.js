@@ -24,7 +24,7 @@ export const axShort = (tag) => { const t = String(tag || '').trim(); return AX_
 export function layerLabel(g, k) {
   if (isMasterKey(k)) return k; const L = g.layers[k]; const m = (L && L.meta) || {};
   if (m.kind === 'brace') { const b = GW.braceLocs(k) || []; return '{' + b.map(fmtN).join(', ') + '}'; }
-  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length > 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; { const c = axShort((axesOf()[0] || {}).tag || 'wght'); return '[' + (i.min !== -Infinity ? fmtN(i.min) + '‹' : '') + c + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; } }
+  if (m.kind === 'bracket') { const i = GW.bracketInfo(k); if (!i) return k; if (i.rules && axesOf().length >= 1) return '[' + i.rules.map((r) => { const c = axShort(r.tag); return (r.min !== -Infinity ? fmtN(r.min) + '‹' : '') + c + (r.max !== Infinity ? '‹' + fmtN(r.max) : ''); }).join(', ') + ']'; { const ax = axesOf(); const c = ax.length ? axShort(ax[0].tag) : ''; /* alte Form [300] gilt für die erste Achse */ if (c) return '[' + (i.min !== -Infinity ? fmtN(i.min) + '‹' : '') + c + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; } /* Kürzel wie [300‹wg] (Handbuch) */ return '[' + (i.min !== -Infinity ? fmtN(i.min) : '') + (i.max !== Infinity ? '‹' + fmtN(i.max) : '') + ']'; }
   if (m.kind === 'smart') { const i = GW.smartPoleInfo(k); return i ? Object.keys(i.poles).map((a) => a + ' ' + (i.poles[a] === 'top' ? 'max' : 'min')).join(', ') : k; }
   return m.name || 'Backup';
 }

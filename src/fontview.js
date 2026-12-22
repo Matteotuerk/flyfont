@@ -52,6 +52,7 @@ function charsetChars(enc) {
 }
 function langChars(id) { const [l, sub] = id.slice(5).split('/'); const L = LANGS.find((x) => x.id === l); if (!L) return []; return sub ? [...(L.sub.find((x) => x.id === sub) || { chars: '' }).chars] : [...new Set(L.sub.flatMap((x) => [...x.chars]))]; }
 // Glyphen eines Zeichensatzes/einer Sprache: vorhandene oder Platzhalter für fehlende
+export const customItems = new Map(); /* eigene Listen-Filter: erwartete Glyphen (für Missing Glyphs) */
 export function setItems(cat) { const C = CATS.find((c) => c.id === cat && c.charset); if (C) return charsetItems(C.charset); if (cat && cat.startsWith('lang:')) return charItems(langChars(cat)); return null; }
 function charItems(chars) { const f = app.font; const seen = new Set(); return chars.map((ch) => { const n = f.glyphForChar(ch); if (seen.has(n)) return null; seen.add(n); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }).filter(Boolean); }
 function charsetItems(enc) { const f = app.font; return charsetChars(enc).map((ch) => { const n = f.glyphForChar(ch); return f.glyph(n) || { name: n, unicode: ch.codePointAt(0), layers: {}, missing: true }; }); }
@@ -69,7 +70,7 @@ export function initFontView() {
   new ResizeObserver(() => resize()).observe(scroller);
   scroller.addEventListener('scroll', () => draw());
   cv.addEventListener('mousedown', onDown); cv.addEventListener('dblclick', onDbl);
-  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const g = at(e); if (g && !app.fontSel.has(g.name)) { app.fontSel = new Set([g.name]); draw(); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', glyph: g && g.name } })); });
+  cv.addEventListener('contextmenu', (e) => { e.preventDefault(); const g = at(e); if (g && !app.fontSel.has(g.name)) { app.fontSel = new Set([g.name]); draw(); } window.dispatchEvent(new CustomEvent('ff-context', { detail: { x: e.clientX, y: e.clientY, where: 'font', alt: e.altKey, glyph: g && g.name } })); });
   const search = document.getElementById('fontSearch'); search.addEventListener('input', () => { refresh(); }); initSearchMenu(refresh);
   search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; refresh(); search.blur(); } if (e.key === 'Enter') { search.blur(); if (list[0]) { app.fontSel = new Set([list[0].name]); draw(); } } e.stopPropagation(); });
   const size = document.getElementById('cellSize'); size.value = app.settings.fontCellSize; size.addEventListener('input', () => { app.settings.fontCellSize = +size.value; saveSettings(); resize(); });
@@ -132,6 +133,7 @@ const pad = 8;
 function cellRect(idx) { const S = secs[secOf[idx]]; const j = idx - S.start; const r = Math.floor(j / cols), c = j % cols; const cw = (W - pad * 2) / cols; return { x: pad + c * cw, y: S.yi + r * (cell + labelH) - scroller.scrollTop, w: cw, h: cell + labelH }; }
 export function draw() {
   if (!ctx || curTab().type !== 'font') return;
+  queueMicrotask(() => renderInfo()); /* Inspector folgt jeder Auswahländerung (Deselect All, Invert …) */
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const p = app.font.project; const asc = p.ascender, desc = p.descender, upm = asc - desc;
   const m = app.master;
@@ -174,14 +176,27 @@ export function draw() {
   if (!list.length) { ctx.fillStyle = '#7c828d'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('No glyphs found.', W / 2, 60); }
 }
 function at(e) { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top + scroller.scrollTop; const S = secs.find((S) => y >= S.yi && y < S.y1); if (!S) return null; const cw = (W - pad * 2) / cols; const c = Math.floor((x - pad) / cw), row = Math.floor((y - S.yi) / (cell + labelH)); if (c < 0 || c >= cols || row < 0) return null; const i = S.start + row * cols + c; return i < S.end ? list[i] : null; }
+/* Klick auf den Namen unter der bereits gewählten Zelle: Name direkt bearbeiten (wie Glyphs) */
+function nameEdit(g) {
+  const idx = list.indexOf(g); if (idx < 0) return; const r = cellRect(idx); const cr = cv.getBoundingClientRect();
+  const inp = document.createElement('input'); inp.className = 'cellRename'; inp.value = g.name; inp.spellcheck = false;
+  Object.assign(inp.style, { left: cr.left + r.x + 2 + 'px', top: cr.top + r.y + r.h - labelH - 1 + 'px', width: r.w - 4 + 'px', height: labelH + 2 + 'px' });
+  document.body.appendChild(inp); inp.focus(); inp.select(); let done = false;
+  const fin = (ok) => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); if (ok && v && v !== g.name && window.__ff && window.__ff.renameGlyph) { window.__ff.renameGlyph(g.name, v); app.fontSel = new Set([v]); refresh(); } };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') fin(true); if (e.key === 'Escape') fin(false); });
+  inp.addEventListener('blur', () => fin(true));
+}
 function onDown(e) {
+  { const g0 = at(e); if (g0 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.detail === 1 && app.fontSel.size === 1 && app.fontSel.has(g0.name) && !g0.missing) { const r = cellRect(list.indexOf(g0)); const cy = e.clientY - cv.getBoundingClientRect().top; if (cy > r.y + r.h - labelH) { clearTimeout(onDown.nt); onDown.nt = setTimeout(() => nameEdit(g0), 350); return; } } }
   const g = at(e); if (!g) { if (!e.shiftKey && !e.ctrlKey) { app.fontSel.clear(); computeList(); draw(); } return; }
   if (e.shiftKey && anchor != null) { const a = list.findIndex((x) => x.name === anchor), b = list.indexOf(g); const [lo, hi] = a < b ? [a, b] : [b, a]; if (!e.ctrlKey) app.fontSel.clear(); for (let k = lo; k <= hi; k++) app.fontSel.add(list[k].name); }
   else if (e.ctrlKey || e.metaKey) { if (app.fontSel.has(g.name)) app.fontSel.delete(g.name); else app.fontSel.add(g.name); anchor = g.name; }
+  else if (e.button === 0 && app.fontSel.size > 1 && app.fontSel.has(g.name)) { /* Klick in eine Mehrfachauswahl: erst einzeln wählen, wenn kein Doppelklick folgt (Doppelklick öffnet die ganze Auswahl, wie Glyphs) */
+    anchor = g.name; clearTimeout(onDown.t); if (e.detail >= 2) return; const nm = g.name; onDown.t = setTimeout(() => { if (onDown.dbl) { onDown.dbl = false; return; } app.fontSel = new Set([nm]); computeList(); draw(); renderInfo(); window.dispatchEvent(new CustomEvent('ff-fontsel')); }, 320); return; }
   else if (!(e.button === 2 && app.fontSel.has(g.name))) { app.fontSel = new Set([g.name]); anchor = g.name; }
   computeList(); draw(); renderInfo(); window.dispatchEvent(new CustomEvent('ff-fontsel'));
 }
-function onDbl(e) { const g = at(e); if (!g) return; if (g.missing) { addMissing([g.name]); return; } openSelected(e.ctrlKey || e.metaKey); }
+function onDbl(e) { clearTimeout(onDown.t); clearTimeout(onDown.nt); onDown.dbl = false; const g = at(e); if (!g) return; if (g.missing) { addMissing([g.name]); return; } openSelected(e.ctrlKey || e.metaKey); }
 function addMissing(names) { const n2 = names.filter((n) => !app.font.glyph(n)); if (!n2.length) return; editFont('Add Glyphs', (f) => { for (const n of n2) f.addGlyph(n); }); toast(n2.length === 1 ? 'Glyph “' + n2[0] + '” added.' : n2.length + ' glyphs added.', 'ok'); refresh(); }
 export function openSelected(newTab) { const names = list.filter((g) => app.fontSel.has(g.name)).map((g) => g.name); if (names.length) window.dispatchEvent(new CustomEvent('ff-open', { detail: { names, newTab } })); }
 export function fontKey(e) {
@@ -206,7 +221,7 @@ export function selectAll() { app.fontSel = new Set(list.map((g) => g.name)); co
 const escH = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let infoSig = '';
 const TAGS = (g) => { const t = g.extra && g.extra.tags; return (Array.isArray(t) ? t : t ? String(t).split(/[\s,]+/) : []).filter(Boolean).join(', '); };
-const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/[\s,]+/).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
+const setTagsOn = (gs, v) => editFont('Tags', () => { const tags = [...new Set(v.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean))].sort(); for (const g of gs) { if (tags.length) g.extra = { ...(g.extra || {}), tags }; else if (g.extra) { delete g.extra.tags; if (!Object.keys(g.extra).length) delete g.extra; } } });
 export const infoTargets = new Set(); /* weitere Ziele, z. B. das Fenster „Selection Info“ */
 export function renderInfo(force, target) {
   if (!target) for (const t of infoTargets) if (t.isConnected && !t.closest('[hidden]')) renderInfo(force, t);
@@ -214,7 +229,7 @@ export function renderInfo(force, target) {
   const names = [...app.fontSel]; const sig = names.join('\u0001') + '|' + app.master + '|' + app.font.glyphs.length + '|' + app.font.rev;
   if (!force && sig === (win ? box.dataset.sig : infoSig)) return; if (win) box.dataset.sig = sig; else infoSig = sig;
   if (document.activeElement && box.contains(document.activeElement) && !force) return;
-  if (!names.length) { box.innerHTML = win ? '<div class="giNote">No glyphs selected.</div>' : ''; box.hidden = !win; return; } box.hidden = false;
+  if (!names.length) { box.innerHTML = win ? '<div class="giNote">No glyphs selected.</div>' : ''; box.hidden = !win; return; } box.hidden = win ? false : app.settings.fontInfoPanel === false; /* Inspector ein/aus (View › Show Info) */
   const gs = names.map((n) => app.font.glyph(n)).filter(Boolean); const miss = names.filter((n) => !app.font.glyph(n));
   const dots = (cur) => '<div class="giColors">' + COLORS.map((c, i) => '<button data-gi-color="' + c[0] + '" title="' + c[1] + '" style="--c:' + c[2] + '" class="' + (cur === c[0] ? 'on' : '') + '"></button>').join('') + '<button data-gi-color="" title="No color" class="none' + (!cur ? ' on' : '') + '">×</button></div>';
   if (!gs.length) { box.innerHTML = '<div class="giHead">' + (miss.length === 1 ? escH(miss[0]) : miss.length + ' glyphs') + '</div><div class="giNote">Not in the font yet.</div><button class="btn primary giAdd" data-gi-add>Add ' + (miss.length === 1 ? 'Glyph' : miss.length + ' Glyphs') + '</button>'; bindInfo(box, gs, miss); return; }
@@ -252,6 +267,7 @@ function bindInfo(box, gs, miss) {
   { const d = box.querySelector('.giMore'); if (d) d.ontoggle = () => { app.settings.giMore = d.open; saveSettings(); }; }
   box.onclick = (e) => { const t = e.target.closest('button'); if (!t) return;
     if (t.dataset.giAdd != null) { addMissing(miss); return; }
+    if (t.dataset.giColor != null && e.altKey) { const v = t.dataset.giColor; const ci = COLORS.findIndex((c) => c[0] === v); editFont('Layer Color', (f) => { for (const g of gs) { const L = f.layer(g.name, app.master); if (!L) continue; if (ci >= 0) L.color = ci; else delete L.color; } }); draw(); renderInfo(true); return; } /* Alt-Klick: Farbe der aktuellen Ebene (wie Glyphs) */
     if (t.dataset.giColor != null) { const v = t.dataset.giColor; editFont('Color Label', () => { for (const g of gs) { if (v) g.extra = { ...(g.extra || {}), color: v }; else if (g.extra) { delete g.extra.color; if (!Object.keys(g.extra).length) delete g.extra; } } }); draw(); renderInfo(true); }
   };
   box.onchange = (e) => { const t = e.target; if (t.dataset.giExport != null) { editFont('Export', () => { for (const g of gs) setExported(g, t.checked); }); refresh(); return; }
@@ -278,7 +294,7 @@ function bindInfo(box, gs, miss) {
 
 // ---- Missing Glyphs: Liste mit Häkchen, „Generate“ legt an und baut Akzente aus Komponenten ----
 export function showMissing(cat, anchorEl) {
-  document.getElementById('ffMissing')?.remove(); const it = setItems(cat) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
+  document.getElementById('ffMissing')?.remove(); const it = (customItems.has(cat) ? customItems.get(cat)() : setItems(cat)) || []; const miss = it.filter((g) => g.missing); if (!miss.length) return;
   const d = document.createElement('div'); d.id = 'ffMissing'; d.className = 'missPop'; d.tabIndex = -1;
   d.innerHTML = '<div class="missHead">Missing Glyphs <b>' + miss.length + '</b></div><div class="missList">' + miss.map((g) => '<label><input type="checkbox" checked value="' + escH(g.name) + '"><span class="ch">' + (g.unicode != null ? escH(String.fromCodePoint(g.unicode)) : '') + '</span>' + escH(g.name) + '</label>').join('') + '</div><div class="missActs"><button class="btn" data-ms="none">None</button><button class="btn" data-ms="cancel">Cancel</button><button class="btn primary" data-ms="gen">Generate</button></div>';
   document.body.appendChild(d); const r = anchorEl.getBoundingClientRect(); d.style.left = Math.round(r.right + 8) + 'px'; d.style.top = Math.max(8, Math.min(window.innerHeight - d.offsetHeight - 8, r.top - 20)) + 'px';

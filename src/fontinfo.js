@@ -21,9 +21,36 @@ export function openFontInfo(p) {
   root = document.getElementById('sheet'); before = snapshotFont(); if (p) page = p; multi2.m.clear(); multi2.i.clear();
   selM = Math.max(0, app.font.project.masters.findIndex((m) => m.name === app.master));
   root.hidden = false; cpPick = null; render();
-  root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); close(); }
+  root.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') { if (cpPick) { cpPick = null; render(); return; } close(); } 
     if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); const i = PAGES.findIndex((x) => x[0] === page); page = PAGES[(i + (e.shiftKey ? -1 : 1) + PAGES.length) % PAGES.length][0]; render(); } };
   root.querySelector('.shClose').focus();
+  /* Kürzel bei offenem Blatt wie im Font-Info-Fenster von Glyphs: nichts geht an die Schrift dahinter */
+  if (!openFontInfo.guard) { openFontInfo.guard = (e) => { if (!root || root.hidden) return; const inField = e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && root.contains(e.target); const ctl = e.ctrlKey || e.metaKey; const k = (e.key || '').toLowerCase();
+      if (document.getElementById('dialog') && !document.getElementById('dialog').hidden) return; /* Dialog über dem Blatt bedient sich selbst */
+      if (e.key === 'Escape' && [...document.querySelectorAll('.feaAc, #feaSnipMenu, .feaPop, .pop')].some((x) => !x.hidden && x.offsetParent !== null)) return; /* offene Vorschläge/Menüs schließen zuerst */
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (cpPick) { cpPick = null; render(); return; } close(); return; }
+      if (!ctl) { if (!root.contains(e.target) && !(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) && !(e.target.closest && e.target.closest('[id$="Menu"], .pop, #feaPop'))) { e.stopImmediatePropagation(); } return; }
+      if (k === 's') { e.preventDefault(); e.stopImmediatePropagation(); const R = window.__ff && window.__ff.runCmd; if (R) R('save'); return; }
+      if (k === 'w') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
+      if (e.key === 'Tab') return; /* Reiterwechsel (root.onkeydown) */
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); const b = root.querySelector(page === 'masters' ? '[data-del-m]' : page === 'instances' ? '[data-del-i]' : '.cpDesc [data-cp-del], [data-cp-del].sel'); if (b) b.click(); return; }
+      if ((k === 'c' || k === 'v') && !inField) { e.preventDefault(); e.stopImmediatePropagation(); copyPasteRows(k); return; }
+      if (k === 'a' && !inField && root.contains(e.target)) return; /* Strg+A in Master-/Instanzliste: die Liste wählt alle (root fängt es ab) */
+      if (inField && ['a', 'c', 'v', 'x', 'z', 'y'].includes(k)) { e.stopPropagation(); return; } /* Feld-Bearbeitung bleibt im Feld */
+      e.preventDefault(); e.stopImmediatePropagation(); };
+    document.addEventListener('keydown', openFontInfo.guard, true); }
+}
+/* Strg+C / Strg+V: Exporte (Seite Exports) bzw. Custom Parameters der aktuellen Ebene als Zeilen kopieren und einfügen */
+let fiClip = null;
+function copyPasteRows(k) {
+  const p = app.font.project;
+  if (page === 'instances') {
+    if (k === 'c') { const idx = multi2.i.size ? [...multi2.i].sort((a, b) => a - b) : [selI]; fiClip = { kind: 'inst', rows: idx.map((i) => JSON.parse(JSON.stringify(p.instances[i]))).filter(Boolean) }; toast(fiClip.rows.length + ' export(s) copied.', 'ok', 1200); }
+    else if (fiClip && fiClip.kind === 'inst') { const names = new Set(p.instances.map((x) => x.name)); for (const r of fiClip.rows) { const c = JSON.parse(JSON.stringify(r)); let n = c.name, k2 = 1; while (names.has(n)) n = c.name + ' ' + ++k2; c.name = n; names.add(n); p.instances.push(c); } selI = p.instances.length - 1; multi2.i.clear(); render(); toast(fiClip.rows.length + ' export(s) pasted.', 'ok', 1200); }
+    return; }
+  const o = cpOwner(p); if (!o) return;
+  if (k === 'c') { fiClip = { kind: 'cp', rows: JSON.parse(JSON.stringify(o.customParams || [])) }; try { navigator.clipboard.writeText(JSON.stringify(fiClip.rows)); } catch (e) { /* */ } toast(fiClip.rows.length + ' parameter(s) copied.', 'ok', 1200); }
+  else if (fiClip && fiClip.kind === 'cp' && fiClip.rows.length) { o.customParams = (o.customParams || []).concat(JSON.parse(JSON.stringify(fiClip.rows))); render(); toast(fiClip.rows.length + ' parameter(s) pasted.', 'ok', 1200); }
 }
 /* Version wie Glyphs (Major.Minor, Minor dreistellig) um eine Nebenversion weiterzählen */
 export function stepVersion(v, d) { const m = /^\s*(\d+)(?:\.(\d+))?/.exec(String(v || '1.000')) || [0, '1', '0']; let maj = +m[1], min = +(m[2] || 0) + d; if (min > 999) { maj++; min = 0; } if (min < 0) { if (maj > 0) { maj--; min = 999; } else min = 0; } return maj + '.' + String(min).padStart(3, '0'); }
@@ -113,8 +140,6 @@ const CP = [
   { n: 'Remove Glyphs', d: 'Glyph names that are left out on export.', t: 'list' },
   { n: 'Keep Glyphs', d: 'Only these glyphs are exported.', t: 'list' },
   { n: 'Decompose Glyphs', d: 'These glyphs are decomposed on export.', t: 'list' },
-  { n: 'Keep Overlapping Components', d: 'In TrueType files, glyphs made of overlapping components stay composites instead of being decomposed and merged.', t: 'bool' },
-  { n: 'Keep Transformed Components', d: 'In TrueType files, scaled, rotated or slanted components stay components instead of being decomposed.', t: 'bool' },
   { n: 'Rename Glyphs', d: 'Swap glyphs on export, e.g. "a=a.ss01".', t: 'list' },
   { n: 'Default Layer Width', d: 'Width of new glyphs.', t: 'num' },
   { n: 'CJK Grid', d: 'Divides the em box into this many rows and columns in the Edit view (CJK, Hangeul).', t: 'num' },
@@ -150,6 +175,12 @@ const CP = [
   { n: 'Ignore Vertical Hints', d: 'Manual TrueType hints that work horizontally (on vertical stems) are left out on export.', t: 'bool' },
   { n: 'Export vmtx Table', d: 'Writes vertical metrics (vhea and vmtx) for vertical text. Off removes them.', t: 'bool' },
   { n: 'Webfont Only', d: 'Leaves out glyph names, Mac names and family grouping names, so the file is meant for the web only.', t: 'bool' },
+  { n: 'Decompose Components', d: 'TrueType: writes all glyphs (or only the listed ones) as outlines instead of keeping their components.', t: 'list' },
+  { n: 'Decompose Components in Variable Font', d: 'Like Decompose Components, but only for the variable font export.', t: 'list' },
+  { n: 'Keep Transformed Components', d: 'TrueType: scaled or rotated components stay components (slanted ones are always decomposed).', t: 'bool' },
+  { n: 'Optimize Variable Deltas', d: 'Variable font: leaves out point deltas that the rasterizer can work out itself (IUP). On by default; off keeps all deltas.', t: 'bool' },
+  { n: 'Variable Font Optimize Deltas', d: 'Same as Optimize Variable Deltas.', t: 'bool' },
+  { n: 'Keep Overlapping Components', d: 'TrueType: overlapping components stay components and are marked as overlapping.', t: 'bool' },
   { n: 'Use Arabic Presentation Form Unicodes', d: 'Positional Arabic forms (beh-ar.init …) without own Unicode get the old presentation form code points (FB50–FEFF).', t: 'bool' },
   { n: 'Keep Kerning in one Lookup', d: 'All kerning pairs go into one lookup instead of separate lookups for letters and marks.', t: 'bool' },
   { n: 'Use Extension Kerning', d: 'Writes the GPOS lookups as extension lookups (32-bit offsets), for very large kerning.', t: 'bool' },
@@ -195,12 +226,13 @@ const CPI = [
   ['Local Interpolation', 'Interpolates some glyphs at another place, e.g. "120; include: a, g, s" (one value per axis, then include: and the glyph names).', 'str'],
   ['InterpolationWeightY', 'Interpolates the y coordinates at this value of the first axis instead of the instance value.', 'num'],
   ['Webfont Only', 'Leaves out glyph names, Mac names and family grouping names in this instance.', 'bool'],
+  ['Decompose Components', 'TrueType: all glyphs (or the listed ones) of this instance become outlines.', 'list'],
+  ['Keep Transformed Components', 'TrueType: scaled or rotated components of this instance stay components.', 'bool'],
+  ['Keep Overlapping Components', 'TrueType: overlapping components of this instance stay components.', 'bool'],
   ['Export vmtx Table', 'Writes (on) or removes (off) vertical metrics in this instance.', 'bool'],
   ['Export Glyphs', 'Only these glyphs are exported in this instance (wildcards like *.sc work).', 'list'],
   ['Keep Glyphs', 'Only these glyphs are exported.', 'list'],
   ['Decompose Glyphs', 'These glyphs are decomposed on export (TrueType files otherwise keep glyphs made only of components as composites).', 'list'],
-  ['Keep Overlapping Components', 'In TrueType files, glyphs made of overlapping components stay composites.', 'bool'],
-  ['Keep Transformed Components', 'In TrueType files, scaled, rotated or slanted components stay components.', 'bool'],
   ['Reencode Glyphs', 'Give glyphs other Unicode values in this instance, e.g. "a.ss01=0061".', 'list'],
   ['Remove Features', 'Feature tags left out of this instance, e.g. "liga, dlig". Automatic code for them is not generated.', 'list'],
   ['Replace Feature', 'New code for a feature: the tag, a semicolon, then the code, e.g. "liga; sub f i by fi;".', 'str'],
