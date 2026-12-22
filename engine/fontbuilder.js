@@ -1419,7 +1419,14 @@ export function buildFont(projectIn, rawGlyphs, opts = {}) {
         layerRecs.push({ glyphID: grp.gid, paletteIndex: grp.pal != null ? (grp.pal === '*' || grp.pal === 0xFFFF ? 0xFFFF : +grp.pal) : NP + colorIdx(grp.col) });
       });
       baseRecs.push({ glyphID: gi + 1, firstLayerIndex: first, numLayers: groups.length });
-      if (project.svgTable) svgDocs.push({ gid: gi + 1, body: groups.map((grp) => '<path fill="' + (svgPal && grp.pal != null && svgPal[+grp.pal] ? svgPal[+grp.pal] : grp.col) + '" d="' + svgPathData(correctPathDirection(grp.cs), metrics[g.name].dx) + '"/>').join('') });
+      if (project.svgTable) { /* Handbuch: SVG-Tabelle aus Farbebenen mit Pfadattributen – Verläufe (linear/radial) und Deckkraft */ const dx = metrics[g.name].dx; let defs = '';
+        const body = groups.map((grp, k) => { const col = svgPal && grp.pal != null && svgPal[+grp.pal] ? svgPal[+grp.pal] : grp.col; const G = grp.gradient; let fill = col;
+          if (G && G.stops && G.stops.length) { const id = 'g' + (gi + 1) + '_' + k; const P = (q) => [Math.round((q[0] || 0) + dx), Math.round(-(q[1] || 0))]; const stops = G.stops.map((st) => '<stop offset="' + (+st.o || 0) + '" stop-color="' + (st.color || '#000000') + '"' + (st.alpha != null && st.alpha < 1 ? ' stop-opacity="' + st.alpha + '"' : '') + '/>').join('');
+            if (G.type === 'radial') { const c = P(G.start || [0, 0]); defs += '<radialGradient id="' + id + '" gradientUnits="userSpaceOnUse" cx="' + c[0] + '" cy="' + c[1] + '" r="' + Math.round(+G.r || 0) + '">' + stops + '</radialGradient>'; }
+            else { const a0 = P(G.start || [0, 0]), a1 = P(G.end || [0, 0]); defs += '<linearGradient id="' + id + '" gradientUnits="userSpaceOnUse" x1="' + a0[0] + '" y1="' + a0[1] + '" x2="' + a1[0] + '" y2="' + a1[1] + '">' + stops + '</linearGradient>'; }
+            fill = 'url(#' + id + ')'; }
+          return '<path fill="' + fill + '"' + (grp.alpha != null && grp.alpha < 1 ? ' fill-opacity="' + grp.alpha + '"' : '') + ' d="' + svgPathData(correctPathDirection(grp.cs), dx) + '"/>'; }).join('');
+        svgDocs.push({ gid: gi + 1, body: (defs ? '<defs>' + defs + '</defs>' : '') + body }); }
     });
     if (baseRecs.length && noCOLR) { if (svgDocs.length) colorTables_svg = svgDocs; }
     else if (baseRecs.length) {

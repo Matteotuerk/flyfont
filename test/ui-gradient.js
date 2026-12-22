@@ -40,6 +40,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const d = await p.evaluate(() => Array.from(window.__ff.exportFonts({ ttf: true }).files[0].data)); fs.writeFileSync('/tmp/ffshots/grad.ttf', Buffer.from(d));
   const o = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/grad.ttf'); c=f['COLR']; print(c.version, 'RadialGradient' in str(c.table.BaseGlyphList.BaseGlyphPaintRecord[0].Paint.__dict__) or 'Radial' in repr(c.table.BaseGlyphList.toXML if False else [x.Paint.Format for x in c.table.BaseGlyphList.BaseGlyphPaintRecord]))"]).toString();
   chk(/^1 /.test(o), 'Export COLRv1 ' + o.trim());
+  { /* F137: SVG-Tabelle aus Farbebenen mit Verlauf */ const d2 = await p.evaluate(() => { window.__ff.app.font.project.svgTable = true; return Array.from(window.__ff.exportFonts({ ttf: true }).files[0].data); }); fs.writeFileSync('/tmp/ffshots/grad2.ttf', Buffer.from(d2));
+    const o2 = execFileSync('/tmp/ttfa/v/bin/python', ['-c', "from fontTools.ttLib import TTFont\nf=TTFont('/tmp/ffshots/grad2.ttf')\nprint(f['SVG '].docList[0][0][:600])"]).toString();
+    chk(/<(radial|linear)Gradient id="g\d+_\d+" gradientUnits="userSpaceOnUse"/.test(o2) && /<stop offset=/.test(o2) && /fill="url\(#g/.test(o2), 'SVG-Tabelle mit Verlauf ' + o2.slice(0, 160)); }
   chk(!errs.length, 'keine Seitenfehler ' + errs.join(' | '));
   await b.close(); console.log(ok ? 'alles ok' : 'FEHLER'); process.exit(ok ? 0 : 1);
 })();

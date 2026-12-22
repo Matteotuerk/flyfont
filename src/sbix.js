@@ -55,12 +55,15 @@ export async function buildSbix(bytes, sizes, master) {
 export function allSbixSizes(font) { const s = new Set(sbixSizes(font.project)); for (const g of font.glyphs) for (const L of Object.values(g.layers)) for (const e of (L && L.assoc) || []) { const v = +((e.attr || {}).sbixSize); if (v >= 8 && v <= 512 && e.image) s.add(v); } return [...s].sort((a, b) => a - b); }
 // SVG-Ebenen (attr svg = 1) mit eingebettetem SVG-Bild → SVG-Tabelle (ein Dokument je Glyphe, y nach unten, Grundlinie y = 0)
 // größtes Bild der Glyphe: iColor-Ebene mit der größten Pixelgröße, sonst das Bild der Master-Ebene
-function bitmapOf(L) { const ic = (L.assoc || []).filter((e) => +((e.attr || {}).sbixSize) > 0 && e.image).sort((a, b) => +b.attr.sbixSize - +a.attr.sbixSize)[0]; return ic ? ic.image : L.image && L.image.data ? L.image : null; }
+/* SBIX to SVG (Handbuch): Wert = Pixelgröße. Genau diese iColor-Größe, sonst die kleinste darüber, sonst die nächstgrößte vorhandene; 1/true = größte */
+export function bitmapOf(L, px) { const ic = (L.assoc || []).filter((e) => +((e.attr || {}).sbixSize) > 0 && e.image).sort((a, b) => +a.attr.sbixSize - +b.attr.sbixSize);
+  let pick = null; const want = +px; if (ic.length) { if (want > 1) pick = ic.find((e) => +e.attr.sbixSize >= want) || ic[ic.length - 1]; else pick = ic[ic.length - 1]; }
+  return pick ? pick.image : L.image && L.image.data ? L.image : null; }
 export async function buildSvgLayers(bytes, master, toSvg = false) {
   const f = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); const docs = [];
   for (let i = 0; i < f.numGlyphs; i++) { const nm = f.glyphs.get(i).name; const L = nm && app.font.glyph(nm) ? app.font.layer(nm, master) : null; if (!L) continue;
     const S = (L.assoc || []).find((e) => e.editable && +((e.attr || {}).svg) === 1 && e.image && /^data:image\/svg\+xml/.test(e.image.data || ''));
-    if (!S) { const B = toSvg && bitmapOf(L); if (B) { const el = await loadImg(B.data); if (el && el.naturalWidth) { const w = el.naturalWidth * Math.abs(B.sx || 1), h = el.naturalHeight * Math.abs(B.sy || 1); // SBIX to SVG: Bitmap als <image>
+    if (!S) { const B = toSvg && bitmapOf(L, toSvg); if (B) { const el = await loadImg(B.data); if (el && el.naturalWidth) { const w = el.naturalWidth * Math.abs(B.sx || 1), h = el.naturalHeight * Math.abs(B.sy || 1); // SBIX to SVG: Bitmap als <image>
       docs.push({ gid: i, text: '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1"><g id="glyph' + i + '"><image x="' + (B.x || 0) + '" y="' + -((B.y || 0) + h) + '" width="' + w + '" height="' + h + '" xlink:href="' + B.data + '"/></g></svg>' }); } } continue; }
     const im = S.image;
     const u = im.data; const txt = /;base64,/.test(u) ? decodeURIComponent(escape(atob(u.split(',')[1]))) : decodeURIComponent(u.split(',').slice(1).join(','));
@@ -78,7 +81,8 @@ export async function sbixPostExport(res, opts) {
   if (!opts.variable) { const master0 = (opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name)) ? opts.instances[0].name : app.font.masters[0];
     for (const f of res.files) { if (!/\.(otf|ttf|woff)$/i.test(f.name) || /\.woff2$/i.test(f.name)) continue; if (/\.woff$/i.test(f.name)) continue;
       try { const { readTables } = await import('../engine/fontbuilder.js'); if (readTables(f.data).tables['SVG ']) { (res.warnings = res.warnings || []).push('SVG layers: the font already has an SVG table from the color layers; SVG pictures were not added.'); continue; }
-        const t = await buildSvgLayers(f.data, master0, !!(cpOf(app.font.project, 'SBIX to SVG') && +cpOf(app.font.project, 'SBIX to SVG').value)); if (t) f.data = setTables(f.data, { 'SVG ': t }); } catch (e) { (res.warnings = res.warnings || []).push('SVG layers: ' + e.message); } } }
+        const ip = (opts.instances || []).map((i) => (i.customParams || []).find((x) => x && x.name === 'SBIX to SVG' && !x.disabled)).find(Boolean); const sv = ip || cpOf(app.font.project, 'SBIX to SVG'); /* Instanz-Parameter vor Schrift-Parameter */
+        const t = await buildSvgLayers(f.data, master0, sv && +sv.value ? +sv.value : false); if (t) f.data = setTables(f.data, { 'SVG ': t }); } catch (e) { (res.warnings = res.warnings || []).push('SVG layers: ' + e.message); } } }
   const sizes = allSbixSizes(app.font); if (!sizes.length || opts.variable || !sbixEnabled(app.font.project)) return res;
   const master = (opts.instances && opts.instances[0] && app.font.masters.includes(opts.instances[0].name)) ? opts.instances[0].name : app.font.masters[0]; let n = 0;
   for (const f of res.files) {
@@ -87,4 +91,4 @@ export async function sbixPostExport(res, opts) {
   }
   res.sbix = n; return res;
 }
-if (typeof window !== 'undefined') window.__ffSbix = { sizes: () => sbixSizes(app.font.project), enabled: () => sbixEnabled(app.font.project) };
+if (typeof window !== 'undefined') window.__ffSbix = { pick: (L, px) => bitmapOf(L, px), sizes: () => sbixSizes(app.font.project), enabled: () => sbixEnabled(app.font.project) };

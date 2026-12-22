@@ -192,6 +192,7 @@ function onKey(e) {
 }
 
 export function initTTTool() {
+  import('./ttwebpreview.js').then((m) => m.initTTWebPreview());
   EXTRA_TOOLS.add('ttinstr'); toolHooks.ttinstr = { down, move, up, draw };
   window.addEventListener('keydown', onKey, true); onChange(() => renderHintBox());
   /* Glyphs 4: TrueType Instructor und HOI teilen sich Taste I und einen Knopf; I wählt HOI (sofern nutzbar) bzw. das zuletzt mit Umschalt+I gewählte, Umschalt+I wechselt (wie Knife/Erase) */
@@ -220,7 +221,7 @@ export function initTTTool() {
     if (d.where === 'font' || !ttToolOn()) return ids; void dirN;
     const rv = cmdById.get('ttReverseStem'); const sel = ttUI.sel != null ? [rv && rv.enabled && rv.enabled() ? { label: 'Reverse', run: reverseSel } : null, 'ttTriple', 'ttRemoveHint', '-'].filter(Boolean) : []; /* Handbuch: „Reverse“ im Kontextmenü der Anweisung */
     const pts = selPts().length ? ['ttCtxSnap', 'ttCtxStem', 'ttCtxShift', 'ttCtxIp', 'ttCtxDelta', '-'] : [];
-    return sel.concat(pts, ['ttCtxAutohint', 'removeTTHints', '-', { label: 'Show Pixel Preview', checked: app.settings.ttOutlines !== false, run: () => { app.settings.ttOutlines = app.settings.ttOutlines === false; saveSettings(); changed('view'); } }, 'ttPointIdx', '-', 'ttwScale1', 'ttwScale2', 'ttwScale4', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || typeof x === 'object' || cmdById.get(x)));
+    return sel.concat(pts, ['ttCtxAutohint', 'removeTTHints', '-', { label: 'Show Pixel Preview', checked: app.settings.ttOutlines !== false, run: () => { app.settings.ttOutlines = app.settings.ttOutlines === false; saveSettings(); changed('view'); } }, 'ttPointIdx', { label: 'Show Preview Address…', run: () => import('./ttwebpreview.js').then((m) => m.showPreviewAddress()) }, '-', 'ttwScale1', 'ttwScale2', 'ttwScale4', '-', 'ttToggleDir', 'ttView'].filter((x) => x === '-' || typeof x === 'object' || cmdById.get(x)));
   });
   window.__ffTT = { ttUI, ttDir, autohint, scr: (q) => evApi.toScreen(q, evApi.activeItem()) };
 }

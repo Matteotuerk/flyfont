@@ -191,7 +191,7 @@ const CP = [
   { n: 'Color Palette for SVG', d: 'Number of the color palette whose colors are used for the SVG table.', t: 'num' },
   { n: 'Export COLR Table', d: 'Off: no COLR/CPAL table is written (for example when only the SVG or sbix table should carry the colors).', t: 'bool' },
   { n: 'Export sbix Table', d: 'Off: no sbix bitmap table is written, even if glyphs have iColor layers or images.', t: 'bool' },
-  { n: 'SBIX to SVG', d: 'Writes the largest bitmap of each glyph (iColor layer or glyph image) as an image into the SVG table.', t: 'bool' },
+  { n: 'SBIX to SVG', d: 'Pixel size whose iColor layers are written as images into the SVG table (or the next larger size, else the largest available). 1 = largest.', t: 'num' },
   { n: 'Ductus sbix Sizes', d: 'Pixel sizes for sbix bitmaps made from glyph images, e.g. 32 64 160 (iColor layers bring their own size). Set in Window › Color Palettes.', t: 'str' },
   { n: 'TTFOvershootSuppressionBelowPPM', d: 'Below this pixel size (ppem), TrueType Snap hints flatten overshoots to the flat edge of their zone.', t: 'num' },
   { n: 'TTZoneRoundingThreshold', d: 'Pixels added to positive TrueType zone positions before rounding, so zones round up sooner (xHeight: twice). Default 0.09375.', t: 'num' },
