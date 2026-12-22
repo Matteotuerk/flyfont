@@ -359,3 +359,32 @@ label.search.opts svg { color: #2f6fdf; } .searchMenu { min-width: 170px; } .sea
 .nfsG { display: flex; align-items: center; gap: 1px; font-size: 14px; cursor: pointer; }
 .nfsG input { margin: 0; }
 .nfsG.off { opacity: .45; }
+/* KN13: Zahnrad-Menü des schwebenden Kerning-Fensters liegt vor dem Fenster */
+#kfMenu { z-index: 75; }
+/* Runde 2: Inspector der Übersicht wie Glyphs (Name oben, Unicode mit Pfeil, LSB ⌖ RSB, Breite darunter, × + 12 Farben, Tag-Kapseln) */
+#fontInfo .giTopName, #selInfoWin .giTopName { width: 100%; box-sizing: border-box; text-align: center; height: 26px; border: 1px solid var(--line2); border-radius: 5px; font: 600 12px var(--font); }
+.giUniRow { display: flex; align-items: center; gap: 4px; } .giUniRow input { flex: 1; min-width: 0; height: 24px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); text-align: center; }
+.giDisc { border: 0; background: none; padding: 2px; color: #6b7a99; cursor: pointer; display: grid; place-items: center; } .giDisc svg { transition: transform .12s; } .giDisc.open svg { transform: rotate(90deg); }
+.giUniRow + .giMore > summary, .giUniRow + .giMore:not([open]) { display: none; }
+.giMetRow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; } .giMetRow input, .giMetW input { height: 24px; min-width: 0; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); text-align: center; }
+.giMetRow .giMetSw.giMetIc { position: static; transform: none; width: 24px; height: 22px; border: 0; background: none; color: #6b7a99; display: grid; place-items: center; cursor: pointer; }
+.giMetW { display: flex; justify-content: center; } .giMetW input { width: 34%; }
+#fontInfo .giColors, #selInfoWin .giColors { grid-template-columns: auto repeat(6, 1fr); } .giColors button.none { grid-row: span 2; align-self: center; }
+.giTags { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; min-height: 26px; border: 1px solid var(--line2); border-radius: 5px; padding: 2px 4px; background: #fff; }
+.giTag { display: inline-flex; align-items: center; gap: 2px; background: #2f6fdf; color: #fff; border-radius: 9px; padding: 0 4px 0 7px; font-size: 11px; line-height: 17px; }
+.giTag button { border: 0; background: none; color: #dde8fa; cursor: pointer; padding: 0 1px; font-size: 11px; line-height: 1; } .giTag button:hover { color: #fff; }
+.giTags input[data-gi-tagin] { flex: 1; min-width: 50px; border: 0; outline: 0; font: 12px var(--font); height: 20px; padding: 0 2px; }
+.giSortRow { display: flex; align-items: center; gap: 4px; text-transform: none !important; letter-spacing: 0 !important; } .giSortRow input[type=text], .giSortRow input:not([type]) { flex: 1; min-width: 0; height: 26px; border: 1px solid var(--line2); border-radius: 5px; padding: 0 6px; font: 12px var(--font); }
+.giF select { height: 26px; border: 1px solid var(--line2); border-radius: 5px; font: 12px var(--font); background: #fff; min-width: 0; }
+/* L123/S1: Suchfeld der Übersicht oben links über der Seitenleiste */
+.fsSearch { padding: 8px 8px 4px; position: sticky; top: 0; background: var(--panel); z-index: 2; } .fsSearch .search { width: 100%; box-sizing: border-box; } .fsSearch .search input { flex: 1; min-width: 0; }
+/* L124/FI7: Aktionsknopf (Zahnrad) unten links; FI22: ••• bei gedrückter Alt-Taste */
+.cfAddBtn.cfActBtn { margin: 0 4px 0 0; border: 0; padding: 3px 5px; display: inline-flex; align-items: center; gap: 2px; color: #5a6f8f; border-radius: 5px; } .cfAddBtn.cfActBtn:hover { background: #eef4fd; color: #2f6fdf; }
+.cfPlus .dots { display: none; } #dialog.altKey .cfPlus .dots { display: inline; } #dialog.altKey .cfPlus .pl { display: none; }
+/* N1/N5: Listenansicht bleibt in ihrem Platz, rollt waagrecht; Spaltenränder ziehbar */
+.fontMain { min-width: 0; } #fontList { min-width: 0; overflow: hidden; }
+#fontList .flHead { overflow: hidden; } #fontList .flHead, #fontList .flRows, #fontList .flSpacer { width: var(--flW); min-width: 100%; } #fontList .flHead { width: auto; grid-template-columns: var(--flCols) 1fr; }
+#fontList .flRow { right: auto; width: var(--flW); min-width: 100%; }
+.flHead span { position: relative; } .flRz { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; } .flRz:hover { background: rgba(47,111,223,.25); }
+/* FE18: Vorschau der Exporte steht im Fluss und verdeckt beim Rollen nichts */
+.instPrevWrap { position: static !important; padding-bottom: 4px; }

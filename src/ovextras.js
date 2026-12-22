@@ -119,6 +119,7 @@ function tileMarks(ctx, g, r, cell, sel) {
   /* Unicode-Anzeiger unten rechts neben dem Namen */
   if (g.unicode != null && cell >= 40) { const ux = r.x + r.w - 7, uy = r.y + r.h - 9;
     if (isCJK(g.unicode)) { /* Handbuch: CJK-Zellen zeigen statt des Indikators das Zeichen klein in der Systemschrift */ ctx.save(); ctx.font = '10px system-ui, "Microsoft YaHei", "Yu Gothic", "Malgun Gothic", sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#7d8fae'; ctx.fillText(String.fromCodePoint(g.unicode), r.x + r.w - 3, r.y + r.h - 3); ctx.restore(); }
+    else if (app.settings.cellUnicode && cell >= 48) { /* Z8: voller Wert unten rechts statt des Kästchens */ ctx.save(); ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + r.w - 3, r.y + r.h - 2); ctx.restore(); }
     else { ctx.strokeStyle = '#9fb0cf'; ctx.lineWidth = 1; ctx.strokeRect(ux - 2.5, uy - 2.5, 5, 5); } }
   /* schwarzes i: eigene Glyph-Eigenschaften (Kategorie, Produktionsname …) weichen von der Datenbank ab */
   { if (customProps(g)) { const ix = r.x + 8, iy = r.y + r.h - 26; ctx.fillStyle = '#1d2433'; ctx.beginPath(); ctx.arc(ix, iy, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', ix, iy + 0.5); } }
@@ -126,7 +127,7 @@ function tileMarks(ctx, g, r, cell, sel) {
   const dot = (color, title) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x1 - 3, y + 3, 3, 0, Math.PI * 2); ctx.fill(); y += 9; };
   // Notiz: kleines Blatt-Symbol
   /* Handbuch: gelbe Notiz = Anmerkung auf der aktiven Master-Ebene (dazu weiterhin die Glyph-Notiz); schwarzes „i“ = eigene Glyph-Eigenschaften */
-  const LA = g.layers && g.layers[app.master]; if ((LA && LA.annotations && LA.annotations.length) || (g.extra && g.extra.note)) { ctx.fillStyle = '#e8c547'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = '#b9962a'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
+  /* Z2: gelb = Anmerkung auf der aktiven Master-Ebene; bloße Glyph-Notiz = hellgraues Blatt */ const LA = g.layers && g.layers[app.master]; const anno = !!(LA && LA.annotations && LA.annotations.length); if (anno || (g.extra && g.extra.note)) { ctx.fillStyle = anno ? '#e8c547' : '#d5dce8'; ctx.fillRect(x1 - 7, y, 7, 7); ctx.fillStyle = anno ? '#b9962a' : '#9aa6ba'; ctx.beginPath(); ctx.moveTo(x1 - 2, y); ctx.lineTo(x1, y); ctx.lineTo(x1, y + 2); ctx.closePath(); ctx.fill(); y += 10; }
   // Metrik-Schlüssel passen nicht (Glyphs: rot) bzw. verwaist (türkis)
   // Metrik-Schlüssel passen nicht mehr: kleines blaues Warndreieck (wie Glyphs); verwaister Schlüssel: türkis
   const st = metricState(g); if (st === 'orphan') dot('#1fb5b0'); /* veraltet: Warndreieck oben rechts zeichnet fontview.js */
@@ -134,7 +135,7 @@ function tileMarks(ctx, g, r, cell, sel) {
   /* nicht kompatibel: rote Ecke oben links zeichnet fontview.js (Handbuch) */
   // Tags: kleines Etikett links oben
   /* Unicode-Wert oben links (Einstellung „Display Unicode value“) */
-  let ty = r.y + 4; if (app.settings.cellUnicode && g.unicode != null && cell >= 48) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#6b7fa8'; ctx.fillText(g.unicode.toString(16).toUpperCase().padStart(4, '0'), r.x + 5, ty + 1); ty += 13; }
+  let ty = r.y + 4; /* Unicode-Wert steht jetzt unten rechts (Z8) */
   const tg = tagsOf(g); if (tg.length && cell >= 60) { ctx.font = '9px system-ui, "Segoe UI", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; const t = tg[0] + (tg.length > 1 ? ' +' + (tg.length - 1) : ''); const w = Math.min(ctx.measureText(t).width + 6, r.w / 2); ctx.fillStyle = '#e3ecfb'; ctx.fillRect(r.x + 4, ty, w, 12); ctx.fillStyle = '#1f4fa8'; ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4, ty, w, 12); ctx.clip(); ctx.fillText(t, r.x + 7, ty + 1.5); ctx.restore(); }
   // Export aus: gestrichelter Ring wie ein „Verbot“-Zeichen unten rechts
   if (!isExported(g)) { const cx = r.x + r.w - 9, cy = r.y + cell - 9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.moveTo(cx - 3.2, cy + 3.2); ctx.lineTo(cx + 3.2, cy - 3.2); ctx.stroke(); }

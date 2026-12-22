@@ -91,7 +91,7 @@ export function initFeatureButton() {
     if (e.key === 'Escape') { p.hidden = true; return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { mark(Math.max(0, Math.min(labs.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)))); return; }
     if ((e.key === 'Enter' || e.key === ' ') && cur >= 0) { const i = labs[cur].querySelector('input'); i.checked = !i.checked; i.dispatchEvent(new Event('change', { bubbles: true })); const L2 = [...p.querySelectorAll('label.chk')]; if (L2[cur]) L2[cur].classList.add('kbd'); return; }
-    if (e.key.length === 1) { const now = Date.now(); typed = (now - typedT < 1000 ? typed : '') + e.key.toLowerCase(); typedT = now; const i = labs.findIndex((l) => l.textContent.trim().toLowerCase().startsWith(typed) || (l.querySelector('input').dataset.fea || '').startsWith(typed)); if (i >= 0) mark(i); }
+    if (e.key.length === 1) { const now = Date.now(); typed = (now - typedT < 1000 ? typed : '') + e.key.toLowerCase(); typedT = now; const i = labs.findIndex((l) => (typed === '-' && l.querySelector('input').dataset.fea === '') /* L072: „-“ wählt den Alle-aus-Eintrag wie in Glyphs */ || l.textContent.trim().toLowerCase().startsWith(typed) || (l.querySelector('input').dataset.fea || '').startsWith(typed)); if (i >= 0) mark(i); }
   }, true);
   document.addEventListener('pointerdown', (e) => { const p = document.getElementById('feaPop'); if (p && !p.hidden && !p.contains(e.target) && e.target !== b) p.hidden = true; });
 }

@@ -22,6 +22,7 @@ function swatch(idx, pals) {
 function colorPalette(pal) {
   if (!isEdit()) return ''; const FL = masterLayer(); if (!FL) return '';
   const pals = getPalettes(app.font.project); const si = subIdx(); const list = FL.assoc || [];
+  if (!list.length) return pal('colors', 'Color Layers', '<div class="prow clAddRow"><button class="pbtn" data-cl="add" title="New color layer, copies the outlines of the master">+ Color</button><button class="pbtn" data-cl="addFull" title="Full color layer: every shape has its own fill color (like Glyphs “Color”)">+ Full</button><button class="pbtn" data-cl="addSvg" title="SVG layer: an SVG picture for the SVG table">+ SVG</button><button class="pbtn" data-cl="addSbix" title="iColor layer: a bitmap picture for one pixel size (sbix table)">+ iColor</button><button class="pbtn" data-cl="pal" title="Edit the color palettes">Palettes…</button></div>'); /* ohne Farbebenen nur eine Knopfzeile (P-A08: Fuß bleibt niedrig) */
   const opts = (cur) => '<option value="*"' + (cur === '*' ? ' selected' : '') + '>* text color</option>' + (pals[0] || []).map((c, k) => '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' + k + ' · ' + c.hex + '</option>').join('');
   const rows = list.map((e, i) => {
     const k = kindOf(e); const col = k === 'color'; const idx = col ? colorIndexOf(e) : null;
