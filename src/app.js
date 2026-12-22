@@ -165,6 +165,14 @@ function apply(e, state, which) {
 }
 export function undo() { const e = undoStack.pop(); if (!e) return null; apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
 export function redo() { const e = redoStack.pop(); if (!e) return null; apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+/* Handbuch A199: in der Edit-Ansicht hat jede Glyphe ihren eigenen Rückgängig-Verlauf. Gesucht wird der jüngste Schritt dieser Glyphe;
+   Schritte anderer Glyphen darüber bleiben unberührt. Ein schriftweiter Schritt (ganze Schrift) beendet die Suche – liegt er oben, gilt er. */
+const isGlyphStep = (e) => e && (e.kind === 'layer' || e.kind === 'layers');
+function pickFor(stack, name) { for (let i = stack.length - 1; i >= 0; i--) { const e = stack[i]; if (!isGlyphStep(e)) return i === stack.length - 1 ? i : -1; if (e.name === name) return i; } return -1; }
+export function undoFor(name) { const i = pickFor(undoStack, name); if (i < 0) return null; if (i === undoStack.length - 1) return undo(); const [e] = undoStack.splice(i, 1); apply(e, e.before, 'before'); redoStack.push(e); app.sel.clear(); if (e.sel) for (const s of e.sel) app.sel.add(s); app.font.touch(); changed('undo'); return e.label; }
+export function redoFor(name) { const i = pickFor(redoStack, name); if (i < 0) return null; if (i === redoStack.length - 1) return redo(); const [e] = redoStack.splice(i, 1); apply(e, e.after, 'after'); undoStack.push(e); app.font.touch(); changed('undo'); return e.label; }
+export function canUndoFor(name) { const i = pickFor(undoStack, name); return i < 0 ? null : undoStack[i].label; }
+export function canRedoFor(name) { const i = pickFor(redoStack, name); return i < 0 ? null : redoStack[i].label; }
 export function undoDepth() { return undoStack.length; }
 export function canUndo() { return undoStack.length ? undoStack[undoStack.length - 1].label : null; }
 export function canRedo() { return redoStack.length ? redoStack[redoStack.length - 1].label : null; }

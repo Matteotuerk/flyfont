@@ -18,7 +18,7 @@ function build() {
     addEventListener('mousemove', mv); addEventListener('mouseup', up); });
   win.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target === win) win.hidden = true; });
 }
-export function openSelectionInfo() { if (!win) build(); win.hidden = false; renderInfo(true, body); const f = body.querySelector('input'); if (f) f.focus(); }
+export function openSelectionInfo() { if (!win) build(); win.hidden = false; delete win.dataset.edit; /* in Edit geöffnet: Aufrufer setzt dataset.edit */ renderInfo(true, body); const f = body.querySelector('input'); if (f) f.focus(); }
 export function initSelectionInfo() {
   const c = cmdById.get('infoSel'); if (!c) return; const run0 = c.run, en0 = c.enabled;
   c.run = (...a) => { if (isFontTab()) return openSelectionInfo();
@@ -27,8 +27,8 @@ export function initSelectionInfo() {
     const sc = cmdById.get('smartSettings'); if (sc && sc.enabled && sc.enabled()) return runCmd('smartSettings');
     const g = activeGlyphName() && app.font.glyph(activeGlyphName()); if (g && !app.sel.size && smartAxesOf(g).length) return runCmd('smartGlyphSettings');
     /* HS3-264 Handbuch (Unicode, Production/Sort Name „über Edit › Info for Selection“): ohne Punktauswahl öffnet sich auch in der Edit-Ansicht das Fenster Selection Info für die aktive Glyphe */
-    if (!app.sel.size && activeGlyphName()) { app.fontSel = new Set([activeGlyphName()]); return openSelectionInfo(); }
+    if (!app.sel.size && activeGlyphName()) { app.fontSel = new Set([activeGlyphName()]); openSelectionInfo(); win.dataset.edit = '1'; return; }
     return run0(...a); };
   c.enabled = () => isFontTab() ? !!(app.font && app.font.glyphs.length) : (en0 ? en0() : true);
-  onChange(() => { if (!win || win.hidden) return; if (!isFontTab()) { win.hidden = true; return; } renderInfo(false, body); });
+  onChange(() => { if (!win || win.hidden) return; if (!isFontTab()) { const n = activeGlyphName(); if (!n || !win.dataset.edit) { win.hidden = true; return; } if (app.fontSel.size !== 1 || !app.fontSel.has(n)) app.fontSel = new Set([n]); } renderInfo(false, body); }); /* HS3-264: in Edit bleibt das Fenster offen und folgt der aktiven Glyphe */
 }

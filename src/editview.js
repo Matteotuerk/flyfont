@@ -315,7 +315,8 @@ function drawActive(it, T) {
   /* Handbuch (Fill Preview): die aktuelle Glyphe wird beim Bearbeiten nicht gefüllt (nur Text, Hand und Zoom zeigen sie gefüllt) */
   if (L.paths.some(hasStroke)) { ctx.beginPath(); for (const Pp of L.paths) if (hasStroke(Pp)) tracePath(ctx, Pp, T); ctx.strokeStyle = '#b4b8c0'; ctx.lineWidth = 1; ctx.stroke(); /* FT3-081: Ausgangspfad hellgrau, der Konturumriss schwarz */ ctx.beginPath(); for (const Pp of withStrokes(L.paths)) tracePath(ctx, Pp, T); }
   // wie Glyphs 3 bei mehreren Mastern: jede Form in eigener Farbe + Nummer am Startpunkt (Reihenfolge für Kompatibilität)
-  if (app.font.masters.length > 1 && app.settings.shapeOrder !== false && !app.bgEdit) {
+  /* HS3-096 Glyphs 4: Formen-Farben + Nummern nur in View › Show Master Compatibility (oder ausdrücklich über Show Shape Order) */
+  if (app.font.masters.length > 1 && (app.settings.showMasters || app.settings.shapeOrder === true) && !app.bgEdit) {
     // Tönung nur auf der tatsächlich gefüllten Fläche (Punzen bleiben weiß, wie Glyphs)
     const clip = new Path2D(); for (const Pp of L.paths) if (Pp.closed) tracePath(clip, Pp, T);
     L.paths.forEach((Pp, ci) => { if (!Pp.pts.length) return; if (Pp.closed) { ctx.save(); ctx.clip(clip, 'nonzero'); ctx.beginPath(); tracePath(ctx, Pp, T); ctx.fillStyle = SHAPE_TINTS[ci % SHAPE_TINTS.length]; ctx.fill('nonzero'); ctx.restore(); }
