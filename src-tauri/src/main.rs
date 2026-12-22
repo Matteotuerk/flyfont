@@ -65,7 +65,7 @@ fn ttfautohint_run(exe: Option<String>, args: Vec<String>, font: Vec<u8>, contro
 
 // Eigene Skripte und Erweiterungen als Dateien: Dokumente\Ductus\Scripts bzw. \Plugins (Unterordner erlaubt)
 fn user_dir(kind: &str) -> Result<PathBuf, String> {
-    if kind != "Scripts" && kind != "Plugins" {
+    if kind != "Scripts" && kind != "Plugins" && kind != "Snippets" {
         return Err("unknown folder".into());
     }
     let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map_err(|e| e.to_string())?;
@@ -91,7 +91,7 @@ fn collect_py(base: &PathBuf, dir: &PathBuf, out: &mut Vec<(String, String)>) {
             let path = e.path();
             if path.is_dir() {
                 collect_py(base, &path, out);
-            } else if path.extension().map(|x| x.eq_ignore_ascii_case("py")).unwrap_or(false) {
+            } else if path.extension().map(|x| x.eq_ignore_ascii_case("py") || x.eq_ignore_ascii_case("plist")).unwrap_or(false) {
                 if let (Ok(rel), Ok(code)) = (path.strip_prefix(base), std::fs::read_to_string(&path)) {
                     let name = rel.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/");
                     out.push((name, code));
